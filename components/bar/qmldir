@@ -4,6 +4,7 @@ BarActiveWindow 1.0 BarActiveWindow.qml
 BarClock 1.0 BarClock.qml
 BarWifi 1.0 BarWifi.qml
 BarBluetooth 1.0 BarBluetooth.qml
+SolarBarButton 1.0 SolarBarButton.qml
 BarVolume 1.0 BarVolume.qml
 BarNotifications 1.0 BarNotifications.qml
 BarTray 1.0 BarTray.qml

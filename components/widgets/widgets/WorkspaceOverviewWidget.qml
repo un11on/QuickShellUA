@@ -14,7 +14,27 @@ Item {
     signal settingChanged(string key, var value)
 
     property var workspaces: []
-    property int activeWorkspace: 1
+    // C-04: ідентичність активного столу як рядковий ключ (String(id) для
+    // звичайних, назва для special/іменованих). Число надійно їх не
+    // представляє — .id може бути відсутнім або від'ємним.
+    property string activeWorkspaceKey: ""
+
+    // Унікальний ключ ідентичності запису-столу (C-04; джерело даних —
+    // hyprctl workspaces -j). Звичайний: String(id); special/іменований
+    // (id відсутній або від'ємний): назва, запасна варіанта — адреса.
+    function workspaceKey(ws) {
+        if (!ws)
+            return "unknown"
+        var raw = (ws.id !== undefined && ws.id !== null) ? ws.id : NaN
+        var rawId = Number(raw)
+        if (!isNaN(rawId) && rawId >= 0)
+            return String(rawId)
+        var n = String(ws.name !== undefined ? ws.name : "")
+        if (n !== "")
+            return n
+        var a = String(ws.address !== undefined ? ws.address : "")
+        return a !== "" ? a : "unknown"
+    }
 
     Process {
         id: wsProc
@@ -27,15 +47,33 @@ Item {
                     var parsed = JSON.parse(wsOutput.text)
                     var result = []
                     for (var i = 0; i < parsed.length; i++) {
-                        result.push({
+                        var entry = {
                             id: parsed[i].id,
-                            name: parsed[i].name || String(parsed[i].id),
+                            // Не підставляємо назву з .id для від'ємних/відсутніх —
+                            // інакше спец-столі отримають однаковий ключ "-1".
+                            name: String(parsed[i].name !== undefined
+                                ? parsed[i].name : ""),
+                            type: String(parsed[i].type || "normal"),
+                            address: String(parsed[i].address || ""),
                             windows: parsed[i].windows || 0,
                             monitor: parsed[i].monitor || "",
                             hasfullscreen: parsed[i].hasfullscreen || false
-                        })
+                        }
+                        if (entry.name === "") {
+                            var rawId = Number(entry.id)
+                            if (!isNaN(rawId) && rawId >= 0)
+                                entry.name = String(rawId)
+                        }
+                        entry.key = root.workspaceKey(entry)
+                        result.push(entry)
                     }
-                    result.sort(function(a, b) { return a.id - b.id })
+                    // Числові спершу за номером, іменовані потім за назвою (за ключем).
+                    result.sort(function(a, b) {
+                        var na = Number(a.key), nb = Number(b.key)
+                        if (!isNaN(na) && !isNaN(nb))
+                            return na - nb
+                        return String(a.key).localeCompare(String(b.key))
+                    })
                     root.workspaces = result
                 } catch(e) {
                     root.workspaces = []
@@ -53,7 +91,9 @@ Item {
             if (exitCode === 0) {
                 try {
                     var parsed = JSON.parse(activeOutput.text)
-                    root.activeWorkspace = parsed.id || 1
+                    // C-04: ключ замість числа — `parsed.id || 1` для спец-столів
+                    // (id=-1/NaN) підставляв 1, тобто хибне підсвічування.
+                    root.activeWorkspaceKey = root.workspaceKey(parsed)
                 } catch(e) {}
             }
         }
@@ -66,8 +106,15 @@ Item {
             activeProc.running = true
     }
 
-    function switchWorkspace(wsId) {
-        switchProc.command = ["hyprctl", "dispatch", "workspace", String(wsId)]
+    // C-04: приймає ключ ідентичності. Числовий ключ перемикається по номеру,
+    // як і раніше; іменованому/special стіл передаємо назвою. Переключення
+    // спец-столів простим `workspace <назва>` підтримує Hyprland не завжди —
+    // це обмеження команди, а не логіки ідентичності.
+    function switchWorkspace(wsKey) {
+        var k = String(wsKey !== undefined && wsKey !== null ? wsKey : "")
+        if (k === "")
+            return
+        switchProc.command = ["hyprctl", "dispatch", "workspace", k]
         switchProc.running = true
     }
 
@@ -171,7 +218,10 @@ Item {
                     required property var modelData
                     required property int index
 
-                    readonly property bool isCurrent: modelData.id === root.activeWorkspace
+                    // C-04: порівняння за ключем ідентичності, а не по силовому .id
+                    readonly property bool isCurrent:
+                        (modelData.key !== undefined ? String(modelData.key) : "")
+                            === root.activeWorkspaceKey
 
                     width: Math.max(60, Math.min(80, (root.width - 48) / Math.max(1, root.workspaces.length) - 8))
                     height: 64
@@ -207,7 +257,10 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.switchWorkspace(wsCard.modelData.id)
+                        // C-04: перемикаємо за ключем ідентичності запису.
+                        onClicked: root.switchWorkspace(
+                            wsCard.modelData.key !== undefined
+                                ? wsCard.modelData.key : wsCard.modelData.id)
                     }
 
                     Behavior on color { ColorAnimation { duration: Theme.animFast } }

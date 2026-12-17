@@ -84,7 +84,14 @@ QtObject {
             "gradientIntensity": 1.0,
             "gradientApplyBg": false,
             "gradientApplySurf": false,
-            "customThemes": {}
+            "customThemes": {},
+            "activeTheme": "",
+            "effectsEnabled": true,
+            "effectsAutoMode": true,
+            "effectsIntensity": 1.0,
+            "effectsSpeed": 1.0,
+            "effectsParticleCount": 20,
+            "effectsPerformanceMode": false
         },
         "Animations": {
             "enabled": true,
@@ -101,7 +108,22 @@ QtObject {
             "panel": 1.0
         },
         "Notifications": {
-            "dnd": false
+            "dnd": false,
+            // Notification Center 2.0: візуальний пресет тостів
+            // (colorif | glass | minimal | solid)
+            "style": "colorif",
+            // Кут появи тостів (top-left | top-right | bottom-left | bottom-right)
+            "position": "top-right",
+            // Розмір карток/шрифтів/відступів (compact | normal | large)
+            "size": "normal",
+            // Тривалість показу тоста, мс (1с..30с; застосунок може задати коротший)
+            "duration": 5000,
+            // Проміжок між тостами, px
+            "gap": 8,
+            // Максимум одночасних тостів (з урахуванням висоти екрана)
+            "maxVisible": 3,
+            // Відступ тостів від країв екрана (з урахуванням геометрії панелі), px
+            "margin": 12
         },
         "Widgets": {
             "workspaces": true,
@@ -142,9 +164,14 @@ QtObject {
             "openOnClick": true,
             "closeOnEscape": true
         },
+        "LocalAI": {
+            "endpoint": "http://127.0.0.1:1234/v1/chat/completions",
+            "model": "local-model",
+            "timeoutMs": 30000
+        },
         "Wallpaper": {
             // Папка колекції (лише вона сканується, maxdepth 1)
-            "folder": "~/Pictures",
+            "folder": "~/Pictures/Wallpapers",
             // "All" або ім'я конкретного виходу Hyprland
             "monitor": "All",
             // fill | fit | stretch | center
@@ -280,6 +307,21 @@ QtObject {
                 }
             }
             parsed.Panel.layout = defLayout
+        }
+        // C-01: старі файли зберігали множники анімацій у масштабі слайдера
+        // (×100: значення 25…200 замість 0.25…2.0), бо UI показував
+        // Config.X * 100, а onMoved писав сиру позицію слайдера.
+        // Ділимо явно позагрозованим значенням (> 5) на 100 і клампимо;
+        // після поділу результат завжди ≤ 2.0 < 5, тож повторна міграція
+        // не змінює файл (idempotent). Ключі ms/стiffness/damping не торкаємо.
+        var animKeys = ["overshoot", "window", "popup", "element", "tab", "hover", "panel"]
+        if (parsed && parsed.Animations) {
+            for (var ak = 0; ak < animKeys.length; ++ak) {
+                var av = Number(parsed.Animations[animKeys[ak]])
+                if (!isNaN(av) && av > 5) {
+                    parsed.Animations[animKeys[ak]] = Math.min(2.0, Math.max(0.25, av / 100))
+                }
+            }
         }
         return parsed
     }
@@ -632,6 +674,14 @@ QtObject {
     property bool   themeGradientApplyBg: settings.Theme.gradientApplyBg
     property bool   themeGradientApplySurf: settings.Theme.gradientApplySurf
     property var    themeCustomThemes: settings.Theme.customThemes
+    // Theme Effects System
+    property string themeActiveTheme: (settings && settings.Theme && settings.Theme.activeTheme) ? settings.Theme.activeTheme : ""
+    property bool   themeEffectsEnabled: (settings && settings.Theme && settings.Theme.effectsEnabled !== undefined) ? settings.Theme.effectsEnabled : true
+    property bool   themeEffectsAutoMode: (settings && settings.Theme && settings.Theme.effectsAutoMode !== undefined) ? settings.Theme.effectsAutoMode : true
+    property real   themeEffectsIntensity: (settings && settings.Theme && settings.Theme.effectsIntensity !== undefined) ? Number(settings.Theme.effectsIntensity) : 1.0
+    property real   themeEffectsSpeed: (settings && settings.Theme && settings.Theme.effectsSpeed !== undefined) ? Number(settings.Theme.effectsSpeed) : 1.0
+    property int    themeEffectsParticleCount: (settings && settings.Theme && settings.Theme.effectsParticleCount !== undefined) ? Math.round(Number(settings.Theme.effectsParticleCount)) : 20
+    property bool   themeEffectsPerformanceMode: (settings && settings.Theme && settings.Theme.effectsPerformanceMode !== undefined) ? settings.Theme.effectsPerformanceMode : false
     // Animations
     property bool   animationsEnabled: settings.Animations.enabled
     property int    animationsDuration: settings.Animations.duration
@@ -647,6 +697,14 @@ QtObject {
     property real   animationsPanel: settings.Animations.panel
     // Notifications
     property bool   notificationsDnd: settings.Notifications.dnd
+    // Notification Center 2.0 (зберігаються в settings.json через Config.setProp)
+    property string notificationsStyle: settings.Notifications.style
+    property string notificationsPosition: settings.Notifications.position
+    property string notificationsSize: settings.Notifications.size
+    property int    notificationsDuration: settings.Notifications.duration
+    property int    notificationsGap: settings.Notifications.gap
+    property int    notificationsMaxVisible: settings.Notifications.maxVisible
+    property int    notificationsMargin: settings.Notifications.margin
     // Widgets
     property bool   widgetWorkspaces: settings.Widgets.workspaces
     property bool   widgetClock: settings.Widgets.clock
@@ -671,6 +729,10 @@ QtObject {
     property real   mediaPlayerLyricsLineSpacing: settings.MediaPlayer.lyricsLineSpacing
     property bool   mediaPlayerOpenOnClick: settings.MediaPlayer.openOnClick
     property bool   mediaPlayerCloseOnEscape: settings.MediaPlayer.closeOnEscape
+    // Local AI (LM Studio, OpenAI-compatible endpoint)
+    property string aiEndpoint: settings.LocalAI.endpoint
+    property string aiModel: settings.LocalAI.model
+    property int    aiTimeoutMs: settings.LocalAI.timeoutMs
     // Wallpaper Studio
     property string wallpaperFolder: settings.Wallpaper.folder
     property string wallpaperMonitor: settings.Wallpaper.monitor

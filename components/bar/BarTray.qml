@@ -45,8 +45,10 @@ Item {
         onHoveredChanged: {
             if (hovered) {
                 hoverCloseTimer.stop()
-                if (PanelController.isHorizontal)
-                    root._hovered = true
+                // C-26: раскрытие по hover работает в обеих ориентациях.
+                // Геометрию и направление панели задаёт PanelController,
+                // собственного определения ориентации здесь нет.
+                root._hovered = true
             } else {
                 hoverCloseTimer.restart()
             }
@@ -245,5 +247,13 @@ Item {
         if (barWindow) {
             barWindow.activeTray = root
         }
+    }
+
+    // C-26: при пересоздании панели TopBar не должен хранить ссылку
+    // на уничтоженный экземпляр трея (диагностический прокси читает
+    // activeTray.itemCount/hasItems/width).
+    Component.onDestruction: {
+        if (barWindow && barWindow.activeTray === root)
+            barWindow.activeTray = null
     }
 }

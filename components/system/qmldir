@@ -1,0 +1,4 @@
+singleton SystemMonitor 1.0 SystemMonitor.qml
+MetricCard 1.0 MetricCard.qml
+Sparkline 1.0 Sparkline.qml
+ProcessTable 1.0 ProcessTable.qml

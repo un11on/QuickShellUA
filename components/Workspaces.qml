@@ -9,6 +9,16 @@ Item {
     property bool iconsVisible: true
     property int windowsRevision: 0
 
+    function appIcon(name) {
+        var candidates = [name, name + "-browser", name + "-desktop"]
+        for (var i = 0; i < candidates.length; ++i) {
+            var p = Quickshell.iconPath(candidates[i], true)
+            if (p)
+                return p
+        }
+        return ""
+    }
+
     // Стиль індикатора з Config.Panel.workspaceStyle. Невідоме/відсутнє
     // значення (старі settings.json) безпечно трактується як Smart.
     readonly property string workspaceStyle: {
@@ -27,6 +37,28 @@ Item {
         }
     }
 
+    // Унікальний ключ ідентичності столу (C-02/C-03). Звичайні столи мають
+    // числовий id, а special/іменовані у Quickshell 0.3.2 / Hyprland 0.57+
+    // отримують id = -1 — тому .id як ідентичність не використовуємо:
+    //   id >= 0 → String(id); інакше реальна назва столу (запасна варіанта —
+    // його унікальна адреса). Два різні столи ніколи не отримають однакові
+    // ключі, а "-1" ніколи не стає ни ключем чи текстом на екрані. Той сама
+    // функція є в WorkspaceOverview.qml та WorkspaceOverviewWidget.qml —
+    // тримати синхронними.
+    function workspaceKey(ws) {
+        if (!ws)
+            return "unknown"
+        var raw = (ws.id !== undefined && ws.id !== null) ? ws.id : NaN
+        var rawId = Number(raw)
+        if (!isNaN(rawId) && rawId >= 0)
+            return String(rawId)
+        var n = String(ws.name !== undefined ? ws.name : "")
+        if (n !== "")
+            return n
+        var a = String(ws.address !== undefined ? ws.address : "")
+        return a !== "" ? a : "unknown"
+    }
+
     implicitWidth: layout.implicitWidth + 20
     implicitHeight: layout.implicitHeight + 16
 
@@ -43,16 +75,16 @@ Item {
             var c = String(className || "").toLowerCase();
 
             if (c.includes("zen"))
-                return Quickshell.iconPath("zen-browser", "application-x-executable");
+                return root.appIcon("zen-browser");
 
             if (c.includes("telegram"))
-                return Quickshell.iconPath("org.telegram.desktop", "application-x-executable");
+                return root.appIcon("telegram");
 
             if (c.includes("kitty"))
-                return Quickshell.iconPath("kitty", "application-x-executable");
+                return root.appIcon("kitty");
 
             if (c.includes("code-oss") || c.includes("vscode"))
-                return Quickshell.iconPath("com.visualstudio.code.oss", "application-x-executable");
+                return root.appIcon("vscode");
 
             if (c.includes("firefox"))
                 return Quickshell.iconPath("firefox", true);
@@ -77,21 +109,11 @@ Item {
         // Переключается по Super+X (hyprland.lua → quickshell ipc call workspaces toggleIcons).
         // Скрывается только отображение: модель Hyprland.workspaces/toplevels,
         // фокус и переключение рабочих столов не затрагиваются.
+        //
+        // C-06: IpcHandler target "workspaces" живёт только в shell.qml.
+        // Здесь он не регистрируется: этот компонент пересоздаётся Loader'ом
+        // в BarZone, из-за чего при старте дублировался target "workspaces".
         property bool iconsVisible: root.iconsVisible
-
-        IpcHandler {
-            target: "workspaces"
-
-            function toggleIcons() {
-                root.iconsVisible = !root.iconsVisible
-                console.log("Workspaces: app icons ->", root.iconsVisible ? "visible" : "hidden")
-            }
-
-            // Проверка состояния: quickshell ipc call workspaces getIconsVisible
-            function getIconsVisible() {
-                return root.iconsVisible ? "visible" : "hidden"
-            }
-        }
 
         // Версія списку вікон — оновлюється при IPC-подіях
 
@@ -134,16 +156,23 @@ Item {
                 property var workspaceWindows: {
                     root.windowsRevision;
 
+                    // C-03: фільтрація за тим самим ключем ідентичності, що й
+                    // в іншому місцях. Порівняння лише .id зводить усі
+                    // special/іменовані столи (id=-1) в одну купу та змішує їхні вікна.
+                    var myKey = root.workspaceKey(modelData);
                     return Hyprland.toplevels.values.filter(
                         w => w.workspace
-                            && Number(w.workspace.id) === Number(modelData.id)
+                            && root.workspaceKey(w.workspace) === myKey
                     );
                 }
 
+                // C-02/C-03: визначення активного за ключем ідентичності. При
+                // порівнянні .id усі special/іменовані столи (id=-1) одночасно
+                // виглядають сфокусованими.
                 property bool isFocused:
                     Hyprland.focusedWorkspace
-                    && Number(Hyprland.focusedWorkspace.id)
-                        === Number(modelData.id)
+                    && root.workspaceKey(Hyprland.focusedWorkspace)
+                        === root.workspaceKey(modelData)
 
                 implicitWidth: {
                     if (style === "dots")     return 16
@@ -207,7 +236,10 @@ Item {
                     spacing: 7
 
                     Text {
-                        text: wsRect.modelData.id
+                        // C-02: показуємо ідентичність столу (ключ): у звичайних —
+                        // номер, в іменованих/special — назву. "-1" ніколи не
+                        // з'являється на екрані.
+                        text: root.workspaceKey(wsRect.modelData)
                         color: wsRect.isFocused
                             ? Theme.textDark
                             : Theme.text

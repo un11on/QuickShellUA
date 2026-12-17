@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "."
 
 Rectangle {
     id: root
@@ -20,6 +21,12 @@ Rectangle {
     border.width: 1
 
     scale: ma.pressed ? 0.96 : (ma.containsMouse ? 1.02 : 1.0)
+
+    ThemeBorderGlow {
+        radius: root.radius
+        active: root.active
+        hovered: ma.containsMouse
+    }
 
     Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
     Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }

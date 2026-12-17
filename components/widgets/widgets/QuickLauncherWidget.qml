@@ -88,15 +88,46 @@ Item {
         return result.slice(0, 50)
     }
 
-    function launchApp(exec) {
-        if (!exec) return
-        launchProc.command = ["sh", "-c", exec + " &"]
-        launchProc.running = true
+    function splitExec(input) {
+        var s = String(input || "")
+        var out = []
+        var cur = ""
+        var quote = ""
+        var esc = false
+        for (var i = 0; i < s.length; ++i) {
+            var ch = s.charAt(i)
+            if (esc) { cur += ch; esc = false; continue }
+            if (ch === "\\" && quote !== "'") { esc = true; continue }
+            if (quote !== "") {
+                if (ch === quote) quote = ""
+                else cur += ch
+                continue
+            }
+            if (ch === "'" || ch === '"') { quote = ch; continue }
+            if (/\s/.test(ch)) {
+                if (cur.length > 0) { out.push(cur); cur = "" }
+                continue
+            }
+            cur += ch
+        }
+        if (cur.length > 0) out.push(cur)
+        return out
     }
 
-    Process {
-        id: launchProc
-        running: false
+    function launchApp(exec) {
+        if (!exec) return
+        var args = splitExec(exec)
+        var clean = []
+        var expandable = []
+        for (var i = 0; i < args.length; ++i) {
+            var a = String(args[i]).replace(/%%/g, "\u0000")
+            if (/^%[fFuU]$/.test(a)) continue
+            if (/^%[ickdDnNvm]$/.test(a)) continue
+            a = a.replace(/\u0000/g, "%")
+            clean.push(a)
+        }
+        if (clean.length === 0) return
+        Quickshell.execDetached(clean)
     }
 
     function toggleFavorite(appName) {

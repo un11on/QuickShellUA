@@ -10,6 +10,7 @@ import "."
 // Компактне меню, що випадає з-під годинника: плитки (Wi-Fi/Bluetooth/Мікрофон/Не турбувати),
 // Гучність/Яскравість, Сповіщення. Прив'язка до кнопки годинника (anchor.item у TopBar) —
 // коректне позиціонування на будь-якому моніторі та масштабі, Waybar не перекривається.
+// Медіа/погода/календар/моніторинг тимчасово прибрані — версія в archive/dashboard-widgets/.
 
 PopupWindow {
     id: root
@@ -31,11 +32,16 @@ PopupWindow {
     // (Qt.Popup не тримається відкритим заради анімації).
     visible: false
 
+    // Поки панель відкривається, декоративні ефекти призупинені: анімація
+    // позиції/масштабу не конкурує з перемальовуванням частинок і рамки.
+    property bool panelAnimating: false
+
     function openPanel() {
         if (root.visible)
             return
         // Кожне нове відкриття панелі — з головної сторінки
         root.currentPage = "home"
+        panelAnimating = true
         // Початковий зсув залежить від напрямку відкриття popup
         // (top → вниз, bottom → вгору, left → вправо, right → вліво).
         // Анімація довчить зсув до 0; неактивна ось залишається на 0.
@@ -53,6 +59,7 @@ PopupWindow {
 
     function closePanel() {
         openAnim.stop()
+        panelAnimating = false
         root.visible = false
         panelTranslate.y = -9999
         panelTranslate.x = 0
@@ -84,6 +91,7 @@ PopupWindow {
             to: 1
             duration: Theme.animNormal; easing.type: Theme.easingSpring; easing.overshoot: 1.05
         }
+        onFinished: root.panelAnimating = false
     }
 
     // ---------- Композиція ----------
@@ -176,6 +184,38 @@ PopupWindow {
         briSet.running = true
     }
 
+    // Публічні facade-методи для Command Palette. Використовують уже наявний
+    // пошук пристрою/запис brightnessctl, не дублюючи логіку яскравості.
+    function refreshBrightness() {
+        if (root.briDev.length === 0 && !briFind.running)
+            briFind.running = true
+    }
+
+    function setBrightnessPercent(percent) {
+        var value = Number(percent)
+        if (isNaN(value) || root.briDev.length === 0)
+            return false
+        root.briPending = Math.max(0.01, Math.min(1, value / 100))
+        root.applyBrightness()
+        return true
+    }
+
+    function adjustBrightness(delta) {
+        if (root.briDev.length === 0)
+            return false
+        var base = root.briPending >= 0 ? root.briPending : root.briVal
+        return root.setBrightnessPercent((base + Number(delta)) * 100)
+    }
+
+    // Відкрити існуючу панель живлення разом із Dashboard. Підтвердження
+    // залишається в PowerPanel; палітра не запускає жодних дій сама.
+    function openPowerPanel() {
+        if (!root.visible)
+            root.openPanel()
+        root.currentPage = "home"
+        powerPanel.expanded = true
+    }
+
     // Дебаунс: відправляємо значення лише 150 мс після останнього руху повзунка
     Timer {
         id: briCommitTimer
@@ -251,7 +291,51 @@ PopupWindow {
     // ---------- Сповіщення ----------
     // Єдиний NotificationServer у застосунку (DBus org.freedesktop.Notifications).
     // Другий інстанс створювати не можна — інакше ім'я на шині конфліктуватиме.
+    readonly property int maxHistory: 200
     property var notifTimes: ({})   // id -> час отримання (мс)
+    // Лічильник змін історії для UI (історія реагує на нові сповіщення
+    // навіть якщо notifTimes змінюється без переприсвоєння об'єкта).
+    property int notifRevision: 0
+
+    function pruneNotifTimes() {
+        var vals = notifServer.trackedNotifications.values
+        var live = {}
+        for (var i = 0; i < vals.length; ++i) {
+            if (vals[i])
+                live[String(vals[i].id)] = true
+        }
+        var cleaned = {}
+        for (var key in notifTimes) {
+            if (live[key])
+                cleaned[key] = notifTimes[key]
+        }
+        notifTimes = cleaned
+    }
+
+    function enforceHistoryLimit() {
+        var vals = notifServer.trackedNotifications.values.slice()
+        while (vals.length > maxHistory) {
+            var oldestIndex = 0
+            var oldestTime = Number.MAX_VALUE
+            for (var i = 0; i < vals.length; ++i) {
+                var t = Number(notifTimes[vals[i].id] || 0)
+                if (t < oldestTime) {
+                    oldestTime = t
+                    oldestIndex = i
+                }
+            }
+            var doomed = vals.splice(oldestIndex, 1)[0]
+            if (doomed) {
+                try { doomed.expire() } catch (e) {}
+            }
+        }
+        pruneNotifTimes()
+    }
+
+    Connections {
+        target: notifServer.trackedNotifications
+        function onObjectRemovedPost() { Qt.callLater(root.pruneNotifTimes) }
+    }
     // Кількість непрочитаних: росте з кожним новим, скидається відкриттям історії
     property int unreadCount: 0
     // Доступ для NotificationHistory (окремоє вікно у TopBar): модель історії
@@ -261,15 +345,21 @@ PopupWindow {
         id: notifServer
         keepOnReload: true
         bodySupported: true
+        // Дії та зображення сповіщень (freedesktop.org Notifications API).
+        // Сервер лишається єдиним; UI лише відображає те, що надав застосунок.
+        actionsSupported: true
+        imageSupported: true
         onNotification: (n) => {
             n.tracked = true
             notifTimes[n.id] = new Date().getTime()
+            root.notifRevision++
             root.unreadCount++
-            console.debug("Dashboard: notification received —", n.appName, "·", n.summary)
+            root.pruneNotifTimes()
             // Тости показуємо лише поза режимом «Не турбувати»;
             // історія (trackedNotifications) наповнюється в обох режимах.
             if (!root.dnd)
                 notifToast.push(n)
+            root.enforceHistoryLimit()
         }
     }
 
@@ -278,10 +368,52 @@ PopupWindow {
         return t ? Qt.formatDateTime(new Date(t), "hh:mm") : ""
     }
 
+    function notificationTimestamp(id) {
+        var t = root.notifTimes[id]
+        return t ? Number(t) : 0
+    }
+
+    function findNotificationById(id) {
+        var vals = notifServer.trackedNotifications.values
+        var target = Number(id)
+        for (var i = 0; i < vals.length; ++i) {
+            if (vals[i] && Number(vals[i].id) === target)
+                return vals[i]
+        }
+        return null
+    }
+
+    // Безпечні операції за id: делегати історії/тостів не тримають посилань
+    // на живі QObject, тож dismiss/оновлення не спричиняють dangling-звернень.
+    function dismissNotificationById(id) {
+        var n = root.findNotificationById(id)
+        if (n) {
+            n.dismiss()
+            return true
+        }
+        return false
+    }
+
+    function invokeNotificationAction(id, identifier) {
+        var n = root.findNotificationById(id)
+        if (!n)
+            return false
+        var acts = n.actions || []
+        for (var i = 0; i < acts.length; ++i) {
+            var a = acts[i]
+            if (a && String(a.identifier) === String(identifier)) {
+                a.invoke()
+                return true
+            }
+        }
+        return false
+    }
+
     function clearNotifications() {
         var list = notifServer.trackedNotifications.values.slice()
         for (var i = 0; i < list.length; i++)
             list[i].dismiss()
+        Qt.callLater(root.pruneNotifTimes)
     }
 
     // ================= ІНТЕРФЕЙС =================
@@ -301,6 +433,13 @@ PopupWindow {
             solidColor: Theme.glassPopupSolid
             radius: Theme.radiusXl
             clip: true
+        }
+
+        ThemeEffectOverlay {
+            radius: Theme.radiusXl
+            maxParticles: 22
+            visible: root.visible
+            suspended: root.panelAnimating || powerPanel.animating
         }
 
         // Блокуємо клік всередині панелі
@@ -629,7 +768,7 @@ PopupWindow {
 
                 MonitorPage {
                     id: monitorPage
-                    active: root.currentPage === "monitor"
+                    active: root.visible && root.currentPage === "monitor"
                 }
 
                 ColumnLayout {
@@ -764,6 +903,13 @@ PopupWindow {
                 }
             }
 
+            PowerPanel {
+                id: powerPanel
+                Layout.fillWidth: true
+                popupVisible: root.visible
+                upwards: PanelController.popupDirection === "up"
+            }
+
             // Плавна поява нової сторінки: StackLayout уже показав рівно одну,
             // тому це лише легкий fade + зсув (без накладання сторінок).
             ParallelAnimation {
@@ -792,6 +938,7 @@ PopupWindow {
     // ---------- Спливаючі тости сповіщень (показуються лише поза DND) ----------
     NotificationPopup {
         id: notifToast
+        dashboard: root
     }
 
     // ================= ЛОКАЛЬНІ КОМПОНЕНТИ =================

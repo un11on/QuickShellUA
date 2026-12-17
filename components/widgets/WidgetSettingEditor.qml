@@ -250,7 +250,7 @@ ColumnLayout {
 
         WidgetTextField {
             Layout.fillWidth: true
-            placeholderText: "London, Paris, Tokyo…"
+            placeholderText: "Kyiv, Nadvirna, Lviv…"
             text: root.draftCity
             onTextEdited: {
                 root.draftCity = text

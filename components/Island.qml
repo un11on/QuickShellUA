@@ -34,6 +34,11 @@ Rectangle {
         clip: true
     }
 
+    ThemeBorderGlow {
+        radius: root.radius
+        visible: !root.flat
+    }
+
     Behavior on radius {
         NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
     }

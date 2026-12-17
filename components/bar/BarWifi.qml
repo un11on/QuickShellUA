@@ -1,7 +1,8 @@
 import QtQuick 2.15
-import QtQuick.Layouts 1.15
 import ".."
 
+// Кнопка Wi-Fi на TopBar. Візуально продовжує Solar System, але лишається
+// компактним модулем панелі: та сама висота, радіус і поведінка hover.
 Item {
     id: root
 
@@ -13,66 +14,49 @@ Item {
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
     readonly property var menu: barWindow && barWindow.wifiMenu ? barWindow.wifiMenu : null
+
+    readonly property bool popupOpen: menu ? menu.visible : false
+    readonly property bool wifiOn: menu ? menu.wifiOn : false
+    readonly property bool hasAdapter: menu ? menu.hasAdapter : false
     readonly property bool isConnected: menu ? menu.connected : false
-    readonly property string barIcon: menu ? menu.barIcon : "󰤨"
+    readonly property bool radioReady: root.wifiOn && root.hasAdapter
+    readonly property string barIcon: menu ? menu.barIcon : "󰤮"
+
+    readonly property string label: {
+        if (root.isConnected) {
+            var ssid = menu ? menu.connectedSsid : ""
+            return ssid.length > 0 ? ssid : "Wi-Fi"
+        }
+        if (!root.hasAdapter)
+            return "No Wi-Fi"
+        return root.wifiOn ? "Wi-Fi" : "Offline"
+    }
 
     implicitHeight: h
-    implicitWidth: modDisplay === "icon" ? h : (wifiRow.implicitWidth + 14)
+    implicitWidth: chip.implicitWidth
 
-    Rectangle {
-        id: wifiBtnCard
+    SolarBarButton {
+        id: chip
         anchors.fill: parent
-        radius: height / 2
-        color: wifiMa.containsMouse ? Theme.glassBgHover : "transparent"
-        border.color: wifiMa.containsMouse ? Theme.glassBorderHover : "transparent"
-        border.width: 1
-        clip: true
 
-        scale: wifiMa.pressed ? 0.90 : (wifiMa.containsMouse ? 1.06 : 1.0)
-        Behavior on scale {
-            NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingSpring; easing.overshoot: 1.1 }
-        }
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        barHeight: root.h
+        icon: root.barIcon
+        label: root.label
+        showIcon: root.modDisplay !== "text"
+        showLabel: root.modDisplay !== "icon"
+        active: root.popupOpen
+        connected: root.isConnected
+        enabledState: root.radioReady
 
-        RowLayout {
-            id: wifiRow
-            anchors.centerIn: parent
-            spacing: 5
-
-            Text {
-                visible: root.modDisplay !== "text"
-                text: root.barIcon
-                color: root.isConnected ? Theme.accent : Theme.textMuted
-                font.family: Theme.fontMono
-                font.pixelSize: Math.max(12, Math.round(root.h * 0.53))
-                Layout.alignment: Qt.AlignVCenter
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
-            }
-
-            Text {
-                visible: root.modDisplay !== "icon"
-                text: root.isConnected ? "Wi-Fi" : "Offline"
-                color: root.isConnected ? Theme.text : Theme.textMuted
-                font.family: Theme.fontMono
-                font.pixelSize: 11
-                font.bold: true
-                Layout.alignment: Qt.AlignVCenter
-            }
-        }
-
-        MouseArea {
-            id: wifiMa
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                if (barWindow) {
-                    if (barWindow.bluetoothMenu && !barWindow.wifiMenu.visible)
-                        barWindow.bluetoothMenu.visible = false
-                    if (barWindow.wifiMenu)
-                        barWindow.wifiMenu.visible = !barWindow.wifiMenu.visible
-                }
+        onActivated: {
+            if (!root.barWindow)
+                return
+            if (root.barWindow.toggleWifiMenu)
+                root.barWindow.toggleWifiMenu()
+            else if (root.barWindow.wifiMenu) {
+                if (root.barWindow.bluetoothMenu)
+                    root.barWindow.bluetoothMenu.visible = false
+                root.barWindow.wifiMenu.visible = !root.barWindow.wifiMenu.visible
             }
         }
     }

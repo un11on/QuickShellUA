@@ -19,7 +19,9 @@ QtObject {
     // Persisted/merged cache of all known outputs (including disabled) keyed by name.
     property var _known: ({})
     property bool _allLoaded: false
-    property string _statePath: Quickshell.env("HOME") + "/.local/state/quickshell/monitor-manager.json"
+    readonly property string _stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/quickshell"
+    property string _statePath: _stateDir + "/monitor-manager.json"
+    readonly property bool identifySupported: false
     property var _pendingEnable: ({})  // name -> timestamp; prevents stale monitors-all from forcing disabled
     property var _lastCmdResult: ""
 
@@ -156,7 +158,16 @@ QtObject {
         return root._extractModes(raw)
     }
 
-    property Process _saveProc: Process { id: saveProc }
+    property string _savePayload: ""
+    property Process _saveProc: Process {
+        id: saveProc
+        stdinEnabled: true
+        onStarted: {
+            if (root._savePayload.length > 0)
+                write(root._savePayload)
+            root._savePayload = ""
+        }
+    }
     function _saveStateLater() {
         if (!_saveTimer) {
             _saveTimer = Qt.createQmlObject(
@@ -169,15 +180,15 @@ QtObject {
     }
     function _saveState() {
         try {
-            var dir = Quickshell.env("HOME") + "/.local/state/quickshell"
             var payload = JSON.stringify({ known: root._known || {} })
-            _saveProc.command = ["sh", "-c", "mkdir -p " + dir + " && cat > " + root._statePath + " <<'QSJSON'\n" + payload + "\nQSJSON\n"]
+            root._savePayload = payload
+            _saveProc.command = ["sh", "-c", "mkdir -p -- \"$1\" && cat > \"$2\"", "sh", root._stateDir, root._statePath]
             _saveProc.running = true
         } catch (e) {}
     }
     property Process _loadProc: Process {
         id: loadProc
-        command: ["sh", "-c", "cat " + root._statePath + " 2>/dev/null || true"]
+        command: ["cat", root._statePath]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -248,16 +259,21 @@ QtObject {
         }
     }
 
-    function _enqueueEval(lua) {
-        if (!lua) return
-        _cmdQueue.push(lua)
+    function _enqueueCommands(cmds) {
+        if (!cmds || cmds.length === 0) return
+        for (var i = 0; i < cmds.length; ++i)
+            _cmdQueue.push(cmds[i])
         if (!_cmdProc.running) _runNext()
+    }
+
+    function _enqueueMonitor(mon) {
+        _enqueueCommands(_monitorCommands(mon))
     }
 
     function _runNext() {
         if (_cmdQueue.length === 0) return
         _applying = true
-        _cmdProc.command = ["hyprctl", "eval", _cmdQueue[0]]
+        _cmdProc.command = _cmdQueue[0]
         _cmdProc.running = true
     }
 
@@ -425,16 +441,7 @@ QtObject {
         return null
     }
 
-    function _monitorEval(mon) {
-        if (!mon || !mon.name) return ""
-        var name = _luaStr(mon.name)
-        // Disable: set disabled only (Hyprland keeps output known).
-        if (mon.disabled) {
-            return 'hl.monitor({output=' + name + ',disabled=true})'
-        }
-        // Enable/apply: on Hyprland 0.57 Lua config, setting mode/position/scale/transform
-        // alone can leave `disabled=true` (eval returned ok but output stayed disabled).
-        // Explicitly clear disabled first, then apply the full rule with last known params.
+    function _monitorParams(mon) {
         var known = (root._known && root._known[mon.name]) ? root._known[mon.name] : {}
         var w = mon.width || known.width || 0
         var h = mon.height || known.height || 0
@@ -446,15 +453,33 @@ QtObject {
         var mode = (w > 0 && h > 0 && rr > 0)
             ? (w + "x" + h + "@" + (Math.round(rr * 1000) / 1000).toString())
             : "preferred"
-        var pos = (w > 0 || h > 0 || x !== 0 || y !== 0) ? (x + "x" + y) : "auto"
-        var apply = 'hl.monitor({output=' + name
-            + ',mode=' + _luaStr(mode)
-            + ',position=' + _luaStr(pos)
-            + ',scale=' + sc
-            + ',transform=' + tr + '})'
-        var clear = 'hl.monitor({output=' + name + ',disabled=false})'
-        // Run both in one eval; apply after clear so final rule is authoritative.
-        return clear + '; ' + apply
+        var pos = (x !== 0 || y !== 0 || w > 0) ? (x + "x" + y) : "auto"
+        return { mode: mode, pos: pos, scale: sc, transform: tr }
+    }
+
+    function _monitorCommands(mon) {
+        if (!mon || !mon.name) return []
+        var luaMode = Hyprland.usingLua === true
+        var name = _luaStr(mon.name)
+        if (mon.disabled) {
+            if (luaMode) return [["hyprctl", "eval", 'hl.monitor({output=' + name + ',disabled=true})']]
+            return [["hyprctl", "keyword", "monitor", mon.name + ",disable"]]
+        }
+        var p = _monitorParams(mon)
+        if (luaMode) {
+            var apply = 'hl.monitor({output=' + name
+                + ',mode=' + _luaStr(p.mode)
+                + ',position=' + _luaStr(p.pos)
+                + ',scale=' + p.scale
+                + ',transform=' + p.transform + '})'
+            var clear = 'hl.monitor({output=' + name + ',disabled=false})'
+            return [["hyprctl", "eval", clear + '; ' + apply]]
+        }
+        // Classic hyprland.conf: monitorv2-compatible keyword syntax.
+        var transformNames = ["0", "1", "2", "3", "4", "5", "6", "7"]
+        var tr = Math.max(0, Math.min(7, Math.round(Number(p.transform) || 0)))
+        return [["hyprctl", "keyword", "monitor",
+                 mon.name + "," + p.mode + "," + p.pos + "," + p.scale + "," + transformNames[tr]]]
     }
 
     // -------- Toggle monitor enabled/disabled --------
@@ -480,7 +505,7 @@ QtObject {
         }
         root._rebuild()
         root._saveStateLater()
-        root._enqueueEval(root._monitorEval(base))
+        root._enqueueMonitor(base)
         root._refreshAll()
     }
 
@@ -497,7 +522,16 @@ QtObject {
             selectedMonitor.x = x
             selectedMonitor.y = y
         }
-        _debounce.restart()
+        var mon = root.getMonitor(name)
+        if (mon && !mon.disabled) {
+            var known = root._known || {}
+            var copy = known[name] ? JSON.parse(JSON.stringify(known[name])) : JSON.parse(JSON.stringify(mon))
+            copy.x = x; copy.y = y
+            known[name] = copy
+            root._known = known
+            root._saveStateLater()
+            root._enqueueMonitor(copy)
+        }
     }
 
     // -------- Apply changes to a monitor --------
@@ -520,7 +554,7 @@ QtObject {
         root._known = known
         root._rebuild()
         root._saveStateLater()
-        root._enqueueEval(root._monitorEval(merged))
+        root._enqueueMonitor(merged)
         // Mark pending enable so stale monitors-all can't force disabled; do NOT auto-reissue enable.
         if (!target) {
             var pe = root._pendingEnable || {}; pe[mon.name] = Date.now(); root._pendingEnable = pe
@@ -560,7 +594,7 @@ QtObject {
         root._known = known
         root._rebuild()
         for (var j = 0; j < snap.length; ++j) {
-            root._enqueueEval(root._monitorEval(snap[j]))
+            root._enqueueMonitor(snap[j])
         }
         _snapshot = null
         _pending = null

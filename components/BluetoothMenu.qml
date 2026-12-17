@@ -2,97 +2,539 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import Quickshell.Bluetooth
+import "."
 
+// Bluetooth Solar System.
+//
+// Концепція збережена: ПК у центрі, пристрої — планети на орбітах навколо
+// нього. Кольори, карточки, рамки й анімації повністю похідні від Theme /
+// Config, тому вікно автоматично слідує за вибраною темою оформлення.
 PopupWindow {
     id: root
 
-    implicitWidth: 540
-    implicitHeight: 650
+    implicitWidth: Theme.solarWindowWidth
+    implicitHeight: Theme.solarWindowHeight
 
     visible: false
     grabFocus: true
     color: "transparent"
 
+    // ---------- Bluetooth state ----------
     property var adapter: Bluetooth.defaultAdapter
-    property bool isBtOn: adapter && adapter.enabled
-    property bool isDiscovering: adapter && adapter.discovering
-    property bool isDiscoverable: adapter && adapter.discoverable
+    property bool isBtOn: adapter !== null && adapter.enabled
+    property bool isDiscovering: adapter !== null && adapter.discovering
+    property bool isDiscoverable: adapter !== null && adapter.discoverable
+    property bool isAdapterBlocked: adapter !== null
+        && adapter.state === BluetoothAdapterState.Blocked
 
-    // Режим відображення: "orbit" (Планети) або "list" (Класичний список)
-    property string viewMode: "orbit"
+    readonly property bool hasAdapter: adapter !== null
 
-    // Вибраний девайс для детальної картки
-    property var selectedDevice: null
+    // ---------- View state ----------
+    property string viewMode: "orbit" // "orbit" | "list"
+    property string selectedAddress: ""
+    property string errorText: ""
 
-    // Анімація злиття планет при підключенні
-    property bool isFusing: false
-    property var fusingDevice: null
+    // ---------- Operation state (one transaction at a time) ----------
+    property string operationAddress: ""
+    property string operationKind: "" // "pair" | "connect" | "disconnect"
+    property bool operationSawProgress: false
 
-    // Знайдене підключене ядро (Домашня планета)
-    property var connectedDevice: {
-        if (!adapter || !adapter.devices || !adapter.devices.values) return null;
-        for (var i = 0; i < adapter.devices.values.length; i++) {
-            if (adapter.devices.values[i].connected) return adapter.devices.values[i];
-        }
-        return null;
+    readonly property var selectedDevice: root.deviceByAddress(root.selectedAddress)
+    readonly property var operationDevice: root.deviceByAddress(root.operationAddress)
+    readonly property bool hasSelection: root.selectedAddress.length > 0
+    readonly property bool selectedAvailable: root.selectedDevice !== null
+
+    // ---------- Data ----------
+    // Список стабільний під час зміни connected: модель не перебудовується,
+    // тому планети не стрибають і не зникають після підключення.
+    readonly property var deviceList: root.buildDeviceList()
+    readonly property var connectedDevices: root.deviceList.filter(function(d) { return d.connected })
+    readonly property var availableDevices: root.deviceList.filter(function(d) { return !d.connected })
+    readonly property var orbitDevices: root.deviceList.slice(0, Theme.solarMaxOrbitItems)
+    readonly property int connectedCount: root.connectedDevices.length
+    readonly property int orbitCount: root.orbitDevices.length
+    readonly property int ringCount: Theme.solarRingCount(root.orbitCount)
+    readonly property var primaryConnected: root.connectedDevices.length > 0
+        ? root.connectedDevices[0] : null
+
+    readonly property string hintText: {
+        if (root.errorText.length > 0)
+            return root.errorText
+        if (!root.hasAdapter)
+            return "Bluetooth-адаптер не знайдено"
+        if (root.isAdapterBlocked)
+            return "Bluetooth заблоковано (rfkill)"
+        if (!root.isBtOn)
+            return "Bluetooth вимкнено"
+        if (root.connectedCount > 0 && !root.isDiscovering)
+            return root.connectedCount + " підключено · клікніть на планету для керування"
+        if (root.deviceList.length === 0)
+            return root.isDiscovering ? "Пошук нових пристроїв…" : "Планет не знайдено — увімкніть сканування"
+        if (root.deviceList.length > Theme.solarMaxOrbitItems)
+            return "Показано " + Theme.solarMaxOrbitItems + " із " + root.deviceList.length + " — решта у списку"
+        if (root.isDiscovering)
+            return "Пошук нових пристроїв…"
+        return "Клікніть на планету для керування"
     }
 
-    // Допоміжний процес для виконання команд bluetoothctl
-    Process {
-        id: btProc
+    readonly property int popupAnim: Theme.animDurFor("popup", Theme.animNormal)
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+    function deviceAddress(dev) {
+        if (!dev)
+            return ""
+        return String(dev.address || dev.dbusPath || "")
     }
 
-    function disconnectDevice(dev) {
-        if (!dev) return;
-        try {
-            if (dev.disconnect) dev.disconnect();
-        } catch (e) {
-            console.log("dev.disconnect error:", e);
+    function deviceName(dev) {
+        if (!dev)
+            return ""
+        var name = String(dev.name || dev.deviceName || "").trim()
+        if (name.length > 0)
+            return name
+        var addr = root.deviceAddress(dev)
+        if (addr.length >= 5)
+            return "Пристрій " + addr.slice(-5)
+        return "Bluetooth-пристрій"
+    }
+
+    function deviceByAddress(address) {
+        if (!address)
+            return null
+        var list = root.deviceList
+        for (var i = 0; i < list.length; ++i) {
+            if (root.deviceAddress(list[i]) === address)
+                return list[i]
         }
-        if (dev.address) {
-            btProc.command = ["bluetoothctl", "disconnect", dev.address];
-            btProc.running = true;
+        return null
+    }
+
+    function buildDeviceList() {
+        var source = (root.adapter && root.adapter.devices && root.adapter.devices.values)
+            ? root.adapter.devices.values : []
+        var seen = {}
+        var out = []
+        for (var i = 0; i < source.length; ++i) {
+            var dev = source[i]
+            if (!dev)
+                continue
+            var addr = root.deviceAddress(dev)
+            var name = String(dev.name || dev.deviceName || "").trim()
+            if (addr.length === 0 && name.length === 0)
+                continue
+            var key = addr.length > 0 ? addr : name
+            if (seen[key])
+                continue
+            seen[key] = true
+            out.push(dev)
         }
+        out.sort(function(a, b) {
+            return root.deviceName(a).toLowerCase().localeCompare(root.deviceName(b).toLowerCase())
+        })
+        return out
+    }
+
+    function getDeviceIcon(dev) {
+        var name = String(dev && dev.name ? dev.name : "").toLowerCase()
+        var icon = String(dev && dev.icon ? dev.icon : "").toLowerCase()
+
+        if (name.includes("airpod") || name.includes("bud") || name.includes("head")
+                || name.includes("freebuds") || name.includes("live")
+                || icon.includes("headset") || icon.includes("audio-headset"))
+            return "󰋋"
+        if (name.includes("key") || icon.includes("keyboard") || icon.includes("input-keyboard"))
+            return "󰌒"
+        if (name.includes("mouse") || name.includes("superlight")
+                || icon.includes("mouse") || icon.includes("input-mouse"))
+            return "󰍽"
+        if (name.includes("xbox") || name.includes("dual") || name.includes("controller")
+                || name.includes("gamepad") || icon.includes("gamepad"))
+            return "󰊴"
+        if (name.includes("charge") || name.includes("speaker") || name.includes("jbl")
+                || icon.includes("speaker") || icon.includes("audio-card"))
+            return "󰓆"
+        if (icon.includes("phone") || name.includes("iphone")
+                || name.includes("pixel") || name.includes("samsung"))
+            return "󰄜"
+        return "󰂯"
+    }
+
+    function getDeviceCategory(dev) {
+        var name = String(dev && dev.name ? dev.name : "").toLowerCase()
+        var icon = String(dev && dev.icon ? dev.icon : "").toLowerCase()
+
+        if (name.includes("airpod") || name.includes("bud") || name.includes("head")
+                || name.includes("freebuds") || name.includes("live") || name.includes("charge")
+                || name.includes("speaker") || name.includes("jbl")
+                || icon.includes("audio") || icon.includes("headset"))
+            return "Аудіо"
+        if (name.includes("key") || icon.includes("keyboard"))
+            return "Клавіатура"
+        if (name.includes("mouse") || name.includes("superlight") || icon.includes("mouse"))
+            return "Миша"
+        if (name.includes("xbox") || name.includes("dual") || name.includes("controller")
+                || name.includes("gamepad"))
+            return "Геймпад"
+        if (icon.includes("phone"))
+            return "Телефон"
+        return "Пристрій"
+    }
+
+    function isDeviceConnecting(dev) {
+        return dev !== null && dev.state === BluetoothDeviceState.Connecting
+    }
+
+    function isDeviceDisconnecting(dev) {
+        return dev !== null && dev.state === BluetoothDeviceState.Disconnecting
+    }
+
+    function isDeviceBusy(dev) {
+        return dev !== null
+            && root.operationAddress === root.deviceAddress(dev)
+            && root.operationKind.length > 0
+    }
+
+    function deviceStatus(dev) {
+        if (!dev)
+            return "Пристрій недоступний"
+        if (root.isDeviceBusy(dev)) {
+            if (root.operationKind === "pair")
+                return "Спарування…"
+            if (root.operationKind === "disconnect")
+                return "Відключення…"
+            return "Підключення…"
+        }
+        if (dev.pairing)
+            return "Спарування…"
+        if (dev.connected)
+            return "Підключено"
+        if (root.isDeviceConnecting(dev))
+            return "Підключення…"
+        if (root.isDeviceDisconnecting(dev))
+            return "Відключення…"
+        if (dev.paired || dev.bonded)
+            return "Збережений · доступний"
+        return "Доступний"
+    }
+
+    function deviceSubtitle(dev) {
+        if (!dev)
+            return ""
+        var text = root.deviceStatus(dev)
+        var cat = root.getDeviceCategory(dev)
+        if (cat.length > 0)
+            text += " · " + cat
+        if (dev.batteryAvailable)
+            text += " · 󰂂 " + Math.round(dev.battery * 100) + "%"
+        return text
+    }
+
+    // =========================================================================
+    // Operations
+    // =========================================================================
+    function beginOperation(dev, kind) {
+        if (!dev)
+            return false
+        var addr = root.deviceAddress(dev)
+        if (addr.length === 0) {
+            root.errorText = "Пристрій без Bluetooth-адреси"
+            return false
+        }
+        if (root.operationKind.length > 0) {
+            if (root.operationAddress !== addr)
+                root.errorText = "Дочекайтеся завершення поточної операції"
+            return false
+        }
+        root.operationAddress = addr
+        root.operationKind = kind
+        root.operationSawProgress = false
+        root.errorText = ""
+        operationTimer.restart()
+        return true
+    }
+
+    function finishOperation() {
+        operationTimer.stop()
+        pairConfirmTimer.stop()
+        root.operationSawProgress = false
+        root.operationKind = ""
+        root.operationAddress = ""
+    }
+
+    function failOperation(message) {
+        root.errorText = message
+        root.finishOperation()
     }
 
     function connectDevice(dev) {
-        if (!dev) return;
+        if (!dev || dev.connected)
+            return
+        if (!root.isBtOn) {
+            root.errorText = "Спочатку увімкніть Bluetooth"
+            return
+        }
+        if (dev.blocked) {
+            root.errorText = "Пристрій заблоковано в системі"
+            return
+        }
 
-        // Запуск анімації гравітаційного притягання до ядра
-        root.fusingDevice = dev;
-        root.isFusing = true;
-        fuseTimer.start();
+        var needsPair = !dev.paired && !dev.bonded
+        if (!root.beginOperation(dev, needsPair ? "pair" : "connect"))
+            return
+
+        root.operationSawProgress = root.isDeviceConnecting(dev)
 
         try {
-            if (!dev.paired && dev.pair) {
-                dev.pair();
-            } else if (dev.connect) {
-                dev.connect();
+            if (needsPair) {
+                // Quickshell Bluetooth: Pair() і Connect() — окремі операції.
+                // Після успішного парування Connect викликається в onPairingChanged.
+                if (!dev.pairing)
+                    dev.pair()
+            } else if (!root.isDeviceConnecting(dev)) {
+                dev.connect()
             }
         } catch (e) {
-            console.log("dev.connect error:", e);
+            root.failOperation("Помилка Bluetooth: " + e)
         }
-        if (dev.address) {
-            btProc.command = ["bluetoothctl", "connect", dev.address];
-            btProc.running = true;
+    }
+
+    function disconnectDevice(dev) {
+        if (!dev || !dev.connected)
+            return
+        if (!root.beginOperation(dev, "disconnect"))
+            return
+        root.operationSawProgress = root.isDeviceDisconnecting(dev)
+        try {
+            if (!root.isDeviceDisconnecting(dev))
+                dev.disconnect()
+        } catch (e) {
+            root.failOperation("Помилка Bluetooth: " + e)
+        }
+    }
+
+    function handlePairingFinished() {
+        var dev = root.operationDevice
+        if (root.operationKind !== "pair" || !dev || dev.pairing)
+            return
+        if (dev.paired || dev.bonded) {
+            root.startConnectAfterPair(dev)
+            return
+        }
+        // BlueZ інколи оновлює Paired уже після того, як Pairing стало false.
+        // Даємо коротку паузу й перевіряємо ще раз, перш ніж вважати невдачею.
+        if (!pairConfirmTimer.running)
+            pairConfirmTimer.restart()
+    }
+
+    function startConnectAfterPair(dev) {
+        if (!dev || root.operationKind !== "pair")
+            return
+        pairConfirmTimer.stop()
+        root.operationKind = "connect"
+        root.operationSawProgress = false
+        operationTimer.restart()
+        if (dev.connected) {
+            root.finishOperation()
+            return
+        }
+        try {
+            if (!root.isDeviceConnecting(dev))
+                dev.connect()
+        } catch (e) {
+            root.failOperation("Помилка підключення: " + e)
+        }
+    }
+
+    function handleOperationState() {
+        var dev = root.operationDevice
+        if (!dev || root.operationKind.length === 0)
+            return
+
+        if (root.isDeviceConnecting(dev) || root.isDeviceDisconnecting(dev))
+            root.operationSawProgress = true
+
+        if (root.operationKind === "connect") {
+            if (dev.connected) {
+                root.finishOperation()
+                return
+            }
+            if (root.operationSawProgress && !root.isDeviceConnecting(dev) && !dev.pairing)
+                root.failOperation("Не вдалося підключити «" + root.deviceName(dev) + "»")
+        } else if (root.operationKind === "disconnect") {
+            if (!dev.connected) {
+                root.finishOperation()
+                return
+            }
+            if (root.operationSawProgress && !root.isDeviceDisconnecting(dev))
+                root.failOperation("Не вдалося відключити «" + root.deviceName(dev) + "»")
+        } else if (root.operationKind === "pair") {
+            if (!dev.pairing)
+                root.handlePairingFinished()
+        }
+    }
+
+    function toggleAdapter() {
+        root.setAdapter(!(root.adapter && root.adapter.enabled))
+    }
+
+    // Публічний setter для Command Palette. Повторює ту саму перевірку
+    // rfkill-блокування, що й toggleAdapter, і не створює другий контролер.
+    function setAdapter(enabled) {
+        if (!root.adapter)
+            return
+        if (enabled && !root.adapter.enabled && root.isAdapterBlocked) {
+            root.errorText = "Bluetooth заблоковано (rfkill) — розблокуйте адаптер у системі"
+            return
+        }
+        root.errorText = ""
+        root.adapter.enabled = enabled === true
+    }
+
+    function toggleScan() {
+        if (!root.adapter || !root.isBtOn)
+            return
+        root.errorText = ""
+        root.adapter.discovering = !root.adapter.discovering
+    }
+
+    function selectDevice(dev) {
+        var addr = root.deviceAddress(dev)
+        if (addr.length === 0)
+            return
+        root.errorText = ""
+        root.selectedAddress = addr
+    }
+
+    // =========================================================================
+    // Reactive operation tracking
+    // =========================================================================
+    Connections {
+        target: root.operationDevice
+        ignoreUnknownSignals: true
+
+        function onPairingChanged() { root.handlePairingFinished() }
+        function onConnectedChanged() { root.handleOperationState() }
+        function onStateChanged() { root.handleOperationState() }
+    }
+
+    Timer {
+        id: pairConfirmTimer
+        interval: 700
+        repeat: false
+        onTriggered: {
+            if (root.operationKind !== "pair")
+                return
+            var dev = root.operationDevice
+            if (!dev) {
+                root.failOperation("Пристрій зник під час спарування")
+                return
+            }
+            if (dev.paired || dev.bonded) {
+                root.startConnectAfterPair(dev)
+                return
+            }
+            root.failOperation("Не вдалося спарувати «" + root.deviceName(dev) + "»")
         }
     }
 
     Timer {
-        id: fuseTimer
-        interval: 800
+        id: operationTimer
+        interval: 15000
+        repeat: false
         onTriggered: {
-            root.isFusing = false;
-            root.fusingDevice = null;
+            var dev = root.operationDevice
+            if (root.operationKind.length === 0)
+                return
+            if (root.operationKind === "connect" && dev && dev.connected) {
+                root.finishOperation()
+                return
+            }
+            if (root.operationKind === "disconnect" && (!dev || !dev.connected)) {
+                root.finishOperation()
+                return
+            }
+            if (root.operationKind === "pair" && dev && !dev.pairing) {
+                root.handlePairingFinished()
+                return
+            }
+            var name = dev ? root.deviceName(dev) : "пристроєм"
+            root.failOperation("Не вдалося завершити операцію з «" + name
+                + "». Можливо, потрібне підтвердження на пристрої.")
         }
     }
 
+    Timer {
+        id: scanTimer
+        interval: 30000
+        repeat: false
+        running: root.visible && root.isDiscovering
+        onTriggered: {
+            if (root.adapter)
+                root.adapter.discovering = false
+        }
+    }
+
+    // Орбітальний час у градусах. Один FrameAnimation на все вікно тримає
+    // спільний кут для всіх планет: планети на різних радіусах не можуть
+    // зіткнутися, а кут не скидається при оновленні списку пристроїв.
+    //
+    // Важливо: у делегатах НЕМАЄ Behavior on x/y. Саме вони «заморожували»
+    // планети — кожен кадр перезапускав 600-мс інтерполяцію до цілі, яка
+    // зсувалася на частки пікселя, тож позиція фактично не змінювалася.
+    property real orbitAngle: 0
+    readonly property real orbitDegreesPerSecond: 5.0   // повний оберт за 72 с
+
+    FrameAnimation {
+        running: root.visible && root.viewMode === "orbit" && Theme.animEnabled
+        onTriggered: root.orbitAngle =
+            (root.orbitAngle + frameTime * root.orbitDegreesPerSecond) % 360
+    }
+
+    // Коли анімації вимкнено, планети стоять на канонічних позиціях слотів,
+    // а не в довільній точці орбіти.
+    Connections {
+        target: Theme
+        function onAnimEnabledChanged() {
+            if (!Theme.animEnabled)
+                root.orbitAngle = 0
+        }
+    }
+
+    // =========================================================================
+    // Window lifecycle
+    // =========================================================================
     onVisibleChanged: {
-        if (!visible) {
-            if (adapter && adapter.discovering) adapter.discovering = false;
-            selectedDevice = null;
+        if (root.visible) {
+            root.errorText = ""
+            return
+        }
+        if (root.adapter && root.adapter.discovering)
+            root.adapter.discovering = false
+        root.selectedAddress = ""
+        root.errorText = ""
+        // Закриття вікна не скасовує вже запущене підключення BlueZ,
+        // але перестає тримати його в UI-стані.
+        operationTimer.stop()
+        pairConfirmTimer.stop()
+        root.operationKind = ""
+        root.operationAddress = ""
+        root.operationSawProgress = false
+    }
+
+    onIsBtOnChanged: {
+        if (!root.isBtOn) {
+            if (root.adapter && root.adapter.discovering)
+                root.adapter.discovering = false
+            root.selectedAddress = ""
+            root.errorText = ""
+            operationTimer.stop()
+            pairConfirmTimer.stop()
+            root.operationKind = ""
+            root.operationAddress = ""
+            root.operationSawProgress = false
         }
     }
 
@@ -102,194 +544,84 @@ PopupWindow {
         onActivated: root.visible = false
     }
 
-    // Орбітальний час (плавний безперервний дрейф планет)
-    property real orbitAngle: 0
-    NumberAnimation on orbitAngle {
-        from: 0
-        to: 360
-        duration: 48000
-        loops: Animation.Infinite
-        running: root.visible && root.viewMode === "orbit"
-    }
-
-    function getDeviceIcon(dev) {
-        var name = String(dev.name || "").toLowerCase();
-        var icon = String(dev.icon || "").toLowerCase();
-
-        if (name.includes("airpod") || name.includes("bud") || name.includes("head") || name.includes("freebuds") || name.includes("live") || icon.includes("headset") || icon.includes("audio-headset"))
-            return "󰋋";
-        if (name.includes("key") || icon.includes("keyboard") || icon.includes("input-keyboard"))
-            return "󰌒";
-        if (name.includes("mouse") || name.includes("superlight") || icon.includes("mouse") || icon.includes("input-mouse"))
-            return "󰍽";
-        if (name.includes("xbox") || name.includes("dual") || name.includes("controller") || name.includes("gamepad") || icon.includes("gamepad"))
-            return "󰊴";
-        if (name.includes("charge") || name.includes("speaker") || name.includes("jbl") || icon.includes("speaker") || icon.includes("audio-card"))
-            return "󰓆";
-        if (icon.includes("phone") || name.includes("iphone") || name.includes("pixel") || name.includes("samsung"))
-            return "󰄜";
-
-        return "󰂯";
-    }
-
-    function getDeviceCategory(dev) {
-        var name = String(dev.name || "").toLowerCase();
-        var icon = String(dev.icon || "").toLowerCase();
-
-        if (name.includes("airpod") || name.includes("bud") || name.includes("head") || name.includes("freebuds") || name.includes("live") || name.includes("charge") || name.includes("speaker") || name.includes("jbl") || icon.includes("audio") || icon.includes("headset"))
-            return "Аудіо";
-        if (name.includes("key") || icon.includes("keyboard"))
-            return "Клавіатура";
-        if (name.includes("mouse") || name.includes("superlight") || icon.includes("mouse"))
-            return "Миша";
-        if (name.includes("xbox") || name.includes("dual") || name.includes("controller") || name.includes("gamepad"))
-            return "Геймпад";
-        if (icon.includes("phone"))
-            return "Телефон";
-
-        return "Пристрій";
-    }
-
-    // Космічний Switch
-    component CosmicSwitch: Rectangle {
-        id: sw
-        property bool checked: false
-        signal toggled()
-
-        implicitWidth: 44
-        implicitHeight: 24
-        radius: 12
-        color: checked ? "#8b5cf6" : "#242538"
-        border.color: checked ? "#a855f7" : "#3b3d56"
-        border.width: 1
-
-        Behavior on color { ColorAnimation { duration: 200 } }
-        Behavior on border.color { ColorAnimation { duration: 200 } }
-
-        Rectangle {
-            id: knob
-            x: sw.checked ? sw.width - width - 2 : 2
-            anchors.verticalCenter: parent.verticalCenter
-            width: 20
-            height: 20
-            radius: 10
-            color: "#ffffff"
-
-            Behavior on x {
-                NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: sw.toggled()
-        }
-    }
-
-    // Головний контейнер вікна
+    // =========================================================================
+    // UI
+    // =========================================================================
     Rectangle {
         id: mainContainer
         anchors.fill: parent
-        radius: 20
-
-        color: Qt.rgba(Theme._mochaBg.r, Theme._mochaBg.g, Theme._mochaBg.b, 0.94)
-        border.color: Qt.rgba(1.0, 1.0, 1.0, 0.09)
+        radius: Theme.radiusXl
+        color: Theme.solarBg
+        border.color: Theme.solarBorder
         border.width: 1
+        clip: true
 
         opacity: root.visible ? 1 : 0
-        scale: root.visible ? 1 : 0.94
+        scale: root.visible ? 1 : 0.96
         transform: Translate {
             y: root.visible ? 0 : -10
-            Behavior on y { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
-        }
-
-        Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
-        Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingSpring; easing.overshoot: 1.15 } }
-
-        // Мерехтливі зірки на фоні
-        Repeater {
-            model: [
-                { x: 40, y: 80, s: 2, d: 2400 },
-                { x: 120, y: 220, s: 1.5, d: 3100 },
-                { x: 460, y: 140, s: 2, d: 2800 },
-                { x: 500, y: 380, s: 2.5, d: 2000 },
-                { x: 80, y: 460, s: 1.5, d: 3500 },
-                { x: 420, y: 520, s: 2, d: 2600 }
-            ]
-            delegate: Rectangle {
-                x: modelData.x
-                y: modelData.y
-                width: modelData.s
-                height: modelData.s
-                radius: modelData.s / 2
-                color: "#ffffff"
-
-                SequentialAnimation on opacity {
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 0.2; duration: modelData.d }
-                    NumberAnimation { to: 0.8; duration: modelData.d }
-                }
+            Behavior on y {
+                NumberAnimation { duration: root.popupAnim; easing.type: Theme.easingStandard }
             }
         }
 
-        // Фонове сяйво туманності
-        Rectangle {
-            width: 320
-            height: 320
-            radius: 160
-            anchors.centerIn: parent
-            color: Qt.rgba(0.55, 0.35, 0.96, 0.08)
+        Behavior on opacity { NumberAnimation { duration: root.popupAnim; easing.type: Theme.easingStandard } }
+        Behavior on scale {
+            NumberAnimation {
+                duration: root.popupAnim
+                easing.type: Theme.animUseSpring ? Theme.easingSpring : Theme.easingStandard
+            }
+        }
+
+        GradientBg {
+            anchors.fill: parent
+            enabled: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
+            intensity: Theme.cfgGradientIntensity
+            target: "bg"
+            solidColor: Theme.solarBg
+            radius: Theme.radiusXl
+        }
+
+        SolarBackdrop {
+            anchors.fill: parent
+            animate: root.visible && Theme.animEnabled
         }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 16
-            spacing: 10
+            anchors.margins: 14
+            spacing: 8
 
-            // ================= 1. ШАПКА =================
+            // ================= Header =================
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
 
-                Button {
-                    id: backBtn
-                    implicitWidth: 32
-                    implicitHeight: 32
-                    contentItem: Text {
-                        text: "‹"
-                        color: "#f8fafc"
-                        font.pixelSize: 24
-                        font.bold: true
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 16
-                        color: backBtn.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
-                        scale: backBtn.pressed ? 0.92 : (backBtn.hovered ? 1.06 : 1.0)
-                        Behavior on scale { NumberAnimation { duration: 120 } }
-                    }
-                    onClicked: root.visible = false
+                Text {
+                    text: "󰂯"
+                    color: root.isBtOn ? Theme.accent : Theme.solarTextMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 17
+                    verticalAlignment: Text.AlignVCenter
                 }
 
                 Text {
                     text: "Bluetooth Solar System"
-                    color: "#f8fafc"
+                    color: Theme.solarText
                     font.family: Theme.fontMono
-                    font.pixelSize: 16
+                    font.pixelSize: 14
                     font.bold: true
+                    elide: Text.ElideRight
                 }
 
                 Item { Layout.fillWidth: true }
 
-                // Перемикач режимів [🪐 Орбіти] / [📋 Список]
                 Rectangle {
-                    implicitWidth: 160
+                    implicitWidth: 136
                     implicitHeight: 28
                     radius: 14
-                    color: Qt.rgba(0.12, 0.14, 0.22, 0.80)
-                    border.color: Qt.rgba(1, 1, 1, 0.08)
+                    color: Theme.solarSurface
+                    border.color: Theme.solarBorder
                     border.width: 1
 
                     RowLayout {
@@ -300,21 +632,24 @@ PopupWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: 14
-                            color: root.viewMode === "orbit" ? "#8b5cf6" : "transparent"
-                            Behavior on color { ColorAnimation { duration: 180 } }
+                            color: root.viewMode === "orbit" ? Theme.accent : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "🪐 Орбіти"
-                                color: root.viewMode === "orbit" ? "#ffffff" : Theme.btTextMuted
+                                text: "Орбіти"
+                                color: root.viewMode === "orbit"
+                                    ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                             }
-
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.viewMode = "orbit"
+                                onClicked: {
+                                    root.errorText = ""
+                                    root.viewMode = "orbit"
+                                }
                             }
                         }
 
@@ -322,38 +657,58 @@ PopupWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: 14
-                            color: root.viewMode === "list" ? "#8b5cf6" : "transparent"
-                            Behavior on color { ColorAnimation { duration: 180 } }
+                            color: root.viewMode === "list" ? Theme.accent : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "📋 Список"
-                                color: root.viewMode === "list" ? "#ffffff" : "#94a3b8"
+                                text: "Список"
+                                color: root.viewMode === "list"
+                                    ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                             }
-
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.viewMode = "list"
+                                onClicked: {
+                                    root.errorText = ""
+                                    root.viewMode = "list"
+                                }
                             }
                         }
                     }
                 }
 
-                CosmicSwitch {
+                SolarSwitch {
                     checked: root.isBtOn
-                    onToggled: {
-                        if (root.adapter)
-                            root.adapter.enabled = !root.adapter.enabled;
+                    interactive: root.hasAdapter && root.operationKind.length === 0
+                    onToggled: root.toggleAdapter()
+                }
+
+                Rectangle {
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    radius: 14
+                    color: closeMa.containsMouse ? Theme.glassCardHover : "transparent"
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "✕"
+                        color: closeMa.containsMouse ? Theme.accentRed : Theme.solarTextMuted
+                        font.pixelSize: 12
+                    }
+                    MouseArea {
+                        id: closeMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.visible = false
                     }
                 }
             }
 
-            // ================= 2. ОСНОВНА ОБЛАСТЬ =================
-
-            // -------- РЕЖИМ 1: ПЛАНЕТАРНА ОРБІТАЛЬНА СИСТЕМА --------
+            // ================= Orbit view =================
             Item {
                 id: orbitViewport
                 visible: root.viewMode === "orbit"
@@ -361,89 +716,89 @@ PopupWindow {
                 Layout.fillHeight: true
                 clip: true
 
-                // Кільця орбіт
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 250
-                    height: 250
-                    radius: 125
-                    color: "transparent"
-                    border.color: Qt.rgba(1, 1, 1, 0.06)
-                    border.width: 1
-                }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 370
-                    height: 370
-                    radius: 185
-                    color: "transparent"
-                    border.color: Qt.rgba(1, 1, 1, 0.04)
-                    border.width: 1
+                Repeater {
+                    model: root.ringCount
+
+                    delegate: Rectangle {
+                        anchors.centerIn: parent
+                        width: Theme.solarRingRadii[index] * 2
+                        height: width
+                        radius: width / 2
+                        color: "transparent"
+                        border.width: 1
+                        border.color: (index === 0 && root.connectedCount > 0)
+                            ? Theme.solarOrbitRingHi : Theme.solarOrbitRing
+                        visible: root.isBtOn && root.orbitCount > 0
+                    }
                 }
 
-                // ================= ЦЕНТРАЛЬНА ПЛАНЕТА (Connected Core) =================
+                // Центральний ПК завжди лишається ядром системи.
                 Item {
                     id: homePlanet
                     anchors.centerIn: parent
-                    width: 104
-                    height: 104
+                    width: Theme.solarCoreSize
+                    height: Theme.solarCoreSize
+                    visible: root.isBtOn
 
-                    // Ореол свічення
                     Rectangle {
                         anchors.centerIn: parent
-                        width: 140
-                        height: 140
-                        radius: 70
-                        color: root.connectedDevice ? Qt.rgba(0.55, 0.35, 0.96, 0.18) : Qt.rgba(0.22, 0.74, 0.97, 0.10)
+                        width: parent.width + 38
+                        height: width
+                        radius: width / 2
+                        color: root.connectedCount > 0 ? Theme.solarGlowOn : Theme.solarGlow
 
                         SequentialAnimation on scale {
+                            running: root.isBtOn && Theme.animEnabled
                             loops: Animation.Infinite
-                            NumberAnimation { to: 1.15; duration: 2000; easing.type: Easing.InOutQuad }
-                            NumberAnimation { to: 1.0; duration: 2000; easing.type: Easing.InOutQuad }
+                            NumberAnimation { to: 1.12; duration: 2200; easing.type: Easing.InOutQuad }
+                            NumberAnimation { to: 1.0; duration: 2200; easing.type: Easing.InOutQuad }
                         }
                     }
 
-                    // Сама сфера планети
                     Rectangle {
-                        id: planetSphere
                         anchors.fill: parent
                         radius: width / 2
+                        border.width: 2
+                        border.color: root.connectedCount > 0
+                            ? Theme.solarConnected : Theme.solarBorderHi
+                        scale: homeMa.pressed ? 0.96 : (homeMa.containsMouse ? 1.04 : 1.0)
+
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
-                            GradientStop {
-                                position: 0.0
-                                color: root.connectedDevice ? "#3b82f6" : "#1e293b"
-                            }
-                            GradientStop {
-                                position: 1.0
-                                color: root.connectedDevice ? "#8b5cf6" : "#334155"
-                            }
+                            GradientStop { position: 0.0; color: Theme.cfgAccent }
+                            GradientStop { position: 1.0; color: Theme.cfgSecondaryAccent }
                         }
-                        border.color: root.connectedDevice ? "#c084fc" : "#475569"
-                        border.width: 2
 
-                        scale: homeMa.pressed ? 0.95 : (homeMa.containsMouse ? 1.05 : 1.0)
-                        Behavior on scale { NumberAnimation { duration: 150 } }
+                        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
 
                         ColumnLayout {
                             anchors.centerIn: parent
-                            spacing: 2
+                            spacing: 0
 
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: root.connectedDevice ? root.getDeviceIcon(root.connectedDevice) : "󰣇"
-                                color: "#ffffff"
+                                text: "󰣇"
+                                color: Theme.contrastText(Theme.cfgAccent)
                                 font.family: Theme.fontMono
-                                font.pixelSize: 30
+                                font.pixelSize: 26
                             }
-
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: root.connectedDevice ? "CONNECTED" : "STANDBY"
-                                color: root.connectedDevice ? "#4ade80" : "#94a3b8"
+                                text: "ПК"
+                                color: Theme.contrastText(Theme.cfgAccent)
                                 font.bold: true
-                                font.pixelSize: 9
-                                font.letterSpacing: 1
+                                font.pixelSize: 10
+                                font.family: Theme.fontMono
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: root.connectedCount > 0
+                                    ? root.connectedCount + " ONLINE" : "STANDBY"
+                                color: root.connectedCount > 0
+                                    ? Theme.solarConnected : Theme.contrastText(Theme.cfgAccent)
+                                font.bold: true
+                                font.pixelSize: 8
+                                font.letterSpacing: 0.5
                             }
                         }
 
@@ -453,105 +808,118 @@ PopupWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (root.connectedDevice)
-                                    root.selectedDevice = root.connectedDevice;
-                            }
-                        }
-                    }
-
-                    // Підпис під центральною планетою
-                    Rectangle {
-                        anchors.top: parent.bottom
-                        anchors.topMargin: 8
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        implicitWidth: nameRow.implicitWidth + 16
-                        implicitHeight: 24
-                        radius: 12
-                        color: Qt.rgba(0.10, 0.12, 0.20, 0.85)
-                        border.color: Qt.rgba(1, 1, 1, 0.10)
-                        border.width: 1
-
-                        RowLayout {
-                            id: nameRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Text {
-                                text: root.connectedDevice ? root.connectedDevice.name : "ПК (Готовий до зв'язку)"
-                                color: "#ffffff"
-                                font.bold: true
-                                font.pixelSize: 11
-                            }
-
-                            Text {
-                                visible: root.connectedDevice && root.connectedDevice.batteryAvailable
-                                text: "󰂂 " + Math.round((root.connectedDevice ? root.connectedDevice.battery : 0) * 100) + "%"
-                                color: "#4ade80"
-                                font.bold: true
-                                font.pixelSize: 10
-                                font.family: Theme.fontMono
+                                if (root.primaryConnected)
+                                    root.selectDevice(root.primaryConnected)
                             }
                         }
                     }
                 }
 
-                // ================= ПЛАНЕТИ-СПУТНИКИ (Доступні пристрої) =================
                 Repeater {
-                    model: (root.adapter && root.adapter.devices) ? root.adapter.devices : []
+                    id: orbitRepeater
+                    model: root.isBtOn ? root.orbitDevices : []
 
                     delegate: Item {
                         id: satellite
                         required property var modelData
                         required property int index
 
-                        // Показуємо тільки доступні (не підключені) пристрої
-                        visible: !modelData.connected
+                        readonly property string address: root.deviceAddress(modelData)
+                        readonly property bool isSelected: root.selectedAddress === address
+                        readonly property bool isConnected: modelData.connected
+                        readonly property bool isBusy: root.isDeviceBusy(modelData)
+                        readonly property var ring: Theme.solarRingInfo(index, root.orbitCount)
+                        readonly property color planetColor: Theme.solarPlanetColor(index, isConnected)
+                        readonly property real driftSign: (ring.ring % 2 === 0) ? 1 : -1
+                        readonly property real angleRad: (-Math.PI / 2)
+                            + (ring.slot / Math.max(1, ring.total)) * Math.PI * 2
+                            + driftSign * root.orbitAngle * Math.PI / 180
 
-                        // Орбітальні розрахунки для дрейфу по еліпсу
-                        property real orbitRadius: (index % 2 === 0) ? 125 : 185
-                        property real baseAngleDeg: (index * 72)
-                        property real curAngleRad: ((baseAngleDeg + (index % 2 === 0 ? 1 : -0.7) * root.orbitAngle) * Math.PI) / 180
+                        width: Theme.solarPlanetSize
+                        height: Theme.solarPlanetSize
+                        x: orbitViewport.width / 2 + Math.cos(angleRad) * ring.radius - width / 2
+                        y: orbitViewport.height / 2 + Math.sin(angleRad) * ring.radius - height / 2
 
-                        // Плавне покачування
-                        property real drift: Math.sin(root.orbitAngle * 0.1 + index) * 6
-                        property real effectiveRadius: (root.isFusing && root.fusingDevice === modelData) ? 0 : (orbitRadius + drift)
-
-                        Behavior on effectiveRadius {
-                            NumberAnimation { duration: 600; easing.type: Easing.InBack }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width + 14
+                            height: width
+                            radius: width / 2
+                            visible: satellite.isConnected || satellite.isSelected
+                            color: satellite.isConnected ? Theme.solarGlowOn : Theme.solarGlow
                         }
 
-                        x: (orbitViewport.width / 2) + Math.cos(curAngleRad) * effectiveRadius - width / 2
-                        y: (orbitViewport.height / 2) + Math.sin(curAngleRad) * effectiveRadius - height / 2
-
-                        width: 50
-                        height: 50
-
-                        // Сфера супутника
                         Rectangle {
                             id: satSphere
                             anchors.centerIn: parent
-                            width: 44
-                            height: 44
-                            radius: 22
+                            width: Theme.solarPlanetSize
+                            height: Theme.solarPlanetSize
+                            radius: width / 2
+                            border.width: (satellite.isSelected || satellite.isConnected) ? 2 : 1
+                            border.color: satellite.isSelected
+                                ? Theme.solarText
+                                : (satMa.containsMouse ? Theme.solarBorderHi
+                                : (satellite.isConnected ? Theme.solarConnected : Theme.solarBorder))
 
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: (index % 2 === 0) ? "#06b6d4" : "#a855f7" }
-                                GradientStop { position: 1.0; color: (index % 2 === 0) ? "#3b82f6" : "#ec4899" }
+                                GradientStop {
+                                    position: 0.0
+                                    color: Qt.lighter(satellite.planetColor, 1.12)
+                                }
+                                GradientStop {
+                                    position: 1.0
+                                    color: Theme.mixColor(satellite.planetColor, Theme.cfgBg, 0.35)
+                                }
                             }
 
-                            border.color: (root.selectedDevice === modelData || satMa.containsMouse) ? "#ffffff" : Qt.rgba(1, 1, 1, 0.25)
-                            border.width: (root.selectedDevice === modelData || satMa.containsMouse) ? 2 : 1
-
-                            scale: satMa.pressed ? 0.90 : (satMa.containsMouse ? 1.25 : (root.selectedDevice === modelData ? 1.15 : 1.0))
-                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+                            scale: satMa.pressed ? 0.90
+                                : (satMa.containsMouse ? 1.12 : (satellite.isSelected ? 1.06 : 1.0))
+                            Behavior on scale {
+                                NumberAnimation {
+                                    duration: Theme.animFast
+                                    easing.type: Theme.animUseSpring ? Theme.easingSpring : Theme.easingStandard
+                                }
+                            }
 
                             Text {
                                 anchors.centerIn: parent
-                                text: root.getDeviceIcon(modelData)
-                                color: "#ffffff"
+                                text: root.getDeviceIcon(satellite.modelData)
+                                color: Theme.contrastText(satellite.planetColor)
                                 font.family: Theme.fontMono
                                 font.pixelSize: 18
+                            }
+
+                            Rectangle {
+                                visible: satellite.isConnected
+                                width: 9
+                                height: 9
+                                radius: 4.5
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.topMargin: 1
+                                anchors.rightMargin: 1
+                                color: Theme.solarConnected
+                                border.color: Theme.solarBg
+                                border.width: 1
+                            }
+
+                            Text {
+                                visible: satellite.isBusy
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.top: parent.bottom
+                                anchors.topMargin: -2
+                                text: "󰑐"
+                                color: Theme.solarWarning
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                RotationAnimation on rotation {
+                                    running: satellite.isBusy && Theme.animEnabled
+                                    from: 0
+                                    to: 360
+                                    duration: 900
+                                    loops: Animation.Infinite
+                                }
                             }
 
                             MouseArea {
@@ -559,451 +927,623 @@ PopupWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.selectedDevice = modelData
+                                onClicked: root.selectDevice(satellite.modelData)
                             }
                         }
 
-                        // Текстовий бейдж під планетою
                         Rectangle {
                             anchors.top: satSphere.bottom
-                            anchors.topMargin: 4
+                            anchors.topMargin: 3
                             anchors.horizontalCenter: parent.horizontalCenter
-                            implicitWidth: badgeText.implicitWidth + 12
-                            implicitHeight: 18
-                            radius: 9
-                            color: Qt.rgba(0.08, 0.09, 0.15, 0.85)
-                            border.color: (root.selectedDevice === modelData) ? "#c084fc" : Qt.rgba(1, 1, 1, 0.08)
+                            implicitWidth: Math.min(
+                                satellite.ring.ring === 0 ? 78
+                                    : (satellite.ring.ring === 1 ? 68 : 60),
+                                badgeText.implicitWidth + 12)
+                            implicitHeight: 17
+                            radius: 8
+                            color: satellite.isSelected ? Theme.solarSurfaceHi : Theme.solarSurface
                             border.width: 1
+                            border.color: satellite.isSelected
+                                ? Theme.solarBorderFocus
+                                : (satellite.isConnected ? Theme.solarConnected : Theme.solarBorder)
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                             Text {
                                 id: badgeText
                                 anchors.centerIn: parent
-                                text: (modelData.name || "Пристрій")
-                                color: (root.selectedDevice === modelData) ? "#c084fc" : "#e2e8f0"
-                                font.pixelSize: 10
+                                width: parent.width - 8
+                                text: root.deviceName(satellite.modelData)
+                                color: satellite.isSelected || satellite.isConnected
+                                    ? Theme.solarText : Theme.solarTextSub
+                                font.pixelSize: 9
                                 font.bold: true
                                 elide: Text.ElideRight
-                                maximumLineCount: 1
+                                horizontalAlignment: Text.AlignHCenter
                             }
                         }
                     }
                 }
+
+                // Порожній стан / вимкнений адаптер.
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    anchors.verticalCenterOffset: (root.isBtOn && root.orbitDevices.length === 0) ? 82 : 0
+                    width: Math.min(parent.width - 48, 320)
+                    spacing: 6
+                    visible: !root.isBtOn || root.orbitDevices.length === 0
+
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: root.hasAdapter ? "󰂯" : "󰂲"
+                        color: Theme.solarTextMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 30
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: !root.hasAdapter
+                            ? "Bluetooth-адаптер не знайдено"
+                            : (root.isAdapterBlocked
+                                ? "Bluetooth заблоковано (rfkill)"
+                                : (!root.isBtOn ? "Bluetooth вимкнено" : "Планет не знайдено"))
+                        color: Theme.solarTextSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: root.isBtOn && root.orbitDevices.length === 0
+                        text: "Увімкніть сканування внизу вікна"
+                        color: Theme.solarTextMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
             }
 
-            // -------- РЕЖИМ 2: КЛАСИЧНИЙ СПИСОК --------
+            // ================= List view =================
             ScrollView {
-                visible: root.viewMode === "list"
+                id: listScroll
+                visible: root.viewMode === "list" && root.isBtOn
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
                 clip: true
 
                 Column {
-                    width: parent.width
-                    spacing: 12
+                    width: listScroll.availableWidth
+                    spacing: 10
 
-                    // ПІДКЛЮЧЕНІ
                     Text {
-                        text: "Підключені пристрої"
-                        color: "#f8fafc"
+                        text: "Підключені пристрої · " + root.connectedCount
+                        color: Theme.solarText
                         font.bold: true
-                        font.pixelSize: 13
+                        font.pixelSize: 12
+                    }
+
+                    Text {
+                        visible: root.connectedDevices.length === 0
+                        text: "Немає підключених пристроїв"
+                        color: Theme.solarTextMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
                     }
 
                     Rectangle {
+                        visible: root.connectedDevices.length > 0
                         width: parent.width
-                        radius: 14
-                        color: Qt.rgba(0.09, 0.10, 0.17, 0.85)
-                        border.color: Qt.rgba(1, 1, 1, 0.08)
+                        radius: Theme.radiusMd
+                        color: Theme.solarSurface
+                        border.color: Theme.solarBorder
                         border.width: 1
-                        implicitHeight: Math.max(50, listConnCol.implicitHeight + 8)
+                        implicitHeight: connectedCol.implicitHeight + 8
 
                         Column {
-                            id: listConnCol
+                            id: connectedCol
                             width: parent.width
                             anchors.centerIn: parent
                             spacing: 2
 
                             Repeater {
-                                model: (root.adapter && root.adapter.devices) ? root.adapter.devices : []
+                                model: root.connectedDevices
 
                                 delegate: Item {
+                                    id: connectedRow
                                     required property var modelData
-                                    visible: modelData.connected
-                                    width: parent.width
-                                    height: modelData.connected ? 60 : 0
+                                    width: connectedCol.width
+                                    height: 54
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        radius: Theme.radiusSm
+                                        color: rowMa.containsMouse ? Theme.glassCardHover : "transparent"
+                                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    }
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.margins: 10
-                                        spacing: 10
+                                        anchors.margins: 9
+                                        spacing: 9
+                                        z: 1
 
                                         Rectangle {
-                                            implicitWidth: 38
-                                            implicitHeight: 38
-                                            radius: 19
-                                            color: Qt.rgba(139, 92, 246, 0.15)
-                                            border.color: "#c084fc"
+                                            implicitWidth: 34
+                                            implicitHeight: 34
+                                            radius: 17
+                                            color: Theme.solarGlowOn
+                                            border.color: Theme.solarConnected
                                             border.width: 1
+
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: root.getDeviceIcon(modelData)
-                                                color: "#c084fc"
+                                                text: root.getDeviceIcon(connectedRow.modelData)
+                                                color: Theme.solarConnected
                                                 font.family: Theme.fontMono
-                                                font.pixelSize: 18
+                                                font.pixelSize: 16
                                             }
                                         }
 
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 1
+
                                             Text {
-                                                text: modelData.name || "Bluetooth-пристрій"
-                                                color: "#ffffff"
+                                                Layout.fillWidth: true
+                                                text: root.deviceName(connectedRow.modelData)
+                                                color: Theme.solarText
                                                 font.bold: true
                                                 font.pixelSize: 12
+                                                elide: Text.ElideRight
                                             }
                                             Text {
-                                                text: "● Підключено"
-                                                color: "#4ade80"
+                                                Layout.fillWidth: true
+                                                text: root.deviceSubtitle(connectedRow.modelData)
+                                                color: Theme.solarTextMuted
                                                 font.pixelSize: 10
+                                                elide: Text.ElideRight
                                             }
                                         }
 
-                                        Button {
-                                            implicitWidth: 100
-                                            implicitHeight: 32
-                                            contentItem: Text {
-                                                text: "Відключити"
-                                                color: "#f43f5e"
+                                        Rectangle {
+                                            implicitWidth: 98
+                                            implicitHeight: 30
+                                            radius: Theme.radiusSm
+                                            color: disconnectMa.containsMouse
+                                                ? Qt.rgba(Theme.solarError.r, Theme.solarError.g,
+                                                          Theme.solarError.b, 0.28)
+                                                : Qt.rgba(Theme.solarError.r, Theme.solarError.g,
+                                                          Theme.solarError.b, 0.14)
+                                            border.color: Theme.solarError
+                                            border.width: 1
+                                            opacity: root.operationKind.length > 0 ? 0.55 : 1
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: root.isDeviceBusy(connectedRow.modelData)
+                                                    ? "Відключення…" : "Відключити"
+                                                color: Theme.solarError
                                                 font.bold: true
-                                                font.pixelSize: 11
-                                                horizontalAlignment: Text.AlignHCenter
-                                                verticalAlignment: Text.AlignVCenter
+                                                font.pixelSize: 10
                                             }
-                                            background: Rectangle {
-                                                radius: 8
-                                                color: Qt.rgba(0.95, 0.25, 0.35, 0.15)
-                                                border.color: "#f43f5e"
-                                                border.width: 1
+                                            MouseArea {
+                                                id: disconnectMa
+                                                anchors.fill: parent
+                                                enabled: root.operationKind.length === 0
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.disconnectDevice(connectedRow.modelData)
                                             }
-                                            onClicked: root.disconnectDevice(modelData)
                                         }
+                                    }
+
+                                    MouseArea {
+                                        id: rowMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.selectDevice(connectedRow.modelData)
                                     }
                                 }
                             }
                         }
                     }
 
-                    // ДОСТУПНІ
                     Text {
-                        text: "Доступні пристрої"
-                        color: "#f8fafc"
+                        text: "Доступні пристрої · " + root.availableDevices.length
+                        color: Theme.solarText
                         font.bold: true
-                        font.pixelSize: 13
+                        font.pixelSize: 12
+                        topPadding: 2
+                    }
+
+                    Text {
+                        visible: root.availableDevices.length === 0
+                        text: root.isDiscovering
+                            ? "Сканування…" : "Немає доступних пристроїв"
+                        color: Theme.solarTextMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
                     }
 
                     Rectangle {
+                        visible: root.availableDevices.length > 0
                         width: parent.width
-                        radius: 14
-                        color: Qt.rgba(0.09, 0.10, 0.17, 0.85)
-                        border.color: Qt.rgba(1, 1, 1, 0.08)
+                        radius: Theme.radiusMd
+                        color: Theme.solarSurface
+                        border.color: Theme.solarBorder
                         border.width: 1
-                        implicitHeight: Math.max(50, listAvailCol.implicitHeight + 8)
+                        implicitHeight: availableCol.implicitHeight + 8
 
                         Column {
-                            id: listAvailCol
+                            id: availableCol
                             width: parent.width
                             anchors.centerIn: parent
                             spacing: 2
 
                             Repeater {
-                                model: (root.adapter && root.adapter.devices) ? root.adapter.devices : []
+                                model: root.availableDevices
 
                                 delegate: Item {
+                                    id: availableRow
                                     required property var modelData
-                                    visible: !modelData.connected
-                                    width: parent.width
-                                    height: !modelData.connected ? 56 : 0
+                                    width: availableCol.width
+                                    height: 54
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        radius: Theme.radiusSm
+                                        color: availMa.containsMouse ? Theme.glassCardHover : "transparent"
+                                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    }
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.margins: 10
-                                        spacing: 10
+                                        anchors.margins: 9
+                                        spacing: 9
+                                        z: 1
 
                                         Rectangle {
-                                            implicitWidth: 36
-                                            implicitHeight: 36
-                                            radius: 18
-                                            color: Qt.rgba(56, 189, 248, 0.12)
-                                            border.color: "#38bdf8"
+                                            implicitWidth: 34
+                                            implicitHeight: 34
+                                            radius: 17
+                                            color: Theme.solarGlow
+                                            border.color: Theme.solarBorderHi
                                             border.width: 1
+
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: root.getDeviceIcon(modelData)
-                                                color: "#38bdf8"
+                                                text: root.getDeviceIcon(availableRow.modelData)
+                                                color: Theme.solarText
                                                 font.family: Theme.fontMono
-                                                font.pixelSize: 17
+                                                font.pixelSize: 16
                                             }
                                         }
 
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 1
+
                                             Text {
-                                                text: modelData.name || "Пристрій"
-                                                color: "#ffffff"
+                                                Layout.fillWidth: true
+                                                text: root.deviceName(availableRow.modelData)
+                                                color: Theme.solarText
                                                 font.bold: true
                                                 font.pixelSize: 12
+                                                elide: Text.ElideRight
                                             }
                                             Text {
-                                                text: "Доступний"
-                                                color: "#94a3b8"
+                                                Layout.fillWidth: true
+                                                text: root.deviceSubtitle(availableRow.modelData)
+                                                color: Theme.solarTextMuted
                                                 font.pixelSize: 10
+                                                elide: Text.ElideRight
                                             }
                                         }
 
-                                        Button {
-                                            implicitWidth: 100
-                                            implicitHeight: 32
-                                            contentItem: Text {
-                                                text: "Підключити"
-                                                color: "#e2e8f0"
+                                        Rectangle {
+                                            implicitWidth: 98
+                                            implicitHeight: 30
+                                            radius: Theme.radiusSm
+                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                                           Theme.accent.b,
+                                                           connectMa.containsMouse ? 0.32 : 0.18)
+                                            border.color: Theme.accent
+                                            border.width: 1
+                                            opacity: root.operationKind.length > 0 ? 0.55 : 1
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: root.isDeviceBusy(availableRow.modelData)
+                                                    ? (root.operationKind === "pair"
+                                                        ? "Спарування…" : "Підключення…")
+                                                    : "Підключити"
+                                                color: Theme.solarText
                                                 font.bold: true
-                                                font.pixelSize: 11
-                                                horizontalAlignment: Text.AlignHCenter
-                                                verticalAlignment: Text.AlignVCenter
+                                                font.pixelSize: 10
+                                                elide: Text.ElideRight
                                             }
-                                            background: Rectangle {
-                                                radius: 8
-                                                color: Qt.rgba(0.20, 0.22, 0.36, 0.90)
-                                                border.color: "#a855f7"
-                                                border.width: 1
+                                            MouseArea {
+                                                id: connectMa
+                                                anchors.fill: parent
+                                                enabled: root.operationKind.length === 0
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.connectDevice(availableRow.modelData)
                                             }
-                                            onClicked: root.connectDevice(modelData)
                                         }
+                                    }
+
+                                    MouseArea {
+                                        id: availMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.selectDevice(availableRow.modelData)
                                     }
                                 }
                             }
                         }
+                    }
+
+                    Item { width: 1; height: 4 }
+                }
+            }
+
+            // Список при вимкненому Bluetooth / без адаптера.
+            Item {
+                visible: root.viewMode === "list" && !root.isBtOn
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 48, 320)
+                    spacing: 6
+
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: root.hasAdapter ? "󰂯" : "󰂲"
+                        color: Theme.solarTextMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 30
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: !root.hasAdapter
+                            ? "Bluetooth-адаптер не знайдено"
+                            : (root.isAdapterBlocked
+                                ? "Bluetooth заблоковано (rfkill)"
+                                : "Bluetooth вимкнено")
+                        color: Theme.solarTextSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
                     }
                 }
             }
 
-            // ================= 3. ПАНЕЛЬ ДІЙ / КАРТКА ОБРАНОГО ДЕВАЙСА =================
+            // ================= Bottom dock =================
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: 68
-                radius: 16
-                color: Qt.rgba(0.10, 0.12, 0.20, 0.88)
-                border.color: root.selectedDevice ? "#8b5cf6" : Qt.rgba(1, 1, 1, 0.08)
+                implicitHeight: 64
+                radius: Theme.radiusLg
+                color: Theme.solarSurface
+                border.color: root.hasSelection ? Theme.solarBorderFocus : Theme.solarBorder
                 border.width: 1
 
-                Behavior on border.color { ColorAnimation { duration: 200 } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
-                // КОЛИ ВИБРАНА ПЛАНЕТА
+                // Selected device card
                 RowLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 12
-                    visible: root.selectedDevice !== null
+                    anchors.margins: 10
+                    spacing: 10
+                    visible: root.hasSelection
 
                     Rectangle {
-                        implicitWidth: 44
-                        implicitHeight: 44
-                        radius: 22
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: (root.selectedDevice && root.selectedDevice.connected) ? "#3b82f6" : "#a855f7" }
-                            GradientStop { position: 1.0; color: (root.selectedDevice && root.selectedDevice.connected) ? "#8b5cf6" : "#ec4899" }
-                        }
+                        implicitWidth: 38
+                        implicitHeight: 38
+                        radius: 19
+                        color: root.selectedAvailable
+                            ? (root.selectedDevice && root.selectedDevice.connected
+                                ? Theme.solarGlowOn : Theme.solarGlow)
+                            : Theme.solarSurfaceHi
+                        border.color: root.selectedAvailable
+                            ? (root.selectedDevice && root.selectedDevice.connected
+                                ? Theme.solarConnected : Theme.solarBorderHi)
+                            : Theme.solarBorder
+                        border.width: 1
 
                         Text {
                             anchors.centerIn: parent
                             text: root.selectedDevice ? root.getDeviceIcon(root.selectedDevice) : "󰂯"
-                            color: "#ffffff"
+                            color: root.selectedAvailable ? Theme.solarText : Theme.solarTextMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 22
+                            font.pixelSize: 18
                         }
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: 1
 
                         Text {
-                            text: root.selectedDevice ? root.selectedDevice.name : ""
-                            color: "#ffffff"
-                            font.bold: true
-                            font.pixelSize: 13
-                            elide: Text.ElideRight
                             Layout.fillWidth: true
+                            text: root.selectedDevice
+                                ? root.deviceName(root.selectedDevice) : "Пристрій недоступний"
+                            color: root.selectedAvailable ? Theme.solarText : Theme.solarTextMuted
+                            font.bold: true
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
                         }
-
-                        RowLayout {
-                            spacing: 6
-
-                            Text {
-                                text: root.selectedDevice && root.selectedDevice.connected
-                                    ? "● Підключено · " + root.getDeviceCategory(root.selectedDevice)
-                                    : "Доступний для з'єднання"
-                                color: root.selectedDevice && root.selectedDevice.connected ? "#4ade80" : "#94a3b8"
-                                font.pixelSize: 11
-                            }
-
-                            Text {
-                                visible: root.selectedDevice && root.selectedDevice.batteryAvailable
-                                text: "· 󰂂 " + Math.round((root.selectedDevice ? root.selectedDevice.battery : 0) * 100) + "%"
-                                color: "#4ade80"
-                                font.bold: true
-                                font.pixelSize: 11
-                                font.family: Theme.fontMono
-                            }
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.errorText.length > 0
+                                ? root.errorText
+                                : (root.selectedAvailable
+                                    ? root.deviceSubtitle(root.selectedDevice)
+                                    : "Можливо, пристрій зник або Bluetooth вимкнено")
+                            color: root.errorText.length > 0
+                                ? Theme.solarError
+                                : (root.selectedAvailable && root.selectedDevice
+                                    && root.selectedDevice.connected
+                                    ? Theme.solarConnected : Theme.solarTextMuted)
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
                         }
                     }
 
-                    // Кнопка дії
-                    Button {
-                        id: actionBtn
-                        implicitWidth: 114
-                        implicitHeight: 36
+                    Rectangle {
+                        visible: root.selectedAvailable
+                        implicitWidth: root.selectedDevice && root.selectedDevice.connected ? 108 : 100
+                        implicitHeight: 34
+                        radius: Theme.radiusSm
+                        opacity: (root.operationKind.length > 0 || !root.isBtOn) ? 0.55 : 1
+                        color: root.selectedDevice && root.selectedDevice.connected
+                            ? Qt.rgba(Theme.solarError.r, Theme.solarError.g,
+                                      Theme.solarError.b,
+                                      actionMa.containsMouse ? 0.30 : 0.16)
+                            : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                                      actionMa.containsMouse ? 0.34 : 0.20)
+                        border.color: root.selectedDevice && root.selectedDevice.connected
+                            ? Theme.solarError : Theme.accent
+                        border.width: 1
 
-                        property bool isDevConn: root.selectedDevice && root.selectedDevice.connected
-
-                        contentItem: RowLayout {
-                            spacing: 5
+                        Text {
                             anchors.centerIn: parent
-                            Text {
-                                text: actionBtn.isDevConn ? "—" : "󰂯"
-                                color: actionBtn.isDevConn ? "#ffffff" : "#ffffff"
-                                font.bold: true
-                                font.pixelSize: 14
-                            }
-                            Text {
-                                text: actionBtn.isDevConn ? "Відключити" : "Підключити"
-                                color: "#ffffff"
-                                font.bold: true
-                                font.pixelSize: 11
-                            }
+                            text: root.isDeviceBusy(root.selectedDevice)
+                                ? (root.operationKind === "pair"
+                                    ? "Спарування…"
+                                    : (root.selectedDevice && root.selectedDevice.connected
+                                        ? "Відключення…" : "Підключення…"))
+                                : (root.selectedDevice && root.selectedDevice.connected
+                                    ? "Відключити" : "Підключити")
+                            color: root.selectedDevice && root.selectedDevice.connected
+                                ? Theme.solarError : Theme.solarText
+                            font.bold: true
+                            font.pixelSize: 10
                         }
-
-                        background: Rectangle {
-                            radius: 10
-                            color: actionBtn.isDevConn
-                                ? (actionBtn.hovered ? "#e11d48" : Qt.rgba(0.95, 0.25, 0.35, 0.85))
-                                : (actionBtn.hovered ? "#8b5cf6" : "#6366f1")
-                            border.color: actionBtn.isDevConn ? "#f43f5e" : "#a855f7"
-                            border.width: 1
-
-                            scale: actionBtn.pressed ? 0.94 : (actionBtn.hovered ? 1.04 : 1.0)
-                            Behavior on scale { NumberAnimation { duration: 120 } }
-                            Behavior on color { ColorAnimation { duration: 150 } }
-                        }
-
-                        onClicked: {
-                            if (actionBtn.isDevConn)
-                                root.disconnectDevice(root.selectedDevice);
-                            else
-                                root.connectDevice(root.selectedDevice);
+                        MouseArea {
+                            id: actionMa
+                            anchors.fill: parent
+                            enabled: root.operationKind.length === 0 && root.isBtOn
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.selectedDevice && root.selectedDevice.connected)
+                                    root.disconnectDevice(root.selectedDevice)
+                                else
+                                    root.connectDevice(root.selectedDevice)
+                            }
                         }
                     }
 
-                    // Закрити картку
-                    Button {
+                    Rectangle {
                         implicitWidth: 28
                         implicitHeight: 28
-                        contentItem: Text {
+                        radius: 14
+                        color: dockCloseMa.containsMouse ? Theme.glassCardHover : "transparent"
+
+                        Text {
+                            anchors.centerIn: parent
                             text: "✕"
-                            color: "#94a3b8"
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                            color: Theme.solarTextMuted
+                            font.pixelSize: 12
                         }
-                        background: Rectangle {
-                            radius: 14
-                            color: parent.hovered ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                        MouseArea {
+                            id: dockCloseMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.selectedAddress = ""
                         }
-                        onClicked: root.selectedDevice = null
                     }
                 }
 
-                // КОЛИ ПЛАНЕТА НЕ ВИБРАНА (ДОК СКАНУВАННЯ)
+                // Scan dock
                 RowLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 12
-                    visible: root.selectedDevice === null
+                    anchors.margins: 10
+                    spacing: 10
+                    visible: !root.hasSelection
 
-                    Button {
-                        id: scanDockBtn
-                        implicitWidth: 150
-                        implicitHeight: 38
+                    Rectangle {
+                        implicitWidth: 148
+                        implicitHeight: 36
+                        radius: Theme.radiusSm
+                        enabled: root.isBtOn
+                        opacity: root.isBtOn ? 1 : 0.5
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                                       scanMa.containsMouse && root.isBtOn ? 0.34 : 0.16)
+                        border.color: root.isDiscovering ? Theme.accent : Theme.solarBorderHi
+                        border.width: 1
 
-                        contentItem: RowLayout {
-                            spacing: 6
+                        RowLayout {
                             anchors.centerIn: parent
+                            spacing: 6
 
                             Text {
                                 text: "󰑐"
-                                color: "#c084fc"
+                                color: root.isDiscovering ? Theme.accent : Theme.solarTextSub
                                 font.family: Theme.fontMono
-                                font.pixelSize: 16
-
+                                font.pixelSize: 14
                                 RotationAnimation on rotation {
-                                    running: root.isDiscovering
-                                    loops: Animation.Infinite
+                                    running: root.isDiscovering && Theme.animEnabled
                                     from: 0
                                     to: 360
                                     duration: 900
+                                    loops: Animation.Infinite
                                 }
                             }
-
                             Text {
-                                text: root.isDiscovering ? "Сканування..." : "Scan for devices"
-                                color: "#ffffff"
+                                text: root.isDiscovering ? "Сканування…" : "Сканувати"
+                                color: Theme.solarText
                                 font.bold: true
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                             }
                         }
 
-                        background: Rectangle {
-                            radius: 10
-                            color: scanDockBtn.hovered ? Qt.rgba(0.55, 0.35, 0.96, 0.35) : Qt.rgba(0.20, 0.22, 0.36, 0.85)
-                            border.color: scanDockBtn.hovered ? "#8b5cf6" : Qt.rgba(1, 1, 1, 0.12)
-                            border.width: 1
-
-                            scale: scanDockBtn.pressed ? 0.94 : (scanDockBtn.hovered ? 1.04 : 1.0)
-                            Behavior on scale { NumberAnimation { duration: 120 } }
-                        }
-
-                        onClicked: {
-                            if (root.adapter)
-                                root.adapter.discovering = !root.adapter.discovering;
+                        MouseArea {
+                            id: scanMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: root.isBtOn
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.toggleScan()
                         }
                     }
 
                     Text {
-                        text: root.isDiscovering
-                            ? "Пошук нових планет-пристроїв..."
-                            : "Клікніть на планету для керування"
-                        color: "#94a3b8"
-                        font.pixelSize: 11
                         Layout.fillWidth: true
+                        text: root.hintText
+                        color: root.errorText.length > 0 ? Theme.solarError : Theme.solarTextMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
                         elide: Text.ElideRight
+                        maximumLineCount: 2
+                        wrapMode: Text.WordWrap
                     }
 
                     RowLayout {
                         spacing: 6
                         Text {
                             text: "Виявлення"
-                            color: "#94a3b8"
-                            font.pixelSize: 11
+                            color: Theme.solarTextMuted
+                            font.pixelSize: 10
                         }
-                        CosmicSwitch {
+                        SolarSwitch {
                             checked: root.isDiscoverable
+                            interactive: root.isBtOn
                             onToggled: {
-                                if (root.adapter)
-                                    root.adapter.discoverable = !root.adapter.discoverable;
+                                if (root.adapter && root.isBtOn)
+                                    root.adapter.discoverable = !root.adapter.discoverable
                             }
                         }
                     }

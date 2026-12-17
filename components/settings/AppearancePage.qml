@@ -114,6 +114,7 @@ Item {
         Config.setProp("Theme.background", bg)
         Config.setProp("Theme.surface", _safeHex(t.surface, "#313244"))
         Config.setProp("Theme.accent", _safeHex(t.accent, "#89b4fa"))
+        Config.setProp("Theme.activeTheme", name)
         // Старі кастомні теми не мають нових ключів — підбираємо текст/рамку
         // під світлий або темний фон, щоб зберегти читабельність.
         Config.setProp("Theme.secondaryAccent", _safeHex(t.secondaryAccent, "#cba6f7"))
@@ -159,6 +160,7 @@ Item {
         Config.setProp("Theme.error", _presetColor(p.error, "#f38ba8"))
         Config.setProp("Theme.opacity", p.op)
         Config.setProp("Theme.gradientEnabled", p.gradEnabled === true)
+        Config.setProp("Theme.activeTheme", p.name)
         // Кольори градієнта змінюємо лише для пресетів із градієнтом, щоб
         // ручні налаштування Gradient Studio не затиралися при перемиканні.
         if (p.gradEnabled === true) {
@@ -179,6 +181,12 @@ Item {
     property string presetType: "normal"
     property string presetSearch: ""
     property string presetCategory: "All"
+    readonly property var categoryMarks: ({ "Літо": "☀", "Осінь": "❧", "Весна": "✿", "Зима": "❄", "Космос": "✦" })
+
+    function categoryLabel(category) {
+        if (category === "All") return presetType === "gradient" ? "Усі стилі" : "Усі теми"
+        return categoryMarks[category] ? categoryMarks[category] + "  " + category : category
+    }
 
     // --- Модель пресетів (базові + новими темами, включаючи світлі та тємні) ---
     property var existingPresetModel: [
@@ -298,15 +306,17 @@ Item {
 
     readonly property var normalPresetModel: existingPresetModel.concat(ThemePresets.normalPresets)
     readonly property var gradientPresetModel: ThemePresets.gradientPresets
-    readonly property var presetModel: normalPresetModel.concat(gradientPresetModel)
+    readonly property var thematicPresetModel: ThemePresets.thematicPresets
+    readonly property var tabPresetModel: presetType === "thematic" ? thematicPresetModel
+                                        : presetType === "gradient" ? gradientPresetModel : normalPresetModel
+    readonly property var presetModel: normalPresetModel.concat(gradientPresetModel, thematicPresetModel)
 
     function _presetCategory(p) {
         return p && p.category ? p.category : "Classic"
     }
 
     function presetCategories() {
-        var source = appearanceRoot.presetType === "gradient"
-                ? appearanceRoot.gradientPresetModel : appearanceRoot.normalPresetModel
+        var source = appearanceRoot.tabPresetModel
         var result = ["All"]
         var seen = ({})
         for (var i = 0; i < source.length; ++i) {
@@ -320,8 +330,7 @@ Item {
     }
 
     function filteredPresetModel() {
-        var source = appearanceRoot.presetType === "gradient"
-                ? appearanceRoot.gradientPresetModel : appearanceRoot.normalPresetModel
+        var source = appearanceRoot.tabPresetModel
         var needle = appearanceRoot.presetSearch.trim().toLowerCase()
         var result = []
         for (var i = 0; i < source.length; ++i) {
@@ -994,6 +1003,253 @@ Item {
                     }
                 }
 
+            // --- Візуальні ефекти тем (Theme Effects Studio) ---
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: effectsCol.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.glassBorder
+                border.width: 1
+
+                ColumnLayout {
+                    id: effectsCol
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 12
+
+                    // Header row with master toggle
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            text: "✨"
+                            font.pixelSize: 18
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                text: "Візуальні ефекти тем"
+                                color: Theme.text
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+
+                            Text {
+                                text: Theme.effectsEnabled
+                                    ? ("Активний профіль: " + Theme.effectTitle + " (" + Theme.activeThemeName + ")")
+                                    : "Ефекти вимкнено"
+                                color: Theme.effectsEnabled ? Theme.accent : Theme.textSub
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        SolarSwitch {
+                            checked: Config.themeEffectsEnabled
+                            onToggled: Config.setProp("Theme.effectsEnabled", !Config.themeEffectsEnabled)
+                        }
+                    }
+
+                    // Effects detail controls (visible when effects are enabled)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: Config.themeEffectsEnabled
+                        spacing: 10
+
+                        // Toggles row: Auto Mode & Performance Mode
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 16
+
+                            // Auto mode toggle
+                            RowLayout {
+                                spacing: 8
+                                Text {
+                                    text: "Режим Auto (прив'язка до теми)"
+                                    color: Theme.text
+                                    font.pixelSize: 11
+                                }
+                                SolarSwitch {
+                                    checked: Config.themeEffectsAutoMode
+                                    onToggled: Config.setProp("Theme.effectsAutoMode", !Config.themeEffectsAutoMode)
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            // Low-load / performance mode toggle
+                            RowLayout {
+                                spacing: 8
+                                Text {
+                                    text: "Режим низької нагрузки"
+                                    color: Theme.text
+                                    font.pixelSize: 11
+                                }
+                                SolarSwitch {
+                                    checked: Config.themeEffectsPerformanceMode
+                                    onToggled: Config.setProp("Theme.effectsPerformanceMode", !Config.themeEffectsPerformanceMode)
+                                }
+                            }
+                        }
+
+                        // Sliders: Intensity, Speed, Particle count
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: 14
+                            rowSpacing: 8
+
+                            // 1. Intensity slider
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text {
+                                    text: "Інтенсивність"
+                                    color: Theme.textSub
+                                    font.pixelSize: 11
+                                    Layout.preferredWidth: 90
+                                }
+                                Slider {
+                                    id: intensitySlider
+                                    Layout.fillWidth: true
+                                    from: 0.2
+                                    to: 2.0
+                                    stepSize: 0.05
+                                    value: Config.themeEffectsIntensity
+                                    onMoved: Config.setProp("Theme.effectsIntensity", Number(value.toFixed(2)))
+                                }
+                                Text {
+                                    text: Math.round(Config.themeEffectsIntensity * 100) + "%"
+                                    color: Theme.text
+                                    font.pixelSize: 11
+                                    font.family: Theme.fontMono
+                                    Layout.preferredWidth: 42
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                            }
+
+                            // 2. Speed slider
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text {
+                                    text: "Швидкість"
+                                    color: Theme.textSub
+                                    font.pixelSize: 11
+                                    Layout.preferredWidth: 80
+                                }
+                                Slider {
+                                    id: speedSlider
+                                    Layout.fillWidth: true
+                                    from: 0.2
+                                    to: 2.5
+                                    stepSize: 0.1
+                                    value: Config.themeEffectsSpeed
+                                    onMoved: Config.setProp("Theme.effectsSpeed", Number(value.toFixed(1)))
+                                }
+                                Text {
+                                    text: Config.themeEffectsSpeed.toFixed(1) + "x"
+                                    color: Theme.text
+                                    font.pixelSize: 11
+                                    font.family: Theme.fontMono
+                                    Layout.preferredWidth: 38
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                            }
+
+                            // 3. Particle count slider
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text {
+                                    text: "Кількість частинок"
+                                    color: Theme.textSub
+                                    font.pixelSize: 11
+                                    Layout.preferredWidth: 90
+                                }
+                                Slider {
+                                    id: countSlider
+                                    Layout.fillWidth: true
+                                    from: 0
+                                    to: 50
+                                    stepSize: 1
+                                    value: Config.themeEffectsParticleCount
+                                    onMoved: Config.setProp("Theme.effectsParticleCount", Math.round(value))
+                                }
+                                Text {
+                                    text: Theme.effectActiveParticleCount + " шт"
+                                    color: Theme.text
+                                    font.pixelSize: 11
+                                    font.family: Theme.fontMono
+                                    Layout.preferredWidth: 42
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                            }
+
+                            // 4. Live effect parameters badge
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Rectangle {
+                                    implicitHeight: 22
+                                    implicitWidth: typeBadgeText.implicitWidth + 12
+                                    radius: 11
+                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                    border.color: Theme.glassBorderFocus
+                                    border.width: 1
+                                    Text {
+                                        id: typeBadgeText
+                                        anchors.centerIn: parent
+                                        text: "Тип: " + Theme.effectParticleType
+                                        color: Theme.accent
+                                        font.pixelSize: 10
+                                    }
+                                }
+
+                                Rectangle {
+                                    implicitHeight: 22
+                                    implicitWidth: borderBadgeText.implicitWidth + 12
+                                    radius: 11
+                                    color: Qt.rgba(Theme.cfgSecondaryAccent.r, Theme.cfgSecondaryAccent.g, Theme.cfgSecondaryAccent.b, 0.18)
+                                    border.color: Theme.cfgSecondaryAccent
+                                    border.width: 1
+                                    Text {
+                                        id: borderBadgeText
+                                        anchors.centerIn: parent
+                                        text: "Обводка: " + Theme.effectBorderStyle
+                                        color: Theme.cfgSecondaryAccent
+                                        font.pixelSize: 10
+                                    }
+                                }
+
+                                Rectangle {
+                                    implicitHeight: 22
+                                    implicitWidth: glowBadgeText.implicitWidth + 12
+                                    radius: 11
+                                    color: Qt.rgba(Theme.effectGlowColor.r, Theme.effectGlowColor.g, Theme.effectGlowColor.b, 0.18)
+                                    border.color: Theme.effectGlowColor
+                                    border.width: 1
+                                    Text {
+                                        id: glowBadgeText
+                                        anchors.centerIn: parent
+                                        text: "Світіння: " + Theme.effectGlowType
+                                        color: Theme.effectGlowColor
+                                        font.pixelSize: 10
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // --- Кастомні теми (Theme Studio 2.0) ---
             Rectangle {
                 Layout.fillWidth: true
@@ -1335,7 +1591,8 @@ Item {
                         Repeater {
                             model: [
                                 { key: "normal", label: "Звичайні", count: appearanceRoot.normalPresetModel.length },
-                                { key: "gradient", label: "Градієнтні", count: appearanceRoot.gradientPresetModel.length }
+                                { key: "gradient", label: "Градієнтні", count: appearanceRoot.gradientPresetModel.length },
+                                { key: "thematic", label: "Тематичні", count: appearanceRoot.thematicPresetModel.length }
                             ]
 
                             delegate: Rectangle {
@@ -1377,7 +1634,7 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: appearanceRoot.filteredPresetModel().length + " показано"
+                            text: presetRepeater.count + " показано"
                             color: Theme.textMuted
                             font.pixelSize: 9
                             font.family: Theme.fontMono
@@ -1420,8 +1677,7 @@ Item {
                             contentItem: Text {
                                 leftPadding: 10
                                 rightPadding: 28
-                                text: presetCategoryCombo.displayText === "All"
-                                      ? "Усі стилі" : presetCategoryCombo.displayText
+                                text: appearanceRoot.categoryLabel(presetCategoryCombo.displayText)
                                 color: Theme.textSub
                                 font.pixelSize: 10
                                 font.family: Theme.fontMono
@@ -1446,7 +1702,7 @@ Item {
                                 width: presetCategoryCombo.popup.width - 8
                                 implicitHeight: 30
                                 contentItem: Text {
-                                    text: modelData === "All" ? "Усі стилі" : modelData
+                                    text: appearanceRoot.categoryLabel(modelData)
                                     color: highlighted ? Theme.accent : Theme.textSub
                                     font.pixelSize: 10
                                     font.family: Theme.fontMono
@@ -1525,10 +1781,19 @@ Item {
                                     : (presetMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
                                 border.color: presetCard.active
                                     ? Theme.glassBorderFocus
-                                    : (presetMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+                                    : (presetMa.containsMouse ? (appearanceRoot.presetType !== "gradient" ? presetCard.modelData.acc : Theme.glassBorderHover) : Theme.glassBorder)
                                 border.width: presetCard.active ? 2 : 1
 
                                 scale: presetMa.pressed ? 0.97 : 1.0
+
+                                Rectangle {
+                                    anchors.fill: parent; anchors.margins: -2
+                                    radius: presetCard.radius + 2
+                                    color: "transparent"; border.width: 2; border.color: presetCard.modelData.acc
+                                    opacity: presetMa.containsMouse && appearanceRoot.presetType !== "gradient" ? 0.22 : 0
+                                    visible: opacity > 0
+                                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                                }
 
                                 Behavior on color {
                                     ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
@@ -1604,6 +1869,11 @@ Item {
                                         }
 
                                         // Мінімальна бічна панель
+                                        Text {
+                                            anchors.right: parent.right; anchors.rightMargin: 7
+                                            text: appearanceRoot.categoryMarks[presetCard.modelData.category] || ""
+                                            color: presetCard.modelData.acc; font.pixelSize: 11
+                                        }
                                         Rectangle {
                                             anchors.left: parent.left
                                             anchors.top: parent.top

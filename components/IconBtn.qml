@@ -1,4 +1,5 @@
 import QtQuick
+import "."
 
 Rectangle {
     id: root
@@ -20,6 +21,13 @@ Rectangle {
     border.width: 1
 
     scale: ma.pressed ? 0.88 : (ma.containsMouse ? 1.08 : 1.0)
+
+    ThemeBorderGlow {
+        radius: root.radius
+        hovered: ma.containsMouse
+        active: ma.pressed
+        isButton: true
+    }
 
     Behavior on color {
         ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }

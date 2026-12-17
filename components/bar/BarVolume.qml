@@ -14,6 +14,9 @@ Item {
     readonly property int h: barWindow ? barWindow.btnSize : 28
     readonly property real vol: barWindow ? barWindow.vol : 0.0
     readonly property bool muted: barWindow ? barWindow.muted : false
+    readonly property var audioMenu: barWindow && barWindow.audioMenu
+        ? barWindow.audioMenu : null
+    readonly property bool popupOpen: audioMenu ? audioMenu.visible : false
 
     readonly property string volIcon: muted ? "󰖁"
         : (vol > 0.5 ? "󰕾"
@@ -26,8 +29,9 @@ Item {
         id: volBtnCard
         anchors.fill: parent
         radius: height / 2
-        color: volMa.containsMouse ? Theme.glassBgHover : "transparent"
-        border.color: volMa.containsMouse ? Theme.glassBorderHover : "transparent"
+        color: (volMa.containsMouse || root.popupOpen) ? Theme.glassBgHover : "transparent"
+        border.color: (volMa.containsMouse || root.popupOpen)
+            ? Theme.glassBorderHover : "transparent"
         border.width: 1
         clip: true
 
@@ -55,7 +59,7 @@ Item {
 
             Text {
                 visible: root.modDisplay !== "icon"
-                text: root.muted ? "Mute" : (Math.round(root.vol * 100) + "%")
+                text: root.muted ? "Тихо" : (Math.round(root.vol * 100) + "%")
                 color: root.muted ? Theme.accentRed : Theme.text
                 font.family: Theme.fontMono
                 font.pixelSize: 11
@@ -69,13 +73,21 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
 
-            onClicked: {
-                if (barWindow && barWindow.sink && barWindow.sink.audio)
-                    barWindow.sink.audio.muted = !barWindow.sink.audio.muted
+            onClicked: function(mouse) {
+                if (mouse.button === Qt.MiddleButton) {
+                    if (barWindow && barWindow.sink && barWindow.sink.audio)
+                        barWindow.sink.audio.muted = !barWindow.sink.audio.muted
+                    return
+                }
+                if (barWindow && barWindow.toggleAudioMenu)
+                    barWindow.toggleAudioMenu()
+                else if (barWindow && barWindow.audioMenu)
+                    barWindow.audioMenu.visible = !barWindow.audioMenu.visible
             }
 
-            onWheel: (wheel) => {
+            onWheel: function(wheel) {
                 if (barWindow && barWindow.sink && barWindow.sink.audio) {
                     var delta = wheel.angleDelta.y
                     var v = root.vol + (delta > 0 ? 0.05 : -0.05)
@@ -83,5 +95,15 @@ Item {
                 }
             }
         }
+    }
+
+    onBarWindowChanged: {
+        if (barWindow)
+            barWindow.soundAnchorItem = root
+    }
+
+    Component.onCompleted: {
+        if (barWindow)
+            barWindow.soundAnchorItem = root
     }
 }

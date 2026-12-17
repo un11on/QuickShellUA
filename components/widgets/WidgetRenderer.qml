@@ -32,7 +32,6 @@ PanelWindow {
         result.sort(function(a, b) { return a.zOrder - b.zOrder })
         return result
     }
-    property int removalAttempts: 0
 
     screen: targetScreen
     visible: targetScreen !== null
@@ -51,20 +50,43 @@ PanelWindow {
     Region { id: editRegion; item: root.contentItem }
     Region { id: widgetRegions }
 
-    function refreshMaskAfterRemoval() {
-        if (widgetRegions.regions.length > frameRepeater.count && root.removalAttempts < 4) {
-            root.removalAttempts++
-            removalTimer.restart()
-            return
+    // Rebuild the entire input mask from the delegates that currently exist.
+    // The previous implementation only appended regions, so a removed widget
+    // could leave an invisible click-blocking region behind.
+    function rebuildWidgetRegions() {
+        var list = widgetRegions.regions
+        // Mutating through the same list callbacks that the original
+        // push-based code used avoids relying on runtime list assignment.
+        while (list.length > 0)
+            list.pop()
+        for (var i = 0; i < frameRepeater.count; ++i) {
+            var item = frameRepeater.itemAt(i)
+            if (!item || !item.visible)
+                continue
+            if (item.width <= 0 || item.height <= 0)
+                continue
+            if (!item.inputRegion)
+                continue
+            list.push(item.inputRegion)
         }
+        // Exact set is registered now; force one mask recomputation.
         widgetRegions.changed()
     }
 
+    function scheduleRegionRebuild() {
+        // Coalesce add/remove/model bursts into a single rebuild after the
+        // current model update has finished.
+        Qt.callLater(root.rebuildWidgetRegions)
+    }
+
+    // Single-shot fallback: a removed delegate may be destroyed one frame
+    // later. Rebuilding again then forces a mask update even if the removed
+    // Region was dropped without emitting changed().
     Timer {
-        id: removalTimer
+        id: removalFallback
         interval: 16
         repeat: false
-        onTriggered: root.refreshMaskAfterRemoval()
+        onTriggered: root.rebuildWidgetRegions()
     }
 
     Timer {
@@ -77,6 +99,10 @@ PanelWindow {
     onWidthChanged: geometryTimer.restart()
     onHeightChanged: geometryTimer.restart()
 
+    // Leaving edit mode re-activates widgetRegions; make sure it reflects the
+    // delegates that exist after the edit session.
+    onEditModeChanged: root.scheduleRegionRebuild()
+
     WidgetEditor {
         anchors.fill: parent
         z: -1
@@ -88,13 +114,16 @@ PanelWindow {
         id: frameRepeater
         model: root.screenRecords
 
+        onModelChanged: root.scheduleRegionRebuild()
+        onCountChanged: root.scheduleRegionRebuild()
+
         onItemAdded: function(index, item) {
-            widgetRegions.regions.push(item.inputRegion)
+            root.scheduleRegionRebuild()
         }
 
         onItemRemoved: function(index, item) {
-            root.removalAttempts = 0
-            removalTimer.restart()
+            root.scheduleRegionRebuild()
+            removalFallback.restart()
         }
 
         delegate: WidgetInstance {

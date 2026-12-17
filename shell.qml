@@ -3,8 +3,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Services.SystemTray
 import "./components"
 import "./components/widgets"
+import "./components/clipboard"
 
 ShellRoot {
     id: root
@@ -275,6 +277,171 @@ ShellRoot {
         }
     }
 
+    // ВРЕМЕННЫЙ диагностический хук (удалю после фикса):
+    // quickshell ipc call diag toggle dashboard|notifications|media
+    // quickshell ipc call diag show|hide dashboard|history|media|wifi|bluetooth
+    // quickshell ipc call diag position top|bottom|left|right
+    // quickshell ipc call diag state
+    // quickshell ipc call diag tray
+    IpcHandler {
+        target: "diag"
+        function tray(): string {
+            var items = []
+            var values = SystemTray.items.values
+            for (var i = 0; i < values.length; i++) {
+                var it = values[i]
+                items.push({
+                    id: it.id, title: it.title, icon: it.icon,
+                    status: String(it.status), category: String(it.category)
+                })
+            }
+            return JSON.stringify({
+                modelCount: SystemTray.items.values.length,
+                repeaterCount: topBar.trayCapsule.itemCount,
+                hasItems: topBar.trayCapsule.hasItems,
+                capsuleWidth: topBar.trayCapsule.width,
+                items: items
+            })
+        }
+
+        function toggle(name: string) {
+            if (name === "dashboard" || name === "notifications" || name === "media")
+                topBar.togglePopup(name)
+        }
+
+        // Тест: показать popup без grab-фокуса (grab-попап нельзя открыть без
+        // ввода на баре; геометрия позиционера при этом идентична).
+        function popup(name: string) {
+            var wins = topBar.popupWindows
+            for (var k in wins) {
+                if (k !== name && wins[k].visible) {
+                    if (k === "dashboard" || k === "media")
+                        wins[k].closePanel()
+                    else
+                        wins[k].visible = false
+                }
+            }
+            var w = wins[name]
+            if (!w)
+                return
+            w.grabFocus = false
+            if (name === "dashboard" || name === "media")
+                w.openPanel()
+            else
+                w.visible = true
+        }
+
+        function close(name: string) {
+            var w = topBar.popupWindows[name]
+            if (!w)
+                return
+            if (name === "dashboard" || name === "media")
+                w.closePanel()
+            else
+                w.visible = false
+        }
+
+        // Тест: переключить положение панели (top|bottom|left|right).
+        function position(name: string) {
+            if (name === "top" || name === "bottom" || name === "left" || name === "right")
+                Config.setProp("Panel.position", name)
+            return Config.panelPosition
+        }
+
+        // Діагностика завантаження сторінки налаштувань (без створення вікна):
+        // quickshell ipc call diag page
+        function page(): string {
+            var url = Quickshell.shellDir + "/components/settings/MediaPlayerPage.qml"
+            var c = Qt.createComponent(url)
+            var out = {
+                url: url,
+                status: c.status === Component.Ready ? "ready"
+                    : (c.status === Component.Loading ? "loading" : "error"),
+                error: c.status === Component.Ready ? "" : String(c.errorString())
+            }
+            if (typeof c.destroy === "function")
+                c.destroy()
+            return JSON.stringify(out)
+        }
+
+        // Діагностика LEGO-модуля медіаплеєра: чи створений він розкладкою,
+        // який MPRIS-плеєр опубліковано в TopBar і які дії доступні.
+        function media(): string {
+            var p = topBar.mediaPlayer
+            var layout = Config.panelLayout || ({})
+            var zones = ["left", "center", "right", "disabled"]
+            var moduleZone = ""
+            for (var z = 0; z < zones.length; z++) {
+                var list = layout[zones[z]] || []
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] && list[i].id === "mediaplayer")
+                        moduleZone = zones[z]
+                }
+            }
+            var anchor = topBar.mediaAnchorItem
+            var pos = anchor ? PanelController.itemWindowPos(anchor) : ({ x: 0, y: 0 })
+            var scr = topBar.targetScreen
+            var popup = topBar.mediaPanel
+            return JSON.stringify({
+                layoutZone: moduleZone,
+                modulePresent: anchor !== null,
+                popupVisible: popup.visible,
+                hasPlayer: p !== null && p !== undefined,
+                title: p ? String(p.trackTitle || "") : "",
+                artist: p ? String(p.trackArtist || "") : "",
+                art: p ? String(p.trackArtUrl || "") : "",
+                playing: p ? !!p.isPlaying : false,
+                canPrevious: p ? !!p.canGoPrevious : false,
+                canPlayPause: p ? !!(p.canPlay || p.canPause || p.canTogglePlaying) : false,
+                canNext: p ? !!p.canGoNext : false,
+                mediaType: topBar.mediaType,
+                panelLinked: PanelController.mediaPanel !== null,
+                anchor: {
+                    x: topBar.panelWindowPos.x + pos.x,
+                    y: topBar.panelWindowPos.y + pos.y,
+                    w: anchor ? anchor.width : 0,
+                    h: anchor ? anchor.height : 0
+                },
+                popup: {
+                    w: popup.implicitWidth,
+                    h: popup.implicitHeight,
+                    rectX: popup.anchor.rect.x,
+                    rectY: popup.anchor.rect.y
+                },
+                screen: scr ? { x: scr.x, y: scr.y, w: scr.width, h: scr.height } : null
+            })
+        }
+
+        function state(): string {
+            var popups = {}
+            var wins = topBar.popupWindows
+            for (var key in wins) {
+                var w = wins[key]
+                var bw = w._backingWindow
+                popups[key] = {
+                    visible: w.visible,
+                    w: w.width, h: w.height,
+                    iw: w.implicitWidth, ih: w.implicitHeight,
+                    x: bw ? bw.x : -1, y: bw ? bw.y : -1,
+                    ax: w.anchor.rect.x, ay: w.anchor.rect.y,
+                    edges: w.anchor.edges, gravity: w.anchor.gravity
+                }
+            }
+            var scr = PanelController.panelScreen
+            var barBw = topBar._backingWindow
+            return JSON.stringify({
+                position: PanelController.panelPosition,
+                screen: scr ? { name: scr.name, x: scr.x, y: scr.y,
+                                w: scr.width, h: scr.height } : null,
+                bar: { visible: topBar.visible,
+                       x: barBw ? barBw.x : -1, y: barBw ? barBw.y : -1,
+                       w: topBar.width, h: topBar.height },
+                active: topBar.activePopup,
+                popups: popups
+            })
+        }
+    }
+
     // Верхня панель
     TopBar {
         id: topBar
@@ -310,6 +477,119 @@ ShellRoot {
         onSettingsRequested: {
             controlCenter.currentPage = "wallpaper"
             controlCenter.open()
+        }
+    }
+
+    // Workspace Overview — полноэкранный обзор рабочих столов (Super + Tab).
+    WorkspaceOverview {
+        id: workspaceOverview
+    }
+
+    // Command Palette — единое окно поиска (Super + Space).
+    // Все системні дії делегуються наявним власникам стану; палітра не має
+    // власних контролерів Wi-Fi/Bluetooth/PipeWire/DND/живлення.
+    CommandPalette {
+        id: commandPalette
+        topBar: topBar
+        controlCenter: controlCenter
+        wallpaperPicker: wallpaperPicker
+        workspaceOverview: workspaceOverview
+    }
+
+    // Clipboard Manager — історія буфера обміну на базі cliphist (Super + C).
+    // Окремий компонент components/clipboard/ClipboardManager.qml; не створює
+    // власного сховища й не запускає додаткових wl-paste слухачів.
+    ClipboardManager {
+        id: clipboardManager
+        topBar: topBar
+        palette: commandPalette
+    }
+
+    // IPC для Clipboard Manager: quickshell ipc call clipboard toggle|open|close
+    IpcHandler {
+        target: "clipboard"
+
+        function open(): string {
+            clipboardManager.open()
+            return clipboardManager.shown ? "open" : "closed"
+        }
+
+        function toggle(): string {
+            clipboardManager.toggle()
+            return clipboardManager.shown ? "open" : "closed"
+        }
+
+        function close(): string {
+            clipboardManager.close()
+            return "closed"
+        }
+    }
+
+    // IPC для Command Palette: quickshell ipc call palette toggle|open|close
+    // Навмисно лише три методи — жодного run/exec із довільним текстом.
+    IpcHandler {
+        target: "palette"
+
+        function open(): string {
+            commandPalette.open()
+            return commandPalette.shown ? "open" : "closed"
+        }
+
+        function toggle(): string {
+            commandPalette.toggle()
+            return commandPalette.shown ? "open" : "closed"
+        }
+
+        function close(): string {
+            commandPalette.close()
+            return "closed"
+        }
+    }
+
+    // IPC для Workspace Overview: quickshell ipc call workspaceoverview toggle|open|close
+    IpcHandler {
+        target: "workspaceoverview"
+
+        function open(): string {
+            workspaceOverview.open()
+            return "open"
+        }
+
+        function toggle(): string {
+            workspaceOverview.toggle()
+            return workspaceOverview.visible ? "open" : "closed"
+        }
+
+        function close(): string {
+            workspaceOverview.close()
+            return "closed"
+        }
+    }
+
+    // Единственный владелец IPC target "workspaces" (C-06).
+    // Компонент Workspaces пересоздаётся Loader'ом в BarZone, поэтому
+    // per-instance IpcHandler дублировался при старте/перестройке панели.
+    // Живой экземпляр публикует TopBar.workspacesModule (BarWorkspaces.qml);
+    // пока панель пересоздаётся, команды безопасно возвращают "unavailable".
+    // Super + X в hyprland.lua: quickshell ipc call workspaces toggleIcons.
+    IpcHandler {
+        target: "workspaces"
+
+        function toggleIcons(): string {
+            var w = topBar.workspacesModule
+            if (!w)
+                return "unavailable"
+            w.iconsVisible = !w.iconsVisible
+            console.log("Workspaces: app icons ->", w.iconsVisible ? "visible" : "hidden")
+            return w.iconsVisible ? "visible" : "hidden"
+        }
+
+        // Проверка состояния: quickshell ipc call workspaces getIconsVisible
+        function getIconsVisible(): string {
+            var w = topBar.workspacesModule
+            if (!w)
+                return "unavailable"
+            return w.iconsVisible ? "visible" : "hidden"
         }
     }
 }

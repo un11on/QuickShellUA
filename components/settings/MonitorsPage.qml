@@ -61,7 +61,7 @@ Item {
 
     // -------- Scrollable page --------
     Flickable {
-
+        
 
         id: pageFlick
         anchors.fill: parent
@@ -69,7 +69,7 @@ Item {
         contentHeight: pageColumn.implicitHeight + 40
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-
+        
 
         WheelHandler {
             target: pageFlick
@@ -128,6 +128,7 @@ Item {
 
                 // Identify button in header
                 Rectangle {
+                    visible: root.manager && root.manager.identifySupported
                     implicitWidth: identRow.implicitWidth + 18
                     implicitHeight: 30
                     radius: Theme.radiusSm

@@ -17,6 +17,18 @@ Rectangle {
         clip: true
     }
 
+    ThemeBorderGlow {
+        radius: parent.radius
+        hovered: cardMa.containsMouse
+    }
+
+    MouseArea {
+        id: cardMa
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+    }
+
     Behavior on color {
         ColorAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
     }

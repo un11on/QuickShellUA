@@ -1,0 +1,1431 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import Quickshell.Services.Pipewire
+import "."
+
+// ============================================================================
+// Audio Control Popup.
+//
+// Компактне вікно керування звуком, що відкривається з кнопки гучності TopBar.
+// Backend: PipeWire через Quickshell.Services.Pipewire. Гучність, mute та
+// рівень входу змінюються напряму через PwNodeAudio; перемикання default
+// sink/source — через preferredDefaultAudioSink/Source з wpctl як гарантією
+// негайного застосування. Маршрутизація окремих потоків виконується через
+// pactl move-sink-input (PipeWire PulseAudio-сумісний інтерфейс).
+//
+// Геометрія вікна фіксована: Theme Effects не впливають на розмір чи позицію.
+// ============================================================================
+PopupWindow {
+    id: root
+
+    implicitWidth: 430
+    implicitHeight: 620
+    visible: false
+    grabFocus: true
+    color: "transparent"
+
+    // ---------- View state ----------
+    property string currentTab: "output" // "output" | "input" | "streams"
+    property string errorText: ""
+    property bool animating: false
+    property bool pactlAvailable: false
+    property bool wpctlAvailable: false
+    property string settingsCommand: ""
+
+    // ---------- PipeWire state ----------
+    readonly property var sink: Pipewire.defaultAudioSink
+    readonly property var source: Pipewire.defaultAudioSource
+    readonly property real sinkVolume: sink && sink.audio ? sink.audio.volume : 0.0
+    readonly property bool sinkMuted: sink && sink.audio ? sink.audio.muted : false
+    readonly property real sourceVolume: source && source.audio ? source.audio.volume : 0.0
+    readonly property bool sourceMuted: source && source.audio ? source.audio.muted : false
+    readonly property real sourcePeak: Math.max(0, Math.min(1, peakMonitor.peak * 1.2))
+    readonly property bool peakSupported: {
+        if (!source || !source.audio)
+            return false
+        var channels = source.audio.channels || []
+        for (var i = 0; i < channels.length; ++i) {
+            var channel = channels[i]
+            if (channel === PwAudioChannel.Unknown
+                    || channel >= PwAudioChannel.AuxRangeStart)
+                return false
+        }
+        return channels.length > 0
+    }
+
+    readonly property var trackedNodes: root.buildTrackedNodes()
+    readonly property var sinkList: root.buildDeviceList(true)
+    readonly property var sourceList: root.buildDeviceList(false)
+    readonly property var streamList: root.buildStreamList()
+    readonly property int streamCount: streamList.length
+
+    PwObjectTracker { objects: root.trackedNodes }
+
+    PwNodePeakMonitor {
+        id: peakMonitor
+        node: root.source
+        enabled: false
+    }
+
+    function updatePeakMonitor() {
+        peakMonitor.enabled = root.peakSupported && root.visible
+            && root.currentTab === "input"
+    }
+
+    Component.onCompleted: updatePeakMonitor()
+
+    onSourceChanged: updatePeakMonitor()
+    onPeakSupportedChanged: updatePeakMonitor()
+    onCurrentTabChanged: updatePeakMonitor()
+
+    onVisibleChanged: {
+        if (visible) {
+            currentTab = "output"
+            errorText = ""
+            animating = true
+            animTimer.restart()
+        } else {
+            animating = false
+            animTimer.stop()
+        }
+        updatePeakMonitor()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.visible
+        onActivated: root.visible = false
+    }
+
+    Timer {
+        id: animTimer
+        interval: Theme.animNormal + 80
+        onTriggered: root.animating = false
+    }
+
+    Timer {
+        id: errorTimer
+        interval: 4500
+        onTriggered: root.errorText = ""
+    }
+
+    onErrorTextChanged: {
+        if (errorText.length > 0)
+            errorTimer.restart()
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+    function buildTrackedNodes() {
+        var values = Pipewire.nodes.values || []
+        var out = []
+        for (var i = 0; i < values.length; ++i) {
+            var node = values[i]
+            if (!node || !node.audio)
+                continue
+            var type = node.type
+            if (node.isStream) {
+                if ((type & PwNodeType.AudioOutStream) === PwNodeType.AudioOutStream)
+                    out.push(node)
+            } else if ((type & PwNodeType.AudioSink) === PwNodeType.AudioSink) {
+                out.push(node)
+            } else if ((type & PwNodeType.AudioSource) === PwNodeType.AudioSource) {
+                out.push(node)
+            }
+        }
+        return out
+    }
+
+    function buildDeviceList(isSink) {
+        var values = Pipewire.nodes.values || []
+        var fallback = isSink ? Pipewire.defaultAudioSink : Pipewire.defaultAudioSource
+        var out = []
+        for (var i = 0; i < values.length; ++i) {
+            var node = values[i]
+            if (!node || node.isStream || !node.audio)
+                continue
+            var type = node.type
+            if (isSink) {
+                if ((type & PwNodeType.AudioSink) !== PwNodeType.AudioSink)
+                    continue
+            } else {
+                if ((type & PwNodeType.AudioSource) !== PwNodeType.AudioSource)
+                    continue
+                if (String(node.name || "").indexOf(".monitor") >= 0)
+                    continue
+            }
+            out.push(node)
+        }
+        out.sort(function(a, b) {
+            var ad = a === fallback
+            var bd = b === fallback
+            if (ad !== bd)
+                return ad ? -1 : 1
+            return root.nodeTitle(a).toLowerCase().localeCompare(
+                root.nodeTitle(b).toLowerCase(), "uk")
+        })
+        return out
+    }
+
+    function buildStreamList() {
+        var values = Pipewire.nodes.values || []
+        var out = []
+        for (var i = 0; i < values.length; ++i) {
+            var node = values[i]
+            if (!node || !node.isStream || !node.audio)
+                continue
+            if ((node.type & PwNodeType.AudioOutStream) !== PwNodeType.AudioOutStream)
+                continue
+            out.push(node)
+        }
+        out.sort(function(a, b) {
+            return root.streamTitle(a).toLowerCase().localeCompare(
+                root.streamTitle(b).toLowerCase(), "uk")
+        })
+        return out
+    }
+
+    function nodeTitle(node) {
+        if (!node)
+            return ""
+        var nick = String(node.nickname || "").trim()
+        var desc = String(node.description || "").trim()
+        var name = String(node.name || "").trim()
+        if (nick.length > 0)
+            return nick
+        if (desc.length > 0)
+            return desc
+        return name.length > 0 ? name : "Аудіопристрій"
+    }
+
+    function deviceTag(node) {
+        if (!node)
+            return ""
+        var desc = String(node.description || "")
+        if (desc.indexOf("GB206") >= 0)
+            return "GPU"
+        if (desc.indexOf("Chipset") >= 0)
+            return "Вбудований"
+        return ""
+    }
+
+    // Дружня назва пристрою. Якщо два вузли мають однаковий nickname
+    // (типово HDMI 0…3 на різних картах), додаємо короткий дискримінатор,
+    // інакше користувач бачить у списку дві однакові назви.
+    function deviceTitle(node, isSink) {
+        var base = nodeTitle(node)
+        var list = isSink ? root.sinkList : root.sourceList
+        var duplicate = false
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] !== node && nodeTitle(list[i]) === base) {
+                duplicate = true
+                break
+            }
+        }
+        if (!duplicate)
+            return base
+        var tag = deviceTag(node)
+        return tag.length > 0 ? base + " · " + tag : base
+    }
+
+    function connectionLabel(node) {
+        if (!node)
+            return "Немає"
+        var props = node.properties || ({})
+        var bus = String(props["device.bus"] || "").toLowerCase()
+        var api = String(props["device.api"] || "").toLowerCase()
+        var name = String(node.name || "").toLowerCase()
+        var nick = String(node.nickname || "").toLowerCase()
+        var icon = String(props["device.icon_name"] || "").toLowerCase()
+
+        if (bus === "bluetooth" || api.indexOf("bluez") >= 0
+                || name.indexOf("bluez") === 0)
+            return "Bluetooth"
+        if (nick.indexOf("hdmi") >= 0 || name.indexOf("hdmi") >= 0)
+            return "HDMI"
+        if (bus === "usb" || api.indexOf("usb") >= 0)
+            return "USB"
+        if (bus === "pci")
+            return "Вбудований"
+        if (icon.indexOf("headset") >= 0 || icon.indexOf("headphone") >= 0)
+            return "Навушники"
+        if (icon.indexOf("speaker") >= 0)
+            return "Динаміки"
+        return "Аудіо"
+    }
+
+    function deviceIcon(node, isSource) {
+        if (isSource)
+            return node && node.audio && node.audio.muted ? "󰍭" : "󰍬"
+        if (!node)
+            return "󰕾"
+        var connection = connectionLabel(node)
+        if (connection === "Bluetooth")
+            return "󰋋"
+        if (connection === "HDMI")
+            return "󰍹"
+        if (connection === "USB")
+            return "󰕾"
+        var props = node.properties || ({})
+        var icon = String(props["device.icon_name"] || "").toLowerCase()
+        if (icon.indexOf("headset") >= 0 || icon.indexOf("headphone") >= 0)
+            return "󰋋"
+        if (icon.indexOf("speaker") >= 0)
+            return "󰓆"
+        return "󰕾"
+    }
+
+    function deviceSubtitle(node, isSource) {
+        if (!node)
+            return "Пристрій недоступний"
+        var parts = []
+        var connection = connectionLabel(node)
+        if (connection.length > 0)
+            parts.push(connection)
+        var desc = String(node.description || "").trim()
+        if (desc.length > 0 && desc !== nodeTitle(node))
+            parts.push(desc)
+        var active = isSource ? Pipewire.defaultAudioSource : Pipewire.defaultAudioSink
+        parts.push(node === active ? "Активний" : "Доступний")
+        return parts.join(" · ")
+    }
+
+    function streamTitle(node) {
+        if (!node)
+            return "Аудіопотік"
+        var props = node.properties || ({})
+        var app = String(props["application.name"] || "").trim()
+        if (app.length > 0)
+            return app
+        var media = String(props["media.name"] || "").trim()
+        if (media.length > 0)
+            return media
+        var name = String(node.name || "").trim()
+        return name.length > 0 ? name : "Аудіопотік"
+    }
+
+    function streamSubtitle(node) {
+        if (!node)
+            return ""
+        var props = node.properties || ({})
+        var title = String(props["media.title"] || "").trim()
+        var artist = String(props["media.artist"] || "").trim()
+        var media = String(props["media.name"] || "").trim()
+        var text = title.length > 0 ? title : media
+        if (artist.length > 0)
+            text = text.length > 0 ? text + " · " + artist : artist
+        if (text.length === 0)
+            text = String(node.name || "")
+        return text
+    }
+
+    function streamIcon(node) {
+        var props = node && node.properties ? node.properties : ({})
+        var app = String(props["application.name"] || "").toLowerCase()
+        if (app.indexOf("telegram") >= 0)
+            return "󰭹"
+        if (app.indexOf("zen") >= 0 || app.indexOf("firefox") >= 0
+                || app.indexOf("chrome") >= 0 || app.indexOf("chromium") >= 0)
+            return "󰖟"
+        if (app.indexOf("spotify") >= 0)
+            return "󰓇"
+        if (app.indexOf("discord") >= 0)
+            return "󰙯"
+        if (app.indexOf("steam") >= 0)
+            return "󰓓"
+        if (app.indexOf("mpv") >= 0 || app.indexOf("vlc") >= 0
+                || app.indexOf("celluloid") >= 0)
+            return "󰐊"
+        return "󰝚"
+    }
+
+    function streamSink(node) {
+        if (!node)
+            return null
+        var links = Pipewire.links.values || []
+        for (var i = 0; i < links.length; ++i) {
+            var link = links[i]
+            if (link && link.source === node && link.target
+                    && link.target.isSink && !link.target.isStream)
+                return link.target
+        }
+        var props = node.properties || ({})
+        var driverId = Number(props["node.driver-id"] || 0)
+        if (driverId > 0) {
+            var sinks = root.sinkList
+            for (var j = 0; j < sinks.length; ++j) {
+                if (sinks[j].id === driverId)
+                    return sinks[j]
+            }
+        }
+        return null
+    }
+
+    function streamSerial(node) {
+        if (!node)
+            return 0
+        var props = node.properties || ({})
+        var serial = Number(props["object.serial"] || 0)
+        return isNaN(serial) ? 0 : serial
+    }
+
+    function percent(value) {
+        var v = Number(value)
+        if (isNaN(v))
+            v = 0
+        return Math.round(v * 100) + "%"
+    }
+
+    function reportError(message) {
+        errorText = message
+        errorTimer.restart()
+    }
+
+    // =========================================================================
+    // Actions
+    // =========================================================================
+    function switchSink(node) {
+        if (!node || node === Pipewire.defaultAudioSink)
+            return
+        errorText = ""
+        Pipewire.preferredDefaultAudioSink = node
+        if (wpctlAvailable) {
+            defaultSinkProc.command = ["wpctl", "set-default", String(node.id)]
+            defaultSinkProc.running = true
+        }
+    }
+
+    function switchSource(node) {
+        if (!node || node === Pipewire.defaultAudioSource)
+            return
+        errorText = ""
+        Pipewire.preferredDefaultAudioSource = node
+        if (wpctlAvailable) {
+            defaultSourceProc.command = ["wpctl", "set-default", String(node.id)]
+            defaultSourceProc.running = true
+        }
+    }
+
+    function setVolume(node, value) {
+        if (!node || !node.audio)
+            return
+        var v = Number(value)
+        if (isNaN(v))
+            return
+        v = Math.max(0, Math.min(1.5, v))
+        node.audio.volume = v
+        if (v > 0.001 && node.audio.muted)
+            node.audio.muted = false
+    }
+
+    function toggleMute(node) {
+        if (node && node.audio)
+            node.audio.muted = !node.audio.muted
+    }
+
+    // Публічні facade-методи для Command Palette: та сама модель PipeWire,
+    // без окремого контролера й без shell-команд.
+    function setMuted(node, muted) {
+        if (!node || !node.audio)
+            return false
+        node.audio.muted = muted === true
+        return true
+    }
+
+    function setOutputMuted(muted) {
+        return root.setMuted(Pipewire.defaultAudioSink, muted)
+    }
+
+    function setInputMuted(muted) {
+        return root.setMuted(Pipewire.defaultAudioSource, muted)
+    }
+
+    function routeStream(node, target) {
+        if (!node || !target)
+            return
+        if (!pactlAvailable) {
+            reportError("Маршрутизація недоступна: pactl не знайдено")
+            return
+        }
+        if (target === streamSink(node))
+            return
+        var serial = streamSerial(node)
+        if (serial <= 0) {
+            reportError("Цей потік не підтримує перемаршрутизацію")
+            return
+        }
+        var sinkName = String(target.name || "")
+        if (sinkName.length === 0) {
+            reportError("Не вдалося визначити пристрій виводу")
+            return
+        }
+        errorText = ""
+        routeProc.command = ["pactl", "move-sink-input", String(serial), sinkName]
+        routeProc.running = true
+    }
+
+    function openSettings() {
+        if (settingsCommand.length === 0) {
+            reportError("Системні аудіоналаштування недоступні")
+            return
+        }
+        if (settingsCommand === "systemsettings")
+            settingsProc.command = ["systemsettings", "kcm_pulseaudio"]
+        else
+            settingsProc.command = [settingsCommand]
+        settingsProc.running = true
+        visible = false
+    }
+
+    // =========================================================================
+    // Backend processes (тільки фіксовані аргументи, без shell-підстановки)
+    // =========================================================================
+    Process {
+        id: defaultSinkProc
+        onExited: function(code) {
+            if (code !== 0)
+                root.reportError("Не вдалося перемкнути пристрій виводу")
+        }
+    }
+
+    Process {
+        id: defaultSourceProc
+        onExited: function(code) {
+            if (code !== 0)
+                root.reportError("Не вдалося перемкнути пристрій вводу")
+        }
+    }
+
+    Process {
+        id: routeProc
+        onExited: function(code) {
+            if (code !== 0)
+                root.reportError("Не вдалося змінити маршрут потоку")
+        }
+    }
+
+    Process {
+        id: settingsProc
+        onExited: function(code) {
+            if (code !== 0)
+                root.reportError("Не вдалося відкрити системні налаштування")
+        }
+    }
+
+    Process {
+        id: toolCheck
+        command: ["sh", "-c",
+                  "command -v pactl >/dev/null 2>&1 && echo pactl; " +
+                  "command -v wpctl >/dev/null 2>&1 && echo wpctl"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var lines = text.split("\n")
+                root.pactlAvailable = lines.indexOf("pactl") >= 0
+                root.wpctlAvailable = lines.indexOf("wpctl") >= 0
+            }
+        }
+        Component.onCompleted: running = true
+    }
+
+    Process {
+        id: settingsCheck
+        command: ["sh", "-c",
+                  "command -v pavucontrol >/dev/null 2>&1 && echo pavucontrol || " +
+                  "{ command -v systemsettings >/dev/null 2>&1 && echo systemsettings; }"]
+        stdout: StdioCollector {
+            onStreamFinished: root.settingsCommand = text.trim()
+        }
+        Component.onCompleted: running = true
+    }
+
+    // =========================================================================
+    // UI
+    // =========================================================================
+    Rectangle {
+        id: panel
+        anchors.fill: parent
+        radius: Theme.radiusXl
+        color: Theme.glassPopupSolid
+        border.color: Theme.glassBorder
+        border.width: 1
+        clip: true
+
+        opacity: root.visible ? 1 : 0
+        scale: root.visible ? 1 : 0.97
+
+        transform: Translate {
+            y: root.visible ? 0 : -10
+            Behavior on y {
+                NumberAnimation {
+                    duration: Theme.animNormal
+                    easing.type: Theme.easingStandard
+                }
+            }
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Theme.animNormal
+                easing.type: Theme.easingStandard
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.animNormal
+                easing.type: Theme.easingStandard
+            }
+        }
+
+        GradientBg {
+            anchors.fill: parent
+            enabled: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
+            intensity: Theme.cfgGradientIntensity
+            target: "bg"
+            solidColor: Theme.glassPopupSolid
+            radius: Theme.radiusXl
+            clip: true
+        }
+
+        ThemeEffectOverlay {
+            radius: Theme.radiusXl
+            maxParticles: 18
+            visible: root.visible
+            suspended: root.animating
+        }
+
+        // Блокуємо клік поза інтерактивними елементами, але не перекриваємо їх.
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {}
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 9
+
+            // ---------- Header ----------
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Rectangle {
+                    implicitWidth: 34
+                    implicitHeight: 34
+                    radius: 11
+                    color: root.sinkMuted
+                        ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g,
+                                  Theme.accentRed.b, 0.16 * Theme.glassOpacity)
+                        : Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                  Theme.accent.b, 0.16 * Theme.glassOpacity)
+                    border.color: root.sinkMuted
+                        ? Theme.glassBorderFocus : Theme.glassBorder
+                    border.width: 1
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.sinkMuted ? "󰖁"
+                            : (root.sinkVolume > 0.5 ? "󰕾"
+                            : (root.sinkVolume > 0 ? "󰖀" : "󰕿"))
+                        color: root.sinkMuted ? Theme.accentRed : Theme.accent
+                        font.family: Theme.fontMono
+                        font.pixelSize: 16
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 1
+
+                    Text {
+                        text: "Звук"
+                        color: Theme.text
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: {
+                            if (!Pipewire.ready)
+                                return "Підключення до PipeWire…"
+                            if (!root.sink)
+                                return "Аудіопристрій недоступний"
+                            return root.nodeTitle(root.sink) + " · "
+                                + root.connectionLabel(root.sink)
+                        }
+                        color: Theme.textMuted
+                        font.pixelSize: 9
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Rectangle {
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    radius: 9
+                    color: closeHover.hovered ? Theme.glassCardHover : "transparent"
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "✕"
+                        color: closeHover.hovered ? Theme.accentRed : Theme.textMuted
+                        font.pixelSize: 12
+                    }
+
+                    HoverHandler { id: closeHover }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.visible = false
+                    }
+                }
+            }
+
+            // ---------- Tabs ----------
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.glassBorder
+                border.width: 1
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    spacing: 3
+
+                    Repeater {
+                        model: [
+                            { key: "output", label: "Вивід", icon: "󰕾" },
+                            { key: "input", label: "Ввід", icon: "󰍬" },
+                            { key: "streams", label: "Потоки", icon: "󰝚" }
+                        ]
+
+                        delegate: Rectangle {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: Theme.radiusSm
+                            color: root.currentTab === modelData.key
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                          Theme.accent.b, 0.18 * Theme.glassOpacity)
+                                : (tabHover.hovered ? Theme.glassCardHover : "transparent")
+                            border.color: root.currentTab === modelData.key
+                                ? Theme.glassBorderFocus : "transparent"
+                            border.width: 1
+
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData.icon + "  " + modelData.label
+                                    + (modelData.key === "streams" && root.streamCount > 0
+                                       ? "  " + root.streamCount : "")
+                                color: root.currentTab === modelData.key
+                                    ? Theme.accent : Theme.textSub
+                                font.pixelSize: 10
+                                font.bold: root.currentTab === modelData.key
+                            }
+
+                            HoverHandler { id: tabHover }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.currentTab = modelData.key
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- Error banner ----------
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 28 : 0
+                visible: root.errorText.length > 0
+                radius: Theme.radiusSm
+                color: Qt.rgba(Theme.accentRed.r, Theme.accentRed.g,
+                               Theme.accentRed.b, 0.12 * Theme.glassOpacity)
+                border.color: Theme.accentRed
+                border.width: 1
+
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 16
+                    text: root.errorText
+                    color: Theme.accentRed
+                    font.pixelSize: 9
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                }
+            }
+
+            // ---------- Pages ----------
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+
+                // ================= OUTPUT =================
+                ColumnLayout {
+                    anchors.fill: parent
+                    visible: root.currentTab === "output"
+                    spacing: 8
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 112
+                        radius: Theme.radiusLg
+                        color: Theme.glassCard
+                        border.color: Theme.glassBorderFocus
+                        border.width: 1
+                        clip: true
+
+                        ThemeBorderGlow {
+                            radius: Theme.radiusLg
+                            active: true
+                        }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    implicitWidth: 36
+                                    implicitHeight: 36
+                                    radius: 11
+                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                                   Theme.accent.b,
+                                                   0.16 * Theme.glassOpacity)
+                                    border.color: Theme.glassBorderFocus
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: root.deviceIcon(root.sink, false)
+                                        color: root.sinkMuted ? Theme.accentRed : Theme.accent
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 17
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: root.sink
+                                            ? root.nodeTitle(root.sink)
+                                            : "Немає пристрою виводу"
+                                        color: Theme.text
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: root.sink
+                                            ? root.connectionLabel(root.sink) + " · Активний"
+                                            : "Перевірте PipeWire"
+                                        color: Theme.textMuted
+                                        font.pixelSize: 9
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                Rectangle {
+                                    implicitWidth: 30
+                                    implicitHeight: 30
+                                    radius: 9
+                                    color: root.sinkMuted
+                                        ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g,
+                                                  Theme.accentRed.b,
+                                                  0.18 * Theme.glassOpacity)
+                                        : (sinkMuteHover.hovered
+                                           ? Theme.glassCardHover : Theme.glassPopup)
+                                    border.color: root.sinkMuted
+                                        ? Theme.accentRed : Theme.glassBorder
+                                    border.width: 1
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: Theme.animFast }
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: root.sinkMuted ? "󰖁" : "󰕾"
+                                        color: root.sinkMuted
+                                            ? Theme.accentRed : Theme.textSub
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 13
+                                    }
+
+                                    HoverHandler { id: sinkMuteHover }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.toggleMute(root.sink)
+                                    }
+                                }
+
+                                Text {
+                                    text: root.sinkMuted
+                                        ? "Тихо" : root.percent(root.sinkVolume)
+                                    color: root.sinkMuted
+                                        ? Theme.accentRed : Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    text: "Гучність"
+                                    color: Theme.textMuted
+                                    font.pixelSize: 9
+                                    Layout.preferredWidth: 54
+                                }
+
+                                AudioSlider {
+                                    Layout.fillWidth: true
+                                    external: root.sinkVolume
+                                    trackDim: root.sinkMuted
+                                    onMoved: root.setVolume(root.sink, value)
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: "Пристрої виводу"
+                            color: Theme.textSub
+                            font.pixelSize: 9
+                            font.bold: true
+                        }
+
+                        Text {
+                            text: root.sinkList.length
+                            color: Theme.textMuted
+                            font.pixelSize: 9
+                            font.family: Theme.fontMono
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: "клік — перемкнути"
+                            color: Theme.textMuted
+                            font.pixelSize: 8
+                        }
+                    }
+
+                    ListView {
+                        id: sinkListView
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        model: root.sinkList
+                        spacing: 5
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            width: 4
+                            contentItem: Rectangle {
+                                implicitWidth: 4
+                                radius: 2
+                                color: Theme.glassBorderHover
+                            }
+                        }
+
+                        delegate: AudioDeviceRow {
+                            required property var modelData
+
+                            width: sinkListView.width
+                            title: root.deviceTitle(modelData, false)
+                            subtitle: root.deviceSubtitle(modelData, false)
+                            icon: root.deviceIcon(modelData, false)
+                            active: modelData === Pipewire.defaultAudioSink
+                            muted: modelData.audio ? modelData.audio.muted : false
+                            volume: modelData.audio ? modelData.audio.volume : 0
+                            onActivated: root.switchSink(modelData)
+                        }
+                    }
+                }
+
+                // ================= INPUT =================
+                ColumnLayout {
+                    anchors.fill: parent
+                    visible: root.currentTab === "input"
+                    spacing: 8
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 138
+                        radius: Theme.radiusLg
+                        color: Theme.glassCard
+                        border.color: Theme.glassBorderFocus
+                        border.width: 1
+                        clip: true
+
+                        ThemeBorderGlow {
+                            radius: Theme.radiusLg
+                            active: true
+                        }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 7
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    implicitWidth: 36
+                                    implicitHeight: 36
+                                    radius: 11
+                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                                   Theme.accent.b,
+                                                   0.16 * Theme.glassOpacity)
+                                    border.color: Theme.glassBorderFocus
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: root.deviceIcon(root.source, true)
+                                        color: root.sourceMuted
+                                            ? Theme.accentRed : Theme.accent
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 17
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: root.source
+                                            ? root.nodeTitle(root.source)
+                                            : "Немає мікрофона"
+                                        color: Theme.text
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: root.source
+                                            ? root.connectionLabel(root.source) + " · Активний"
+                                            : "Перевірте PipeWire"
+                                        color: Theme.textMuted
+                                        font.pixelSize: 9
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                Rectangle {
+                                    implicitWidth: 30
+                                    implicitHeight: 30
+                                    radius: 9
+                                    color: root.sourceMuted
+                                        ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g,
+                                                  Theme.accentRed.b,
+                                                  0.18 * Theme.glassOpacity)
+                                        : (sourceMuteHover.hovered
+                                           ? Theme.glassCardHover : Theme.glassPopup)
+                                    border.color: root.sourceMuted
+                                        ? Theme.accentRed : Theme.glassBorder
+                                    border.width: 1
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: Theme.animFast }
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: root.sourceMuted ? "󰍭" : "󰍬"
+                                        color: root.sourceMuted
+                                            ? Theme.accentRed : Theme.textSub
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 13
+                                    }
+
+                                    HoverHandler { id: sourceMuteHover }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.toggleMute(root.source)
+                                    }
+                                }
+
+                                Text {
+                                    text: root.sourceMuted
+                                        ? "Тихо" : root.percent(root.sourceVolume)
+                                    color: root.sourceMuted
+                                        ? Theme.accentRed : Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    text: "Чутливість"
+                                    color: Theme.textMuted
+                                    font.pixelSize: 9
+                                    Layout.preferredWidth: 54
+                                }
+
+                                AudioSlider {
+                                    Layout.fillWidth: true
+                                    external: root.sourceVolume
+                                    trackDim: root.sourceMuted
+                                    onMoved: root.setVolume(root.source, value)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    text: "Рівень"
+                                    color: Theme.textMuted
+                                    font.pixelSize: 9
+                                    Layout.preferredWidth: 54
+                                }
+
+                                Rectangle {
+                                    visible: root.peakSupported
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 6
+                                    radius: 3
+                                    color: Theme.bgSurface
+                                    border.color: Theme.glassBorder
+                                    border.width: 1
+
+                                    Rectangle {
+                                        width: Math.max(0, Math.min(parent.width,
+                                            root.sourcePeak * parent.width))
+                                        height: parent.height
+                                        radius: 3
+                                        color: root.sourcePeak > 0.85
+                                            ? Theme.accentRed
+                                            : (root.sourcePeak > 0.55
+                                               ? Theme.accentYellow : Theme.accentGreen)
+
+                                        Behavior on width {
+                                            NumberAnimation {
+                                                duration: 40
+                                                easing.type: Easing.Linear
+                                            }
+                                        }
+                                        Behavior on color {
+                                            ColorAnimation { duration: Theme.animFast }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: root.peakSupported
+                                    text: root.sourcePeak > 0.01
+                                        ? Math.round(root.sourcePeak * 100) + "%" : "—"
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
+                                    Layout.preferredWidth: 32
+                                    horizontalAlignment: Text.AlignRight
+                                }
+
+                                Text {
+                                    visible: !root.peakSupported
+                                    Layout.fillWidth: true
+                                    text: "індикатор недоступний для цього пристрою"
+                                    color: Theme.textMuted
+                                    font.pixelSize: 8
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: "Пристрої вводу"
+                            color: Theme.textSub
+                            font.pixelSize: 9
+                            font.bold: true
+                        }
+
+                        Text {
+                            text: root.sourceList.length
+                            color: Theme.textMuted
+                            font.pixelSize: 9
+                            font.family: Theme.fontMono
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: "клік — перемкнути"
+                            color: Theme.textMuted
+                            font.pixelSize: 8
+                        }
+                    }
+
+                    ListView {
+                        id: sourceListView
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        model: root.sourceList
+                        spacing: 5
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            width: 4
+                            contentItem: Rectangle {
+                                implicitWidth: 4
+                                radius: 2
+                                color: Theme.glassBorderHover
+                            }
+                        }
+
+                        delegate: AudioDeviceRow {
+                            required property var modelData
+
+                            width: sourceListView.width
+                            title: root.deviceTitle(modelData, true)
+                            subtitle: root.deviceSubtitle(modelData, true)
+                            icon: root.deviceIcon(modelData, true)
+                            active: modelData === Pipewire.defaultAudioSource
+                            muted: modelData.audio ? modelData.audio.muted : false
+                            volume: modelData.audio ? modelData.audio.volume : 0
+                            onActivated: root.switchSource(modelData)
+                        }
+                    }
+                }
+
+                // ================= STREAMS =================
+                ColumnLayout {
+                    anchors.fill: parent
+                    visible: root.currentTab === "streams"
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: "Активні потоки"
+                            color: Theme.textSub
+                            font.pixelSize: 9
+                            font.bold: true
+                        }
+
+                        Text {
+                            text: root.streamCount
+                            color: Theme.textMuted
+                            font.pixelSize: 9
+                            font.family: Theme.fontMono
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: "гучність · маршрут"
+                            color: Theme.textMuted
+                            font.pixelSize: 8
+                        }
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+
+                        ListView {
+                            id: streamListView
+                            anchors.fill: parent
+                            model: root.streamList
+                            spacing: 6
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            ScrollBar.vertical: ScrollBar {
+                                policy: ScrollBar.AsNeeded
+                                width: 4
+                                contentItem: Rectangle {
+                                    implicitWidth: 4
+                                    radius: 2
+                                    color: Theme.glassBorderHover
+                                }
+                            }
+
+                            delegate: AudioStreamRow {
+                                required property var modelData
+
+                                width: streamListView.width
+                                title: root.streamTitle(modelData)
+                                subtitle: root.streamSubtitle(modelData)
+                                icon: root.streamIcon(modelData)
+                                volume: modelData.audio ? modelData.audio.volume : 0
+                                muted: modelData.audio ? modelData.audio.muted : false
+                                sinks: root.sinkList
+                                sinkTitle: function(node) {
+                                    return root.deviceTitle(node, true)
+                                }
+                                currentSink: root.streamSink(modelData)
+                                routingAvailable: root.pactlAvailable
+                                    && root.sinkList.length > 1
+                                    && root.streamSerial(modelData) > 0
+                                onVolumeMoved: function(value) {
+                                    root.setVolume(modelData, value)
+                                }
+                                onToggleMute: root.toggleMute(modelData)
+                                onRouteRequested: function(target) {
+                                    root.routeStream(modelData, target)
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: parent.width - 40
+                            visible: root.streamList.length === 0
+                            spacing: 8
+
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "󰝟"
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 34
+                            }
+
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "Немає активних аудіопотоків"
+                                color: Theme.textSub
+                                font.pixelSize: 11
+                                font.bold: true
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                width: parent.width
+                                text: "Увімкніть відтворення в будь-якому застосунку — потік з'явиться тут автоматично."
+                                color: Theme.textMuted
+                                font.pixelSize: 9
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- Footer ----------
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: Theme.radiusMd
+                color: settingsHover.hovered
+                    ? Theme.glassCardHover : Theme.glassCard
+                border.color: settingsHover.hovered
+                    ? Theme.glassBorderHover : Theme.glassBorder
+                border.width: 1
+                opacity: root.settingsCommand.length > 0 ? 1.0 : 0.55
+
+                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 7
+
+                    Text {
+                        text: "󰒓"
+                        color: Theme.accent
+                        font.family: Theme.fontMono
+                        font.pixelSize: 13
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Системні аудіоналаштування"
+                        color: Theme.text
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        text: root.settingsCommand.length > 0 ? "Відкрити" : "Недоступно"
+                        color: root.settingsCommand.length > 0
+                            ? Theme.textSub : Theme.textMuted
+                        font.pixelSize: 9
+                    }
+                }
+
+                HoverHandler { id: settingsHover }
+
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: root.settingsCommand.length > 0
+                        ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: root.openSettings()
+                }
+            }
+        }
+    }
+}

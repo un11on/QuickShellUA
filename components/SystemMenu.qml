@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import Quickshell.Services.Pipewire
+import "system"
+import "system/MonitorParsers.js" as P
 
 PopupWindow {
     id: root
@@ -21,59 +22,25 @@ PopupWindow {
 
     PwObjectTracker { objects: [Pipewire.defaultAudioSink] }
 
-    // --- Навантаження ---
-    property real cpuUsage: 0
-    property real ramUsage: 0
-    property real ramUsedGb: 0
-    property real ramTotalGb: 0
-    property real prevIdle: 0
-    property real prevTotal: 0
+    // --- Навантаження (єдине джерело: SystemMonitor) ---
+    readonly property real cpuUsage: SystemMonitor.cpuUsage
+    readonly property real ramUsage: SystemMonitor.ramUsage
+    readonly property real ramUsedGb: SystemMonitor.ramUsedGiB
+    readonly property real ramTotalGb: SystemMonitor.ramTotalGiB
+    readonly property real prevIdle: 0
+    readonly property real prevTotal: 0
 
     function parseStats(text) {
-        var lines = text.split("\n");
-        var memTotal = 0, memAvail = 0;
-
-        for (var i = 0; i < lines.length; i++) {
-            var l = lines[i];
-            if (l.startsWith("cpu ")) {
-                var p = l.trim().split(/\s+/).slice(1, 9).map(Number);
-                var idle = p[3] + p[4];
-                var total = p.reduce(function(a, b) { return a + b; }, 0);
-                var dTotal = total - prevTotal;
-                var dIdle = idle - prevIdle;
-                if (prevTotal > 0 && dTotal > 0)
-                    cpuUsage = 1 - dIdle / dTotal;
-                prevTotal = total;
-                prevIdle = idle;
-            } else if (l.startsWith("MemTotal:")) {
-                memTotal = parseInt(l.split(/\s+/)[1]);
-            } else if (l.startsWith("MemAvailable:")) {
-                memAvail = parseInt(l.split(/\s+/)[1]);
-            }
-        }
-
-        if (memTotal > 0) {
-            ramTotalGb = memTotal / 1048576;
-            ramUsedGb = (memTotal - memAvail) / 1048576;
-            ramUsage = (memTotal - memAvail) / memTotal;
-        }
+        return { cpu: P.parseCpuStat(text), memory: P.parseMeminfo(text) }
     }
 
-    Process {
-        id: statProc
-        command: ["sh", "-c", "head -n1 /proc/stat; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo"]
-        stdout: StdioCollector {
-            onStreamFinished: root.parseStats(text)
-        }
+    function syncConsumer() {
+        SystemMonitor.setConsumer("system-menu", root.visible)
     }
 
-    Timer {
-        interval: 1500
-        running: root.visible
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: statProc.running = true
-    }
+    onVisibleChanged: syncConsumer()
+    Component.onCompleted: syncConsumer()
+    Component.onDestruction: SystemMonitor.release("system-menu")
 
     Rectangle {
         anchors.fill: parent
@@ -213,7 +180,7 @@ PopupWindow {
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 1
+                Layout.preferredHeight: 1
                 color: Theme.glassBorder
             }
 

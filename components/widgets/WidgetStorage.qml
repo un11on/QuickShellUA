@@ -8,13 +8,29 @@ QtObject {
 
     readonly property int currentSchemaVersion: 1
     readonly property string storagePath: Quickshell.shellDir + "/widgets.json"
+    readonly property int maxSaveRetries: 5
 
     property bool loaded: false
     property bool writable: true
+    property bool saving: false
     property string errorMessage: ""
     property var storedInstances: []
     property var pendingInstances: null
     property bool _backupTried: false
+    // True once the main file has been successfully loaded or written.
+    // Prevents clobbering an existing widgets.json.bak on a first-run
+    // (missing main file) with a brand-new empty document.
+    property bool _hasConfirmedMain: false
+
+    // Exact content currently confirmed on disk (successful load or save).
+    // Used to refresh widgets.json.bak before a new main write.
+    property string _confirmedText: ""
+    // Monotonic change counter. Every requestSave() starts a new revision.
+    property int _revision: 0
+    // Revision/text of the write that is currently in flight (-1 when idle).
+    property int _inflightRevision: -1
+    property string _inflightText: ""
+    property int _retryCount: 0
 
     property FileView backupFile: FileView {
         path: root.storagePath + ".bak"
@@ -23,10 +39,19 @@ QtObject {
         printErrors: false
 
         onLoaded: {
-            if (root._backupTried) {
-                root.acceptText(text())
-                root._backupTried = false
-            }
+            if (root._backupTried)
+                root.acceptText(text(), true)
+        }
+
+        onLoadFailed: function(error) {
+            if (root._backupTried)
+                root.failLoad("Unable to load widgets.json.bak: " + FileViewError.toString(error))
+        }
+
+        onSaveFailed: function(error) {
+            // The main file is authoritative. A failed .bak write must not
+            // discard pending changes nor report the main save as failed.
+            console.warn("WidgetStorage: unable to write widgets.json.bak: " + FileViewError.toString(error))
         }
     }
 
@@ -52,25 +77,66 @@ QtObject {
         }
     }
 
-    function acceptText(text) {
+    function failLoad(message) {
+        root.errorMessage = message
+        root.writable = false
+        root._backupTried = false
+        root._hasConfirmedMain = false
+        root.loaded = true
+    }
+
+    function acceptText(text, fromBackup) {
+        var migrated
         try {
             var parsed = JSON.parse(text)
-            var migrated = root.migrate(parsed)
-            root.storedInstances = JSON.parse(JSON.stringify(migrated.instances))
-            root.errorMessage = ""
-            root.writable = true
+            migrated = root.migrate(parsed)
         } catch (e) {
-            // Keep the last known good state in memory; do not overwrite with empty.
-            root.errorMessage = "widgets.json: " + e
-            root.writable = false
+            var message = String(e)
+            // A newer schema is valid data we must not overwrite with an older
+            // backup. Refuse to save instead of "repairing" it.
+            if (!fromBackup && message.indexOf("Unsupported widget schema version") >= 0) {
+                root.failLoad("widgets.json: " + message)
+                return
+            }
+            if (fromBackup) {
+                root.failLoad("widgets.json: " + message + "; widgets.json.bak is also unusable")
+            } else {
+                // Main JSON is corrupt/unreadable: keep loaded=false and try .bak.
+                root._backupTried = true
+                root.errorMessage = "widgets.json: " + message
+                backupFile.reload()
+            }
+            return
         }
+
+        root.storedInstances = JSON.parse(JSON.stringify(migrated.instances))
+        root.writable = true
+        root._backupTried = false
         root.loaded = true
+
+        if (fromBackup) {
+            // Recovered from .bak: the main file is unusable. Keep the recovered
+            // state as pending and repair the main file through the normal path.
+            root.errorMessage = "widgets.json was corrupt; recovered from widgets.json.bak"
+            root._confirmedText = ""
+            root.pendingInstances = JSON.parse(JSON.stringify(migrated.instances))
+            root._revision++
+            root._retryCount = 0
+            saveTimer.restart()
+        } else {
+            root.errorMessage = ""
+            root._confirmedText = text
+            root._hasConfirmedMain = true
+        }
     }
 
     function requestSave(instances) {
         if (!root.loaded || !root.writable)
             return false
         root.pendingInstances = JSON.parse(JSON.stringify(instances || []))
+        root._revision++
+        root._retryCount = 0
+        retryTimer.stop()
         saveTimer.restart()
         return true
     }
@@ -84,20 +150,99 @@ QtObject {
         storageFile.reload()
     }
 
-    function saveNow() {
-        if (!root.writable || root.pendingInstances === null)
-            return
-        // Create a backup of the current file before overwriting.
-        var currentText = storageFile.text()
-        if (currentText && currentText.trim().length > 0) {
-            backupFile.setText(currentText)
-        }
-        var document = {
+    function documentText() {
+        return JSON.stringify({
             schemaVersion: root.currentSchemaVersion,
             instances: root.pendingInstances
+        }, null, 4)
+    }
+
+    function writeBackup(text) {
+        if (text.length === 0)
+            return
+        // FileView adopts the payload of a failed write as its cached state.
+        // If the cache already equals this payload, vary trailing whitespace
+        // so the write is a real attempt instead of a silent no-op.
+        var payload = text
+        if (backupFile.text() === payload)
+            payload = payload + "\n"
+        backupFile.setText(payload)
+    }
+
+    function saveNow() {
+        if (!root.loaded || !root.writable)
+            return
+        if (root.saving)
+            return
+        if (root.pendingInstances === null)
+            return
+
+        var text = root.documentText()
+        root.errorMessage = ""
+
+        // The file already holds exactly the last confirmed content, so there
+        // is nothing to write and FileView would not emit saved().
+        if (text === root._confirmedText) {
+            root.confirmSave(text, root._revision)
+            return
         }
-        storageFile.setText(JSON.stringify(document, null, 4))
-        root.pendingInstances = null
+
+        // FileView keeps the payload of a failed write in state.data. That
+        // payload was never confirmed on disk, so force a distinct write.
+        if (storageFile.text() === text)
+            text = text + "\n"
+
+        root.saving = true
+        root._inflightRevision = root._revision
+        root._inflightText = text
+
+        // Keep the last confirmed state in .bak before touching the main file.
+        // The backup is never removed; it is replaced only by a newer state
+        // after that state has been confirmed on disk.
+        root.writeBackup(root._confirmedText)
+
+        storageFile.setText(text)
+    }
+
+    function confirmSave(text, revision) {
+        var hadConfirmedMain = root._hasConfirmedMain
+        root.saving = false
+        root._inflightRevision = -1
+        root._inflightText = ""
+        root._confirmedText = text
+        root._retryCount = 0
+        root.errorMessage = ""
+        root._hasConfirmedMain = true
+
+        // Mirror the confirmed state into .bak only after the main write
+        // succeeded, so recovery never points at unconfirmed data. On a
+        // first-run (no previously confirmed main) the pre-existing .bak
+        // is left untouched.
+        if (hadConfirmedMain)
+            root.writeBackup(text)
+
+        if (root._revision === revision) {
+            root.pendingInstances = null
+        } else {
+            // Newer changes arrived while the previous write was in flight.
+            saveTimer.restart()
+        }
+    }
+
+    function handleSaveFailed(error) {
+        root.saving = false
+        root._inflightRevision = -1
+        root._inflightText = ""
+        root.errorMessage = "Unable to save widgets.json: " + FileViewError.toString(error)
+
+        // pendingInstances is intentionally kept: the change set stays in
+        // memory and is retried with bounded backoff.
+        if (root._retryCount >= root.maxSaveRetries)
+            return
+        var delay = Math.min(15000, 1000 * Math.pow(2, root._retryCount))
+        root._retryCount++
+        retryTimer.interval = delay
+        retryTimer.restart()
     }
 
     property FileView storageFile: FileView {
@@ -107,34 +252,46 @@ QtObject {
         atomicWrites: true
         printErrors: false
 
-        onLoaded: root.acceptText(text())
+        onLoaded: root.acceptText(text(), false)
 
         onLoadFailed: function(error) {
             if (error === FileViewError.FileNotFound) {
+                // First run: an empty document is valid. Create it.
                 root.storedInstances = []
                 root.errorMessage = ""
                 root.writable = true
                 root.loaded = true
+                root._confirmedText = ""
+                root._hasConfirmedMain = false
+                root._backupTried = false
                 root.pendingInstances = []
+                root._revision++
+                root._retryCount = 0
                 saveTimer.restart()
             } else if (!root._backupTried) {
                 root._backupTried = true
                 backupFile.reload()
             } else {
-                root.errorMessage = "Unable to load widgets.json: " + FileViewError.toString(error)
-                root.writable = false
-                root.loaded = true
+                root.failLoad("Unable to load widgets.json: " + FileViewError.toString(error))
             }
         }
 
+        onSaved: root.confirmSave(root._inflightText, root._inflightRevision)
+
         onSaveFailed: function(error) {
-            root.errorMessage = "Unable to save widgets.json: " + FileViewError.toString(error)
+            root.handleSaveFailed(error)
         }
     }
 
     property Timer saveTimer: Timer {
         id: saveTimer
         interval: 650
+        repeat: false
+        onTriggered: root.saveNow()
+    }
+
+    property Timer retryTimer: Timer {
+        id: retryTimer
         repeat: false
         onTriggered: root.saveNow()
     }

@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "."
+import "./ThemeEffectsData.js" as ThemeEffectsData
 
 QtObject {
     id: root
@@ -207,6 +208,15 @@ QtObject {
         return (!isNaN(v) && v > 0) ? Math.min(v, 3000) : 140
     }
 
+    // C-01 другий рівень захисту: множники анімацій з Config клампимо
+    // у робочий діапазон; NaN/некоректні значення → базовий 1.0, щоб
+    // жоден старий/руками змінений файл не давав десятисекундних анімацій.
+    function _animClamp(v, lo, hi) {
+        var n = Number(v)
+        if (isNaN(n)) return 1.0
+        return Math.min(hi, Math.max(lo, n))
+    }
+
     readonly property real _durScale: _animDur(Config.animationsDuration) / 140
 
     // Базові тривалості (0 коли анімації вимкнені)
@@ -215,12 +225,12 @@ QtObject {
     readonly property int animSlow:   animEnabled ? Math.round(350 * _durScale) : 0
 
     // Множники тривалості за категоріями (1.0 = базова)
-    readonly property real animWindowMult:   Config.animationsWindow
-    readonly property real animPopupMult:    Config.animationsPopup
-    readonly property real animElementMult:  Config.animationsElement
-    readonly property real animTabMult:      Config.animationsTab
-    readonly property real animHoverMult:    Config.animationsHover
-    readonly property real animPanelMult:    Config.animationsPanel
+    readonly property real animWindowMult:   _animClamp(Config.animationsWindow, 0.25, 2.0)
+    readonly property real animPopupMult:    _animClamp(Config.animationsPopup, 0.25, 2.0)
+    readonly property real animElementMult:  _animClamp(Config.animationsElement, 0.25, 2.0)
+    readonly property real animTabMult:      _animClamp(Config.animationsTab, 0.25, 2.0)
+    readonly property real animHoverMult:    _animClamp(Config.animationsHover, 0.25, 2.0)
+    readonly property real animPanelMult:    _animClamp(Config.animationsPanel, 0.25, 2.0)
 
     // Тривалість за категорією (базова × множник)
     function animDurFor(category, baseMs) {
@@ -247,25 +257,143 @@ QtObject {
     // Еasing-параметри (беремо з Config, з дефолтами для зворотної сумісності)
     readonly property int easingStandard: Config.animationsEnabled === true ? Easing.OutCubic : Easing.Linear
     readonly property int easingSpring: Easing.OutBack
-    readonly property real easingOvershoot: Config.animationsOvershoot
+    readonly property real easingOvershoot: _animClamp(Config.animationsOvershoot, 0.25, 2.0)
 
-    // ================= BLUETOOTH MENU =================
-    // Єдина точка для всіх bluetooth-специфічних кольорів (орбітальний режим)
-    readonly property color btBg:        Qt.rgba(_mochaBg.r, _mochaBg.g, _mochaBg.b, 0.94)
-    readonly property color btNebula:   Qt.rgba(0.55, 0.35, 0.96, 0.08)
-    readonly property color btOrbitRing: Qt.rgba(1.0, 1.0, 1.0, 0.06)
-    readonly property color btTextMuted: "#94a3b8"    // ≈ textSub
-    readonly property color btTextLight: "#e2e8f0"    // ≈ text, але трохи світліший для контрасту на темному
-    readonly property color btPurple:   "#a855f7"
-    readonly property color btPurpleDark: "#8b5cf6"
-    readonly property color btCyan:     "#38bdf8"
-    readonly property color btGreen:    "#4ade80"
-    readonly property color btPink:     "#ec4899"
-    readonly property color btBlue1:    "#3b82f6"
-    readonly property color btTeal:     "#06b6d4"
-    readonly property color btRed:      "#f43f5e"
-    readonly property color btSurface: Qt.rgba(0.09, 0.10, 0.17, 0.85)
-    readonly property color btBorder:   Qt.rgba(1, 1, 1, 0.08)
+    // ================= SOLAR SYSTEM (Bluetooth + Wi-Fi) =================
+    // Спільна палітра та геометрія двох орбітальних вікон. Це НЕ окрема тема:
+    // усі кольори є похідними від Config/Theme, тому зміна пресета, акценту,
+    // прозорості чи градієнта автоматично перефарбовує обидва вікна.
+    readonly property color solarBg:            glassPopupSolid
+    readonly property color solarNebula:        Qt.rgba(cfgAccent.r, cfgAccent.g, cfgAccent.b, 0.10)
+    readonly property color solarNebula2:       Qt.rgba(cfgSecondaryAccent.r, cfgSecondaryAccent.g, cfgSecondaryAccent.b, 0.07)
+    readonly property color solarOrbitRing:     Qt.rgba(cfgBorder.r, cfgBorder.g, cfgBorder.b, 0.32)
+    readonly property color solarOrbitRingHi:   Qt.rgba(cfgAccent.r, cfgAccent.g, cfgAccent.b, 0.22)
+    readonly property color solarStar:          Qt.rgba(cfgText.r, cfgText.g, cfgText.b, 0.65)
+    readonly property color solarGlow:          Qt.rgba(cfgAccent.r, cfgAccent.g, cfgAccent.b, 0.16)
+    readonly property color solarGlowOn:        Qt.rgba(cfgSuccess.r, cfgSuccess.g, cfgSuccess.b, 0.18)
+    readonly property color solarSurface:       glassCard
+    readonly property color solarSurfaceHi:     glassCardActive
+    readonly property color solarBorder:        glassBorder
+    readonly property color solarBorderHi:      glassBorderHover
+    readonly property color solarBorderFocus:   glassBorderFocus
+    readonly property color solarText:          cfgText
+    readonly property color solarTextSub:       cfgTextSub
+    readonly property color solarTextMuted:     textMuted
+    readonly property color solarConnected:     cfgSuccess
+    readonly property color solarWarning:       cfgWarning
+    readonly property color solarError:         cfgError
+
+    // Геометрія: компактна, але з запасом під підписи та 3 орбіти.
+    readonly property int solarWindowWidth:  520
+    readonly property int solarWindowHeight: 552
+    readonly property int solarCoreSize:     88
+    readonly property int solarPlanetSize:   44
+    readonly property int solarMaxOrbitItems: 30
+    readonly property var solarRingCaps:  [7, 11, 15]
+    readonly property var solarRingRadii: [92, 128, 158]
+
+    // Публічні хелпери, щоб вікна не дублювали власні "космічні" кольори.
+    function mixColor(c1, c2, t) {
+        return _mix(c1, c2, t)
+    }
+
+    function contrastText(color) {
+        return _contrastText(color)
+    }
+
+    function solarPlanetColor(index, connected) {
+        if (connected)
+            return cfgSuccess
+        return (index % 2 === 0) ? cfgAccent : cfgSecondaryAccent
+    }
+
+    function solarSignalColor(signal) {
+        var s = Number(signal)
+        if (isNaN(s))
+            s = 0
+        if (s >= 70)
+            return cfgAccent
+        if (s >= 40)
+            return cfgSecondaryAccent
+        return cfgWarning
+    }
+
+    function _solarRingCounts(count) {
+        var caps = solarRingCaps
+        var total = Math.max(0, Math.min(Math.round(Number(count) || 0), solarMaxOrbitItems))
+        var rings = total <= caps[0] ? 1 : (total <= caps[0] + caps[1] ? 2 : 3)
+        var counts = []
+        var i
+
+        for (i = 0; i < rings; ++i)
+            counts.push(Math.floor(total / rings))
+
+        var rest = total
+        for (i = 0; i < rings; ++i)
+            rest -= counts[i]
+        for (i = 0; i < rest; ++i)
+            counts[i % rings] += 1
+
+        // Вирівнюємо переповнення внутрішніх кілець у зовнішні.
+        for (var r = 0; r < rings; ++r) {
+            while (counts[r] > caps[r]) {
+                counts[r] -= 1
+                var target = -1
+                var bestFree = 0
+                for (var k = 0; k < rings; ++k) {
+                    if (k === r)
+                        continue
+                    var free = caps[k] - counts[k]
+                    if (free > bestFree) {
+                        bestFree = free
+                        target = k
+                    }
+                }
+                if (target < 0)
+                    break
+                counts[target] += 1
+            }
+        }
+        return counts
+    }
+
+    function solarRingCount(count) {
+        return _solarRingCounts(count).length
+    }
+
+    function solarRingInfo(index, count) {
+        var counts = _solarRingCounts(count)
+        var offset = 0
+        for (var r = 0; r < counts.length; ++r) {
+            if (index < offset + counts[r]) {
+                return {
+                    ring: r,
+                    slot: index - offset,
+                    total: counts[r],
+                    radius: solarRingRadii[r]
+                }
+            }
+            offset += counts[r]
+        }
+        return { ring: 0, slot: 0, total: Math.max(1, count), radius: solarRingRadii[0] }
+    }
+
+    // Сумісність зі старими зверненнями: тепер вони теж похідні від теми.
+    readonly property color btBg:        solarBg
+    readonly property color btNebula:    solarNebula
+    readonly property color btOrbitRing: solarOrbitRing
+    readonly property color btTextMuted: solarTextMuted
+    readonly property color btTextLight: solarText
+    readonly property color btPurple:    cfgSecondaryAccent
+    readonly property color btPurpleDark: cfgAccent
+    readonly property color btCyan:      cfgAccent
+    readonly property color btGreen:     cfgSuccess
+    readonly property color btPink:      cfgSecondaryAccent
+    readonly property color btBlue1:     cfgAccent
+    readonly property color btTeal:      cfgAccent
+    readonly property color btRed:       cfgError
+    readonly property color btSurface:   solarSurface
+    readonly property color btBorder:    solarBorder
 
     // ================= WALLPAPER STUDIO (ICE-CYBER) =================
     // Окрема фіксована палітра для вікна Wallpaper Picker: не залежить від
@@ -290,4 +418,76 @@ QtObject {
     readonly property color wpWarning:       "#ffd166"
     readonly property color wpGlow:          Qt.rgba(0.35, 0.85, 1.00, 0.35)
     readonly property color wpGridLine:      Qt.rgba(0.45, 0.85, 1.00, 0.05)
+
+    // ================= THEME EFFECTS SYSTEM =================
+    readonly property bool effectsEnabled: Config.themeEffectsEnabled === true
+    readonly property bool effectsAutoMode: Config.themeEffectsAutoMode === true
+    readonly property real effectsIntensity: {
+        var v = Number(Config.themeEffectsIntensity)
+        return (!isNaN(v) && v >= 0.1 && v <= 2.0) ? v : 1.0
+    }
+    readonly property real effectsSpeed: {
+        var v = Number(Config.themeEffectsSpeed)
+        return (!isNaN(v) && v >= 0.2 && v <= 2.5) ? v : 1.0
+    }
+    readonly property int effectsParticleCount: {
+        var v = Math.round(Number(Config.themeEffectsParticleCount))
+        return (!isNaN(v) && v >= 0 && v <= 60) ? v : 20
+    }
+    readonly property bool effectsPerformanceMode: Config.themeEffectsPerformanceMode === true
+
+    // Active theme name (from Config or auto-detected by palette)
+    readonly property string activeThemeName: {
+        if (Config.themeActiveTheme && Config.themeActiveTheme !== "")
+            return Config.themeActiveTheme
+        var detected = ThemeEffectsData.findMatchingThemeName(cfgBg, cfgSurface, cfgAccent)
+        return detected && detected !== "" ? detected : "Default"
+    }
+
+    // Active effect profile resolved from ThemeEffectsData
+    readonly property var activeEffect: {
+        return ThemeEffectsData.resolveEffect(activeThemeName, {
+            bg: cfgBg,
+            surf: cfgSurface,
+            acc: cfgAccent,
+            acc2: cfgSecondaryAccent,
+            border: cfgBorder,
+            gradEnabled: cfgGradientEnabled,
+            gradC1: cfgGradientColor1,
+            gradC2: cfgGradientColor2,
+            isLight: isLightTheme
+        })
+    }
+
+    // Convenience properties for fast visual binding in UI components
+    readonly property string effectCategory: activeEffect.category || "classic_dark"
+    readonly property string effectTitle: activeEffect.title || "Default Effect"
+    readonly property string effectGlowType: activeEffect.glowType || "soft"
+    readonly property color  effectGlowColor: Qt.color(activeEffect.glowColor || cfgAccent)
+    readonly property real   effectGlowIntensity: (activeEffect.glowIntensity !== undefined ? activeEffect.glowIntensity : 0.6) * effectsIntensity
+    readonly property int    effectGlowRadius: activeEffect.glowRadius || 20
+
+    readonly property string effectBorderStyle: activeEffect.borderStyle || "soft"
+    readonly property color  effectBorderColor: Qt.color(activeEffect.borderColor || cfgAccent)
+    readonly property bool   effectBorderPulse: activeEffect.borderPulse === true
+    readonly property real   effectBorderSpeed: (activeEffect.borderSpeed || 1.0) * effectsSpeed
+
+    readonly property color  effectAmbientColor: Qt.color(activeEffect.ambientGlowColor || cfgAccent)
+    readonly property real   effectAmbientOpacity: (activeEffect.ambientGlowOpacity !== undefined ? activeEffect.ambientGlowOpacity : 0.12) * effectsIntensity
+
+    readonly property string effectParticleType: activeEffect.particleType || "cosmic_dust"
+    readonly property int    effectActiveParticleCount: {
+        if (!effectsEnabled) return 0
+        var baseCount = activeEffect.particleCount !== undefined ? activeEffect.particleCount : 18
+        var scaled = Math.round(baseCount * (effectsParticleCount / 20.0))
+        if (effectsPerformanceMode)
+            return Math.min(8, Math.max(3, Math.round(scaled * 0.4)))
+        return Math.max(0, Math.min(scaled, 45))
+    }
+    readonly property real   effectParticleSpeed: (activeEffect.particleSpeed || 1.0) * effectsSpeed
+    readonly property var    effectParticleColors: activeEffect.particleColors || [cfgAccent, cfgSecondaryAccent]
+    readonly property real   effectWind: activeEffect.wind !== undefined ? activeEffect.wind : 0.0
+    readonly property real   effectGravity: activeEffect.gravity !== undefined ? activeEffect.gravity : 0.0
+    readonly property bool   effectShimmer: activeEffect.shimmer === true
+    readonly property bool   effectParticlesEnabled: effectsEnabled && effectActiveParticleCount > 0
 }

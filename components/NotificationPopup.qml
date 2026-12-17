@@ -2,227 +2,431 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import "."
+import "." // Theme, Config, NotificationToastCard
+import "NotificationAppearance.js" as NotificationAppearance
 
-// Спливаючі тости для нових сповіщень (верхній правий кут).
-// Викликається з DashboardMenu: push(notification) — лише коли DND вимкнено.
-// Історія сповіщень живе в NotificationServer (trackedNotifications) з DashboardMenu —
-// цей компонент лише ВІДОБРАЖАЄ тости і не є другою системою сповіщень.
+// ============================================================================
+// Спливаючі тости нових сповіщень (Notification Center 2.0).
+//
+// Джерело даних — ЄДИНИЙ NotificationServer у DashboardMenu (trackedNotifications).
+// Цей компонент лише ВІДОБРАЖАЄ тости зі знімків і не є другою системою
+// сповіщень. Викликається з DashboardMenu: push(n) — лише коли DND вимкнено.
+//
+// Можливості:
+//  • 4 візуальні пресети (NotificationToastCard) на Theme-токенах;
+//  • 4 кути екрана + відступ від країв (Config.Notifications.position/margin);
+//  • індивідуальні розміри Compact / Normal / Large;
+//  • тривалість, проміжок і максимум одночасних тостів із Config;
+//  • іконка/зображення/дії сповіщення, розгортання довгого тексту;
+//  • урахування геометрії панелі QuickShellUA (top/bottom/left/right).
+// ============================================================================
 PanelWindow {
     id: toastWindow
 
-    readonly property int toastWidth: 340
-    readonly property int gap: 8
-    readonly property int maxToasts: 3
-    // Масив об'єктів Notification (Quickshell.Services.Notifications)
-    property var toasts: []
+    // DashboardMenu: для виклику дій живої Notification (без збереження
+    // посилань на QObject у делегатах — безпечно після dismiss).
+    property var dashboard: null
 
-    visible: toasts.length > 0
+    // Знімки тостів у порядку відображення (ListModel дає інкрементальні
+    // вставки/видалення без повного regenerate усіх делегатів).
+    property ListModel toastList: ListModel {
+        id: toastModel
+        dynamicRoles: true
+    }
+    property int seqCounter: 0
+
+    // ---------- Налаштування з Config ----------
+    readonly property string corner: NotificationAppearance.normalizePosition(Config.notificationsPosition)
+    readonly property bool atTop: corner.indexOf("top") === 0
+    readonly property bool atLeft: corner.indexOf("left") >= 0
+    readonly property int edgeMargin: NotificationAppearance.clampMargin(Config.notificationsMargin)
+    readonly property int gap: NotificationAppearance.clampGap(Config.notificationsGap)
+    readonly property var m: NotificationAppearance.metrics(Config.notificationsSize)
+
+    // ---------- Геометрія панелі QuickShellUA ----------
+    // exclusionMode: Ignore → координати layer-shell відраховуються від краю
+    // всього екрана; панель враховується явно, щоб тост не перекривав її.
+    readonly property string panelPos: PanelController.panelPosition
+    readonly property int panelInsetTop: panelPos === "top"
+        ? (PanelController.panelThickness + Config.panelMarginTop) : 0
+    readonly property int panelInsetBottom: panelPos === "bottom"
+        ? (PanelController.panelThickness + Config.panelMarginTop) : 0
+    readonly property int panelInsetLeft: panelPos === "left"
+        ? (PanelController.panelWindowWidth + Config.panelMarginLeft) : 0
+    readonly property int panelInsetRight: panelPos === "right"
+        ? (PanelController.panelWindowWidth + Config.panelMarginRight) : 0
+
+    visible: toastModel.count > 0
     color: "transparent"
 
-    // Тост живёт на том же мониторе, что и панель.
+    // Тост живе на тому самому моніторі, що й панель; без жорстко
+    // зашитого HDMI-A-1 — перший доступний екран як безпечний fallback.
     screen: PanelController.panelScreen
         ? PanelController.panelScreen
-        : Quickshell.screens[0]
-
-    readonly property bool panelAtBottom: PanelController.panelPosition === "bottom"
-    readonly property int edgeGap: 8
+        : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
 
     anchors {
-        top: !panelAtBottom
-        bottom: panelAtBottom
-        right: true
+        top: toastWindow.atTop
+        bottom: !toastWindow.atTop
+        left: toastWindow.atLeft
+        right: !toastWindow.atLeft
     }
 
-    // Margins layer-shell отсчитываются от usable area, из которой compositor
-    // уже вычел exclusive zone панели. Поэтому толщину панели здесь добавлять
-    // нельзя — иначе тост уезжает от панели на её толщину + отступ.
     margins {
-        top: panelAtBottom ? 0 : edgeGap
-        bottom: panelAtBottom ? edgeGap : 0
-        right: edgeGap
+        top: toastWindow.atTop ? toastWindow.edgeMargin + toastWindow.panelInsetTop : 0
+        bottom: !toastWindow.atTop ? toastWindow.edgeMargin + toastWindow.panelInsetBottom : 0
+        left: toastWindow.atLeft ? toastWindow.edgeMargin + toastWindow.panelInsetLeft : 0
+        right: !toastWindow.atLeft ? toastWindow.edgeMargin + toastWindow.panelInsetRight : 0
     }
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-notifications"
+    WlrLayershell.exclusionMode: ExclusionMode.Ignore
+
+    // Разумні обмеження ширини (екран, панель, відступ) і висоти стосу.
+    readonly property int maxAvailableWidth: {
+        var sw = (toastWindow.screen && toastWindow.screen.width > 0)
+            ? toastWindow.screen.width : 1920
+        return Math.max(220, sw - panelInsetLeft - panelInsetRight - edgeMargin * 2 - 8)
+    }
+    readonly property int toastWidth: Math.min(m.width, maxAvailableWidth)
+
+    readonly property int effectiveMaxVisible: {
+        var base = NotificationAppearance.clampMaxVisible(Config.notificationsMaxVisible)
+        var sh = (toastWindow.screen && toastWindow.screen.height > 0)
+            ? toastWindow.screen.height : 1080
+        var avail = Math.max(160, sh - edgeMargin * 2
+                             - panelInsetTop - panelInsetBottom)
+        var cap = Math.max(1, Math.floor(avail / (m.minToastHeight + gap)))
+        return Math.max(1, Math.min(base, cap))
+    }
+
+    readonly property int maxExpandedBodyHeight: {
+        return Math.max(72, Math.min(m.maxExpandedBody,
+            Math.round(availableHeight * 0.28)))
+    }
+
+    readonly property int maxImageHeight: {
+        return Math.max(48, Math.min(m.imageMaxH,
+            Math.round(availableHeight * 0.16)))
+    }
+
+    // Висота, доступна для стосу тостів (екран мінус відступи та панель).
+    readonly property int availableHeight: {
+        var sh = (toastWindow.screen && toastWindow.screen.height > 0)
+            ? toastWindow.screen.height : 1080
+        return Math.max(160, sh - edgeMargin * 2
+                        - panelInsetTop - panelInsetBottom)
+    }
 
     implicitWidth: toastWidth
     implicitHeight: toastsCol.implicitHeight
 
-    // Снимок уведомления: обычный JS-объект вместо ссылки на серверный QObject.
-    // Уведомление может быть удалено из истории (dismiss → retainedDestroy,
-    // server.cpp), пока тост ещё показан; ссылка на уничтоженный QObject в
-    // toasts приводит к SEGV при regenerate/incubation делегата (Qt 6.12).
+    onAtTopChanged: rebuildOrder()
+    onEffectiveMaxVisibleChanged: trimToMax()
+    onAvailableHeightChanged: scheduleFit()
+    onGapChanged: scheduleFit()
+
+    // Якщо реальна висота стосу (з урахуванням довгих карток, зображень,
+    // дій та розгортання) перевищує доступну висоту екрана — прибираємо
+    // найстаріші тости, доки стос не поміститься. Це краще за обрізання
+    // картки або вихід вікна за межі монітора.
+    property bool _fitQueued: false
+    function stackHeight() {
+        var total = 0
+        var n = 0
+        var kids = toastsCol.children
+        for (var i = 0; i < kids.length; ++i) {
+            var ch = kids[i]
+            if (!ch || ch.height === undefined || ch.height <= 0
+                    || ch.visible === false)
+                continue
+            total += ch.height
+            n++
+        }
+        return n > 0 ? total + (n - 1) * gap : 0
+    }
+    function scheduleFit() {
+        if (_fitQueued)
+            return
+        _fitQueued = true
+        Qt.callLater(function() { toastWindow.fitToAvailableHeight() })
+    }
+    function fitToAvailableHeight() {
+        _fitQueued = false
+        if (toastModel.count > 1 && stackHeight() > availableHeight) {
+            removeOldest()
+            scheduleFit()
+        }
+    }
+
+    // ---------- Знімок живого Notification ----------
+    // Звичайний JS-об'єкт: Notification може бути видалений з історії, поки
+    // тост ще показано; посилання на знищений QObject у делегаті = SEGV.
     function snapshot(n) {
+        var actions = []
+        try {
+            var src = n.actions
+            if (src && typeof src.length === "number") {
+                for (var i = 0; i < src.length; ++i) {
+                    var a = src[i]
+                    if (a && a.identifier !== undefined) {
+                        actions.push({
+                            identifier: String(a.identifier),
+                            text: String(a.text || "")
+                        })
+                    }
+                }
+            }
+        } catch (e) {
+            actions = []
+        }
+        var img = ""
+        try {
+            img = n.image ? String(n.image) : ""
+            if (img.length === 0 && n.hints) {
+                var h = n.hints
+                var cand = h["image-path"] !== undefined ? h["image-path"]
+                    : (h["image_path"] !== undefined ? h["image_path"] : "")
+                if (typeof cand === "string")
+                    img = cand
+            }
+        } catch (e2) {
+            img = ""
+        }
         return {
-            id: n.id,
-            appName: n.appName || "",
-            summary: n.summary || "",
-            body: n.body || "",
-            expireTimeout: n.expireTimeout || 0
+            toastId: Number(n.id),
+            appName: String(n.appName || ""),
+            summary: String(n.summary || ""),
+            body: String(n.body || ""),
+            appIcon: String(n.appIcon || ""),
+            desktopEntry: String(n.desktopEntry || ""),
+            image: img,
+            urgency: Number(n.urgency || 0),
+            actionsJson: JSON.stringify(actions),
+            expireTimeout: Number(n.expireTimeout || 0),
+            timeText: Qt.formatDateTime(new Date(), "hh:mm")
+        }
+    }
+
+    function _copyRec(r) {
+        return {
+            toastId: Number(r.toastId),
+            seq: Number(r.seq),
+            appName: String(r.appName || ""),
+            summary: String(r.summary || ""),
+            body: String(r.body || ""),
+            appIcon: String(r.appIcon || ""),
+            desktopEntry: String(r.desktopEntry || ""),
+            image: String(r.image || ""),
+            urgency: Number(r.urgency || 0),
+            actionsJson: String(r.actionsJson || "[]"),
+            expireTimeout: Number(r.expireTimeout || 0),
+            timeText: String(r.timeText || "")
         }
     }
 
     function push(n) {
         if (!n)
             return
-        var arr = toasts.slice()
-        for (var i = 0; i < arr.length; i++) {
-            if (arr[i].id === n.id)   // вже показуємо
-                return
+        var id = Number(n.id)
+        // Оновлення вже показаного тоста (застосунок замінив сповіщення з
+        // тим самим id): оновлюємо вміст на місці, а не ігноруємо зміну.
+        var existing = -1
+        for (var e = 0; e < toastModel.count; ++e) {
+            if (Number(toastModel.get(e).toastId) === id) {
+                existing = e
+                break
+            }
         }
-        arr.push(snapshot(n))
-        while (arr.length > maxToasts)
-            arr.shift()
-        toasts = arr
+        if (existing >= 0) {
+            var upd = snapshot(n)
+            var keys = ["appName", "summary", "body", "appIcon", "desktopEntry",
+                        "image", "urgency", "actionsJson", "expireTimeout", "timeText"]
+            for (var u = 0; u < keys.length; ++u)
+                toastModel.setProperty(existing, keys[u], upd[keys[u]])
+            return
+        }
+        var max = effectiveMaxVisible
+        while (toastModel.count >= max && toastModel.count > 0)
+            removeOldest()
+        var rec = snapshot(n)
+        rec.seq = ++seqCounter
+        if (atTop)
+            toastModel.insert(0, rec)
+        else
+            toastModel.append(rec)
     }
 
-    function remove(n) {
-        if (!n)
+    function removeOldest() {
+        if (toastModel.count <= 0)
             return
-        // Реентерабельность: заміна toasts зсередини обробника делегата
-        // (таймер автозакриття / кнопка ✕) руйнувала делегат посеред
-        // випромінювання сигналу → Repeater::regenerate → SEGV (Qt 6.12).
-        // Мутація моделі відкладається до кінця ітерації циклу подій.
-        // id читається одразу, поки об'єкт живий — колбек не торкається n.
-        var id = n.id
+        toastModel.remove(atTop ? toastModel.count - 1 : 0)
+    }
+
+    function trimToMax() {
+        var max = effectiveMaxVisible
+        var guard = 0
+        while (toastModel.count > max && guard++ < 64)
+            removeOldest()
+    }
+
+    function rebuildOrder() {
+        if (toastModel.count <= 1)
+            return
+        var recs = []
+        for (var i = 0; i < toastModel.count; ++i)
+            recs.push(_copyRec(toastModel.get(i)))
+        recs.sort(function(a, b) {
+            return toastWindow.atTop ? (b.seq - a.seq) : (a.seq - b.seq)
+        })
+        toastModel.clear()
+        for (var k = 0; k < recs.length; ++k)
+            toastModel.append(recs[k])
+    }
+
+    function removeToast(id) {
+        // Реентерабельність: мутація моделі з обробника делегата відкладається.
         Qt.callLater(function() {
-            var arr = []
-            var found = false
-            for (var i = 0; i < toasts.length; i++) {
-                if (toasts[i].id === id) {
-                    found = true
-                    continue
+            var tid = Number(id)
+            for (var i = 0; i < toastModel.count; ++i) {
+                if (Number(toastModel.get(i).toastId) === tid) {
+                    toastModel.remove(i)
+                    return
                 }
-                arr.push(toasts[i])
             }
-            // Повторний виклик для вже видаленого тоста: модель не змінюємо —
-            // зайвий regenerate (перезапуск усіх делегатів) не потрібен.
-            if (!found)
-                return
-            toasts = arr
         })
     }
 
     function clearAll() {
-        toasts = []
+        toastModel.clear()
     }
 
+    function effectiveTimeout(expireTimeout) {
+        var fm = NotificationAppearance.clampDuration(Config.notificationsDuration)
+        var exp = Number(expireTimeout || 0)
+        if (!isNaN(exp) && exp > 0)
+            return Math.max(1000, Math.min(exp, fm))
+        return fm
+    }
+
+    function invokeAction(id, identifier) {
+        if (dashboard && typeof dashboard.invokeNotificationAction === "function")
+            return dashboard.invokeNotificationAction(id, identifier)
+        return false
+    }
+
+    // Список тостів.
+    // Вікно саме позиціонується layer-shell-якорями та margins; всередині
+    // contentItem Column завжди починається в (0,0) і має ширину toastWidth.
+    // Динамічні anchors тут не використовуються: перемикання лівого/правого
+    // якоря в Qt Quick ламало width-binding і зсувало картки за межі вікна.
+    // Порядок у Column залежить від кута: для верхніх кутів новий тост
+    // з'являється зверху (insert(0)), для нижніх — знизу (append).
     Column {
         id: toastsCol
-        anchors.top: parent.top
-        anchors.right: parent.right
-        width: toastWidth
+        x: 0
+        y: 0
+        width: toastWindow.toastWidth
         spacing: toastWindow.gap
 
+        // Реальна висота стосу змінюється при появі/розгортанні/зміні
+        // розміру картки — після перерахунку перевіряємо, чи влазить він.
+        onImplicitHeightChanged: toastWindow.scheduleFit()
+
         Repeater {
-            model: toastWindow.toasts
+            model: toastModel
 
-            delegate: Rectangle {
-                id: toast
-                required property var modelData
+            delegate: Item {
+                id: toastItem
 
-                width: toastWidth
-                height: toastCol.implicitHeight + 20
-                radius: Theme.radiusLg
-                color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassPopupSolid
-                border.color: Theme.glassBorder
-                border.width: 1
+                width: toastWindow.toastWidth
+                height: toastCard.height
+                property bool closing: false
 
-                GradientBg {
-                    anchors.fill: parent
-                    enabled: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
-                    intensity: Theme.cfgGradientIntensity
-                    target: "bg"
-                    solidColor: Theme.glassPopupSolid
-                    radius: Theme.radiusLg
-                    clip: true
-                }
-
-                // Поява: м'яке зникнення/масштаб у стилі панелі
+                // Поява: м'яке зникнення/масштаб у стилі панелі.
                 opacity: 0
                 scale: 0.96
+                transformOrigin: Item.Center
+                Behavior on opacity {
+                    NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
+                }
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: Theme.animNormal
+                        easing.type: Theme.easingStandard
+                    }
+                }
                 Component.onCompleted: {
-                    toast.opacity = 1
-                    toast.scale = 1
+                    toastItem.opacity = 1
+                    toastItem.scale = 1
                 }
-                Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
-                Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingSpring; easing.overshoot: 1.1 } }
 
-                // Автозникнення: expireTimeout зі знімка (мс), інакше 5 с
+                readonly property var parsedActions: {
+                    try {
+                        var a = JSON.parse(String(model.actionsJson || "[]"))
+                        return Array.isArray(a) ? a : []
+                    } catch (e) {
+                        return []
+                    }
+                }
+
+                readonly property var infoData: ({
+                    appName: String(model.appName || ""),
+                    summary: String(model.summary || ""),
+                    body: String(model.body || ""),
+                    appIcon: String(model.appIcon || ""),
+                    desktopEntry: String(model.desktopEntry || ""),
+                    image: String(model.image || ""),
+                    urgency: Number(model.urgency || 0),
+                    timeText: String(model.timeText || ""),
+                    actions: parsedActions
+                })
+
+                function startClose() {
+                    if (closing)
+                        return
+                    closing = true
+                    toastItem.opacity = 0
+                    toastItem.scale = 0.96
+                    closeTimer.restart()
+                }
+
+                NotificationToastCard {
+                    id: toastCard
+                    width: parent.width
+                    info: toastItem.infoData
+                    maxExpandedBodyHeight: toastWindow.maxExpandedBodyHeight
+                    maxImageHeight: toastWindow.maxImageHeight
+
+                    onActionInvoked: function(identifier) {
+                        toastWindow.invokeAction(model.toastId, identifier)
+                        toastItem.startClose()
+                    }
+                    onDefaultActionRequested: {
+                        toastWindow.invokeAction(model.toastId, "default")
+                        toastItem.startClose()
+                    }
+                    onDismissRequested: toastItem.startClose()
+                }
+
+                // Автозакриття: таймер існує лише поки тост видимий і не
+                // розгорнутий/наведений; зупиняється разом із делегатом.
                 Timer {
-                    interval: toast.modelData && toast.modelData.expireTimeout > 0
-                              ? Math.min(toast.modelData.expireTimeout, 15000) : 5000
-                    running: true
+                    id: autoTimer
+                    interval: toastWindow.effectiveTimeout(model.expireTimeout)
+                    running: !toastItem.closing && !toastCard.expanded
+                        && !toastCard.hovered
                     repeat: false
-                    onTriggered: toastWindow.remove(toast.modelData)
+                    onTriggered: toastItem.startClose()
                 }
 
-                ColumnLayout {
-                    id: toastCol
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    anchors.rightMargin: 30
-                    spacing: 3
-
-                    Text {
-                        text: toast.modelData.appName
-                        color: Theme.accent
-                        font.pixelSize: 9
-                        font.bold: true
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-                    Text {
-                        text: toast.modelData.summary
-                        color: Theme.text
-                        font.pixelSize: 12
-                        font.bold: true
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                        visible: text.length > 0
-                    }
-                    Text {
-                        text: toast.modelData.body
-                        color: Theme.textSub
-                        font.pixelSize: 11
-                        wrapMode: Text.WrapAnywhere
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                        visible: text.length > 0
-                    }
-                }
-
-                // ✕ — прибрати тост (сповіщення лишається в історії панелі)
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.topMargin: 6
-                    anchors.rightMargin: 6
-                    width: 20
-                    height: 20
-                    radius: 10
-                    color: toastCloseMa.containsMouse
-                           ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.22)
-                           : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "✕"
-                        color: toastCloseMa.containsMouse ? Theme.accentRed : Theme.textMuted
-                        font.pixelSize: 9
-                        font.bold: true
-                    }
-
-                    MouseArea {
-                        id: toastCloseMa
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: toastWindow.remove(toast.modelData)
-                    }
+                // Коротка анімація виходу перед видаленням із моделі.
+                Timer {
+                    id: closeTimer
+                    interval: Math.max(1, Theme.animFast)
+                    repeat: false
+                    onTriggered: toastWindow.removeToast(model.toastId)
                 }
             }
         }

@@ -1,50 +1,31 @@
-# ---------------------------------------------------------------------------
-# User / runtime state (created automatically at first launch)
-# ---------------------------------------------------------------------------
+# Runtime state and user data — never commit or ship
 settings.json
 widgets.json
 widgets.json.bak
-widget-notes-*.txt
-widget-tasks-*.json
-widget-cava-*.conf
+widget-*.txt
+widget-*.json
+widget-*.conf
+palette.json
 
-# ---------------------------------------------------------------------------
-# Backup and patch leftovers
-# ---------------------------------------------------------------------------
+# Installer metadata
+.quickshellua-manifest
+
+# Backups and local artifacts
 *.bak
-*.bak[0-9]*
 *.bak.*
 *.bak-*
 *.orig
 *.rej
 *~
+backups/
+source-snapshot/
 
-# ---------------------------------------------------------------------------
-# Editors / IDEs
-# ---------------------------------------------------------------------------
+# Editors / OS
 .vscode/
 .idea/
 *.swp
-*.swo
-*.swn
-*.kate-swp
-*#*#
-.sublime-project
-.sublime-workspace
-
-# ---------------------------------------------------------------------------
-# OS metadata and temporary files
-# ---------------------------------------------------------------------------
 .DS_Store
-._*
 Thumbs.db
-desktop.ini
-*.tmp
-*.temp
 
-# ---------------------------------------------------------------------------
-# Local environment overrides and logs
-# ---------------------------------------------------------------------------
-.env
-.env.local
-*.log
+# Video demo is published as a GitHub Release asset (over GitHub 100 MiB file limit)
+assets/demo/*.mp4

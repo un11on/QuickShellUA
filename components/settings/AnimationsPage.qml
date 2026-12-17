@@ -53,7 +53,9 @@ Item {
             value: asRoot.value
             enabled: asRoot.enabled
             onMoved: {
-                Config.setProp(asRoot.prop, asCtrl.value)
+                // Нормалізуємо до 2 знаків після коми, щоб у settings.json
+                // не потрапляли плаваючі хвости від кроків слайдера
+                Config.setProp(asRoot.prop, Math.round(asCtrl.value * 100) / 100)
             }
 
             background: Rectangle {
@@ -312,11 +314,11 @@ Item {
                     AnimSlider {
                         label: "Overshoot"
                         prop: "Animations.overshoot"
-                        from: 50
-                        to: 200
-                        step: 5
-                        value: Config.animationsOvershoot * 100
-                        format: function(v) { return (v / 100).toFixed(2) }
+                        from: 0.5
+                        to: 2.0
+                        step: 0.05
+                        value: Config.animationsOvershoot
+                        format: function(v) { return v.toFixed(2) }
                     }
                 }
             }
@@ -347,61 +349,61 @@ Item {
                     AnimSlider {
                         label: "Окна"
                         prop: "Animations.window"
-                        from: 25
-                        to: 200
-                        step: 5
-                        value: Config.animationsWindow * 100
-                        format: function(v) { return (v / 100).toFixed(2) + " ×" }
+                        from: 0.25
+                        to: 2.0
+                        step: 0.05
+                        value: Config.animationsWindow
+                        format: function(v) { return v.toFixed(2) + " ×" }
                     }
 
                     AnimSlider {
                         label: "Попапи та меню"
                         prop: "Animations.popup"
-                        from: 25
-                        to: 200
-                        step: 5
-                        value: Config.animationsPopup * 100
-                        format: function(v) { return (v / 100).toFixed(2) + " ×" }
+                        from: 0.25
+                        to: 2.0
+                        step: 0.05
+                        value: Config.animationsPopup
+                        format: function(v) { return v.toFixed(2) + " ×" }
                     }
 
                     AnimSlider {
                         label: "Появлення елементів"
                         prop: "Animations.element"
-                        from: 25
-                        to: 200
-                        step: 5
-                        value: Config.animationsElement * 100
-                        format: function(v) { return (v / 100).toFixed(2) + " ×" }
+                        from: 0.25
+                        to: 2.0
+                        step: 0.05
+                        value: Config.animationsElement
+                        format: function(v) { return v.toFixed(2) + " ×" }
                     }
 
                     AnimSlider {
                         label: "Переключення вкладок"
                         prop: "Animations.tab"
-                        from: 25
-                        to: 200
-                        step: 5
-                        value: Config.animationsTab * 100
-                        format: function(v) { return (v / 100).toFixed(2) + " ×" }
+                        from: 0.25
+                        to: 2.0
+                        step: 0.05
+                        value: Config.animationsTab
+                        format: function(v) { return v.toFixed(2) + " ×" }
                     }
 
                     AnimSlider {
                         label: "Hover та нажаття"
                         prop: "Animations.hover"
-                        from: 25
-                        to: 200
-                        step: 5
-                        value: Config.animationsHover * 100
-                        format: function(v) { return (v / 100).toFixed(2) + " ×" }
+                        from: 0.25
+                        to: 2.0
+                        step: 0.05
+                        value: Config.animationsHover
+                        format: function(v) { return v.toFixed(2) + " ×" }
                     }
 
                     AnimSlider {
                         label: "Панелі"
                         prop: "Animations.panel"
-                        from: 25
-                        to: 200
-                        step: 5
-                        value: Config.animationsPanel * 100
-                        format: function(v) { return (v / 100).toFixed(2) + " ×" }
+                        from: 0.25
+                        to: 2.0
+                        step: 0.05
+                        value: Config.animationsPanel
+                        format: function(v) { return v.toFixed(2) + " ×" }
                     }
                 }
             }

@@ -21,4 +21,17 @@ Item {
         iconsVisible: root.modDisplay !== "text"
         transformOrigin: Item.Center
     }
+
+    // C-06: публикуем живой экземпляр Workspaces для единственного
+    // IPC-обработчика в shell.qml. Регистрация IpcHandler здесь не нужна —
+    // Loader пересоздаёт этот компонент, и handler дублировался бы.
+    onBarWindowChanged: {
+        if (barWindow)
+            barWindow.workspacesModule = wsItem
+    }
+
+    Component.onDestruction: {
+        if (barWindow && barWindow.workspacesModule === wsItem)
+            barWindow.workspacesModule = null
+    }
 }

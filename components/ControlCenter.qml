@@ -4,6 +4,7 @@ import QtQuick.Layouts 1.15
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import Quickshell.Io
 
 PanelWindow {
     id: ccWindow
@@ -44,6 +45,20 @@ PanelWindow {
     // --- Внутреннее состояние ---
     property string currentPage: "monitors"
 
+    // The settings Loader uses URL strings, so these gallery sources are not
+    // in QuickShell's startup watch list. Reload the JS library and QML together.
+    Timer { id: galleryReload; interval: 250; onTriggered: Quickshell.reload(true) }
+    FileView {
+        path: Quickshell.shellDir + "/components/settings/ThemePresets.js"
+        watchChanges: Quickshell.watchFiles
+        onFileChanged: galleryReload.restart()
+    }
+    FileView {
+        path: Quickshell.shellDir + "/components/settings/AppearancePage.qml"
+        watchChanges: Quickshell.watchFiles
+        onFileChanged: galleryReload.restart()
+    }
+
     Shortcut {
         sequence: "Escape"
         enabled: ccWindow.visible
@@ -71,6 +86,12 @@ PanelWindow {
         color: Theme.glassPopupSolid
         border.color: Theme.glassBorder
         border.width: 1
+
+        ThemeEffectOverlay {
+            radius: ccPanel.radius
+            maxParticles: 25
+            visible: ccWindow.visible
+        }
 
         // Блокируем клик на самом окне
         MouseArea {
@@ -142,19 +163,33 @@ PanelWindow {
                 Loader {
                     id: pageLoader
                     anchors.fill: parent
+                    onLoaded: {
+                        var pageKey = ccWindow.currentPage
+                        if (item && (pageKey === "overview" || pageKey === "monitoring")) {
+                            item.active = Qt.binding(function() {
+                                return ccWindow.visible && ccWindow.currentPage === pageKey
+                            })
+                        }
+                    }
+
                     source: {
                         switch (ccWindow.currentPage) {
                             case "overview":   return "settings/OverviewPage.qml"
+                            case "monitoring": return "settings/SystemMonitorPage.qml"
                             case "appearance": return "settings/AppearancePage.qml"
                             case "panel":      return "settings/PanelPage.qml"
                             case "media":      return "settings/MediaPlayerPage.qml"
+                            case "notifications": return "settings/NotificationsPage.qml"
                             case "monitors":   return "settings/MonitorsPage.qml"
-                            case "wallpaper":  return "settings/WallpaperPage.qml"
+                            // Wallpaper management is temporarily disabled in this release.
+                            // WallpaperPage.qml and WallpaperService.qml are intentionally kept.
+                            case "wallpaper":  return "settings/WallpaperDevelopmentPage.qml"
                             case "widgets":    return "settings/WidgetsPage.qml"
                             case "animations": return "settings/AnimationsPage.qml"
                             default:           return ""
                         }
                     }
+
 
                     // Плавная смена
                     opacity: 1

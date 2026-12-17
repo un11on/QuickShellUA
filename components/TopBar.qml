@@ -22,7 +22,13 @@ PanelWindow {
     property var notifAnchorItem: null
     property var wifiAnchorItem: null
     property var btAnchorItem: null
+    property var soundAnchorItem: null
     property var activeTray: null
+
+    // C-06: живой экземпляр Workspaces для единственного IPC-обработчика
+    // target "workspaces" в shell.qml. BarWorkspaces публикует его при
+    // загрузке и очищает при уничтожении.
+    property var workspacesModule: null
 
     // Дані активного MPRIS-плеєра публікує єдиний LEGO-модуль BarMediaPlayer.
     // Якщо модуль відсутній у розкладці — ці поля лишаються порожніми,
@@ -37,6 +43,26 @@ PanelWindow {
     property alias mediaPanel: mediaPanel
     property alias wifiMenu: wifiMenu
     property alias bluetoothMenu: bluetoothMenu
+    property alias audioMenu: audioMenu
+
+    // Тимчасовий доступ для діагностики (diag tray/state у shell.qml).
+    property alias trayCapsule: trayDiagnosticProxy
+    QtObject {
+        id: trayDiagnosticProxy
+        readonly property int itemCount: barWindow.activeTray ? barWindow.activeTray.itemCount : 0
+        readonly property bool hasItems: barWindow.activeTray ? barWindow.activeTray.hasItems : false
+        readonly property real width: barWindow.activeTray ? barWindow.activeTray.width : 0
+    }
+
+    // Діагностика геометрії popup-вікон (diag state у shell.qml): усі вікна панелі.
+    readonly property var popupWindows: ({
+        dashboard: systemMenu,
+        history: notificationHistory,
+        media: mediaPanel,
+        wifi: wifiMenu,
+        bluetooth: bluetoothMenu,
+        audio: audioMenu
+    })
 
     // Перемикання положення панелі (top ↔ bottom): відкриті popup закриваються.
     // Позиціонер popup перераховується коректно лише на нове відкриття — якщо
@@ -53,6 +79,7 @@ PanelWindow {
             mediaPanel.closePanel()
             wifiMenu.visible = false
             bluetoothMenu.visible = false
+            audioMenu.visible = false
         }
     }
 
@@ -172,6 +199,23 @@ PanelWindow {
         return { x: cx - baseX, y: cy - baseY }
     }
 
+    // Horizontal placement depends only on the popup width. Keep it in a
+    // separate binding so a popup that grows vertically (e.g. Power Panel)
+    // does not rewrite its anchor rect — and therefore its surface position —
+    // on every height change.
+    function popupAnchorX(item, popupW, gap) {
+        var off = PanelController.popupOffset(item, popupW, 0, gap,
+                                              barWindow.width, barWindow.height)
+        var scr = barWindow.targetScreen
+        if (!scr || !item)
+            return off.x
+        var p = PanelController.itemWindowPos(item)
+        var baseX = barWindow.panelWindowPos.x + p.x
+        var maxX = Math.max(scr.x, scr.x + scr.width - popupW)
+        var cx = Math.max(scr.x, Math.min(maxX, baseX + off.x))
+        return cx - baseX
+    }
+
     // --- Звук ---
     property var sink: Pipewire.defaultAudioSink
     property real vol: sink && sink.audio ? sink.audio.volume : 0.0
@@ -185,7 +229,44 @@ PanelWindow {
     readonly property string activePopup:
         systemMenu.visible ? "dashboard"
         : (notificationHistory.visible ? "notifications"
-        : (mediaPanel.visible ? "media" : "none"))
+        : (mediaPanel.visible ? "media"
+        : (wifiMenu.visible ? "wifi"
+        : (bluetoothMenu.visible ? "bluetooth"
+        : (audioMenu.visible ? "audio" : "none")))))
+
+    // Єдина публічна точка закриття всіх transient popup-вікон. Потрібна
+    // Command Palette: перед показом вона знімає grab-фокус, який інакше
+    // перехоплює клавіатуру. Поведінка самих меню не змінюється.
+    function closeAllPopups() {
+        systemMenu.closePanel()
+        notificationHistory.closeHistory()
+        mediaPanel.closePanel()
+        wifiMenu.visible = false
+        bluetoothMenu.visible = false
+        audioMenu.visible = false
+    }
+
+    // Відкрити конкретне popup (не toggle): використовується палітрою, щоб
+    // вибір «Відкрити меню Wi-Fi» не закривав уже відкрите меню.
+    function openPopup(name) {
+        if (name === "none") {
+            barWindow.closeAllPopups()
+            return
+        }
+        barWindow.closeAllPopups()
+        if (name === "dashboard")
+            systemMenu.openPanel()
+        else if (name === "notifications")
+            notificationHistory.openHistory()
+        else if (name === "media")
+            mediaPanel.openPanel()
+        else if (name === "wifi")
+            wifiMenu.visible = true
+        else if (name === "bluetooth")
+            bluetoothMenu.visible = true
+        else if (name === "audio")
+            audioMenu.visible = true
+    }
 
     function togglePopup(name) {
         if (name === "dashboard") {
@@ -194,6 +275,9 @@ PanelWindow {
             } else {
                 notificationHistory.closeHistory()
                 mediaPanel.closePanel()
+                wifiMenu.visible = false
+                bluetoothMenu.visible = false
+                audioMenu.visible = false
                 systemMenu.openPanel()
             }
         } else if (name === "notifications") {
@@ -202,6 +286,9 @@ PanelWindow {
             } else {
                 systemMenu.closePanel()
                 mediaPanel.closePanel()
+                wifiMenu.visible = false
+                bluetoothMenu.visible = false
+                audioMenu.visible = false
                 notificationHistory.openHistory()
             }
         } else if (name === "media") {
@@ -210,9 +297,45 @@ PanelWindow {
             } else {
                 systemMenu.closePanel()
                 notificationHistory.closeHistory()
+                wifiMenu.visible = false
+                bluetoothMenu.visible = false
+                audioMenu.visible = false
                 mediaPanel.openPanel()
             }
         }
+    }
+
+    // Кнопки Wi-Fi/Bluetooth на панелі викликають ці функції, щоб усі popup
+    // жили в одному контролері: повторний клік закриває вікно, відкриття
+    // одного закриває інші, а activePopup утримує панель від авто-приховування.
+    function toggleWifiMenu() {
+        var opening = !wifiMenu.visible
+        bluetoothMenu.visible = false
+        audioMenu.visible = false
+        systemMenu.closePanel()
+        notificationHistory.closeHistory()
+        mediaPanel.closePanel()
+        wifiMenu.visible = opening
+    }
+
+    function toggleBluetoothMenu() {
+        var opening = !bluetoothMenu.visible
+        wifiMenu.visible = false
+        audioMenu.visible = false
+        systemMenu.closePanel()
+        notificationHistory.closeHistory()
+        mediaPanel.closePanel()
+        bluetoothMenu.visible = opening
+    }
+
+    function toggleAudioMenu() {
+        var opening = !audioMenu.visible
+        wifiMenu.visible = false
+        bluetoothMenu.visible = false
+        systemMenu.closePanel()
+        notificationHistory.closeHistory()
+        mediaPanel.closePanel()
+        audioMenu.visible = opening
     }
 
     // ============================================================
@@ -282,6 +405,11 @@ PanelWindow {
             clip: true
         }
 
+        ThemeEffectOverlay {
+            radius: parent.radius
+            maxParticles: 12
+        }
+
         Behavior on radius {
             NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
         }
@@ -345,7 +473,7 @@ PanelWindow {
             readonly property var anchorTarget: barWindow.clockAnchorItem || centerZone
             anchor.window: barWindow
             anchor.item: anchorTarget
-            anchor.rect.x: barWindow.popupAnchor(anchorTarget, systemMenu.implicitWidth, systemMenu.implicitHeight, 6).x
+            anchor.rect.x: barWindow.popupAnchorX(anchorTarget, systemMenu.implicitWidth, 6)
             anchor.rect.y: barWindow.popupAnchor(anchorTarget, systemMenu.implicitWidth, systemMenu.implicitHeight, 6).y
             onOpenControlCenter: barWindow.openControlCenterRequested()
         }
@@ -389,6 +517,15 @@ PanelWindow {
             anchor.item: anchorTarget
             anchor.rect.x: barWindow.popupAnchor(anchorTarget, bluetoothMenu.implicitWidth, bluetoothMenu.implicitHeight, 6).x
             anchor.rect.y: barWindow.popupAnchor(anchorTarget, bluetoothMenu.implicitWidth, bluetoothMenu.implicitHeight, 6).y
+        }
+
+        AudioControlPopup {
+            id: audioMenu
+            readonly property var anchorTarget: barWindow.soundAnchorItem || rightZone
+            anchor.window: barWindow
+            anchor.item: anchorTarget
+            anchor.rect.x: barWindow.popupAnchorX(anchorTarget, audioMenu.implicitWidth, 6)
+            anchor.rect.y: barWindow.popupAnchor(anchorTarget, audioMenu.implicitWidth, audioMenu.implicitHeight, 6).y
         }
     }
 }

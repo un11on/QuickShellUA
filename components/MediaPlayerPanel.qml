@@ -721,6 +721,12 @@ PopupWindow {
             clip: true
         }
 
+        ThemeEffectOverlay {
+            radius: Theme.radiusXl
+            maxParticles: 18
+            visible: root.visible
+        }
+
         MouseArea { anchors.fill: parent; onClicked: {} }
 
         opacity: 0

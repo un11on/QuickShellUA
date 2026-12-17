@@ -43,9 +43,11 @@ Rectangle {
         Repeater {
             model: [
                 { key: "overview",    icon: "󰋜", label: "Огляд" },
+                { key: "monitoring",  icon: "󰐰", label: "Моніторинг" },
                 { key: "appearance",  icon: "󰏘", label: "Зовнішній вигляд" },
                 { key: "panel",       icon: "󰠳", label: "Панель" },
                 { key: "media",       icon: "󰎆", label: "Медіаплеєр" },
+                { key: "notifications", icon: "󰂚", label: "Сповіщення" },
                 { key: "monitors",    icon: "󰍹", label: "Дисплеї" },
                 { key: "wallpaper",   icon: "󰸉", label: "Шпалери" },
                 { key: "widgets",     icon: "󰘦", label: "Віджети" },

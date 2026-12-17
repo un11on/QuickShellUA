@@ -35,11 +35,13 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
     WlrLayershell.namespace: "quickshell-ai"
 
-    // Локальна модель LM Studio
-    property string apiEndpoint: "http://127.0.0.1:1234/v1/chat/completions"
-    property string modelName: "gemma-4-e4b-uncensored-hauhaucs-aggressive"
+    // Локальна модель LM Studio. Налаштовується у settings.json (LocalAI).
+    property string apiEndpoint: Config.aiEndpoint || "http://127.0.0.1:1234/v1/chat/completions"
+    property string modelName: Config.aiModel || "local-model"
+    property int requestTimeoutMs: Math.max(1000, Number(Config.aiTimeoutMs) || 30000)
     property bool isLoading: false
     property bool opened: false
+    property var _activeRequest: null
 
     onVisibleChanged: {
         if (visible) {
@@ -99,7 +101,7 @@ PanelWindow {
                 spacing: 8
 
                 Text {
-                    text: "❄ Local AI"
+                    text: "❄ Local AI (" + sidebarWindow.modelName + ")"
                     color: Theme.text
                     font.family: Theme.fontMono
                     font.pixelSize: 13
@@ -246,7 +248,7 @@ PanelWindow {
 
                 Text {
                     text: sidebarWindow.isLoading
-                        ? "Local AI думає..."
+                        ? "Gemma думає..."
                         : "LM Studio Local"
                     color: sidebarWindow.isLoading ? Theme.accentYellow : Theme.accentGreen
                     font.pixelSize: 11
@@ -336,8 +338,16 @@ PanelWindow {
         return history
     }
 
+    function cancelRequest() {
+        if (sidebarWindow._activeRequest) {
+            try { sidebarWindow._activeRequest.abort() } catch (e) {}
+            sidebarWindow._activeRequest = null
+        }
+        sidebarWindow.isLoading = false
+    }
+
     function clearChat() {
-        if (isLoading) return
+        cancelRequest()
         chatModel.clear()
     }
 
@@ -356,6 +366,8 @@ PanelWindow {
         sidebarWindow.isLoading = true
 
         var http = new XMLHttpRequest()
+        sidebarWindow._activeRequest = http
+        http.timeout = sidebarWindow.requestTimeoutMs
         var payload = {
             model: sidebarWindow.modelName,
             messages: getMessageHistory()
@@ -364,10 +376,23 @@ PanelWindow {
         http.open("POST", sidebarWindow.apiEndpoint, true)
         http.setRequestHeader("Content-Type", "application/json")
 
+        http.ontimeout = function() {
+            if (sidebarWindow._activeRequest !== http) return
+            sidebarWindow._activeRequest = null
+            sidebarWindow.isLoading = false
+            chatModel.append({
+                role: "assistant",
+                content: "LM Studio не відповів за " + Math.round(sidebarWindow.requestTimeoutMs / 1000) + " с. Перевірте endpoint і модель у settings.json (LocalAI)."
+            })
+            chatView.positionViewAtEnd()
+        }
+
         http.onreadystatechange = function() {
             if (http.readyState !== XMLHttpRequest.DONE)
                 return
-
+            if (sidebarWindow._activeRequest !== http)
+                return
+            sidebarWindow._activeRequest = null
             sidebarWindow.isLoading = false
 
             if (http.status >= 200 && http.status < 300) {

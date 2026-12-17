@@ -559,25 +559,28 @@ Item {
     Process {
         id: bindingProc
         command: ["sh", "-c",
-            "grep -n -A2 -F 'SUPER + A' \"$1\" 2>/dev/null || true",
-            "sh", Quickshell.env("HOME") + "/.config/hypr/hyprland.lua"]
+            "cfg=\"$1\"; any=0; " +
+            "for f in \"$cfg/hyprland.lua\" \"$cfg/hyprland.conf\"; do " +
+            "  [ -r \"$f\" ] || continue; any=1; " +
+            "  if grep -q -F 'wallpaper toggle' \"$f\" 2>/dev/null; then printf 'ok:%s' \"$f\"; exit 0; fi; " +
+            "done; " +
+            "[ \"$any\" -eq 1 ] && printf 'missing' || printf 'noconfig'",
+            "sh", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr"]
         stdout: StdioCollector {
             id: bindingOut
             waitForEnd: true
         }
         onExited: function(code, status) {
             var out = String(bindingOut.text || "").trim()
-            if (out === "") {
-                page.bindingState = "missing"
-                page.bindingDetail = "У ~/.config/hypr/hyprland.lua не знайдено бинд SUPER + A."
-                return
-            }
-            if (out.indexOf("wallpaper toggle") >= 0) {
+            if (out.indexOf("ok:") === 0) {
                 page.bindingState = "ok"
-                page.bindingDetail = "Super + A → quickshell ipc call wallpaper toggle"
+                page.bindingDetail = "Знайдено виклик wallpaper toggle у " + out.substring(3)
+            } else if (out === "missing") {
+                page.bindingState = "missing"
+                page.bindingDetail = "У конфігурації Hyprland не знайдено виклик wallpaper toggle. Додайте власну привʼязку за потреби."
             } else {
-                page.bindingState = "conflict"
-                page.bindingDetail = "Super + A зайнято іншою дією: " + out
+                page.bindingState = "missing"
+                page.bindingDetail = "Конфігурацію Hyprland не знайдено у " + (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr"
             }
         }
     }
