@@ -35,7 +35,7 @@ Rectangle {
         id: thumb
         anchors.fill: parent
         anchors.margins: 3
-        source: card.path ? "file://" + card.path : ""
+        source: card.path ? WallpaperService.fileUrl(card.path) : ""
         sourceSize.width: 420
         sourceSize.height: 300
         asynchronous: true
@@ -89,7 +89,7 @@ Rectangle {
         }
         Text {
             width: parent.width
-            text: card.isCurrent ? "ПОТОЧНІ ОБОЇ" : (card.isSelected ? "ВИБРАНО" : " ")
+            text: card.isCurrent ? I18n.t("wallpapercard.current_wallpaper") : (card.isSelected ? I18n.t("wallpapercard.selected") : " ")
             color: card.isCurrent ? Theme.wpSuccess
                  : card.isSelected ? Theme.wpIce
                  : "transparent"
@@ -159,7 +159,7 @@ Rectangle {
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Немає прев'ю"
+            text: I18n.t("wallpapercard.no_preview")
             color: Theme.wpTextMuted
             font.pixelSize: 9
         }

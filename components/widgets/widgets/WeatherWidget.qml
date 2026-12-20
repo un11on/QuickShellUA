@@ -32,15 +32,15 @@ Item {
     }
 
     function description(code) {
-        if (code === 0) return "Ясно"
-        if (code === 1 || code === 2) return "Мінлива хмарність"
-        if (code === 3) return "Хмарно"
-        if (code === 45 || code === 48) return "Туман"
-        if (code >= 51 && code <= 67) return "Дощ"
-        if (code >= 71 && code <= 77) return "Сніг"
-        if (code >= 80 && code <= 82) return "Злива"
-        if (code >= 95) return "Гроза"
-        return "Невідомо"
+        if (code === 0) return I18n.t("widgets.widgets.weatherwidget.clear")
+        if (code === 1 || code === 2) return I18n.t("widgets.widgets.weatherwidget.partly_cloudy")
+        if (code === 3) return I18n.t("widgets.widgets.weatherwidget.cloudy")
+        if (code === 45 || code === 48) return I18n.t("widgets.widgets.weatherwidget.fog")
+        if (code >= 51 && code <= 67) return I18n.t("widgets.widgets.weatherwidget.rain")
+        if (code >= 71 && code <= 77) return I18n.t("widgets.widgets.weatherwidget.snow")
+        if (code >= 80 && code <= 82) return I18n.t("widgets.widgets.weatherwidget.downpour")
+        if (code >= 95) return I18n.t("widgets.widgets.weatherwidget.thunderstorm")
+        return I18n.t("system.batterytab.unknown")
     }
 
     function glyph(code) {
@@ -74,14 +74,14 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     text: root.weather && root.weather.city ? root.weather.city
-                          : (root.configured ? (root.settings.city || "Погода") : "Погода не налаштована")
+                          : (root.configured ? (root.settings.city || I18n.t("widgets.widgetregistry.weather")) : I18n.t("widgets.widgets.weatherwidget.weather_is_not_configured"))
                     color: Theme.text
                     font.pixelSize: 15
                     font.bold: true
                     elide: Text.ElideRight
                 }
                 Text {
-                    text: root.weather && !root.weather.loading && !root.weather.error
+                    text: root.weather && !root.weather.loading && !WeatherService.hasError(root.weather)
                           ? root.description(root.weather.weatherCode) : ""
                     color: Theme.textSub
                     font.pixelSize: 12
@@ -99,7 +99,7 @@ Item {
 
         Text {
             Layout.fillWidth: true
-            visible: root.configured && root.weather && !root.weather.loading && !root.weather.error
+            visible: root.configured && root.weather && !root.weather.loading && !WeatherService.hasError(root.weather)
             text: Math.round(root.weather ? root.weather.temperature : 0) + root.degreeUnit
             color: Theme.text
             font.family: Theme.fontMono
@@ -114,7 +114,7 @@ Item {
             spacing: 6
             Text {
                 Layout.fillWidth: true
-                text: "Оберіть місто у налаштуваннях віджета"
+                text: I18n.t("widgets.widgets.weatherwidget.select_a_city_in_the_widget_settings")
                 color: Theme.textMuted
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
@@ -141,26 +141,31 @@ Item {
             }
             Text {
                 Layout.fillWidth: true
-                text: "Оновлення погоди…"
+                text: I18n.t("widgets.widgets.weatherwidget.updating_weather")
                 color: Theme.textMuted
                 horizontalAlignment: Text.AlignHCenter
             }
         }
 
         ColumnLayout {
-            visible: root.configured && root.weather && !!root.weather.error && !root.weather.loading
+            visible: root.configured && root.weather && WeatherService.hasError(root.weather) && !root.weather.loading
             Layout.fillWidth: true
             spacing: 8
             Text {
                 Layout.fillWidth: true
-                text: root.weather ? root.weather.error : "Погода недоступна"
+                text: {
+                    var _lang = I18n.language
+                    return root.weather && WeatherService.hasError(root.weather)
+                        ? WeatherService.errorText(root.weather)
+                        : I18n.t("widgets.widgets.weatherwidget.weather_unavailable")
+                }
                 color: Theme.accentRed
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
             }
             WidgetButton {
                 Layout.alignment: Qt.AlignHCenter
-                text: "Повторити"
+                text: I18n.t("widgets.widgets.weatherwidget.retry")
                 onClicked: if (root.subscriptionKey) WeatherService.request(root.subscriptionKey)
             }
         }

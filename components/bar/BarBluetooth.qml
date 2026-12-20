@@ -15,12 +15,10 @@ Item {
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
-    readonly property var menu: barWindow && barWindow.bluetoothMenu ? barWindow.bluetoothMenu : null
-
     property var adapter: Bluetooth.defaultAdapter
     readonly property bool hasAdapter: adapter !== null
     readonly property bool isBtOn: adapter ? adapter.enabled : false
-    readonly property bool popupOpen: menu ? menu.visible : false
+    readonly property bool popupOpen: barWindow ? barWindow.activePopup === "bluetooth" : false
 
     readonly property var primaryConnected: {
         if (!adapter || !adapter.devices || !adapter.devices.values)
@@ -51,8 +49,8 @@ Item {
         if (root.hasConnected)
             return root.connectedName
         if (!root.hasAdapter)
-            return "No BT"
-        return root.isBtOn ? "BT" : "BT Off"
+            return I18n.t("bar.barbluetooth.no_bt")
+        return root.isBtOn ? "BT" : I18n.t("bar.barbluetooth.bt_off")
     }
 
     implicitHeight: h
@@ -76,12 +74,6 @@ Item {
                 return
             if (root.barWindow.toggleBluetoothMenu)
                 root.barWindow.toggleBluetoothMenu()
-            else if (root.barWindow.bluetoothMenu) {
-                if (root.barWindow.wifiMenu)
-                    root.barWindow.wifiMenu.visible = false
-                root.barWindow.bluetoothMenu.visible =
-                    !root.barWindow.bluetoothMenu.visible
-            }
         }
     }
 

@@ -89,7 +89,7 @@ Item {
                 font.pixelSize: 22
             }
             Text {
-                text: root.isBreak ? "ПЕРЕРВА" : "ПОМОДОРО"
+                text: root.isBreak ? I18n.t("widgets.widgets.pomodorowidget.break") : I18n.t("widgets.widgets.pomodorowidget.pomodoro")
                 color: Theme.text
                 font.pixelSize: 14
                 font.bold: true
@@ -175,7 +175,7 @@ Item {
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: root.isBreak ? "відпочинок" : "фокус"
+                    text: root.isBreak ? I18n.t("widgets.widgets.pomodorowidget.rest") : I18n.t("widgets.widgets.pomodorowidget.focus")
                     color: Theme.textMuted
                     font.pixelSize: 10
                 }

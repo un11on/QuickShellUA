@@ -38,7 +38,7 @@ Item {
         anchors.fill: parent
         radius: Theme.radiusMd
         color: root.selected ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12) : Theme.glassCard
-        border.color: root.selected ? Theme.accent : (ma.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+        border.color: root.selected ? Theme.accent : (ma.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
         border.width: root.selected ? 2 : 1
 
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
@@ -84,7 +84,7 @@ Item {
                     Text {
                         id: badgeLabel
                         anchors.centerIn: parent
-                        text: monitor && monitor.disabled ? "Вимкнено" : "Активний"
+                        text: monitor && monitor.disabled ? I18n.t("dashboardmenu.disabled") : I18n.t("audiocontrolpopup.active")
                         color: monitor && monitor.disabled ? Theme.accentRed : Theme.accent
                         font.family: Theme.fontMono
                         font.pixelSize: 9
@@ -137,7 +137,10 @@ Item {
                 spacing: 6
 
                 Text {
-                    text: "Масштаб: " + (monitor && monitor.scale !== undefined ? (monitor.scale * 100).toFixed(0) + "%" : "100%")
+                    text: I18n.t("settings.monitorcard.scale_value", {
+                        value: (monitor && monitor.scale !== undefined
+                            ? (monitor.scale * 100).toFixed(0) : "100") + "%"
+                    })
                     color: Theme.textMuted
                     font.family: Theme.fontMono
                     font.pixelSize: 11

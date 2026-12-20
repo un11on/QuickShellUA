@@ -88,7 +88,7 @@ Item {
 
         Text {
             visible: root.showVolume
-            text: root.muted ? "Тихо" : Math.round(root.volume * 100) + "%"
+            text: root.muted ? I18n.t("audiocontrolpopup.muted") : Math.round(root.volume * 100) + "%"
             color: root.muted ? Theme.accentRed : Theme.textSub
             font.family: Theme.fontMono
             font.pixelSize: 10

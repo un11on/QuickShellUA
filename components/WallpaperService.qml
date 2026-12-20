@@ -16,7 +16,10 @@ QtObject {
     // ================= BACKEND / COLLECTION =================
     property bool initialized: false
     property bool backendReady: false
-    property string backendError: ""
+    property string backendErrorKey: ""
+    property var backendErrorParams: ({})
+    readonly property string backendError: backendErrorKey === ""
+        ? "" : I18n.t(backendErrorKey, backendErrorParams)
 
     property bool avifChecked: false
     property bool supportsAvif: false
@@ -29,22 +32,61 @@ QtObject {
     property bool truncated: false
     property bool loading: false
     property bool hasScanned: false
-    property string error: ""
+    // Локалізовані повідомлення зберігаються як ключі + параметри, а
+    // відображувані рядки обчислюються реактивно через I18n.t().
+    property string errorKey: ""
+    property var errorParams: ({})
+    // Для порожньої папки / невибраної папки error лишається інформативним
+    // повідомленням, але UI показує його як попередження, а не як збій.
+    property bool errorIsWarning: false
+    readonly property string error: errorKey === "" ? "" : I18n.t(errorKey, errorParams)
+
+    function _setError(key, params, warning) {
+        root.errorKey = String(key || "")
+        root.errorParams = params && typeof params === "object" ? params : ({})
+        root.errorIsWarning = warning === true
+    }
+
+    function clearError() {
+        root._setError("", ({}), false)
+    }
 
     property var activePaths: ({})
     property string currentPath: Config.wallpaperCurrentPath
+    // Останній переглянутий у Studio файл (лише runtime, не зберігається в
+    // settings.json). Дозволяє відновити позицію каруселі після закриття.
+    property string lastPreviewPath: ""
     property string currentMonitorName: ""
     property int monitorRevision: 0
 
     // ================= APPLY STATE =================
     property bool applying: false
-    property string applyStatus: ""
-    property string applyError: ""
+    property string applyStatusKey: ""
+    property var applyStatusParams: ({})
+    property string applyErrorKey: ""
+    property var applyErrorParams: ({})
+    readonly property string applyStatus: applyStatusKey === ""
+        ? "" : I18n.t(applyStatusKey, applyStatusParams)
+    readonly property string applyError: applyErrorKey === ""
+        ? "" : I18n.t(applyErrorKey, applyErrorParams)
     property bool lastApplyOk: false
+
+    function _setApplyStatus(key, params) {
+        root.applyStatusKey = String(key || "")
+        root.applyStatusParams = params && typeof params === "object" ? params : ({})
+    }
+
+    function clearApplyMessages() {
+        root._setApplyStatus("", ({}))
+        root.applyErrorKey = ""
+        root.applyErrorParams = ({})
+    }
     property var pendingApply: null
     property int verifyAttempts: 0
     property int restoreAttempts: 0
+    property int restorePolls: 0
     property bool restorePending: false
+    property int applyGeneration: 0
 
     readonly property string cacheFolder: Quickshell.cacheDir + "/wallpaper-studio"
 
@@ -61,10 +103,37 @@ QtObject {
         return out
     }
 
+    property bool _settingFolder: false
+
     property Connections screenConnections: Connections {
         target: Quickshell
         function onScreensChanged() {
             root.monitorRevision++
+            root.refreshCurrent()
+        }
+    }
+
+    property Connections configConnections: Connections {
+        target: Config
+        function onWallpaperFolderChanged() {
+            if (root._settingFolder)
+                return
+            var expanded = root.expandPath(Config.wallpaperFolder)
+            if (expanded === "")
+                return
+            if (root.hasScanned && root.scannedSource === expanded)
+                return
+            // Налаштування могли завантажитися вже після першого scan()
+            // (FileView асинхронний) або папку змінили ззовні.
+            if (root.initialized || root.hasScanned)
+                root.scan()
+        }
+        function onWallpaperCurrentPathChanged() {
+            // Якщо settings.json довантажився після старту shell — даємо
+            // restore ще один шанс застосувати збережені обої.
+            if (root.initialized && !root.applying && !root.lastApplyOk
+                    && Config.wallpaperCurrentPath !== "")
+                restoreTimer.restart()
         }
     }
 
@@ -92,7 +161,7 @@ QtObject {
     }
 
     function monitorOptions() {
-        var out = ["Усі монітори"]
+        var out = [I18n.t("wallpaperservice.all_monitors")]
         var names = root.allMonitors()
         for (var i = 0; i < names.length; ++i)
             out.push(names[i])
@@ -133,9 +202,11 @@ QtObject {
 
     // ================= PATH HELPERS =================
     function expandPath(p) {
-        var s = String(p || "").trim()
+        var s = String(p || "")
         if (s === "")
             return ""
+        if (s.indexOf("file://") === 0)
+            s = root.urlToPath(s)
         var home = String(Quickshell.env("HOME") || "")
         if (s === "~")
             return home
@@ -146,22 +217,68 @@ QtObject {
         return s
     }
 
+    function urlToPath(u) {
+        var s = String(u || "")
+        if (s.indexOf("file://localhost/") === 0)
+            s = s.substring(16)
+        else if (s.indexOf("file://") === 0)
+            s = s.substring(7)
+        try {
+            s = decodeURIComponent(s)
+        } catch (e) {
+            // залишаємо як є, якщо трапився невалідний %-escape
+        }
+        return s
+    }
+
     function baseName(p) {
         var s = String(p || "")
+        while (s.length > 1 && s.charAt(s.length - 1) === "/")
+            s = s.substring(0, s.length - 1)
         var idx = s.lastIndexOf("/")
         return idx >= 0 ? s.substring(idx + 1) : s
     }
 
     function fileUrl(p) {
-        return p ? "file://" + p : ""
+        var s = root.expandPath(p)
+        if (s === "")
+            return ""
+        var parts = s.split("/")
+        for (var i = 0; i < parts.length; ++i)
+            parts[i] = encodeURIComponent(parts[i])
+        var encoded = parts.join("/")
+        return encoded.charAt(0) === "/" ? "file://" + encoded
+                                              : "file:///" + encoded
+    }
+
+    function dialogStartFolder() {
+        var home = String(Quickshell.env("HOME") || "/")
+        if (root.resolvedFolder !== "")
+            return root.resolvedFolder
+        var candidate = root.expandPath(Config.wallpaperFolder)
+        if (candidate !== "" && root.errorKey === "")
+            return candidate
+        return home
+    }
+
+    function dialogFolderUrl() {
+        return root.fileUrl(root.dialogStartFolder())
     }
 
     function isCurrent(p) {
         return p && root.currentPath === p
     }
 
-    function _isCenterCache(p) {
+    function _isCachePath(p) {
         return String(p || "").indexOf(root.cacheFolder + "/") === 0
+    }
+
+    function _centerCachePath(monitor) {
+        return root.cacheFolder + "/center-" + monitor + ".jpg"
+    }
+
+    function _stretchCachePath(monitor) {
+        return root.cacheFolder + "/stretch-" + monitor + ".jpg"
     }
 
     function _monitorShowsSaved(monitor, saved) {
@@ -170,8 +287,12 @@ QtObject {
             return false
         if (actual === saved)
             return true
-        if (Config.wallpaperFillMode === "center")
-            return actual === root.cacheFolder + "/center-" + monitor + ".jpg"
+        if (Config.wallpaperFillMode === "center"
+                && actual === root._centerCachePath(monitor))
+            return true
+        if (Config.wallpaperFillMode === "stretch"
+                && actual === root._stretchCachePath(monitor))
+            return true
         return false
     }
 
@@ -194,6 +315,8 @@ QtObject {
         if (root.initialized)
             return
         root.initialized = true
+        root.restoreAttempts = 0
+        root.restorePolls = 0
         root._detectAvif()
         root.refreshCurrent()
         restoreTimer.restart()
@@ -212,18 +335,26 @@ QtObject {
 
     // ================= FOLDER SCAN =================
     function setFolder(path) {
-        var p = String(path || "").trim()
+        var raw = String(path || "")
+        if (raw.indexOf("file://") === 0)
+            raw = root.urlToPath(raw)
+        var p = root.expandPath(raw)
+        while (p.length > 1 && p.charAt(p.length - 1) === "/")
+            p = p.substring(0, p.length - 1)
         if (p === "") {
-            root.error = "Папку не вибрано"
+            root._setError("wallpaperservice.no_folder_selected", ({}), true)
             return
         }
+        root._settingFolder = true
         Config.setProp("Wallpaper.folder", p)
+        Config.save()
+        root._settingFolder = false
         root.images = []
         root.totalCount = 0
         root.truncated = false
         root.hasScanned = false
         root.scannedSource = ""
-        root.error = ""
+        root.clearError()
         root.scan()
     }
 
@@ -243,15 +374,17 @@ QtObject {
     function scan() {
         root.scanGeneration++
         var gen = root.scanGeneration
-        root.error = ""
+        root.clearError()
         root.loading = true
         root.truncated = false
         root.resolvedFolder = ""
+        scanTimeout.restart()
 
         var raw = root.expandPath(root.folder)
         root.scannedSource = raw
         if (raw === "") {
-            root._finishScanError(gen, "Папку з обоями не вибрано")
+            root._finishScanError(gen, "wallpaperpicker.no_wallpaper_folder_selected",
+                                  ({}), true)
             return
         }
 
@@ -260,14 +393,15 @@ QtObject {
         checkProc.generation = gen
         checkProc.command = ["sh", "-c",
             "[ -e \"$1\" ] || exit 1; [ -d \"$1\" ] || exit 2; " +
+            "[ -r \"$1\" ] || exit 3; [ -x \"$1\" ] || exit 4; " +
             "p=$(readlink -f -- \"$1\" 2>/dev/null) || exit 1; " +
-            "[ -r \"$p\" ] || exit 3; printf '%s' \"$p\"",
+            "[ -r \"$p\" ] || exit 3; [ -x \"$p\" ] || exit 4; printf '%s' \"$p\"",
             "sh", raw]
         checkProc.running = true
     }
 
     function _startFind(gen, canonicalFolder) {
-        var exts = ["png", "jpg", "jpeg", "webp"]
+        var exts = ["png", "jpg", "jpeg", "webp", "bmp"]
         if (root.supportsAvif)
             exts.push("avif")
 
@@ -275,8 +409,23 @@ QtObject {
         for (var i = 0; i < exts.length; ++i)
             patterns.push("-iname '*." + exts[i] + "'")
 
-        var script = "find \"$1\" -maxdepth 1 -type f \\( "
-                + patterns.join(" -o ") + " \\) -print | head -n 2000"
+        // -readable/-size відсіюють недоступні та порожні файли; magick
+        // identify -ping перевіряє кожен файл окремо (одне пошкоджене
+        // зображення не зупиняє обробку решти) і швидко відкидає биті файли.
+        // Формат виводу: width|height|format|sizeBytes|path — шлях останнім,
+        // щоб навіть назви з символом '|' не ламали розбір метаданих.
+        // Якщо magick відсутній — працюємо без перевірки вмісту.
+        var filter = "-maxdepth 1 -type f -readable -size +0c \\( "
+                + patterns.join(" -o ") + " \\)"
+        var script = "dir=\"$1\"; " +
+            "if command -v magick >/dev/null 2>&1; then " +
+                "find \"$dir\" " + filter + " -print0 " +
+                "| xargs -0 -r -n 1 magick identify -ping -quiet -format '%w|%h|%m|%B|%i\\n' 2>/dev/null " +
+                "| head -n 2000; " +
+            "else " +
+                "find \"$dir\" " + filter + " -print " +
+                "| head -n 2000; " +
+            "fi"
 
         if (scanProc.running)
             scanProc.running = false
@@ -286,31 +435,57 @@ QtObject {
         scanProc.running = true
     }
 
-    function _finishScanError(gen, message) {
+    function _finishScanError(gen, key, params, warning) {
         if (gen !== root.scanGeneration)
             return
+        scanTimeout.stop()
         root.loading = false
-        root.hasScanned = true
+        root.hasScanned = false
         root.images = []
         root.totalCount = 0
         root.resolvedFolder = ""
-        root.error = message
+        root._setError(key, params, warning === true)
         root.scanFinished()
     }
 
     function _finishScan(gen, canonicalFolder, output, stderrText, exitCode) {
         if (gen !== root.scanGeneration)
             return
+        scanTimeout.stop()
 
         var lines = String(output || "").split("\n")
         var result = []
+        var seen = ({})
         for (var i = 0; i < lines.length; ++i) {
-            var line = lines[i].trim()
+            var line = lines[i]
+            if (line.length > 0 && line.charAt(line.length - 1) === "\r")
+                line = line.substring(0, line.length - 1)
             if (line === "")
                 continue
+
+            var imgPath = line
+            var imgWidth = 0
+            var imgHeight = 0
+            var imgFormat = ""
+            var imgSize = 0
+            var meta = line.match(/^(\d+)\|(\d+)\|([^|]+)\|(\d+)\|(.+)$/)
+            if (meta) {
+                imgWidth = parseInt(meta[1], 10) || 0
+                imgHeight = parseInt(meta[2], 10) || 0
+                imgFormat = String(meta[3] || "")
+                imgSize = parseInt(meta[4], 10) || 0
+                imgPath = meta[5]
+            }
+            if (imgPath === "" || seen[imgPath])
+                continue
+            seen[imgPath] = true
             result.push({
-                path: line,
-                name: root.baseName(line)
+                path: imgPath,
+                name: root.baseName(imgPath),
+                width: imgWidth,
+                height: imgHeight,
+                format: imgFormat,
+                sizeBytes: imgSize
             })
         }
 
@@ -330,17 +505,40 @@ QtObject {
         root.hasScanned = true
 
         if (exitCode !== 0) {
-            root.error = "Не вдалося прочитати папку: " + String(stderrText || "").trim()
+            root.hasScanned = false
+            root._setError("wallpaperservice.could_not_read_folder_detail",
+                           { detail: String(stderrText || "").trim() }, false)
         } else if (result.length === 0) {
-            root.error = "У папці не знайдено зображень (png, jpg, jpeg, webp"
-                    + (root.supportsAvif ? ", avif" : "") + ")"
+            var formats = "png, jpg, jpeg, webp, bmp"
+                    + (root.supportsAvif ? ", avif" : "")
+            root._setError("wallpaperservice.no_images_found",
+                           { formats: formats }, true)
         } else {
-            root.error = ""
+            root.clearError()
         }
         root.scanFinished()
     }
 
     property int scanGeneration: 0
+
+    property Timer scanTimeout: Timer {
+        interval: 30000
+        repeat: false
+        onTriggered: {
+            if (!root.loading)
+                return
+            root.loading = false
+            root.hasScanned = false
+            root.images = []
+            root.totalCount = 0
+            root._setError("wallpaperservice.folder_scan_timed_out", ({}), false)
+            if (checkProc.running)
+                checkProc.running = false
+            if (scanProc.running)
+                scanProc.running = false
+            root.scanFinished()
+        }
+    }
 
     property Process avifProc: Process {
         command: ["sh", "-c",
@@ -358,19 +556,21 @@ QtObject {
         stdout: StdioCollector { id: checkOut; waitForEnd: true }
         stderr: StdioCollector { id: checkErr; waitForEnd: true }
         onExited: function(code, status) {
-            if (checkProc.generation !== root.scanGeneration)
+            if (checkProc.generation !== root.scanGeneration || !root.loading)
                 return
             if (code !== 0) {
-                var msg = "Папка недоступна"
-                if (code === 1) msg = "Папка не існує"
-                else if (code === 2) msg = "Шлях не є папкою"
-                else if (code === 3) msg = "Немає прав на читання папки"
-                root._finishScanError(root.scanGeneration, msg)
+                var key = "wallpaperservice.folder_unavailable"
+                if (code === 1) key = "wallpaperservice.folder_does_not_exist"
+                else if (code === 2) key = "wallpaperservice.path_is_not_a_folder"
+                else if (code === 3 || code === 4)
+                    key = "wallpaperservice.no_permission_to_read_folder"
+                root._finishScanError(root.scanGeneration, key, ({}), false)
                 return
             }
             var canonical = String(checkOut.text || "").trim()
             if (canonical === "") {
-                root._finishScanError(root.scanGeneration, "Не вдалося визначити шлях до папки")
+                root._finishScanError(root.scanGeneration,
+                    "wallpaperservice.could_not_resolve_folder_path", ({}), false)
                 return
             }
             root.resolvedFolder = canonical
@@ -384,6 +584,8 @@ QtObject {
         stdout: StdioCollector { id: scanOut; waitForEnd: true }
         stderr: StdioCollector { id: scanErr; waitForEnd: true }
         onExited: function(code, status) {
+            if (scanProc.generation !== root.scanGeneration || !root.loading)
+                return
             root._finishScan(scanProc.generation, scanProc.folder,
                              scanOut.text, scanErr.text, code)
         }
@@ -396,17 +598,7 @@ QtObject {
     }
 
     function _ingestActive(text) {
-        var map = {}
-        var lines = String(text || "").split("\n")
-        for (var i = 0; i < lines.length; ++i) {
-            var line = lines[i].trim()
-            if (line === "")
-                continue
-            var idx = line.indexOf(": ")
-            if (idx < 0)
-                continue
-            map[line.substring(0, idx)] = line.substring(idx + 2)
-        }
+        var map = root._parseActiveMap(text)
         root.activePaths = map
 
         var focused = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
@@ -419,7 +611,7 @@ QtObject {
 
         if (candidate !== "") {
             root.currentMonitorName = focused && map[focused] ? focused : ""
-            if (root._isCenterCache(candidate) && Config.wallpaperCurrentPath !== "")
+            if (root._isCachePath(candidate) && Config.wallpaperCurrentPath !== "")
                 root.currentPath = Config.wallpaperCurrentPath
             else
                 root.currentPath = candidate
@@ -433,40 +625,58 @@ QtObject {
         onExited: function(code, status) {
             if (code !== 0) {
                 root.backendReady = false
-                root.backendError = "hyprpaper недоступний: "
-                        + String(currentErr.text || "").trim()
+                root.backendErrorKey = "wallpaperservice.hyprpaper_unavailable_detail"
+                root.backendErrorParams = {
+                    detail: String(currentErr.text || "").trim()
+                }
                 return
             }
             root.backendReady = true
-            root.backendError = ""
+            root.backendErrorKey = ""
+            root.backendErrorParams = ({})
             root._ingestActive(currentOut.text)
         }
     }
 
     // ================= APPLY =================
-    function applyWallpaper(path, monitor, mode, silent) {
-        if (root.applying) {
-            root.applyError = "Застосування вже виконується"
-            return
-        }
+    function _abortApply() {
+        root.applyGeneration++
+        applyTimeout.stop()
+        verifyDelay.stop()
+        if (applyProc.running)
+            applyProc.running = false
+        if (verifyProc.running)
+            verifyProc.running = false
+        if (monitorsProc.running)
+            monitorsProc.running = false
+        root.applying = false
+        root.pendingApply = null
+    }
 
-        var p = String(path || "")
+    function applyWallpaper(path, monitor, mode, silent) {
+        // Нове застосування скасовує попереднє незавершене, щоб останній
+        // вибір користувача завжди перемагав.
+        if (root.applying)
+            root._abortApply()
+        if (silent !== true)
+            root.restorePending = false
+
+        var raw = String(path || "")
+        if (raw.indexOf("file://") === 0)
+            raw = root.urlToPath(raw)
+        var p = root.expandPath(raw)
         if (p === "") {
-            root.applyError = "Не вибрано зображення"
+            root._failApply("wallpaperservice.no_image_selected", ({}), true)
             return
         }
         if (p.indexOf(",") >= 0) {
-            root.applyError = "Шлях містить кому — hyprpaper не підтримує такий шлях"
-            return
-        }
-        if (!root.backendReady) {
-            root.applyError = root.backendError || "hyprpaper недоступний"
+            root._failApply("wallpaperservice.path_contains_comma", ({}), true)
             return
         }
 
         var mons = root.targetMonitors(monitor)
         if (mons.length === 0) {
-            root.applyError = "Немає доступних моніторів"
+            root._failApply("wallpaperservice.no_monitors_available", ({}), true)
             return
         }
 
@@ -474,30 +684,36 @@ QtObject {
         if (["fill", "fit", "stretch", "center"].indexOf(modeKey) < 0)
             modeKey = "fill"
 
+        root.applyGeneration++
+        var gen = root.applyGeneration
         root.applying = true
-        root.applyError = ""
-        root.applyStatus = "Застосування…"
+        root.applyErrorKey = ""
+        root.applyErrorParams = ({})
+        root._setApplyStatus("wallpaperservice.applying")
         root.lastApplyOk = false
         root.verifyAttempts = 0
         applyTimeout.restart()
         root.pendingApply = {
+            generation: gen,
             path: p,
             monitor: String(monitor || "All"),
             mode: modeKey,
             monitors: mons,
             sizes: ({}),
             expected: ({}),
-            silent: silent === true
+            silent: silent === true,
+            missingFile: false
         }
 
-        if (modeKey === "center") {
-            root.applyStatus = "Підготовка центрованого зображення…"
+        if (modeKey === "center" || modeKey === "stretch") {
+            root._setApplyStatus(modeKey === "center"
+                    ? "wallpaperservice.preparing_centered_image"
+                    : "wallpaperservice.preparing_stretched_image")
             root._fetchMonitorSizes()
             return
         }
 
-        var fit = modeKey === "fit" ? "contain"
-                : modeKey === "stretch" ? "stretch" : "cover"
+        var fit = modeKey === "fit" ? "contain" : "cover"
         var specs = []
         var expected = {}
         for (var i = 0; i < mons.length; ++i) {
@@ -505,13 +721,14 @@ QtObject {
             expected[mons[i]] = p
         }
         root.pendingApply.expected = expected
-        root._runApplyProcess(root._normalApplyCommand(specs))
+        root._runApplyProcess(root._normalApplyCommand(p, specs), gen)
     }
 
-    function _normalApplyCommand(specs) {
-        var cmd = ["sh", "-c",
-            "for spec in \"$@\"; do hyprctl hyprpaper wallpaper \"$spec\" || exit $?; done",
-            "sh"]
+    function _normalApplyCommand(src, specs) {
+        var script = "src=\"$1\"; shift; " +
+            "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
+            "for spec in \"$@\"; do hyprctl hyprpaper wallpaper \"$spec\" || exit $?; done"
+        var cmd = ["sh", "-c", script, "sh", src]
         for (var i = 0; i < specs.length; ++i)
             cmd.push(specs[i])
         return cmd
@@ -520,13 +737,14 @@ QtObject {
     function _fetchMonitorSizes() {
         if (monitorsProc.running)
             monitorsProc.running = false
+        monitorsProc.generation = root.applyGeneration
         monitorsProc.running = true
     }
 
     function _startCenterApply() {
         var pending = root.pendingApply
-        if (!pending) {
-            root._failApply("Внутрішня помилка: немає даних для застосування")
+        if (!pending || pending.generation !== root.applyGeneration) {
+            root._failApply("wallpaperservice.internal_error_no_data_to_apply")
             return
         }
 
@@ -537,34 +755,44 @@ QtObject {
             var mon = pending.monitors[i]
             var size = pending.sizes[mon]
             if (!size || !size.width || !size.height) {
-                root._failApply("Немає розмірів для монітора " + mon)
+                root._failApply("wallpaperservice.missing_monitor_size", { monitor: mon })
                 return
             }
             specs.push(mon + "|" + size.width + "x" + size.height)
-            expected[mon] = outdir + "/center-" + mon + ".jpg"
+            expected[mon] = pending.mode === "stretch"
+                    ? root._stretchCachePath(mon)
+                    : root._centerCachePath(mon)
         }
         pending.expected = expected
 
-        var script = "set -e; src=\"$1\"; outdir=\"$2\"; shift 2; mkdir -p \"$outdir\"; "
-                + "for spec in \"$@\"; do "
-                + "mon=\"${spec%%|*}\"; size=\"${spec##*|}\"; "
-                + "out=\"$outdir/center-${mon}.jpg\"; "
-                + "magick \"$src\" -background \"#000000\" -alpha remove -alpha off "
-                + "-gravity center -extent \"$size\" \"$out\"; "
-                + "hyprctl hyprpaper wallpaper \"${mon},${out},cover\"; "
-                + "done"
+        var script = "src=\"$1\"; outdir=\"$2\"; mode=\"$3\"; shift 3; " +
+            "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
+            "if ! command -v magick >/dev/null 2>&1; then exit 45; fi; " +
+            "mkdir -p \"$outdir\" || exit 1; " +
+            "for spec in \"$@\"; do " +
+            "mon=\"${spec%%|*}\"; size=\"${spec##*|}\"; " +
+            "if [ \"$mode\" = \"stretch\" ]; then " +
+            "out=\"$outdir/stretch-${mon}.jpg\"; " +
+            "magick \"$src\" -background \"#000000\" -alpha remove -alpha off -resize \"${size}!\" \"$out\" || exit $?; " +
+            "else out=\"$outdir/center-${mon}.jpg\"; " +
+            "magick \"$src\" -background \"#000000\" -alpha remove -alpha off -gravity center -extent \"$size\" \"$out\" || exit $?; fi; " +
+            "hyprctl hyprpaper wallpaper \"${mon},${out},cover\" || exit $?; " +
+            "done"
 
-        var cmd = ["sh", "-c", script, "sh", pending.path, outdir]
+        var cmd = ["sh", "-c", script, "sh", pending.path, outdir, pending.mode]
         for (var j = 0; j < specs.length; ++j)
             cmd.push(specs[j])
 
-        root.applyStatus = "Застосування центрованого зображення…"
-        root._runApplyProcess(cmd)
+        root._setApplyStatus(pending.mode === "stretch"
+                ? "wallpaperservice.applying_stretched_image"
+                : "wallpaperservice.applying_centered_image")
+        root._runApplyProcess(cmd, pending.generation)
     }
 
-    function _runApplyProcess(cmd) {
+    function _runApplyProcess(cmd, gen) {
         if (applyProc.running)
             applyProc.running = false
+        applyProc.generation = gen === undefined ? root.applyGeneration : gen
         applyProc.command = cmd
         applyProc.running = true
     }
@@ -574,89 +802,127 @@ QtObject {
         if (!pending)
             return
         applyTimeout.stop()
+        verifyDelay.stop()
         root.applying = false
         root.lastApplyOk = true
         root.currentPath = pending.path
+        root.lastPreviewPath = pending.path
         root.currentMonitorName = pending.monitor === "All" ? "" : pending.monitor
-        root.applyStatus = pending.silent ? ""
-                : pending.monitor === "All"
-                  ? "Обої застосовано на всі монітори"
-                  : "Обої застосовано на " + pending.monitor
-        root.applyError = ""
+        if (pending.silent) {
+            root._setApplyStatus("")
+        } else if (pending.monitor === "All") {
+            root._setApplyStatus("wallpaperservice.wallpaper_applied_to_all_monitors")
+        } else {
+            root._setApplyStatus("wallpaperservice.wallpaper_applied_to_monitor",
+                                 { monitor: pending.monitor })
+        }
+        root.applyErrorKey = ""
+        root.applyErrorParams = ({})
+        root.backendReady = true
+        root.backendErrorKey = ""
+        root.backendErrorParams = ({})
         root.pendingApply = null
         root.restorePending = false
+        root.restoreAttempts = 0
+        root.restorePolls = 0
         Config.setProp("Wallpaper.currentPath", pending.path)
         Config.setProp("Wallpaper.currentMonitor", pending.monitor)
         Config.setProp("Wallpaper.fillMode", pending.mode)
+        Config.save()
         root.refreshCurrent()
         root.applyFinished(true)
     }
 
-    function _failApply(message) {
+    function _failApply(key, params, noRetry) {
         var pending = root.pendingApply
+        root.applyGeneration++
         applyTimeout.stop()
+        verifyDelay.stop()
         root.applying = false
-        root.lastApplyOk = false
-        root.applyStatus = ""
-        root.applyError = String(message || "Не вдалося застосувати обої")
         root.pendingApply = null
+        if (applyProc.running)
+            applyProc.running = false
+        if (verifyProc.running)
+            verifyProc.running = false
+        if (monitorsProc.running)
+            monitorsProc.running = false
+        root.lastApplyOk = false
+        root._setApplyStatus("")
+        root.applyErrorKey = String(key || "wallpaperservice.could_not_apply_wallpaper")
+        root.applyErrorParams = params && typeof params === "object" ? params : ({})
         root.applyFinished(false)
 
-        if (root.restorePending && root.restoreAttempts < 3) {
-            root.restorePending = false
+        var canRetry = root.restorePending && noRetry !== true
+                && !(pending && pending.missingFile)
+                && root.restoreAttempts < 3
+        root.restorePending = false
+        if (canRetry)
             restoreRetryTimer.restart()
-        } else {
-            root.restorePending = false
-        }
-        if (pending && pending.silent) {
-            // Автоматичне відновлення не повинно вважатися успішним.
-            root.lastApplyOk = false
-        }
     }
 
     function _parseActiveMap(text) {
         var map = {}
         var lines = String(text || "").split("\n")
         for (var i = 0; i < lines.length; ++i) {
-            var line = lines[i].trim()
+            var line = lines[i]
+            if (line.length > 0 && line.charAt(line.length - 1) === "\r")
+                line = line.substring(0, line.length - 1)
             if (line === "")
                 continue
             var idx = line.indexOf(": ")
             if (idx < 0)
                 continue
-            map[line.substring(0, idx)] = line.substring(idx + 2)
+            var mon = line.substring(0, idx).trim()
+            var path = line.substring(idx + 2)
+            if (mon !== "" && path !== "")
+                map[mon] = path
         }
         return map
     }
 
     property Process applyProc: Process {
+        property int generation: -1
         stdout: StdioCollector { id: applyOut; waitForEnd: true }
         stderr: StdioCollector { id: applyErr; waitForEnd: true }
         onExited: function(code, status) {
-            if (!root.applying)
+            if (!root.applying || applyProc.generation !== root.applyGeneration)
                 return
             if (code !== 0) {
                 var detail = String(applyErr.text || "").trim()
                 if (detail === "")
                     detail = String(applyOut.text || "").trim()
-                root._failApply("hyprpaper: " + (detail || "невідома помилка"))
+                if (code === 44) {
+                    if (root.pendingApply)
+                        root.pendingApply.missingFile = true
+                    root._failApply("wallpaperservice.wallpaper_file_not_found_or_unavailable",
+                                    ({}), true)
+                } else if (code === 45) {
+                    root._failApply("wallpaperservice.imagemagick_magick_unavailable",
+                                    ({}), true)
+                } else if (detail === "") {
+                    root._failApply("wallpaperservice.hyprpaper_unknown_error")
+                } else {
+                    root._failApply("wallpaperservice.hyprpaper_error", { detail: detail })
+                }
                 return
             }
-            root.applyStatus = "Перевірка результату…"
+            root._setApplyStatus("wallpaperservice.verifying_result")
             root.verifyAttempts = 0
             verifyDelay.restart()
         }
     }
 
     property Process verifyProc: Process {
+        property int generation: -1
         command: ["hyprctl", "hyprpaper", "listactive"]
         stdout: StdioCollector { id: verifyOut; waitForEnd: true }
         stderr: StdioCollector { id: verifyErr; waitForEnd: true }
         onExited: function(code, status) {
-            if (!root.applying || !root.pendingApply)
+            if (!root.applying || !root.pendingApply
+                    || verifyProc.generation !== root.applyGeneration)
                 return
             if (code !== 0) {
-                root._failApply("Не вдалося перевірити стан hyprpaper")
+                root._failApply("wallpaperservice.could_not_verify_hyprpaper_state")
                 return
             }
 
@@ -671,12 +937,13 @@ QtObject {
             }
 
             if (missing.length > 0) {
-                if (root.verifyAttempts < 2) {
+                if (root.verifyAttempts < 4) {
                     root.verifyAttempts++
                     verifyDelay.restart()
                     return
                 }
-                root._failApply("hyprpaper не підтвердив зміну для: " + missing.join(", "))
+                root._failApply("wallpaperservice.hyprpaper_did_not_confirm",
+                                { monitors: missing.join(", ") })
                 return
             }
             root._commitApply()
@@ -684,15 +951,18 @@ QtObject {
     }
 
     property Process monitorsProc: Process {
+        property int generation: -1
         command: ["hyprctl", "monitors", "-j"]
         stdout: StdioCollector { id: monitorsOut; waitForEnd: true }
         stderr: StdioCollector { id: monitorsErr; waitForEnd: true }
         onExited: function(code, status) {
             if (!root.applying || !root.pendingApply
-                    || root.pendingApply.mode !== "center")
+                    || monitorsProc.generation !== root.applyGeneration
+                    || (root.pendingApply.mode !== "center"
+                        && root.pendingApply.mode !== "stretch"))
                 return
             if (code !== 0) {
-                root._failApply("Не вдалося отримати розміри моніторів")
+                root._failApply("wallpaperservice.could_not_get_monitor_sizes")
                 return
             }
             try {
@@ -709,7 +979,7 @@ QtObject {
                 }
                 root.pendingApply.sizes = sizes
             } catch (e) {
-                root._failApply("Не вдалося розібрати розміри моніторів")
+                root._failApply("wallpaperservice.could_not_parse_monitor_sizes")
                 return
             }
             root._startCenterApply()
@@ -739,22 +1009,23 @@ QtObject {
     }
 
     property Timer applyTimeout: Timer {
-        interval: 20000
+        interval: 30000
         repeat: false
         onTriggered: {
             if (root.applying)
-                root._failApply("Час очікування застосування вичерпано")
+                root._failApply("wallpaperservice.apply_timeout_expired")
         }
     }
 
     property Timer verifyDelay: Timer {
-        interval: 150
+        interval: 200
         repeat: false
         onTriggered: {
-            if (!root.applying)
+            if (!root.applying || !root.pendingApply)
                 return
             if (root.verifyProc.running)
                 root.verifyProc.running = false
+            root.verifyProc.generation = root.applyGeneration
             root.verifyProc.running = true
         }
     }
@@ -766,26 +1037,33 @@ QtObject {
         if (!saved)
             return
 
-        if (!root.backendReady) {
-            if (root.restoreAttempts < 6) {
-                root.restoreAttempts++
-                restoreTimer.restart()
-            }
+        if (root.applying)
             return
-        }
 
-        if (root.applying) {
-            if (root.restoreAttempts < 6) {
-                root.restoreAttempts++
+        if (!root.backendReady) {
+            // hyprpaper міг стартувати пізніше за Quickshell — повторюємо
+            // перевірку, а не просто чекаємо назавжди false.
+            root.refreshCurrent()
+            if (root.restorePolls < 10) {
+                root.restorePolls++
                 restoreTimer.restart()
             }
             return
         }
+        root.restorePolls = 0
 
         // Перевіряємо всі цільові монітори, а не лише сфокусований:
         // інакше відновлення пропускається, якщо збігається один екран.
-        if (root._savedIsActive())
+        if (root._savedIsActive()) {
+            root.restoreAttempts = 0
+            root.restorePending = false
             return
+        }
+
+        if (root.restoreAttempts >= 3) {
+            root.restorePending = false
+            return
+        }
 
         root.restoreAttempts++
         root.restorePending = true

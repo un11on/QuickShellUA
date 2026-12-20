@@ -1,4 +1,5 @@
 .pragma library
+.import "../translations/I18nCore.js" as I18nCore
 
 // ============================================================================
 // ClipboardFormat — чисті хелпери для ClipboardManager.
@@ -40,11 +41,23 @@ var ALLOWED_MIME = [
     "application/octet-stream"
 ]
 
-var SIZE_UNITS = {
-    B: "Б",
-    KiB: "КіБ",
-    MiB: "МіБ",
-    GiB: "ГіБ"
+var SIZE_UNIT_KEYS = {
+    B: "clipboard.units.b",
+    KiB: "clipboard.units.kib",
+    MiB: "clipboard.units.mib",
+    GiB: "clipboard.units.gib"
+}
+
+function sizeUnitLabel(code) {
+    var key = SIZE_UNIT_KEYS[String(code || "")]
+    return key ? I18nCore.t(key) : String(code || "")
+}
+
+function sizeText(value, unitCode) {
+    return I18nCore.t("clipboard.units.value_unit", {
+        value: String(value),
+        unit: sizeUnitLabel(unitCode)
+    })
 }
 
 var IMAGE_EXT = {
@@ -109,7 +122,7 @@ function parseBinaryPreview(preview) {
         isImage: hasImageMime,
         width: m[4] ? parseInt(m[4], 10) : 0,
         height: m[5] ? parseInt(m[5], 10) : 0,
-        sizeText: String(m[1]) + " " + (SIZE_UNITS[m[2]] || m[2])
+        sizeText: sizeText(m[1], m[2])
     }
 }
 
@@ -144,12 +157,12 @@ function formatBytes(bytes) {
     if (!isFinite(n) || n <= 0)
         return ""
     if (n < 1024)
-        return Math.round(n) + " Б"
+        return sizeText(Math.round(n), "B")
     if (n < 1024 * 1024)
-        return (Math.round(n / 1024 * 10) / 10) + " КіБ"
+        return sizeText(Math.round(n / 1024 * 10) / 10, "KiB")
     if (n < 1024 * 1024 * 1024)
-        return (Math.round(n / (1024 * 1024) * 10) / 10) + " МіБ"
-    return (Math.round(n / (1024 * 1024 * 1024) * 10) / 10) + " ГіБ"
+        return sizeText(Math.round(n / (1024 * 1024) * 10) / 10, "MiB")
+    return sizeText(Math.round(n / (1024 * 1024 * 1024) * 10) / 10, "GiB")
 }
 
 function makeItem(id, preview) {
@@ -162,20 +175,20 @@ function makeItem(id, preview) {
         var dimsSearch = dims !== "" ? (info.width + "x" + info.height) : ""
         var metaParts = []
         if (rawImage) {
-            metaParts.push("Натисніть для перегляду")
+            metaParts.push(I18nCore.t("clipboard.clipboardformat.click_to_view"))
         } else {
             if (dims !== "")
                 metaParts.push(dims)
             metaParts.push(info.sizeText)
         }
-        var typeLabel = info.isImage ? "Зображення" : "Файл"
+        var typeLabel = info.isImage ? I18nCore.t("clipboard.clipboardformat.image") : I18nCore.t("clipboard.clipboardformat.file")
         var title = typeLabel + " " + info.formatLabel
-        var hayParts = [typeLabel, "зображення", "image", "файл", "binary",
+        var hayParts = [typeLabel, I18nCore.t("clipboard.clipboardformat.image_2"), "image", I18nCore.t("clipboard.clipboardformat.file_2"), "binary",
                         info.formatLabel, info.format, dims, dimsSearch, info.sizeText]
         if (info.format === "jpeg")
             hayParts.push("jpg")
         if (info.format === "png")
-            hayParts.push("картинка")
+            hayParts.push(I18nCore.t("clipboard.clipboardformat.picture"))
         return {
             id: String(id),
             isImage: info.isImage,
@@ -197,14 +210,14 @@ function makeItem(id, preview) {
     var raw = String(preview === undefined || preview === null ? "" : preview)
     var hasText = raw.replace(/\s/g, "").length > 0
     var meta = hasText
-        ? ("Текст · " + raw.length + " симв.")
-        : "Текст · порожній"
+        ? I18nCore.plural("clipboard.clipboardformat.text_chars", raw.length)
+        : I18nCore.t("clipboard.clipboardformat.text_empty")
     return {
         id: String(id),
         isImage: false,
         isBinary: false,
         preview: raw,
-        display: hasText ? raw : "Порожній текст",
+        display: hasText ? raw : I18nCore.t("clipboard.clipboardformat.empty_text"),
         meta: meta,
         time: 0,
         mime: "",
@@ -213,7 +226,7 @@ function makeItem(id, preview) {
         height: 0,
         sizeText: "",
         ext: "",
-        hay: ("текст text " + raw).toLowerCase()
+        hay: (I18nCore.t("clipboard.clipboardformat.text_text") + raw).toLowerCase()
     }
 }
 
@@ -311,11 +324,13 @@ function formatWhen(ts, now) {
         cur = Date.now()
     var diff = Math.max(0, cur - t)
     if (diff < 60000)
-        return "щойно"
+        return I18nCore.t("clipboard.clipboardformat.just_now")
     if (diff < 3600000)
-        return Math.floor(diff / 60000) + " хв тому"
+        return I18nCore.plural("clipboard.clipboardformat.minutes_ago",
+            Math.floor(diff / 60000))
     if (diff < 86400000)
-        return Math.floor(diff / 3600000) + " год тому"
+        return I18nCore.plural("clipboard.clipboardformat.hours_ago",
+            Math.floor(diff / 3600000))
 
     var d = new Date(t)
     var c = new Date(cur)

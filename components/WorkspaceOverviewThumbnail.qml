@@ -62,7 +62,7 @@ Item {
     readonly property string appLabel: {
         var n = root.appId
         if (n === "")
-            return "Вікно"
+            return I18n.t("workspaceoverview.window")
         var base = n.split(".").pop()
         return base.length > 0 ? base.charAt(0).toUpperCase() + base.slice(1) : n
     }

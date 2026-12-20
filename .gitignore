@@ -27,5 +27,10 @@ source-snapshot/
 .DS_Store
 Thumbs.db
 
+# Python bytecode caches
+*.pyc
+*.pyo
+__pycache__/
+
 # Video demo is published as a GitHub Release asset (over GitHub 100 MiB file limit)
 assets/demo/*.mp4

@@ -34,16 +34,8 @@ PanelWindow {
     // Якщо модуль відсутній у розкладці — ці поля лишаються порожніми,
     // і MediaPlayerPanel не може відкритися з неіснуючого модуля.
     property var mediaAnchorItem: null
-    property var mediaPlayer: null
-    property string mediaType: "music"
-
-    // Аліаси випадаючих меню для модулів
-    property alias systemMenu: systemMenu
-    property alias notificationHistory: notificationHistory
-    property alias mediaPanel: mediaPanel
-    property alias wifiMenu: wifiMenu
-    property alias bluetoothMenu: bluetoothMenu
-    property alias audioMenu: audioMenu
+    property var mediaPlayer: MediaService.player
+    property string mediaType: MediaService.mediaType
 
     // Тимчасовий доступ для діагностики (diag tray/state у shell.qml).
     property alias trayCapsule: trayDiagnosticProxy
@@ -54,7 +46,7 @@ PanelWindow {
         readonly property real width: barWindow.activeTray ? barWindow.activeTray.width : 0
     }
 
-    // Діагностика геометрії popup-вікон (diag state у shell.qml): усі вікна панелі.
+    // Діагностика геометрії popup-вікон
     readonly property var popupWindows: ({
         dashboard: systemMenu,
         history: notificationHistory,
@@ -74,12 +66,7 @@ PanelWindow {
         function onPanelPositionChanged() {
             if (!PanelController.isHorizontal)
                 return
-            systemMenu.closePanel()
-            notificationHistory.closeHistory()
-            mediaPanel.closePanel()
-            wifiMenu.visible = false
-            bluetoothMenu.visible = false
-            audioMenu.visible = false
+            barWindow.closeAllPopups()
         }
     }
 
@@ -216,126 +203,208 @@ PanelWindow {
         return cx - baseX
     }
 
-    // --- Звук ---
-    property var sink: Pipewire.defaultAudioSink
-    property real vol: sink && sink.audio ? sink.audio.volume : 0.0
-    property bool muted: sink && sink.audio ? sink.audio.muted : false
-
-    PwObjectTracker { objects: [barWindow.sink] }
+    // --- Звук (AudioService) ---
+    readonly property var sink: AudioService.sink
+    readonly property real vol: AudioService.sinkVolume
+    readonly property bool muted: AudioService.sinkMuted
 
     // ============================================================
-    // ЕДИНЫЙ КОНТРОЛЛЕР ВСПЛЫВАЮЩИХ ОКОН
+    // ЛЕНИВЫЕ POPUP-ОКНА
     // ============================================================
-    readonly property string activePopup:
-        systemMenu.visible ? "dashboard"
-        : (notificationHistory.visible ? "notifications"
-        : (mediaPanel.visible ? "media"
-        : (wifiMenu.visible ? "wifi"
-        : (bluetoothMenu.visible ? "bluetooth"
-        : (audioMenu.visible ? "audio" : "none")))))
+    property bool dashboardOpen: false
+    property bool notificationHistoryOpen: false
+    property bool mediaOpen: false
+    property bool wifiOpen: false
+    property bool bluetoothOpen: false
+    property bool audioOpen: false
+    property bool _mediaLoadedOnce: false
+    property bool _testNoGrab: false
 
-    // Єдина публічна точка закриття всіх transient popup-вікон. Потрібна
-    // Command Palette: перед показом вона знімає grab-фокус, який інакше
-    // перехоплює клавіатуру. Поведінка самих меню не змінюється.
-    function closeAllPopups() {
-        systemMenu.closePanel()
-        notificationHistory.closeHistory()
-        mediaPanel.closePanel()
-        wifiMenu.visible = false
-        bluetoothMenu.visible = false
-        audioMenu.visible = false
+    property var systemMenu: null
+    property var notificationHistory: null
+    property var mediaPanel: null
+    property var wifiMenu: null
+    property var bluetoothMenu: null
+    property var audioMenu: null
+
+    onDashboardOpenChanged: dashboardOpen ? _createDashboard() : _destroyPopup(systemMenu, "dashboard")
+    onNotificationHistoryOpenChanged: notificationHistoryOpen ? _createHistory() : _destroyPopup(notificationHistory, "notifications")
+    onMediaOpenChanged: mediaOpen ? _createMedia() : _destroyMedia()
+    onWifiOpenChanged: wifiOpen ? _createWifi() : _destroyPopup(wifiMenu, "wifi")
+    onBluetoothOpenChanged: bluetoothOpen ? _createBluetooth() : _destroyPopup(bluetoothMenu, "bluetooth")
+    onAudioOpenChanged: audioOpen ? _createAudio() : _destroyPopup(audioMenu, "audio")
+
+    function _destroyPopup(obj, name) {
+        if (!obj) return
+        if (name === "dashboard" && systemMenu === obj) systemMenu = null
+        if (name === "notifications" && notificationHistory === obj) notificationHistory = null
+        if (name === "wifi" && wifiMenu === obj) wifiMenu = null
+        if (name === "bluetooth" && bluetoothMenu === obj) bluetoothMenu = null
+        if (name === "audio" && audioMenu === obj) audioMenu = null
+        // Release the Wayland popup grab immediately; QML destroy() is deferred.
+        try { obj.grabFocus = false; obj.visible = false } catch (e) {}
+        obj.destroy()
     }
 
-    // Відкрити конкретне popup (не toggle): використовується палітрою, щоб
-    // вибір «Відкрити меню Wi-Fi» не закривав уже відкрите меню.
-    function openPopup(name) {
-        if (name === "none") {
-            barWindow.closeAllPopups()
+    function _configurePopup(obj, anchorItem, xOnly) {
+        if (!obj || !anchorItem) return
+        obj.anchor.window = barWindow
+        obj.anchor.item = anchorItem
+        if (xOnly) {
+            obj.anchor.rect.x = Qt.binding(function() {
+                return barWindow.popupAnchorX(anchorItem, obj.implicitWidth, 6)
+            })
+        } else {
+            obj.anchor.rect.x = Qt.binding(function() {
+                return barWindow.popupAnchor(anchorItem, obj.implicitWidth, obj.implicitHeight, 6).x
+            })
+        }
+        obj.anchor.rect.y = Qt.binding(function() {
+            return barWindow.popupAnchor(anchorItem, obj.implicitWidth, obj.implicitHeight, 6).y
+        })
+    }
+
+    function _createDashboard() {
+        if (systemMenu) return
+        var obj = dashboardComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        if (!obj) return
+        systemMenu = obj
+        _configurePopup(obj, barWindow.clockAnchorItem || centerZone, true)
+        // openControlCenter is already wired declaratively in dashboardComponent;
+        // do not connect it a second time here (double toggle would cancel itself).
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.dashboardOpen) barWindow.dashboardOpen = false
+        })
+        obj.openPanel()
+    }
+    function _createHistory() {
+        if (notificationHistory) return
+        var obj = notificationHistoryComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        if (!obj) return
+        notificationHistory = obj
+        _configurePopup(obj, barWindow.notifAnchorItem || rightZone, false)
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.notificationHistoryOpen) barWindow.notificationHistoryOpen = false
+        })
+        obj.openHistory()
+    }
+    function _createMedia() {
+        if (mediaPanel) {
+            mediaPanel.openPanel()
             return
         }
-        barWindow.closeAllPopups()
-        if (name === "dashboard")
-            systemMenu.openPanel()
-        else if (name === "notifications")
-            notificationHistory.openHistory()
-        else if (name === "media")
-            mediaPanel.openPanel()
-        else if (name === "wifi")
-            wifiMenu.visible = true
-        else if (name === "bluetooth")
-            bluetoothMenu.visible = true
-        else if (name === "audio")
-            audioMenu.visible = true
+        var obj = mediaComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        if (!obj) return
+        mediaPanel = obj
+        _configurePopup(obj, barWindow.mediaAnchorItem || centerZone, false)
+        _mediaLoadedOnce = true
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.mediaOpen) barWindow.mediaOpen = false
+        })
+        obj.openPanel()
+    }
+    function _destroyMedia() {
+        // Kept loaded after first open so Lyrics state and MediaPlayerPage keep
+        // working; only hide it. (MPRIS itself lives in MediaService.)
+        if (mediaPanel) mediaPanel.closePanel()
+    }
+    function _createWifi() {
+        if (wifiMenu) return
+        var obj = wifiComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        if (!obj) return
+        wifiMenu = obj
+        _configurePopup(obj, barWindow.wifiAnchorItem || rightZone, false)
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.wifiOpen) barWindow.wifiOpen = false
+        })
+        obj.visible = true
+    }
+    function _createBluetooth() {
+        if (bluetoothMenu) return
+        var obj = bluetoothComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        if (!obj) return
+        bluetoothMenu = obj
+        _configurePopup(obj, barWindow.btAnchorItem || rightZone, false)
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.bluetoothOpen) barWindow.bluetoothOpen = false
+        })
+        obj.visible = true
+    }
+    function _createAudio() {
+        if (audioMenu) return
+        var obj = audioComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        if (!obj) return
+        audioMenu = obj
+        _configurePopup(obj, barWindow.soundAnchorItem || rightZone, true)
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.audioOpen) barWindow.audioOpen = false
+        })
+        obj.visible = true
+    }
+
+    readonly property string activePopup:
+        dashboardOpen ? "dashboard"
+        : (notificationHistoryOpen ? "notifications"
+        : (mediaOpen ? "media"
+        : (wifiOpen ? "wifi"
+        : (bluetoothOpen ? "bluetooth"
+        : (audioOpen ? "audio" : "none")))))
+
+    function closeAllPopups() {
+        if (dashboardOpen) dashboardOpen = false
+        if (notificationHistoryOpen) notificationHistoryOpen = false
+        if (mediaOpen) mediaOpen = false
+        if (wifiOpen) wifiOpen = false
+        if (bluetoothOpen) bluetoothOpen = false
+        if (audioOpen) audioOpen = false
+    }
+
+    function _openPopupFlag(name) {
+        if (name === "dashboard") dashboardOpen = true
+        else if (name === "notifications") notificationHistoryOpen = true
+        else if (name === "media") mediaOpen = true
+        else if (name === "wifi") wifiOpen = true
+        else if (name === "bluetooth") bluetoothOpen = true
+        else if (name === "audio") audioOpen = true
+    }
+
+    function openPopup(name) {
+        if (name === "none") { closeAllPopups(); return }
+        closeAllPopups()
+        _openPopupFlag(name)
     }
 
     function togglePopup(name) {
         if (name === "dashboard") {
-            if (barWindow.activePopup === "dashboard") {
-                systemMenu.closePanel()
-            } else {
-                notificationHistory.closeHistory()
-                mediaPanel.closePanel()
-                wifiMenu.visible = false
-                bluetoothMenu.visible = false
-                audioMenu.visible = false
-                systemMenu.openPanel()
-            }
+            if (dashboardOpen) closeAllPopups(); else openPopup("dashboard")
         } else if (name === "notifications") {
-            if (barWindow.activePopup === "notifications") {
-                notificationHistory.closeHistory()
-            } else {
-                systemMenu.closePanel()
-                mediaPanel.closePanel()
-                wifiMenu.visible = false
-                bluetoothMenu.visible = false
-                audioMenu.visible = false
-                notificationHistory.openHistory()
-            }
+            if (notificationHistoryOpen) closeAllPopups(); else openPopup("notifications")
         } else if (name === "media") {
-            if (barWindow.activePopup === "media") {
-                mediaPanel.closePanel()
-            } else {
-                systemMenu.closePanel()
-                notificationHistory.closeHistory()
-                wifiMenu.visible = false
-                bluetoothMenu.visible = false
-                audioMenu.visible = false
-                mediaPanel.openPanel()
-            }
+            if (mediaOpen) closeAllPopups(); else openPopup("media")
         }
     }
 
-    // Кнопки Wi-Fi/Bluetooth на панелі викликають ці функції, щоб усі popup
-    // жили в одному контролері: повторний клік закриває вікно, відкриття
-    // одного закриває інші, а activePopup утримує панель від авто-приховування.
     function toggleWifiMenu() {
-        var opening = !wifiMenu.visible
-        bluetoothMenu.visible = false
-        audioMenu.visible = false
-        systemMenu.closePanel()
-        notificationHistory.closeHistory()
-        mediaPanel.closePanel()
-        wifiMenu.visible = opening
+        if (wifiOpen) closeAllPopups(); else openPopup("wifi")
     }
-
     function toggleBluetoothMenu() {
-        var opening = !bluetoothMenu.visible
-        wifiMenu.visible = false
-        audioMenu.visible = false
-        systemMenu.closePanel()
-        notificationHistory.closeHistory()
-        mediaPanel.closePanel()
-        bluetoothMenu.visible = opening
+        if (bluetoothOpen) closeAllPopups(); else openPopup("bluetooth")
+    }
+    function toggleAudioMenu() {
+        if (audioOpen) closeAllPopups(); else openPopup("audio")
     }
 
-    function toggleAudioMenu() {
-        var opening = !audioMenu.visible
-        wifiMenu.visible = false
-        bluetoothMenu.visible = false
-        systemMenu.closePanel()
-        notificationHistory.closeHistory()
-        mediaPanel.closePanel()
-        audioMenu.visible = opening
+    function openPowerPanel() {
+        if (!dashboardOpen) openPopup("dashboard")
+        Qt.callLater(function() {
+            if (barWindow.dashboardOpen && barWindow.systemMenu)
+                barWindow.systemMenu.openPowerPanel()
+        })
+    }
+
+    function setBluetoothEnabled(enabled) {
+        var adapter = Bluetooth.defaultAdapter
+        if (adapter) adapter.enabled = enabled === true
     }
 
     // ============================================================
@@ -467,65 +536,50 @@ PanelWindow {
             anchors.horizontalCenter: PanelController.isVertical ? parent.horizontalCenter : undefined
         }
 
-        // --- Випадаючі вікна ---
-        DashboardMenu {
-            id: systemMenu
-            readonly property var anchorTarget: barWindow.clockAnchorItem || centerZone
-            anchor.window: barWindow
-            anchor.item: anchorTarget
-            anchor.rect.x: barWindow.popupAnchorX(anchorTarget, systemMenu.implicitWidth, 6)
-            anchor.rect.y: barWindow.popupAnchor(anchorTarget, systemMenu.implicitWidth, systemMenu.implicitHeight, 6).y
-            onOpenControlCenter: barWindow.openControlCenterRequested()
+        // --- Ленивые всплывающие окна ---
+        Component {
+            id: dashboardComponent
+            DashboardMenu {
+                onOpenControlCenter: barWindow.openControlCenterRequested()
+            }
         }
 
-        NotificationHistory {
-            id: notificationHistory
-            dashboard: systemMenu
-            readonly property var anchorTarget: barWindow.notifAnchorItem || rightZone
-            anchor.window: barWindow
-            anchor.item: anchorTarget
-            anchor.rect.x: barWindow.popupAnchor(anchorTarget, notificationHistory.implicitWidth, notificationHistory.implicitHeight, 6).x
-            anchor.rect.y: barWindow.popupAnchor(anchorTarget, notificationHistory.implicitWidth, notificationHistory.implicitHeight, 6).y
+
+        Component {
+            id: notificationHistoryComponent
+            NotificationHistory {
+            }
         }
 
-        // Окрема панель медіаплеєра: відкривається лише з LEGO-модуля
-        // BarMediaPlayer. Модуль публікує свій MPRIS-плеєр і якір у TopBar.
-        MediaPlayerPanel {
-            id: mediaPanel
-            player: barWindow.mediaPlayer
-            mediaType: barWindow.mediaType
-            readonly property var anchorTarget: barWindow.mediaAnchorItem || centerZone
-            anchor.window: barWindow
-            anchor.item: anchorTarget
-            anchor.rect.x: barWindow.popupAnchor(anchorTarget, mediaPanel.implicitWidth, mediaPanel.implicitHeight, 6).x
-            anchor.rect.y: barWindow.popupAnchor(anchorTarget, mediaPanel.implicitWidth, mediaPanel.implicitHeight, 6).y
+
+        Component {
+            id: mediaComponent
+            MediaPlayerPanel {
+                player: barWindow.mediaPlayer
+                mediaType: barWindow.mediaType
+            }
         }
 
-        WifiMenu {
-            id: wifiMenu
-            readonly property var anchorTarget: barWindow.wifiAnchorItem || rightZone
-            anchor.window: barWindow
-            anchor.item: anchorTarget
-            anchor.rect.x: barWindow.popupAnchor(anchorTarget, wifiMenu.implicitWidth, wifiMenu.implicitHeight, 6).x
-            anchor.rect.y: barWindow.popupAnchor(anchorTarget, wifiMenu.implicitWidth, wifiMenu.implicitHeight, 6).y
+
+        Component {
+            id: wifiComponent
+            WifiMenu {
+            }
         }
 
-        BluetoothMenu {
-            id: bluetoothMenu
-            readonly property var anchorTarget: barWindow.btAnchorItem || rightZone
-            anchor.window: barWindow
-            anchor.item: anchorTarget
-            anchor.rect.x: barWindow.popupAnchor(anchorTarget, bluetoothMenu.implicitWidth, bluetoothMenu.implicitHeight, 6).x
-            anchor.rect.y: barWindow.popupAnchor(anchorTarget, bluetoothMenu.implicitWidth, bluetoothMenu.implicitHeight, 6).y
+
+        Component {
+            id: bluetoothComponent
+            BluetoothMenu {
+            }
         }
 
-        AudioControlPopup {
-            id: audioMenu
-            readonly property var anchorTarget: barWindow.soundAnchorItem || rightZone
-            anchor.window: barWindow
-            anchor.item: anchorTarget
-            anchor.rect.x: barWindow.popupAnchorX(anchorTarget, audioMenu.implicitWidth, 6)
-            anchor.rect.y: barWindow.popupAnchor(anchorTarget, audioMenu.implicitWidth, audioMenu.implicitHeight, 6).y
+
+        Component {
+            id: audioComponent
+            AudioControlPopup {
+            }
         }
+
     }
 }

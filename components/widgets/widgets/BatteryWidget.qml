@@ -25,11 +25,27 @@ Item {
     }
 
     function statusText(status) {
-        if (status === "Charging") return "Заряджається"
-        if (status === "Discharging") return "Розряджається"
-        if (status === "Full") return "Повний заряд"
-        if (status === "Not charging") return "Не заряджається"
-        return status || "Невідомо"
+        if (status === "Charging") return I18n.t("system.batterytab.charging")
+        if (status === "Discharging") return I18n.t("system.batterytab.discharging")
+        if (status === "Full") return I18n.t("widgets.widgets.batterywidget.fully_charged")
+        if (status === "Not charging") return I18n.t("widgets.widgets.batterywidget.not_charging")
+        return status || I18n.t("system.batterytab.unknown")
+    }
+
+    function durationText(hours) {
+        if (hours === null || hours === undefined || !isFinite(hours) || hours <= 0)
+            return ""
+        var totalMin = Math.round(hours * 60)
+        if (totalMin < 1)
+            return ""
+        var h = Math.floor(totalMin / 60)
+        var m = totalMin % 60
+        if (h <= 0)
+            return I18n.t("system.batteryparsers.duration_min", { minutes: m })
+        return I18n.t("system.batteryparsers.duration_hm", {
+            hours: h,
+            minutes: (m < 10 ? "0" : "") + m
+        })
     }
 
     function batteryColor(pct, charging) {
@@ -61,7 +77,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
-                    text: BatteryService.hasBattery ? "БАТАРЕЯ" : "ЖИВЛЕННЯ"
+                    text: BatteryService.hasBattery ? I18n.t("system.batterytab.battery") : I18n.t("system.gpumanagertab.power_2")
                     color: Theme.text
                     font.pixelSize: 14
                     font.bold: true
@@ -69,7 +85,7 @@ Item {
                 Text {
                     text: BatteryService.hasBattery
                         ? root.statusText(BatteryService.status)
-                        : "Мережеве живлення"
+                        : I18n.t("widgets.widgets.batterywidget.ac_power")
                     color: Theme.textMuted
                     font.pixelSize: 10
                 }
@@ -126,7 +142,7 @@ Item {
             // Power
             Text {
                 visible: BatteryService.hasBattery && BatteryService.powerWatts > 0
-                text: "Потужність:"; color: Theme.textMuted; font.pixelSize: 11
+                text: I18n.t("widgets.widgets.batterywidget.power"); color: Theme.textMuted; font.pixelSize: 11
             }
             Text {
                 visible: BatteryService.hasBattery && BatteryService.powerWatts > 0
@@ -139,13 +155,13 @@ Item {
 
             // Time remaining
             Text {
-                visible: BatteryService.hasBattery && BatteryService.timeRemaining.length > 0
-                text: BatteryService.status === "Charging" ? "До повного:" : "Залишилось:"
+                visible: BatteryService.hasBattery && BatteryService.timeRemainingHours > 0
+                text: BatteryService.status === "Charging" ? I18n.t("widgets.widgets.batterywidget.until_full") : I18n.t("widgets.widgets.batterywidget.remaining")
                 color: Theme.textMuted; font.pixelSize: 11
             }
             Text {
-                visible: BatteryService.hasBattery && BatteryService.timeRemaining.length > 0
-                text: BatteryService.timeRemaining
+                visible: BatteryService.hasBattery && BatteryService.timeRemainingHours > 0
+                text: root.durationText(BatteryService.timeRemainingHours)
                 color: Theme.textSub
                 font.family: Theme.fontMono
                 font.pixelSize: 11
@@ -153,9 +169,9 @@ Item {
             }
 
             // AC
-            Text { text: "Мережа:"; color: Theme.textMuted; font.pixelSize: 11 }
+            Text { text: I18n.t("widgets.widgets.batterywidget.network"); color: Theme.textMuted; font.pixelSize: 11 }
             Text {
-                text: BatteryService.acOnline ? "підключено" : "відключено"
+                text: BatteryService.acOnline ? I18n.t("widgets.widgets.batterywidget.connected") : I18n.t("widgets.widgets.batterywidget.disconnected")
                 color: BatteryService.acOnline ? Theme.accentGreen : Theme.textSub
                 font.family: Theme.fontMono
                 font.pixelSize: 11
@@ -180,7 +196,7 @@ Item {
             }
             Text {
                 Layout.fillWidth: true
-                text: "Живлення від мережі"
+                text: I18n.t("widgets.widgets.batterywidget.ac_power_2")
                 color: Theme.textSub
                 font.pixelSize: 14
                 horizontalAlignment: Text.AlignHCenter

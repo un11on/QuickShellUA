@@ -69,22 +69,9 @@ Item {
     // ------------------------------------------------------------------
     // MPRIS: єдиний вибір плеєра для модуля та MediaPlayerPanel
     // ------------------------------------------------------------------
-    readonly property var player: {
-        var list = Mpris.players.values
-        var paused = null
-        for (var i = 0; i < list.length; ++i) {
-            var p = list[i]
-            if (!p)
-                continue
-            if (p.isPlaying || p.playbackState === MprisPlaybackState.Playing)
-                return p
-            if (p.playbackState === MprisPlaybackState.Paused && paused === null)
-                paused = p
-        }
-        return paused
-    }
+    readonly property var player: MediaService.player
 
-    readonly property bool hasPlayer: player !== null && player !== undefined
+    readonly property bool hasPlayer: MediaService.hasPlayer
     readonly property bool playing: hasPlayer
         && (player.isPlaying === true || player.playbackState === MprisPlaybackState.Playing)
     readonly property bool canToggle: hasPlayer
@@ -92,7 +79,7 @@ Item {
 
     // "music" | "video" для MediaPlayerPanel. Визначається один раз тут —
     // панель лише споживає це значення, власної MPRIS-логіки не має.
-    readonly property string mediaType: root.detectMediaType(player)
+    readonly property string mediaType: MediaService.mediaType
 
     function detectMediaType(p) {
         if (!p)
@@ -166,7 +153,7 @@ Item {
         var t = String(player.trackTitle || "").trim()
         if (t.length === 0)
             t = String(player.identity || "").trim()
-        return t.length > 0 ? t : "Невідомий трек"
+        return t.length > 0 ? t : I18n.t("mediaplayerpanel.unknown_track")
     }
     readonly property string trackArtist: {
         if (!hasPlayer)
@@ -184,7 +171,7 @@ Item {
     readonly property bool showArtistText: root.showArtist && !root.compact
         && root.showText && root.trackArtist.length > 0
     readonly property string displayTitle: root.hasPlayer
-        ? root.clipTitle(root.trackTitle) : "Нет воспроизведения"
+        ? root.clipTitle(root.trackTitle) : I18n.t("bar.barmediaplayer.no_playback")
     readonly property string leadIcon: root.hasPlayer ? "󰝚" : "󰝛"
 
     readonly property bool controlsVisible: root.hasPlayer && root.showControls

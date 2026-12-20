@@ -1,4 +1,5 @@
 .pragma library
+.import "translations/I18nCore.js" as I18nCore
 
 // ============================================================================
 // NotificationAppearance — спільні метрики та нормалізація налаштувань
@@ -13,24 +14,24 @@ var STYLES = ["colorif", "glass", "minimal", "solid"]
 var POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"]
 var SIZES = ["compact", "normal", "large"]
 
-var STYLE_LABELS = {
-    colorif: "Colorif",
-    glass: "Glass",
-    minimal: "Minimal",
-    solid: "Solid"
+var STYLE_LABEL_KEYS = {
+    colorif: "notificationappearance.style_colorif",
+    glass: "notificationappearance.style_glass",
+    minimal: "notificationappearance.style_minimal",
+    solid: "notificationappearance.style_solid"
 }
 
-var POSITION_LABELS = {
-    "top-left": "Верхній лівий",
-    "top-right": "Верхній правий",
-    "bottom-left": "Нижній лівий",
-    "bottom-right": "Нижній правий"
+var POSITION_KEYS = {
+    "top-left": "notificationappearance.top_left",
+    "top-right": "notificationappearance.top_right",
+    "bottom-left": "notificationappearance.bottom_left",
+    "bottom-right": "notificationappearance.bottom_right"
 }
 
-var SIZE_LABELS = {
-    compact: "Compact",
-    normal: "Normal",
-    large: "Large"
+var SIZE_LABEL_KEYS = {
+    compact: "notificationappearance.size_compact",
+    normal: "notificationappearance.size_normal",
+    large: "notificationappearance.size_large"
 }
 
 // Реальні розміри елементів (px), а не масштаб усього компонента.
@@ -181,13 +182,16 @@ function clampMaxVisible(value) {
 }
 
 function styleLabel(value) {
-    return STYLE_LABELS[normalizeStyle(value)]
+    var key = STYLE_LABEL_KEYS[normalizeStyle(value)]
+    return key ? I18nCore.t(key) : ""
 }
 
 function positionLabel(value) {
-    return POSITION_LABELS[normalizePosition(value)]
+    var key = POSITION_KEYS[normalizePosition(value)]
+    return key ? I18nCore.t(key) : ""
 }
 
 function sizeLabel(value) {
-    return SIZE_LABELS[normalizeSize(value)]
+    var key = SIZE_LABEL_KEYS[normalizeSize(value)]
+    return key ? I18nCore.t(key) : ""
 }

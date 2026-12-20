@@ -331,6 +331,33 @@ QtObject {
             }
             return null
         }
+        if (type === "number") {
+            if (value === null || value === undefined || value === ""
+                    || typeof value === "boolean")
+                return null
+            var n = Number(value)
+            if (!isFinite(n))
+                return null
+            if (schemaEntry.min !== undefined) {
+                var min = Number(schemaEntry.min)
+                if (isFinite(min))
+                    n = Math.max(min, n)
+            }
+            if (schemaEntry.max !== undefined) {
+                var max = Number(schemaEntry.max)
+                if (isFinite(max))
+                    n = Math.min(max, n)
+            }
+            return n
+        }
+        if (type === "color") {
+            var c = String(value === null || value === undefined ? "" : value).trim()
+            if (c.length === 0)
+                return ""
+            if (/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/.test(c))
+                return c
+            return null
+        }
         return value
     }
 

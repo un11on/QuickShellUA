@@ -73,6 +73,17 @@ Item {
         return "disabled"
     }
 
+    function moduleZoneLabel() {
+        var zone = mediaRoot.moduleZone()
+        if (zone === "left")
+            return I18n.t("settings.mediaplayerpage.zone_left")
+        if (zone === "center")
+            return I18n.t("settings.mediaplayerpage.zone_center")
+        if (zone === "right")
+            return I18n.t("settings.mediaplayerpage.zone_right")
+        return I18n.t("settings.mediaplayerpage.zone_disabled")
+    }
+
     function moduleValue(prop, fallback) {
         var m = mediaRoot.mediaModule
         if (!m || m[prop] === undefined || m[prop] === null)
@@ -101,7 +112,9 @@ Item {
         setModuleProp("coverSize", 0)
     }
 
-    property string retryNote: ""
+    property string retryNoteKey: ""
+    readonly property string retryNote: mediaRoot.retryNoteKey === ""
+        ? "" : I18n.t(mediaRoot.retryNoteKey)
 
     // ------------------------------------------------------------------
     // Lyrics Presets: оформлення тексту пісень.
@@ -110,16 +123,16 @@ Item {
     // системи). Панель (MediaPlayerPanel) читає лише фінальні значення.
     // ------------------------------------------------------------------
     readonly property var lyricsPresets: [
-        { key: "classic", label: "Classic",
+        { key: "classic", labelKey: "settings.mediaplayerpage.preset_classic",
           vals: { fontSize: 11, textColor: "", activeColor: "",
                   bgOpacity: 0.6, align: "center", lineSpacing: 1.25 } },
-        { key: "karaoke", label: "Karaoke",
+        { key: "karaoke", labelKey: "settings.mediaplayerpage.preset_karaoke",
           vals: { fontSize: 12, textColor: "", activeColor: "",
                   bgOpacity: 0.6, align: "center", lineSpacing: 1.15 } },
-        { key: "minimal", label: "Minimal",
+        { key: "minimal", labelKey: "settings.mediaplayerpage.preset_minimal",
           vals: { fontSize: 14, textColor: "", activeColor: "",
                   bgOpacity: 0.0, align: "center", lineSpacing: 1.35 } },
-        { key: "glass", label: "Glass",
+        { key: "glass", labelKey: "settings.mediaplayerpage.preset_glass",
           vals: { fontSize: 12, textColor: "", activeColor: "",
                   bgOpacity: 0.35, align: "left", lineSpacing: 1.25 } }
     ]
@@ -167,6 +180,14 @@ Item {
         return "custom"
     }
 
+    function currentLyricsPresetLabel() {
+        var k = mediaRoot.currentLyricsPresetKey()
+        if (k === "custom")
+            return I18n.t("settings.mediaplayerpage.changed")
+        var preset = mediaRoot.lyricsPresetByKey(k)
+        return preset ? I18n.t(preset.labelKey) : k
+    }
+
     // Валідація значень для контролів (захист від пошкодженого settings.json)
     function _lyrClampI(v, fallback, lo, hi) {
         var n = Math.round(Number(v))
@@ -210,6 +231,7 @@ Item {
         onValueChanged: Qt.callLater(function() { psCtrl.value = psRoot.value })
 
         Text {
+            font.family: Theme.fontUi
             text: psRoot.label
             color: psRoot.enabled ? Theme.textSub : Theme.textMuted
             font.pixelSize: 12
@@ -288,7 +310,7 @@ Item {
         color: swMa.containsMouse && sw.enabled
             ? Theme.glassCardHover : Theme.glassCard
         border.color: swMa.containsMouse && sw.enabled
-            ? Theme.glassBorderHover : Theme.glassBorder
+            ? Theme.glassBorderHover : Theme.softBorder
         border.width: 1
         opacity: sw.enabled ? 1 : 0.5
 
@@ -303,6 +325,7 @@ Item {
                 spacing: 1
 
                 Text {
+                    font.family: Theme.fontUi
                     Layout.fillWidth: true
                     text: sw.label
                     color: Theme.text
@@ -310,6 +333,7 @@ Item {
                     elide: Text.ElideRight
                 }
                 Text {
+                    font.family: Theme.fontUi
                     Layout.fillWidth: true
                     visible: sw.hint.length > 0
                     text: sw.hint
@@ -325,7 +349,7 @@ Item {
                 implicitHeight: 22
                 radius: 11
                 color: sw.value ? Theme.accent : Theme.bgSurface
-                border.color: sw.value ? Theme.accent : Theme.glassBorder
+                border.color: sw.value ? Theme.accent : Theme.softBorder
                 border.width: 1
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
@@ -380,7 +404,7 @@ Item {
 
             // --- Заголовок ---
             Text {
-                text: "Медіаплеєр"
+                text: I18n.t("settingssidebar.media_player")
                 color: Theme.text
                 font.pixelSize: 22
                 font.bold: true
@@ -388,8 +412,9 @@ Item {
             }
 
             Text {
+                font.family: Theme.fontUi
                 Layout.fillWidth: true
-                text: "Компактний блок у TopBar і велике вікно керування. Один MPRIS-сервіс, один екземпляр вікна."
+                text: I18n.t("settings.mediaplayerpage.a_compact_block_in_topbar_and_a_large_contro")
                 color: Theme.textSub
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
@@ -403,7 +428,7 @@ Item {
                 Layout.preferredHeight: topbarCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -416,10 +441,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: "TOPBAR PLAYER" }
+                        CardTitle { text: I18n.t("settings.mediaplayerpage.topbar_player") }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: "LEGO: " + mediaRoot.moduleZone().toUpperCase()
+                            text: I18n.t("settings.mediaplayerpage.lego_zone_value", { zone: mediaRoot.moduleZoneLabel() })
                             color: mediaRoot.moduleZone() === "disabled"
                                 ? Theme.textMuted : Theme.accent
                             font.pixelSize: 10
@@ -429,8 +454,9 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Це той самий модуль mediaplayer із конструктора панелі. Зона й порядок змінюються на вкладці «Панель»."
+                        text: I18n.t("settings.mediaplayerpage.this_is_the_same_mediaplayer_module_from_the")
                         color: Theme.textMuted
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
@@ -443,9 +469,9 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "compact",  label: "Compact",  hint: "Мінімум місця" },
-                                { key: "normal",   label: "Normal",   hint: "Стандарт" },
-                                { key: "expanded", label: "Expanded", hint: "Більше деталей" }
+                                { key: "compact",  labelKey: "settings.mediaplayerpage.mode_compact",  hint: I18n.t("settings.mediaplayerpage.minimum_space") },
+                                { key: "normal",   labelKey: "settings.mediaplayerpage.mode_normal",   hint: I18n.t("settings.mediaplayerpage.standard") },
+                                { key: "expanded", labelKey: "settings.mediaplayerpage.mode_expanded", hint: I18n.t("settings.mediaplayerpage.more_details") }
                             ]
 
                             delegate: Rectangle {
@@ -460,7 +486,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: modeMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                                 border.color: active ? Theme.glassBorderFocus
-                                    : (modeMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+                                    : (modeMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
                                 border.width: active ? 2 : 1
 
                                 scale: modeMa.pressed ? 0.96 : 1.0
@@ -472,13 +498,15 @@ Item {
 
                                     Text {
                                         Layout.alignment: Qt.AlignHCenter
-                                        text: modeCard.modelData.label
+                                        text: (modeCard.modelData && modeCard.modelData.labelKey)
+                                              ? I18n.t(modeCard.modelData.labelKey) : ""
                                         color: modeCard.active ? Theme.text : Theme.textSub
                                         font.pixelSize: 11
                                         font.bold: modeCard.active
                                         font.family: Theme.fontMono
                                     }
                                     Text {
+                                        font.family: Theme.fontUi
                                         Layout.alignment: Qt.AlignHCenter
                                         text: modeCard.modelData.hint
                                         color: Theme.textMuted
@@ -498,67 +526,71 @@ Item {
                     }
 
                     SwitchRow {
-                        label: "Обкладинка"
-                        hint: "Показувати альбом-арт у блоці TopBar"
+                        label: I18n.t("settings.mediaplayerpage.cover")
+                        hint: I18n.t("settings.mediaplayerpage.show_album_art_in_the_topbar_block")
                         value: mediaRoot.moduleValue("showArt", true) !== false
                         onToggled: mediaRoot.setModuleProp("showArt",
                             !(mediaRoot.moduleValue("showArt", true) !== false))
                     }
 
                     SwitchRow {
-                        label: "Назва треку"
-                        hint: "Основний рядок із назвою"
+                        label: I18n.t("settings.mediaplayerpage.track_title")
+                        hint: I18n.t("settings.mediaplayerpage.main_line_with_title")
                         value: mediaRoot.moduleValue("showTitle", true) !== false
                         onToggled: mediaRoot.setModuleProp("showTitle",
                             !(mediaRoot.moduleValue("showTitle", true) !== false))
                     }
 
                     SwitchRow {
-                        label: "Виконавець"
-                        hint: "Другий рядок; у compact-режимі прихований"
+                        label: I18n.t("settings.mediaplayerpage.artist")
+                        hint: I18n.t("settings.mediaplayerpage.second_line_hidden_in_compact_mode")
                         value: mediaRoot.moduleValue("showArtist", true) !== false
                         onToggled: mediaRoot.setModuleProp("showArtist",
                             !(mediaRoot.moduleValue("showArtist", true) !== false))
                     }
 
                     SwitchRow {
-                        label: "Кнопки керування"
-                        hint: "Previous / Play-Pause / Next у блоці"
+                        label: I18n.t("settings.mediaplayerpage.control_buttons")
+                        hint: I18n.t("settings.mediaplayerpage.previous_play_pause_next_in_the_block")
                         value: mediaRoot.moduleValue("showControls", true) !== false
                         onToggled: mediaRoot.setModuleProp("showControls",
                             !(mediaRoot.moduleValue("showControls", true) !== false))
                     }
 
                     ParamSlider {
-                        label: "Обмеження назви"
+                        label: I18n.t("settings.mediaplayerpage.title_limit")
                         from: 0; to: 64; step: 1
                         value: Number(mediaRoot.moduleValue("maxTitleLength", 28))
                         format: v => Math.round(v) > 0
-                            ? Math.round(v) + " симв." : "без обмежень"
+                            ? I18n.t("settings.mediaplayerpage.char_limit_value", {
+                                value: Math.round(v)
+                            })
+                            : I18n.t("settings.mediaplayerpage.no_limit")
                         onEdited: v => mediaRoot.setModuleProp("maxTitleLength", Math.round(v))
                     }
 
                     ParamSlider {
-                        label: "Ширина тексту"
+                        label: I18n.t("settings.mediaplayerpage.text_width")
                         from: 0; to: 320; step: 8
                         value: Number(mediaRoot.moduleValue("titleWidth", 0))
                         format: v => Math.round(v) > 0
-                            ? Math.round(v) + " px" : "авто"
+                            ? Math.round(v) + " px" : I18n.t("settings.mediaplayerpage.auto")
                         onEdited: v => mediaRoot.setModuleProp("titleWidth", Math.round(v))
                     }
 
                     ParamSlider {
-                        label: "Розмір обкладинки"
+                        label: I18n.t("settings.mediaplayerpage.cover_size")
                         from: 0; to: 56; step: 2
                         value: Number(mediaRoot.moduleValue("coverSize", 0))
                         format: v => Math.round(v) > 0
-                            ? Math.round(v) + " px" : "авто"
+                            ? Math.round(v) + " px" : I18n.t("settings.mediaplayerpage.auto")
                         onEdited: v => mediaRoot.setModuleProp("coverSize", Math.round(v))
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "0 = автоматично за режимом. Висота блоку дорівнює висоті панелі."
+                        text: I18n.t("settings.mediaplayerpage.0_automatic_by_mode_block_height_equals_pane")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true
@@ -575,7 +607,7 @@ Item {
                 Layout.preferredHeight: lyricsCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -584,19 +616,19 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    CardTitle { text: "LYRICS" }
+                    CardTitle { text: I18n.t("settings.mediaplayerpage.lyrics") }
 
                     SwitchRow {
-                        label: "Показувати тексти пісень"
-                        hint: "Кнопка «Текст пісні» у popup; для відео вимкнено завжди"
+                        label: I18n.t("settings.mediaplayerpage.show_lyrics")
+                        hint: I18n.t("settings.mediaplayerpage.lyrics_button_in_the_popup_always_off_for_vi")
                         value: Config.mediaPlayerLyricsEnabled
                         onToggled: Config.setProp("MediaPlayer.lyricsEnabled",
                                                   !Config.mediaPlayerLyricsEnabled)
                     }
 
                     SwitchRow {
-                        label: "Автоматичний пошук"
-                        hint: "Шукати текст при відкритті Lyrics і зміні треку"
+                        label: I18n.t("settings.mediaplayerpage.auto_search")
+                        hint: I18n.t("settings.mediaplayerpage.search_for_lyrics_when_opening_lyrics_or_cha")
                         enabled: Config.mediaPlayerLyricsEnabled
                         value: Config.mediaPlayerLyricsAutoFetch
                         onToggled: Config.setProp("MediaPlayer.lyricsAutoFetch",
@@ -608,11 +640,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: "ПРЕСЕТИ ОФОРМЛЕННЯ" }
+                        CardTitle { text: I18n.t("settings.mediaplayerpage.style_presets") }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: mediaRoot.currentLyricsPresetKey() === "custom"
-                                  ? "змінено" : mediaRoot.currentLyricsPresetKey()
+                            text: mediaRoot.currentLyricsPresetLabel()
                             color: mediaRoot.currentLyricsPresetKey() === "custom"
                                   ? Theme.accentYellow : Theme.accent
                             font.pixelSize: 10
@@ -641,7 +672,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: cardMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                                 border.color: active ? Theme.glassBorderFocus
-                                    : (cardMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+                                    : (cardMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
                                 border.width: active ? 2 : 1
 
                                 ColumnLayout {
@@ -660,7 +691,7 @@ Item {
                                                       Theme.cfgSurface.b, presetCard.vals.bgOpacity)
                                             : "transparent"
                                         border.color: presetCard.vals.bgOpacity > 0.01
-                                            ? Theme.glassBorder : Theme.textMuted
+                                            ? Theme.softBorder : Theme.textMuted
                                         border.width: 1
                                         clip: true
 
@@ -706,7 +737,8 @@ Item {
 
                                     Text {
                                         Layout.alignment: Qt.AlignHCenter
-                                        text: presetCard.modelData.label
+                                        text: (presetCard.modelData && presetCard.modelData.labelKey)
+                                              ? I18n.t(presetCard.modelData.labelKey) : ""
                                         color: presetCard.active ? Theme.text : Theme.textSub
                                         font.pixelSize: 10
                                         font.bold: presetCard.active
@@ -727,7 +759,7 @@ Item {
 
                     // --- Custom-налаштування поверх пресета ---
                     ParamSlider {
-                        label: "Розмір тексту"
+                        label: I18n.t("settings.mediaplayerpage.text_size")
                         from: 9; to: 24; step: 1
                         value: mediaRoot._lyrClampI(Config.mediaPlayerLyricsFontSize, 11, 9, 24)
                         prop: "MediaPlayer.lyricsFontSize"
@@ -739,7 +771,8 @@ Item {
                         spacing: 10
 
                         Text {
-                            text: "Колір тексту"
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.mediaplayerpage.text_color")
                             color: Theme.textSub
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
@@ -748,7 +781,7 @@ Item {
                         Rectangle {
                             width: 22; height: 22; radius: 6
                             color: mediaRoot._lyrSafeColor(Config.mediaPlayerLyricsTextColor, Theme.textSub)
-                            border.color: lyricsTextMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
+                            border.color: lyricsTextMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder
                             border.width: lyricsTextMa.containsMouse ? 2 : 1
                             MouseArea {
                                 id: lyricsTextMa
@@ -756,14 +789,14 @@ Item {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: lyricsColorPicker.openFor(
-                                    "MediaPlayer.lyricsTextColor", "Колір тексту пісень",
+                                    "MediaPlayer.lyricsTextColor", I18n.t("settings.mediaplayerpage.lyrics_text_color"),
                                     mediaRoot._lyrSafeColor(Config.mediaPlayerLyricsTextColor, "#cdd6f4"))
                             }
                         }
 
                         Text {
                             text: String(Config.mediaPlayerLyricsTextColor || "") === ""
-                                  ? "авто (з Theme)" : String(Config.mediaPlayerLyricsTextColor).toUpperCase()
+                                  ? I18n.t("settings.mediaplayerpage.auto_from_theme") : String(Config.mediaPlayerLyricsTextColor).toUpperCase()
                             color: Theme.textSub
                             font.pixelSize: 10
                             font.family: Theme.fontMono
@@ -777,11 +810,11 @@ Item {
                             implicitHeight: 24; radius: 6
                             visible: String(Config.mediaPlayerLyricsTextColor || "") !== ""
                             color: autoTextMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
-                            border.color: Theme.glassBorder; border.width: 1
+                            border.color: Theme.softBorder; border.width: 1
                             RowLayout {
                                 id: autoTextRow
                                 anchors.centerIn: parent
-                                Text { text: "авто"; color: Theme.textSub; font.pixelSize: 9; font.family: Theme.fontMono }
+                                Text { text: I18n.t("settings.mediaplayerpage.auto"); color: Theme.textSub; font.pixelSize: 9; font.family: Theme.fontMono }
                             }
                             MouseArea {
                                 id: autoTextMa
@@ -798,7 +831,8 @@ Item {
                         spacing: 10
 
                         Text {
-                            text: "Колір активного рядка"
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.mediaplayerpage.active_line_color")
                             color: Theme.textSub
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
@@ -807,7 +841,7 @@ Item {
                         Rectangle {
                             width: 22; height: 22; radius: 6
                             color: mediaRoot._lyrSafeColor(Config.mediaPlayerLyricsActiveColor, Theme.accent)
-                            border.color: lyricsActiveMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
+                            border.color: lyricsActiveMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder
                             border.width: lyricsActiveMa.containsMouse ? 2 : 1
                             MouseArea {
                                 id: lyricsActiveMa
@@ -815,14 +849,14 @@ Item {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: lyricsColorPicker.openFor(
-                                    "MediaPlayer.lyricsActiveColor", "Колір активного рядка",
+                                    "MediaPlayer.lyricsActiveColor", I18n.t("settings.mediaplayerpage.active_line_color"),
                                     mediaRoot._lyrSafeColor(Config.mediaPlayerLyricsActiveColor, "#89b4fa"))
                             }
                         }
 
                         Text {
                             text: String(Config.mediaPlayerLyricsActiveColor || "") === ""
-                                  ? "авто (accent)" : String(Config.mediaPlayerLyricsActiveColor).toUpperCase()
+                                  ? I18n.t("settings.mediaplayerpage.auto_accent") : String(Config.mediaPlayerLyricsActiveColor).toUpperCase()
                             color: Theme.textSub
                             font.pixelSize: 10
                             font.family: Theme.fontMono
@@ -835,11 +869,11 @@ Item {
                             implicitHeight: 24; radius: 6
                             visible: String(Config.mediaPlayerLyricsActiveColor || "") !== ""
                             color: autoActiveMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
-                            border.color: Theme.glassBorder; border.width: 1
+                            border.color: Theme.softBorder; border.width: 1
                             RowLayout {
                                 id: autoActiveRow
                                 anchors.centerIn: parent
-                                Text { text: "авто"; color: Theme.textSub; font.pixelSize: 9; font.family: Theme.fontMono }
+                                Text { text: I18n.t("settings.mediaplayerpage.auto"); color: Theme.textSub; font.pixelSize: 9; font.family: Theme.fontMono }
                             }
                             MouseArea {
                                 id: autoActiveMa
@@ -852,7 +886,7 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Прозорість підложки"
+                        label: I18n.t("settings.mediaplayerpage.background_opacity")
                         from: 0; to: 1; step: 0.05
                         value: mediaRoot._lyrClampR(Config.mediaPlayerLyricsBgOpacity, 0.6, 0, 1)
                         prop: "MediaPlayer.lyricsBgOpacity"
@@ -865,7 +899,8 @@ Item {
                         spacing: 8
 
                         Text {
-                            text: "Вирівнювання"
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.mediaplayerpage.alignment")
                             color: Theme.textSub
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
@@ -873,8 +908,8 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "center", label: "По центру" },
-                                { key: "left",   label: "Ліворуч" }
+                                { key: "center", label: I18n.t("settings.mediaplayerpage.center") },
+                                { key: "left",   label: I18n.t("settings.mediaplayerpage.left") }
                             ]
 
                             delegate: Rectangle {
@@ -890,7 +925,7 @@ Item {
                                 color: selected
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                                     : (alignMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                                border.color: selected ? Theme.glassBorderFocus : Theme.glassBorder
+                                border.color: selected ? Theme.glassBorderFocus : Theme.softBorder
                                 border.width: selected ? 2 : 1
 
                                 Text {
@@ -917,7 +952,7 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Міжрядковий інтервал"
+                        label: I18n.t("settings.mediaplayerpage.line_spacing")
                         from: 1.0; to: 2.0; step: 0.05
                         value: mediaRoot._lyrClampR(Config.mediaPlayerLyricsLineSpacing, 1.25, 1.0, 2.0)
                         prop: "MediaPlayer.lyricsLineSpacing"
@@ -935,7 +970,7 @@ Item {
                             radius: Theme.radiusSm
                             color: resetPresetMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
                             border.color: resetPresetMa.containsMouse
-                                ? Theme.glassBorderFocus : Theme.glassBorder
+                                ? Theme.glassBorderFocus : Theme.softBorder
                             border.width: 1
 
                             RowLayout {
@@ -950,7 +985,8 @@ Item {
                                     font.pixelSize: 13
                                 }
                                 Text {
-                                    text: "Повернути налаштування пресета"
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.mediaplayerpage.restore_preset_settings")
                                     color: Theme.text
                                     font.pixelSize: 11
                                     font.bold: true
@@ -967,8 +1003,9 @@ Item {
                         }
 
                         Text {
+                            font.family: Theme.fontUi
                             Layout.fillWidth: true
-                            text: "Karaoke виділяє активний рядок лише для синхронізованого тексту (.lrc); для звичайного — статичний вид."
+                            text: I18n.t("settings.mediaplayerpage.karaoke_highlights_the_active_line_only_for")
                             color: Theme.textMuted
                             font.pixelSize: 9
                             font.italic: true
@@ -977,7 +1014,7 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Висота області Lyrics"
+                        label: I18n.t("settings.mediaplayerpage.lyrics_area_height")
                         from: 72; to: 320; step: 4
                         visible: mediaRoot.lyricsSizeVisible
                         enabled: mediaRoot.lyricsSizeVisible
@@ -998,7 +1035,7 @@ Item {
                             opacity: enabled ? 1 : 0.5
                             color: retryMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
                             border.color: retryMa.containsMouse
-                                ? Theme.glassBorderFocus : Theme.glassBorder
+                                ? Theme.glassBorderFocus : Theme.softBorder
                             border.width: 1
 
                             RowLayout {
@@ -1013,7 +1050,8 @@ Item {
                                     font.pixelSize: 13
                                 }
                                 Text {
-                                    text: "Повторити пошук"
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.mediaplayerpage.search_again")
                                     color: Theme.text
                                     font.pixelSize: 11
                                     font.bold: true
@@ -1028,20 +1066,21 @@ Item {
                                 onClicked: {
                                     var p = PanelController.mediaPanel
                                     if (!p) {
-                                        mediaRoot.retryNote = "Панель медіаплеєра недоступна"
+                                        mediaRoot.retryNoteKey = "settings.mediaplayerpage.media_player_panel_unavailable"
                                     } else if (!p.hasPlayer) {
-                                        mediaRoot.retryNote = "Немає активного плеєра"
+                                        mediaRoot.retryNoteKey = "settings.mediaplayerpage.no_active_player"
                                     } else if (p.isVideo) {
-                                        mediaRoot.retryNote = "Для відео тексти вимкнено"
+                                        mediaRoot.retryNoteKey = "settings.mediaplayerpage.lyrics_are_disabled_for_video"
                                     } else {
                                         p.refreshLyrics()
-                                        mediaRoot.retryNote = "Пошук тексту запущено"
+                                        mediaRoot.retryNoteKey = "settings.mediaplayerpage.lyrics_search_started"
                                     }
                                 }
                             }
                         }
 
                         Text {
+                            font.family: Theme.fontUi
                             Layout.fillWidth: true
                             text: mediaRoot.retryNote
                             color: Theme.textMuted
@@ -1051,8 +1090,9 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Джерела: локальний .lrc поруч із файлом, потім lrclib.net / lyrics.ovh. Якщо текст не знайдено — панель показує коректний стан і кнопку повтору."
+                        text: I18n.t("settings.mediaplayerpage.sources_local_lrc_next_to_the_file_then_lrcl")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true
@@ -1069,7 +1109,7 @@ Item {
                 Layout.preferredHeight: behaviorCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -1078,26 +1118,27 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    CardTitle { text: "ПОВЕДІНКА" }
+                    CardTitle { text: I18n.t("settings.mediaplayerpage.behavior") }
 
                     SwitchRow {
-                        label: "Відкривати popup по кліку"
-                        hint: "Клік по блоку Media Player у TopBar"
+                        label: I18n.t("settings.mediaplayerpage.open_popup_on_click")
+                        hint: I18n.t("settings.mediaplayerpage.click_the_media_player_block_in_topbar")
                         value: Config.mediaPlayerOpenOnClick
                         onToggled: Config.setProp("MediaPlayer.openOnClick",
                                                   !Config.mediaPlayerOpenOnClick)
                     }
 
                     SwitchRow {
-                        label: "Закривати по Escape"
+                        label: I18n.t("settings.mediaplayerpage.close_on_escape")
                         value: Config.mediaPlayerCloseOnEscape
                         onToggled: Config.setProp("MediaPlayer.closeOnEscape",
                                                   !Config.mediaPlayerCloseOnEscape)
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Повторний клік по блоку закриває вікно. Клік поза вікном закриває його штатним grab-popup; вікно завжди одне."
+                        text: I18n.t("settings.mediaplayerpage.clicking_the_block_again_closes_the_window_c")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true
@@ -1119,7 +1160,7 @@ Item {
                     radius: Theme.radiusSm
                     color: resetMa.containsMouse
                         ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
-                    border.color: resetMa.containsMouse ? Theme.accentRed : Theme.glassBorder
+                    border.color: resetMa.containsMouse ? Theme.accentRed : Theme.softBorder
                     border.width: 1
 
                     RowLayout {
@@ -1128,7 +1169,7 @@ Item {
                         spacing: 6
 
                         Text { text: "󰜺"; color: Theme.accentRed; font.family: Theme.fontMono; font.pixelSize: 14 }
-                        Text { text: "Скинути медіаплеєр"; color: Theme.text; font.pixelSize: 11; font.bold: true }
+                        Text { text: I18n.t("settings.mediaplayerpage.reset_media_player"); color: Theme.text; font.pixelSize: 11; font.bold: true ; font.family: Theme.fontUi }
                     }
 
                     MouseArea {

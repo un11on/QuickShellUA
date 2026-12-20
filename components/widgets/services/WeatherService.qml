@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "../.."
 
 QtObject {
     id: root
@@ -51,7 +52,7 @@ QtObject {
             }
             var allEntries = Object.assign({}, root.entries)
             allEntries[key] = {
-                loading: true, error: "", temperature: 0,
+                loading: true, errorKey: "", errorParams: ({}), temperature: 0,
                 weatherCode: -1,
                 city: settings.city || "", updatedAt: 0,
                 settings: normalizedSettings
@@ -90,17 +91,27 @@ QtObject {
         root.revision++
     }
 
+    function hasError(entry) {
+        return !!entry && String(entry.errorKey || "") !== ""
+    }
+
+    function errorText(entry) {
+        if (!hasError(entry))
+            return ""
+        return I18n.t(entry.errorKey, entry.errorParams || ({}))
+    }
+
     function request(key) {
         var entry = root.entries[key]
         if (!entry || entry.requesting)
             return
         var settings = entry.settings || {}
-        root.update(key, { requesting: true, loading: true, error: "" })
+        root.update(key, { requesting: true, loading: true, errorKey: "", errorParams: ({}) })
         if ((settings.locationMode || "city") === "coordinates") {
             var lat = parseFloat(settings.latitude)
             var lon = parseFloat(settings.longitude)
             if (!root.validCoordinates(lat, lon)) {
-                root.update(key, { loading: false, requesting: false, error: "Некоректні координати" })
+                root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.invalid_coordinates", errorParams: ({}) })
                 return
             }
             root.requestForecast(key, lat, lon, settings.city || "")
@@ -109,7 +120,7 @@ QtObject {
 
         var city = String(settings.city || "").trim()
         if (!city) {
-            root.update(key, { loading: false, requesting: false, error: "Оберіть місто в налаштуваннях" })
+            root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.choose_a_city_in_settings", errorParams: ({}) })
             return
         }
 
@@ -121,7 +132,7 @@ QtObject {
         }
 
         var geo = new XMLHttpRequest()
-        geo.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language=uk&name="
+        geo.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language=" + encodeURIComponent(I18n.language) + "&name="
                  + encodeURIComponent(city), true)
         geo.timeout = 10000
         geo.onreadystatechange = function() {
@@ -131,29 +142,30 @@ QtObject {
                 try {
                     var json = JSON.parse(geo.responseText)
                     if (!json.results || json.results.length === 0) {
-                        root.update(key, { loading: false, requesting: false, error: "Місто не знайдено" })
+                        root.update(key, { loading: false, requesting: false, errorKey: "widgets.widgetsettingeditor.city_not_found", errorParams: ({}) })
                         return
                     }
                     var result = json.results[0]
                     root.requestForecast(key, result.latitude, result.longitude,
                                          result.name + (result.country ? ", " + result.country : ""))
                 } catch (e) {
-                    root.update(key, { loading: false, requesting: false, error: "Помилка відповіді геокодера" })
+                    root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.geocoder_response_error", errorParams: ({}) })
                 }
             } else {
                 root.update(key, {
                     loading: false,
                     requesting: false,
-                    error: geo.status === 0 ? "Немає інтернет-з'єднання"
-                                           : "Помилка геокодера HTTP " + geo.status
+                    errorKey: geo.status === 0 ? "widgets.widgetsettingeditor.no_internet_connection"
+                                               : "widgets.services.weatherservice.geocoder_http_error_value",
+                    errorParams: geo.status === 0 ? ({}) : { status: geo.status }
                 })
             }
         }
         geo.onerror = function() {
-            root.update(key, { loading: false, requesting: false, error: "Немає інтернет-з'єднання" })
+            root.update(key, { loading: false, requesting: false, errorKey: "widgets.widgetsettingeditor.no_internet_connection", errorParams: ({}) })
         }
         geo.ontimeout = function() {
-            root.update(key, { loading: false, requesting: false, error: "Таймаут геокодера" })
+            root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.geocoder_timeout", errorParams: ({}) })
         }
         geo.send()
     }
@@ -183,29 +195,30 @@ QtObject {
                     root.update(key, {
                         loading: false,
                         requesting: false,
-                        error: "",
+                        errorKey: "", errorParams: ({}),
                         temperature: Number(current.temperature_2m),
                         weatherCode: Number(current.weather_code),
                         city: cityLabel,
                         updatedAt: Date.now()
                     })
                 } catch (e) {
-                    root.update(key, { loading: false, requesting: false, error: "Некоректна відповідь погоди" })
+                    root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.invalid_weather_response", errorParams: ({}) })
                 }
             } else {
                 root.update(key, {
                     loading: false,
                     requesting: false,
-                    error: request.status === 0 ? "Немає інтернет-з'єднання"
-                                               : "Помилка погоди HTTP " + request.status
+                    errorKey: request.status === 0 ? "widgets.widgetsettingeditor.no_internet_connection"
+                                                   : "widgets.services.weatherservice.weather_http_error_value",
+                    errorParams: request.status === 0 ? ({}) : { status: request.status }
                 })
             }
         }
         request.onerror = function() {
-            root.update(key, { loading: false, requesting: false, error: "Немає інтернет-з'єднання" })
+            root.update(key, { loading: false, requesting: false, errorKey: "widgets.widgetsettingeditor.no_internet_connection", errorParams: ({}) })
         }
         request.ontimeout = function() {
-            root.update(key, { loading: false, requesting: false, error: "Таймаут сервісу погоди" })
+            root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.weather_service_timeout", errorParams: ({}) })
         }
         request.send()
     }

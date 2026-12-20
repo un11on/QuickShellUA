@@ -32,8 +32,9 @@ Rectangle {
                 font.pixelSize: 22
             }
             Text {
-                text: "Налаштування"
+                text: I18n.t("dashboardmenu.settings")
                 color: Theme.text
+                font.family: Theme.fontUi
                 font.pixelSize: 14
                 font.bold: true
             }
@@ -42,33 +43,47 @@ Rectangle {
         // --- Навігація ---
         Repeater {
             model: [
-                { key: "overview",    icon: "󰋜", label: "Огляд" },
-                { key: "monitoring",  icon: "󰐰", label: "Моніторинг" },
-                { key: "appearance",  icon: "󰏘", label: "Зовнішній вигляд" },
-                { key: "panel",       icon: "󰠳", label: "Панель" },
-                { key: "media",       icon: "󰎆", label: "Медіаплеєр" },
-                { key: "notifications", icon: "󰂚", label: "Сповіщення" },
-                { key: "monitors",    icon: "󰍹", label: "Дисплеї" },
-                { key: "wallpaper",   icon: "󰸉", label: "Шпалери" },
-                { key: "widgets",     icon: "󰘦", label: "Віджети" },
-                { key: "animations",  icon: "󰑮", label: "Анімації" },
-                { key: "about",       icon: "󰋗", label: "Про оболонку" }
+                { key: "overview",    icon: "󰋜", label: I18n.t("settingssidebar.overview") },
+                { key: "monitoring",  icon: "󰐰", label: I18n.t("settingssidebar.system") },
+                { key: "appearance",  icon: "󰏘", label: I18n.t("settingssidebar.appearance") },
+                { key: "panel",       icon: "󰠳", label: I18n.t("settingssidebar.panel") },
+                { key: "media",       icon: "󰎆", label: I18n.t("settingssidebar.media_player") },
+                { key: "notifications", icon: "󰂚", label: I18n.t("notificationtoastcard.notifications") },
+                { key: "keyboard",    icon: "󰌌", label: I18n.t("bluetoothmenu.keyboard") },
+                { key: "monitors",    icon: "󰍹", label: I18n.t("settingssidebar.displays") },
+                { key: "wallpaper",   icon: "󰸉", label: I18n.t("settingssidebar.wallpapers") },
+                { key: "widgets",     icon: "󰘦", label: I18n.t("settingssidebar.widgets") },
+                { key: "animations",  icon: "󰑮", label: I18n.t("settingssidebar.animations") },
+                { key: "language",    icon: "󰗊", label: I18n.t("common.language") },
+                { key: "about",       icon: "󰋗", label: I18n.t("settingssidebar.about") }
             ]
 
             delegate: Rectangle {
                 required property var modelData
                 Layout.fillWidth: true
                 height: 36
-                radius: Theme.radiusSm
+                radius: Theme.radiusMd
                 color: sidebar.currentPage === modelData.key
-                    ? Qt.rgba(0.54, 0.71, 0.98, 0.15)
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
                     : (navMa.containsMouse ? Theme.glassBgHover : "transparent")
-                border.color: sidebar.currentPage === modelData.key
-                    ? Qt.rgba(0.54, 0.71, 0.98, 0.3)
-                    : "transparent"
-                border.width: 1
+                border.color: "transparent"
+                border.width: 0
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                // Левый акцентный маркер-капсула для активного пункта
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 3
+                    height: sidebar.currentPage === modelData.key ? 18 : 0
+                    radius: 2
+                    color: Theme.accent
+                    opacity: sidebar.currentPage === modelData.key ? 1 : 0
+                    Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                }
 
                 RowLayout {
                     anchors.fill: parent
@@ -85,7 +100,8 @@ Rectangle {
                     Text {
                         text: modelData.label
                         color: sidebar.currentPage === modelData.key ? Theme.text : Theme.textSub
-                        font.pixelSize: 12
+                        font.family: Theme.fontUi
+                        font.pixelSize: 13
                         font.bold: sidebar.currentPage === modelData.key
                         Layout.fillWidth: true
                     }
@@ -110,6 +126,7 @@ Rectangle {
         Text {
             text: "Quickshell v0.3.2"
             color: Theme.textMuted
+            font.family: Theme.fontUi
             font.pixelSize: 10
             Layout.alignment: Qt.AlignHCenter
         }

@@ -20,38 +20,46 @@ Item {
     Layout.fillHeight: true
 
     readonly property var styleOptions: [
-        { key: "colorif", label: "Colorif", hint: "Кольори й градієнти теми" },
-        { key: "glass",   label: "Glass",   hint: "Напівпрозоре скло" },
-        { key: "minimal", label: "Minimal", hint: "Компактний мінімалізм" },
-        { key: "solid",   label: "Solid",   hint: "Щільний контраст" }
+        { key: "colorif", label: I18n.t("notificationappearance.style_colorif"), hint: I18n.t("settings.notificationspage.theme_colors_and_gradients") },
+        { key: "glass",   label: I18n.t("notificationappearance.style_glass"),   hint: I18n.t("settings.notificationspage.translucent_glass") },
+        { key: "minimal", label: I18n.t("notificationappearance.style_minimal"), hint: I18n.t("settings.notificationspage.compact_minimalism") },
+        { key: "solid",   label: I18n.t("notificationappearance.style_solid"),   hint: I18n.t("settings.notificationspage.dense_contrast") }
     ]
     readonly property var positionOptions: [
-        { key: "top-left",     label: "Верхній лівий" },
-        { key: "top-right",    label: "Верхній правий" },
-        { key: "bottom-left",  label: "Нижній лівий" },
-        { key: "bottom-right", label: "Нижній правий" }
+        { key: "top-left",     label: I18n.t("notificationappearance.top_left") },
+        { key: "top-right",    label: I18n.t("notificationappearance.top_right") },
+        { key: "bottom-left",  label: I18n.t("notificationappearance.bottom_left") },
+        { key: "bottom-right", label: I18n.t("notificationappearance.bottom_right") }
     ]
     readonly property var sizeOptions: [
-        { key: "compact", label: "Compact", hint: "11 / 10 px" },
-        { key: "normal",  label: "Normal",  hint: "12 / 11 px" },
-        { key: "large",   label: "Large",   hint: "13 / 12 px" }
+        { key: "compact", label: I18n.t("notificationappearance.size_compact"), hint: "11 / 10 px" },
+        { key: "normal",  label: I18n.t("notificationappearance.size_normal"),  hint: "12 / 11 px" },
+        { key: "large",   label: I18n.t("notificationappearance.size_large"),   hint: "13 / 12 px" }
     ]
 
     readonly property string previewPos: NotificationAppearance.normalizePosition(Config.notificationsPosition)
     readonly property bool previewTop: previewPos.indexOf("top") === 0
     readonly property bool previewLeft: previewPos.indexOf("left") >= 0
-    property string previewNote: ""
+    property string previewNoteKey: ""
+    property var previewNoteParams: ({})
+    readonly property string previewNote: previewNoteKey === ""
+        ? "" : I18n.t(previewNoteKey, previewNoteParams)
+
+    function setPreviewNote(key, params) {
+        previewNoteKey = key || ""
+        previewNoteParams = params || ({})
+    }
 
     readonly property var previewInfo: ({
         appName: "Telegram",
         appIcon: "telegram",
-        summary: "Нове повідомлення в QuickShellUA",
-        body: "Це живий передпросмотр сповіщення. Змініть стиль, розмір, положення чи відступи — картка оновиться одразу. Довший текст можна розгорнути кнопкою «Показати повністю» або кліком по картці, щоб перевірити читабельність і поведінку розгортання.",
+        summary: I18n.t("settings.notificationspage.new_notification_in_quickshellua"),
+        body: I18n.t("settings.notificationspage.this_is_a_live_notification_preview_change_t"),
         timeText: "12:30",
         urgency: 1,
         actions: [
-            { identifier: "default", text: "Відкрити" },
-            { identifier: "reply", text: "Відповісти" }
+            { identifier: "default", text: I18n.t("audiocontrolpopup.open") },
+            { identifier: "reply", text: I18n.t("settings.notificationspage.answer") }
         ]
     })
 
@@ -86,7 +94,24 @@ Item {
 
     function secondsLabel(ms) {
         var v = NotificationAppearance.clampDuration(ms)
-        return (v / 1000).toFixed(1) + " с"
+        return I18n.t("settings.notificationspage.seconds_value", {
+            value: (v / 1000).toFixed(1)
+        })
+    }
+
+    function positionText(value) {
+        var _lang = I18n.language
+        return NotificationAppearance.positionLabel(value)
+    }
+
+    function styleText(value) {
+        var _lang = I18n.language
+        return NotificationAppearance.styleLabel(value)
+    }
+
+    function sizeText(value) {
+        var _lang = I18n.language
+        return NotificationAppearance.sizeLabel(value)
     }
 
     // ------------------------------------------------------------------
@@ -116,6 +141,7 @@ Item {
         onValueChanged: Qt.callLater(function() { psCtrl.value = psRoot.value })
 
         Text {
+            font.family: Theme.fontUi
             text: psRoot.label
             color: psRoot.enabled ? Theme.textSub : Theme.textMuted
             font.pixelSize: 12
@@ -189,7 +215,7 @@ Item {
         implicitHeight: sw.hint.length > 0 ? 52 : 42
         radius: Theme.radiusSm
         color: swMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-        border.color: swMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
+        border.color: swMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
         border.width: 1
 
         RowLayout {
@@ -203,6 +229,7 @@ Item {
                 spacing: 1
 
                 Text {
+                    font.family: Theme.fontUi
                     Layout.fillWidth: true
                     text: sw.label
                     color: Theme.text
@@ -210,6 +237,7 @@ Item {
                     elide: Text.ElideRight
                 }
                 Text {
+                    font.family: Theme.fontUi
                     Layout.fillWidth: true
                     visible: sw.hint.length > 0
                     text: sw.hint
@@ -225,7 +253,7 @@ Item {
                 implicitHeight: 22
                 radius: 11
                 color: sw.value ? Theme.accent : Theme.bgSurface
-                border.color: sw.value ? Theme.accent : Theme.glassBorder
+                border.color: sw.value ? Theme.accent : Theme.softBorder
                 border.width: 1
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
@@ -279,15 +307,16 @@ Item {
 
             // --- Заголовок ---
             Text {
-                text: "Сповіщення"
+                text: I18n.t("notificationtoastcard.notifications")
                 color: Theme.text
                 font.pixelSize: 22
                 font.bold: true
                 font.family: Theme.fontMono
             }
             Text {
+                font.family: Theme.fontUi
                 Layout.fillWidth: true
-                text: "Історія та спливаючі сповіщення. Увесь вигляд походить від активної теми Colorif і зберігається в settings.json."
+                text: I18n.t("settings.notificationspage.notification_history_and_popups_the_entire_l")
                 color: Theme.textSub
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
@@ -301,7 +330,7 @@ Item {
                 Layout.preferredHeight: previewCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -316,11 +345,14 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: "ЖИВИЙ ПЕРЕДПРОСМОТР" }
+                        CardTitle { text: I18n.t("settings.notificationspage.live_preview") }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: "Тема: " + Theme.activeThemeName
-                                + (Theme.cfgGradientEnabled ? " · градієнт" : "")
+                            text: I18n.t("settings.notificationspage.theme_value", {
+                                theme: Theme.activeThemeDisplayName,
+                                gradient: Theme.cfgGradientEnabled
+                                    ? I18n.t("settings.notificationspage.gradient") : ""
+                            })
                             color: Theme.accent
                             font.pixelSize: 10
                             font.bold: true
@@ -340,7 +372,7 @@ Item {
                             Layout.preferredHeight: Math.max(300, previewCard.height + 64)
                             radius: Theme.radiusMd
                             color: Theme.bgCrust
-                            border.color: Theme.glassBorder
+                            border.color: Theme.softBorder
                             border.width: 1
                             clip: true
 
@@ -358,7 +390,7 @@ Item {
                                 height: 14
                                 radius: 7
                                 color: Theme.glassBg
-                                border.color: Theme.glassBorder
+                                border.color: Theme.softBorder
                                 border.width: 1
                             }
 
@@ -376,7 +408,7 @@ Item {
                                 width: 16
                                 radius: 8
                                 color: Theme.glassBg
-                                border.color: Theme.glassBorder
+                                border.color: Theme.softBorder
                                 border.width: 1
                             }
 
@@ -404,12 +436,14 @@ Item {
                                         - (PanelController.panelPosition === "bottom" ? 24 : 0))
 
                                 onActionInvoked: function(identifier) {
-                                    notificationsRoot.previewNote =
-                                        "Дія «" + identifier + "» (у передпросмотру не виконується)"
+                                    notificationsRoot.setPreviewNote(
+                                        "settings.notificationspage.action_not_executed_preview",
+                                        { action: identifier })
                                 }
                                 onDismissRequested: {
                                     previewCard.resetCard()
-                                    notificationsRoot.previewNote = "Тост закрився б; передпросмотр згорнуто"
+                                    notificationsRoot.setPreviewNote(
+                                        "settings.notificationspage.the_toast_would_close_preview_collapsed")
                                 }
                             }
                         }
@@ -422,17 +456,17 @@ Item {
                             Layout.alignment: Qt.AlignTop
                             spacing: 7
 
-                            CardTitle { text: "ПОТОЧНІ ПАРАМЕТРИ" }
+                            CardTitle { text: I18n.t("settings.notificationspage.current_settings") }
 
                             Repeater {
                                 model: [
-                                    ["Стиль", NotificationAppearance.styleLabel(Config.notificationsStyle)],
-                                    ["Розмір", NotificationAppearance.sizeLabel(Config.notificationsSize)],
-                                    ["Положення", NotificationAppearance.positionLabel(Config.notificationsPosition)],
-                                    ["Тривалість", notificationsRoot.secondsLabel(Config.notificationsDuration)],
-                                    ["Проміжок", NotificationAppearance.clampGap(Config.notificationsGap) + " px"],
-                                    ["Максимум", NotificationAppearance.clampMaxVisible(Config.notificationsMaxVisible) + " шт."],
-                                    ["Відступ", NotificationAppearance.clampMargin(Config.notificationsMargin) + " px"]
+                                    [I18n.t("settings.notificationspage.style"), notificationsRoot.styleText(Config.notificationsStyle)],
+                                    [I18n.t("settings.notificationspage.size"), notificationsRoot.sizeText(Config.notificationsSize)],
+                                    [I18n.t("settings.notificationspage.position"), notificationsRoot.positionText(Config.notificationsPosition)],
+                                    [I18n.t("settings.notificationspage.duration"), notificationsRoot.secondsLabel(Config.notificationsDuration)],
+                                    [I18n.t("settings.notificationspage.gap"), I18n.t("settings.notificationspage.px_value", { value: NotificationAppearance.clampGap(Config.notificationsGap) })],
+                                    [I18n.t("settings.notificationspage.maximum"), I18n.plural("settings.notificationspage.toast_count", NotificationAppearance.clampMaxVisible(Config.notificationsMaxVisible))],
+                                    [I18n.t("settings.notificationspage.margin"), I18n.t("settings.notificationspage.px_value", { value: NotificationAppearance.clampMargin(Config.notificationsMargin) })]
                                 ]
 
                                 delegate: RowLayout {
@@ -441,6 +475,7 @@ Item {
                                     spacing: 8
 
                                     Text {
+                                        font.family: Theme.fontUi
                                         text: modelData[0]
                                         color: Theme.textMuted
                                         font.pixelSize: 10
@@ -468,9 +503,10 @@ Item {
                             }
 
                             Text {
+                                font.family: Theme.fontUi
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: "Картка в передпросмотру інтерактивна: розгортання тексту та кнопки дій працюють так само, як у справжньому тості."
+                                text: I18n.t("settings.notificationspage.the_preview_card_is_interactive_text_expansi")
                                 color: Theme.textMuted
                                 font.pixelSize: 9
                                 font.italic: true
@@ -489,7 +525,7 @@ Item {
                 Layout.preferredHeight: styleCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -504,10 +540,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: "СТИЛЬ ОФОРМЛЕННЯ" }
+                        CardTitle { text: I18n.t("settings.notificationspage.notification_style") }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: NotificationAppearance.styleLabel(Config.notificationsStyle)
+                            text: notificationsRoot.styleText(Config.notificationsStyle)
                             color: Theme.accent
                             font.pixelSize: 10
                             font.bold: true
@@ -534,7 +570,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: styleMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                                 border.color: active ? Theme.glassBorderFocus
-                                    : (styleMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+                                    : (styleMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
                                 border.width: active ? 2 : 1
 
                                 ColumnLayout {
@@ -637,6 +673,7 @@ Item {
                                         font.family: Theme.fontMono
                                     }
                                     Text {
+                                        font.family: Theme.fontUi
                                         Layout.fillWidth: true
                                         Layout.alignment: Qt.AlignHCenter
                                         horizontalAlignment: Text.AlignHCenter
@@ -668,7 +705,7 @@ Item {
                 Layout.preferredHeight: placementCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -679,7 +716,7 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    CardTitle { text: "ПОЛОЖЕННЯ НА ЕКРАНІ" }
+                    CardTitle { text: I18n.t("settings.notificationspage.screen_position") }
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -700,7 +737,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: posMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                                 border.color: active ? Theme.glassBorderFocus
-                                    : (posMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+                                    : (posMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
                                 border.width: active ? 2 : 1
 
                                 ColumnLayout {
@@ -713,7 +750,7 @@ Item {
                                         height: 17
                                         radius: 4
                                         color: Theme.bgSurface
-                                        border.color: posCard.active ? Theme.accent : Theme.glassBorder
+                                        border.color: posCard.active ? Theme.accent : Theme.softBorder
                                         border.width: 1
 
                                         Rectangle {
@@ -733,6 +770,7 @@ Item {
                                     }
 
                                     Text {
+                                        font.family: Theme.fontUi
                                         Layout.alignment: Qt.AlignHCenter
                                         text: posCard.modelData.label
                                         color: posCard.active ? Theme.text : Theme.textSub
@@ -753,15 +791,16 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Тости з'являються на екрані панелі, тому коректно працюють на будь-якому моніторі та роздільності. Геометрія панелі QuickShellUA (зверху/знизу/ліворуч/праворуч) враховується автоматично."
+                        text: I18n.t("settings.notificationspage.toasts_appear_on_the_panel_s_screen_so_they")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true
                         wrapMode: Text.WordWrap
                     }
 
-                    CardTitle { text: "РОЗМІР" }
+                    CardTitle { text: I18n.t("settings.notificationspage.size_2") }
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -782,7 +821,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: sizeMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                                 border.color: active ? Theme.glassBorderFocus
-                                    : (sizeMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+                                    : (sizeMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
                                 border.width: active ? 2 : 1
 
                                 ColumnLayout {
@@ -798,6 +837,7 @@ Item {
                                         font.family: Theme.fontMono
                                     }
                                     Text {
+                                        font.family: Theme.fontUi
                                         Layout.alignment: Qt.AlignHCenter
                                         text: sizeCard.modelData.hint
                                         color: Theme.textMuted
@@ -826,7 +866,7 @@ Item {
                 Layout.preferredHeight: behaviorCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -837,17 +877,17 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    CardTitle { text: "ПОВЕДІНКА" }
+                    CardTitle { text: I18n.t("settings.mediaplayerpage.behavior") }
 
                     SwitchRow {
-                        label: "Не турбувати"
-                        hint: "Приховує спливаючі тости; сповіщення й далі накопичуються в історії"
+                        label: I18n.t("dashboardmenu.do_not_disturb")
+                        hint: I18n.t("settings.notificationspage.hides_popup_toasts_notifications_still_accum")
                         value: Config.notificationsDnd
                         onToggled: Config.setProp("Notifications.dnd", !Config.notificationsDnd)
                     }
 
                     ParamSlider {
-                        label: "Тривалість показу"
+                        label: I18n.t("settings.notificationspage.display_duration")
                         from: 1000; to: 30000; step: 500
                         value: NotificationAppearance.clampDuration(Config.notificationsDuration)
                         prop: "Notifications.duration"
@@ -855,7 +895,7 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Проміжок між тостами"
+                        label: I18n.t("settings.notificationspage.gap_between_notifications")
                         from: 0; to: 24; step: 1
                         value: NotificationAppearance.clampGap(Config.notificationsGap)
                         prop: "Notifications.gap"
@@ -863,15 +903,18 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Максимум одночасних тостів"
+                        label: I18n.t("settings.notificationspage.maximum_simultaneous_toasts")
                         from: 1; to: 8; step: 1
                         value: NotificationAppearance.clampMaxVisible(Config.notificationsMaxVisible)
                         prop: "Notifications.maxVisible"
-                        format: function(v) { return Math.round(v) + " шт." }
+                        format: function(v) {
+                            return I18n.plural("settings.notificationspage.toast_count",
+                                               Math.round(v))
+                        }
                     }
 
                     ParamSlider {
-                        label: "Відступ від країв екрана"
+                        label: I18n.t("settings.notificationspage.screen_edge_margin")
                         from: 0; to: 48; step: 2
                         value: NotificationAppearance.clampMargin(Config.notificationsMargin)
                         prop: "Notifications.margin"
@@ -879,8 +922,9 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Тривалість діє як максимальна: якщо застосунок задав коротший expire-timeout, використовується він. Розгорнутий або наведений тост не закривається автоматично. Висота стосу обмежується висотою екрана."
+                        text: I18n.t("settings.notificationspage.duration_acts_as_a_maximum_if_an_application")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true
@@ -899,7 +943,7 @@ Item {
                     implicitHeight: 32
                     radius: Theme.radiusSm
                     color: resetMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
-                    border.color: resetMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
+                    border.color: resetMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder
                     border.width: 1
 
                     RowLayout {
@@ -914,7 +958,8 @@ Item {
                             font.pixelSize: 13
                         }
                         Text {
-                            text: "Скинути вигляд до замовчування"
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.notificationspage.reset_look_to_default")
                             color: Theme.text
                             font.pixelSize: 11
                             font.bold: true
@@ -931,8 +976,9 @@ Item {
                 }
 
                 Text {
+                    font.family: Theme.fontUi
                     Layout.fillWidth: true
-                    text: "Скидає стиль, положення, розмір, тривалість, проміжок, максимум і відступ. Стан «Не турбувати» не змінюється."
+                    text: I18n.t("settings.notificationspage.resets_style_position_size_duration_gap_maxi")
                     color: Theme.textMuted
                     font.pixelSize: 9
                     font.italic: true

@@ -82,9 +82,9 @@ Item {
     readonly property string titleText: {
         var n = String(root.workspaceName || "")
         if (n === "")
-            return "СТІЛ"
+            return I18n.t("workspaceoverviewcard.workspace")
         if (root.numericName)
-            return "СТІЛ " + n
+            return I18n.t("workspaceoverviewcard.workspace_title", { name: n })
         return n.toUpperCase()
     }
 
@@ -170,14 +170,8 @@ Item {
     }
 
     function _pluralWindows(n) {
-        var v = Math.max(0, Number(n) || 0)
-        var mod10 = v % 10
-        var mod100 = v % 100
-        if (mod10 === 1 && mod100 !== 11)
-            return v + " вікно"
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14))
-            return v + " вікна"
-        return v + " вікон"
+        return I18n.plural("workspaceoverview.window_count",
+                           Math.max(0, Number(n) || 0))
     }
 
     // ---------- Фон ----------
@@ -331,12 +325,21 @@ Item {
 
                 Text {
                     width: parent.width - (root.activeWorkspace ? 10 : 0)
-                    text: root.activeWorkspace
-                        ? "АКТИВНИЙ" + (root.monitorName !== ""
-                            ? "  •  " + root.monitorName : "")
-                        : root._pluralWindows(root.windowCount)
-                            + (root.monitorName !== ""
-                                ? "  •  " + root.monitorName : "")
+                    text: {
+                        if (root.activeWorkspace) {
+                            return root.monitorName !== ""
+                                ? I18n.t("workspaceoverviewcard.active_with_monitor", {
+                                    monitor: root.monitorName
+                                })
+                                : I18n.t("workspaceoverviewcard.active")
+                        }
+                        return root.monitorName !== ""
+                            ? I18n.t("workspaceoverviewcard.windows_with_monitor", {
+                                windows: root._pluralWindows(root.windowCount),
+                                monitor: root.monitorName
+                            })
+                            : root._pluralWindows(root.windowCount)
+                    }
                     color: root.activeWorkspace ? Theme.accent : Theme.textMuted
                     font.pixelSize: 9
                     font.family: Theme.fontMono
@@ -477,7 +480,7 @@ Item {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Порожній стіл"
+                        text: I18n.t("workspaceoverviewcard.empty_workspace")
                         color: Theme.textMuted
                         font.pixelSize: Math.round(Math.max(8,
                             Math.min(11, root.width * 0.026)))
@@ -541,7 +544,7 @@ Item {
             Text {
                 id: dropText
                 anchors.centerIn: parent
-                text: "\u2193  Перемістити сюди"
+                text: I18n.t("workspaceoverviewcard.move_here")
                 color: Theme.accentHover
                 font.pixelSize: 10
                 font.bold: true

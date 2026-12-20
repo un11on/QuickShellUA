@@ -445,10 +445,10 @@ PanelWindow {
 
     readonly property string scopeLabel: {
         if (root.scopeShowsAll)
-            return "Усі монітори"
+            return I18n.t("wallpaperservice.all_monitors")
         var m = root.scopeMonitor
         var n = m ? String(m.name || "") : ""
-        return n !== "" ? n : "Монітор"
+        return n !== "" ? n : I18n.t("wallpaperpicker.monitor")
     }
 
     function _validMonitorId(value) {
@@ -923,7 +923,8 @@ PanelWindow {
             // movetoworkspacesilent / follow=false: переносимо вікно, але не
             // змінюємо фокус і не перемикаємо активний стіл.
             root._moveWindowToWorkspace(src.address, target)
-            root.toastText = "Вікно переміщено на стіл " + target
+            root.toastKey = "workspaceoverview.window_moved_value"
+            root.toastParams = { workspace: target }
             toastTimer.restart()
         }
         root._resetDrag()
@@ -968,11 +969,18 @@ PanelWindow {
         return ""
     }
 
-    property string toastText: ""
+    property string toastKey: ""
+    property var toastParams: ({})
+    readonly property string toastText: root.toastKey.length > 0
+        ? I18n.t(root.toastKey, root.toastParams)
+        : ""
     Timer {
         id: toastTimer
         interval: 1700
-        onTriggered: root.toastText = ""
+        onTriggered: {
+            root.toastKey = ""
+            root.toastParams = ({})
+        }
     }
 
     // ================= Задній план =================
@@ -1167,7 +1175,7 @@ PanelWindow {
                                     spacing: 2
 
                                     Text {
-                                        text: "РОБОЧІ СТОЛИ"
+                                        text: I18n.t("workspaceoverview.workspaces")
                                         color: Theme.text
                                         font.pixelSize: 17
                                         font.bold: true
@@ -1179,10 +1187,12 @@ PanelWindow {
                                         text: {
                                             var base = root.wsCount > 0
                                                 ? root._pluralWorkspaces(root.wsCount)
-                                                : "Немає робочих столів"
+                                                : I18n.t("workspaceoverview.no_workspaces")
                                             base += "  •  " + root._pluralWindows(root.totalWindows)
                                             if (root.focusedWorkspaceLabel !== "")
-                                                base += "  •  активний: " + root.focusedWorkspaceLabel
+                                                base += I18n.t("workspaceoverview.active_with_label", {
+                                                label: root.focusedWorkspaceLabel
+                                            })
                                             return base
                                         }
                                         color: Theme.textMuted
@@ -1229,7 +1239,7 @@ PanelWindow {
                                     id: scopeText
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Math.min(implicitWidth, 150)
-                                    text: "ЕКРАН: " + root.scopeLabel
+                                    text: I18n.t("workspaceoverview.screen_value", { name: root.scopeLabel })
                                     color: Theme.textSub
                                     font.family: Theme.fontMono
                                     font.pixelSize: 10
@@ -1266,10 +1276,10 @@ PanelWindow {
 
                             Repeater {
                                 model: [
-                                    { key: "← →", label: "вибір" },
-                                    { key: "Enter", label: "перейти" },
-                                    { key: "Esc", label: "закрити" },
-                                    { key: "Tab", label: "екран" }
+                                    { key: "← →", label: I18n.t("workspaceoverview.select") },
+                                    { key: "Enter", label: I18n.t("workspaceoverview.switch") },
+                                    { key: "Esc", label: I18n.t("workspaceoverview.close") },
+                                    { key: "Tab", label: I18n.t("workspaceoverview.screen_2") }
                                 ]
                                 delegate: Row {
                                     spacing: 5
@@ -1458,7 +1468,7 @@ PanelWindow {
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Робочі столи не знайдено"
+                            text: I18n.t("workspaceoverview.no_workspaces_found")
                             color: Theme.textSub
                             font.pixelSize: 12
                             font.family: Theme.fontMono
@@ -1538,8 +1548,8 @@ PanelWindow {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
                             text: root.dragMode
-                                ? "Відпустіть над потрібним столом"
-                                : "Перетягніть вікно на інший стіл"
+                                ? I18n.t("workspaceoverview.release_over_the_desired_workspace")
+                                : I18n.t("workspaceoverview.drag_the_window_to_another_workspace")
                             color: root.dragMode ? Theme.accent : Theme.textMuted
                             font.pixelSize: 10
                             font.family: Theme.fontMono
@@ -1554,15 +1564,15 @@ PanelWindow {
                             Repeater {
                                 model: root.metrics.panelW > 760
                                     ? [
-                                        { key: "← →", label: "вибір" },
-                                        { key: "Enter", label: "перейти" },
-                                        { key: "Esc", label: "закрити" },
-                                        { key: "Tab", label: "екран" }
+                                        { key: "← →", label: I18n.t("workspaceoverview.select") },
+                                        { key: "Enter", label: I18n.t("workspaceoverview.switch") },
+                                        { key: "Esc", label: I18n.t("workspaceoverview.close") },
+                                        { key: "Tab", label: I18n.t("workspaceoverview.screen_2") }
                                     ]
                                     : [
-                                        { key: "← →", label: "вибір" },
-                                        { key: "Enter", label: "перейти" },
-                                        { key: "Esc", label: "закрити" }
+                                        { key: "← →", label: I18n.t("workspaceoverview.select") },
+                                        { key: "Enter", label: I18n.t("workspaceoverview.switch") },
+                                        { key: "Esc", label: I18n.t("workspaceoverview.close") }
                                     ]
                                 delegate: Row {
                                     spacing: 5
@@ -1600,7 +1610,7 @@ PanelWindow {
                         Text {
                             Layout.alignment: Qt.AlignVCenter
                             visible: root.metrics.panelW <= 620
-                            text: "Esc закрити"
+                            text: I18n.t("workspaceoverview.esc_to_close")
                             color: Theme.textMuted
                             font.pixelSize: 9
                             font.family: Theme.fontMono
@@ -1651,7 +1661,7 @@ PanelWindow {
 
                 Text {
                     width: parent.width
-                    text: root.dragSource ? String(root.dragSource.title || "Вікно") : ""
+                    text: root.dragSource ? String(root.dragSource.title || I18n.t("workspaceoverview.window")) : ""
                     color: Theme.text
                     font.pixelSize: 12
                     font.bold: true
@@ -1679,8 +1689,10 @@ PanelWindow {
                 Text {
                     width: parent.width
                     text: root.dropWorkspaceName !== ""
-                        ? "\u2192  Стіл " + root.dropWorkspaceName
-                        : "Перетягніть на потрібний стіл"
+                        ? I18n.t("workspaceoverview.workspace_drop_value", {
+                            name: root.dropWorkspaceName
+                        })
+                        : I18n.t("workspaceoverview.drag_to_the_desired_workspace")
                     color: root.dropWorkspaceName !== ""
                         ? Theme.accent : Theme.textSub
                     font.pixelSize: 11
@@ -1935,24 +1947,12 @@ PanelWindow {
     }
 
     function _pluralWindows(n) {
-        var v = Math.max(0, Number(n) || 0)
-        var mod10 = v % 10
-        var mod100 = v % 100
-        if (mod10 === 1 && mod100 !== 11)
-            return v + " вікно"
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14))
-            return v + " вікна"
-        return v + " вікон"
+        return I18n.plural("workspaceoverview.window_count",
+                           Math.max(0, Number(n) || 0))
     }
 
     function _pluralWorkspaces(n) {
-        var v = Math.max(0, Number(n) || 0)
-        var mod10 = v % 10
-        var mod100 = v % 100
-        if (mod10 === 1 && mod100 !== 11)
-            return v + " робочий стіл"
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14))
-            return v + " робочі столи"
-        return v + " робочих столів"
+        return I18n.plural("workspaceoverview.workspace_count",
+                           Math.max(0, Number(n) || 0))
     }
 }

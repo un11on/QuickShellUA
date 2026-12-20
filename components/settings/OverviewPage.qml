@@ -8,15 +8,19 @@ Item {
 
     property bool active: false
 
-    readonly property string na: "Недоступно"
+    readonly property string na: I18n.t("audiocontrolpopup.unavailable")
     readonly property string cpuName: SystemMonitor.cpuModel || na
     readonly property int cpuCores: SystemMonitor.cpuCount
     readonly property string gpuName: SystemMonitor.gpuName || na
     readonly property string gpuDriver: SystemMonitor.gpuDriver || na
     readonly property string gpuFreq: (SystemMonitor.gpuFrequencyMhz !== null && SystemMonitor.gpuFrequencyMhz !== undefined)
-                                      ? Math.round(SystemMonitor.gpuFrequencyMhz) + " МГц" : na
+                                      ? I18n.t("settings.overviewpage.freq_mhz_value", {
+                                            value: Math.round(SystemMonitor.gpuFrequencyMhz)
+                                        }) : na
     readonly property string gpuStatus: SystemMonitor.gpuAvailable
-                                        ? ("Навантаження " + Math.round(SystemMonitor.gpuUsage * 100) + "%")
+                                        ? I18n.t("settings.overviewpage.load_value", {
+                                            value: Math.round(SystemMonitor.gpuUsage * 100)
+                                        })
                                         : (SystemMonitor.gpuError || na)
     readonly property string gpuVram: {
         if (SystemMonitor.gpuHasVram) {
@@ -26,7 +30,7 @@ Item {
                 return (used / 1024).toFixed(1) + " / " + (total / 1024).toFixed(1) + " GiB"
             return Math.round(used) + " / " + Math.round(total) + " MB"
         }
-        return SystemMonitor.gpuVramShared ? "Спільна з RAM" : na
+        return SystemMonitor.gpuVramShared ? I18n.t("monitorpage.shared_with_ram") : na
     }
     readonly property string ramTotal: SystemMonitor.ramTotalGiB > 0
                                              ? SystemMonitor.ramTotalGiB.toFixed(1) + " GiB"
@@ -49,8 +53,8 @@ Item {
         anchors.margins: 24
         spacing: 16
 
-        Text { text: "Огляд"; color: Theme.text; font.pixelSize: 22; font.bold: true; font.family: Theme.fontMono }
-        Text { text: "Характеристики обладнання"; color: Theme.textSub; font.pixelSize: 12 }
+        Text { text: I18n.t("settingssidebar.overview"); color: Theme.text; font.pixelSize: 22; font.weight: Font.Bold; font.family: Theme.fontUi }
+        Text { text: I18n.t("settings.overviewpage.hardware_specifications"); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi }
 
         // CPU + GPU: дві рівні колонки на широких вікнах, одна — на вузьких
         GridLayout {
@@ -60,32 +64,35 @@ Item {
             rowSpacing: 16
 
             // CPU
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: cpuCol.implicitHeight+28; radius: Theme.radiusMd; color: Theme.glassCard; border.color: Theme.glassBorder; border.width: 1
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: cpuCol.implicitHeight+28; radius: Theme.radiusLg; color: Theme.glassCard; border.color: Theme.softBorder; border.width: 1
+                Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: parent.radius; anchors.rightMargin: parent.radius; height: 1; color: Theme.topHighlight }
                 ColumnLayout { id: cpuCol; anchors.fill: parent; anchors.margins: 16; spacing: 6
-                    Text { text: "ПРОЦЕСОР"; color: Theme.textMuted; font.pixelSize: 11; font.bold: true; font.family: Theme.fontMono }
-                    Text { text: "Модель: " + overviewRoot.nz(overviewRoot.cpuName); color: Theme.textSub; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WrapAtWordBoundaryOrAnywhere }
-                    Text { text: "Ядра: " + (overviewRoot.cpuCores > 0 ? overviewRoot.cpuCores : overviewRoot.na); color: Theme.textSub; font.pixelSize: 12 }
+                    Text { text: I18n.t("settings.overviewpage.processor"); color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; font.family: Theme.fontUi }
+                    Text { text: I18n.t("settings.overviewpage.model_value", { value: overviewRoot.nz(overviewRoot.cpuName) }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi; Layout.fillWidth: true; wrapMode: Text.WrapAtWordBoundaryOrAnywhere }
+                    Text { text: I18n.t("settings.overviewpage.cores_value", { value: overviewRoot.cpuCores > 0 ? overviewRoot.cpuCores : overviewRoot.na }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi }
                 }
             }
 
             // GPU
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: gpuCol.implicitHeight+28; radius: Theme.radiusMd; color: Theme.glassCard; border.color: Theme.glassBorder; border.width: 1
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: gpuCol.implicitHeight+28; radius: Theme.radiusLg; color: Theme.glassCard; border.color: Theme.softBorder; border.width: 1
+                Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: parent.radius; anchors.rightMargin: parent.radius; height: 1; color: Theme.topHighlight }
                 ColumnLayout { id: gpuCol; anchors.fill: parent; anchors.margins: 16; spacing: 6
-                    Text { text: "ВІДЕОКАРТА"; color: Theme.textMuted; font.pixelSize: 11; font.bold: true; font.family: Theme.fontMono }
-                    Text { text: "Назва: " + overviewRoot.nz(overviewRoot.gpuName); color: Theme.textSub; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WrapAtWordBoundaryOrAnywhere }
-                    Text { text: "Драйвер: " + overviewRoot.nz(overviewRoot.gpuDriver); color: Theme.textSub; font.pixelSize: 12 }
-                    Text { text: "Частота: " + overviewRoot.nz(overviewRoot.gpuFreq); color: Theme.textSub; font.pixelSize: 12 }
-                    Text { text: "Стан: " + overviewRoot.nz(overviewRoot.gpuStatus); color: Theme.textSub; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WrapAtWordBoundaryOrAnywhere }
-                    Text { text: "VRAM: " + overviewRoot.nz(overviewRoot.gpuVram); color: Theme.textSub; font.pixelSize: 12 }
+                    Text { text: I18n.t("settings.overviewpage.graphics"); color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; font.family: Theme.fontUi }
+                    Text { text: I18n.t("settings.overviewpage.name_value", { value: overviewRoot.nz(overviewRoot.gpuName) }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi; Layout.fillWidth: true; wrapMode: Text.WrapAtWordBoundaryOrAnywhere }
+                    Text { text: I18n.t("settings.overviewpage.driver_value", { value: overviewRoot.nz(overviewRoot.gpuDriver) }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi }
+                    Text { text: I18n.t("settings.overviewpage.frequency_value", { value: overviewRoot.nz(overviewRoot.gpuFreq) }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi }
+                    Text { text: I18n.t("settings.overviewpage.status_value", { value: overviewRoot.nz(overviewRoot.gpuStatus) }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi; Layout.fillWidth: true; wrapMode: Text.WrapAtWordBoundaryOrAnywhere }
+                    Text { text: I18n.t("settings.overviewpage.vram_value", { value: overviewRoot.nz(overviewRoot.gpuVram) }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi }
                 }
             }
         }
 
         // RAM
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: ramCol.implicitHeight+28; radius: Theme.radiusMd; color: Theme.glassCard; border.color: Theme.glassBorder; border.width: 1
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: ramCol.implicitHeight+28; radius: Theme.radiusLg; color: Theme.glassCard; border.color: Theme.softBorder; border.width: 1
+            Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: parent.radius; anchors.rightMargin: parent.radius; height: 1; color: Theme.topHighlight }
             ColumnLayout { id: ramCol; anchors.fill: parent; anchors.margins: 16; spacing: 6
-                Text { text: "ОПЕРАТИВНА ПАМ'ЯТЬ"; color: Theme.textMuted; font.pixelSize: 11; font.bold: true; font.family: Theme.fontMono }
-                Text { text: "Загальний об'єм: " + overviewRoot.nz(overviewRoot.ramTotal); color: Theme.textSub; font.pixelSize: 12 }
+                Text { text: I18n.t("settings.overviewpage.ram"); color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; font.family: Theme.fontUi }
+                Text { text: I18n.t("settings.overviewpage.total_capacity_value", { value: overviewRoot.nz(overviewRoot.ramTotal) }); color: Theme.textSub; font.pixelSize: 12; font.family: Theme.fontUi }
             }
         }
 

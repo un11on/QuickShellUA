@@ -14,8 +14,11 @@ Item {
         if (modules && Array.isArray(modules)) {
             for (var i = 0; i < modules.length; i++) {
                 var m = modules[i]
-                if (m && m.enabled !== false && m.id)
+                if (m && m.enabled !== false && m.id) {
+                    if (m.id === "keyboardlayout" && Config.keyboardIndicatorEnabled === false)
+                        continue
                     list.push(m)
+                }
             }
         }
         return list
@@ -71,6 +74,7 @@ Item {
                         if (id === "tray")          return compTray
                         if (id === "ai")            return compAi
                         if (id === "mediaplayer")   return compMediaPlayer
+                        if (id === "keyboardlayout") return compKeyboardLayout
                         return null
                     }
 
@@ -98,4 +102,5 @@ Item {
     Component { id: compTray; BarTray {} }
     Component { id: compAi; BarAi {} }
     Component { id: compMediaPlayer; BarMediaPlayer {} }
+    Component { id: compKeyboardLayout; BarKeyboardLayout {} }
 }

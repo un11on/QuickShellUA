@@ -13,7 +13,7 @@ QtObject {
     property real powerWatts: 0.0
     property bool acOnline: false
     property bool hasBattery: false
-    property string timeRemaining: ""
+    property real timeRemainingHours: 0
 
     // Internal: detected device names
     property string _batName: ""
@@ -81,7 +81,7 @@ QtObject {
         root.powerWatts = power / 1000000
 
         if (power <= 0 || root.status === "Full" || root.status === "Not charging") {
-            root.timeRemaining = ""
+            root.timeRemainingHours = 0
             return
         }
 
@@ -91,19 +91,16 @@ QtObject {
         else if (root.status === "Charging")
             hours = (energyFull - energyNow) / power
         else {
-            root.timeRemaining = ""
+            root.timeRemainingHours = 0
             return
         }
 
         if (hours < 0 || hours > 100 || isNaN(hours)) {
-            root.timeRemaining = ""
+            root.timeRemainingHours = 0
             return
         }
 
-        var h = Math.floor(hours)
-        var m = Math.round((hours - h) * 60)
-        if (m === 60) { h++; m = 0 }
-        root.timeRemaining = h + "h " + (m < 10 ? "0" : "") + m + "m"
+        root.timeRemainingHours = hours
     }
 
     // Detection process

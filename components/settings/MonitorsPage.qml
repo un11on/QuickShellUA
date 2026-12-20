@@ -1,7 +1,7 @@
-import QtQuick 2.15
+import QtQuick
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
-import "."
+import "." 
 import ".."
 
 Item {
@@ -10,390 +10,390 @@ Item {
     Layout.fillWidth: true
     Layout.fillHeight: true
 
-    property var manager: MonitorManager {}
-    property bool multi: manager && manager.monitors ? manager.monitors.length > 1 : false
+    property var manager: displayManager
+    readonly property bool multi: manager && manager.draft ? manager.draft.length > 1 : false
 
-    // -------- Primary monitor (multi-monitor mode) --------
-    // Основний вибирається за реальним ім'ям connector'а, не за індексом.
-    readonly property string primaryName: Config.monitorsPrimary || ""
-    readonly property var primaryMonitor: primaryName && manager
-        ? manager.getMonitor(primaryName) : null
-    readonly property bool primaryMissing: primaryName !== ""
-        && (!primaryMonitor || primaryMonitor.disabled)
+    MonitorManager { id: displayManager }
 
-    readonly property var activeMonitors: {
-        var list = []
-        if (!manager || !manager.monitors)
-            return list
-        for (var i = 0; i < manager.monitors.length; ++i) {
-            if (!manager.monitors[i].disabled)
-                list.push(manager.monitors[i])
-        }
-        return list
-    }
+    component ActionButton: Rectangle {
+        id: ab
+        property string label: ""
+        property string icon: ""
+        property bool primary: false
+        property bool danger: false
+        property bool enabled: true
+        signal clicked()
+        implicitWidth: abRow.implicitWidth + 22
+        implicitHeight: 32
+        radius: Theme.radiusSm
+        opacity: enabled ? 1 : 0.45
+        color: primary
+            ? (abMa.containsMouse && enabled ? Theme.accentHover : Theme.accent)
+            : (abMa.containsMouse && enabled ? Theme.glassCardHover : Theme.glassBg)
+        border.color: primary ? Theme.accent : (danger ? Theme.accentRed : Theme.glassBorder)
+        border.width: 1
+        Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
-    function setMultiMode(enabled) {
-        // При першому вмиканні обираємо поточний сфокусований (або перший
-        // доступний) монітор. Уже збережений вибір не перезаписуємо, навіть
-        // якщо цей монітор тимчасово відключений — інакше зламається
-        // відновлення після reconnect.
-        if (enabled && root.primaryName === "") {
-            var pick = null
-            for (var i = 0; i < root.activeMonitors.length; ++i) {
-                if (root.activeMonitors[i].focused) {
-                    pick = root.activeMonitors[i]
-                    break
-                }
+        RowLayout {
+            id: abRow
+            anchors.centerIn: parent
+            spacing: 6
+            Text {
+                visible: ab.icon.length > 0
+                text: ab.icon
+                color: ab.primary ? Theme.textDark : (ab.danger ? Theme.accentRed : Theme.accent)
+                font.family: Theme.fontMono
+                font.pixelSize: 12
             }
-            if (!pick && root.activeMonitors.length > 0)
-                pick = root.activeMonitors[0]
-            if (pick)
-                Config.setProp("Monitors.primary", pick.name)
+            Text {
+                text: ab.label
+                color: ab.primary ? Theme.textDark : (ab.danger ? Theme.accentRed : Theme.text)
+                font.family: Theme.fontUi
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+            }
         }
-        Config.setProp("Monitors.multiMonitorMode", enabled)
+        MouseArea {
+            id: abMa
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: ab.enabled
+            cursorShape: ab.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: ab.clicked()
+        }
     }
 
-    function setPrimaryMonitor(name) {
-        if (!name || name === root.primaryName)
-            return
-        Config.setProp("Monitors.primary", name)
-    }
-
-    // -------- Scrollable page --------
     Flickable {
-        
-
         id: pageFlick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: pageColumn.implicitHeight + 40
+        contentHeight: pageColumn.implicitHeight + 36
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        
-
-        WheelHandler {
-            target: pageFlick
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: function(event) {
-                pageFlick.flick(0, event.angleDelta.y * 6)
-            }
-        }
-
-        ScrollBar.vertical: ScrollBar {
-            policy: ScrollBar.AsNeeded
-            contentItem: Rectangle {
-                implicitWidth: 4
-                radius: 2
-                color: Theme.textMuted
-                opacity: 0.4
-            }
-        }
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
         ColumnLayout {
             id: pageColumn
             x: 20
-            y: 20
+            y: 18
             width: pageFlick.width - 40
-            spacing: 16
+            spacing: 12
 
-            // -------- Header --------
+            // Header
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
-
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-
                     Text {
-                        text: "Дисплеї"
+                        text: I18n.t("settingssidebar.displays")
                         color: Theme.text
                         font.family: Theme.fontMono
                         font.pixelSize: 22
                         font.bold: true
                     }
-
                     Text {
+                        Layout.fillWidth: true
                         text: {
-                            if (!manager) return ""
-                            if (manager.loading) return "Завантаження даних про монітори…"
-                            var count = manager.monitors ? manager.monitors.length : 0
-                            return count === 1 ? "1 активний дисплей" : (count + " активних дисплеїв")
+                            if (!root.manager) return ""
+                            if (root.manager.loading) return I18n.t("settings.monitorspage.loading_display_data")
+                            return I18n.t("settings.monitorspage.active_summary", {
+                                active: root.manager.activeCount(root.manager.draft),
+                                total: root.manager.draft.length,
+                                primary: root.manager.draftPrimary
+                                    || I18n.t("wallpaperpicker.not_selected")
+                            })
                         }
                         color: Theme.textMuted
-                        font.pixelSize: 12
                         font.family: Theme.fontMono
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
                     }
                 }
-
-                // Identify button in header
                 Rectangle {
-                    visible: root.manager && root.manager.identifySupported
-                    implicitWidth: identRow.implicitWidth + 18
-                    implicitHeight: 30
-                    radius: Theme.radiusSm
-                    color: identMa.containsMouse ? Theme.accentHover : Theme.accent
-
-                    RowLayout {
-                        id: identRow
+                    visible: root.manager && root.manager.dirty
+                    implicitWidth: draftTxt.implicitWidth + 16
+                    implicitHeight: 24
+                    radius: 12
+                    color: Qt.rgba(Theme.accentYellow.r, Theme.accentYellow.g, Theme.accentYellow.b, 0.16)
+                    border.color: Theme.accentYellow
+                    Text {
+                        id: draftTxt
                         anchors.centerIn: parent
-                        spacing: 6
-                        Text {
-                            text: "󰤉"
-                            color: Theme.textDark
-                            font.family: Theme.fontMono
-                            font.pixelSize: 12
-                        }
-                        Text {
-                            text: "Ідентифікувати"
-                            color: Theme.textDark
-                            font.pixelSize: 11
-                            font.bold: true
-                        }
-                    }
-
-                    MouseArea {
-                        id: identMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.manager.identify()
+                        text: I18n.t("settings.keyboardpage.unsaved_changes")
+                        color: Theme.accentYellow
+                        font.family: Theme.fontMono
+                        font.pixelSize: 9
+                        font.bold: true
                     }
                 }
             }
 
-            // -------- Multi-monitor mode --------
-            // Показується лише коли реально виявлено 2+ монітори; з одним
-            // дисплеєм інтерфейс сторінки лишається без змін.
+            // Confirmation banner
             Rectangle {
-                id: multiModeCard
-                visible: root.multi
                 Layout.fillWidth: true
-                implicitHeight: multiModeCol.implicitHeight + 24
+                visible: root.manager.pendingConfirm
+                implicitHeight: confirmRow.implicitHeight + 22
+                radius: Theme.radiusMd
+                color: Qt.rgba(Theme.accentYellow.r, Theme.accentYellow.g, Theme.accentYellow.b, 0.13)
+                border.color: Theme.accentYellow
+                border.width: 1
+
+                RowLayout {
+                    id: confirmRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 11
+                    spacing: 10
+                    Text {
+                        text: "󰀪"
+                        color: Theme.accentYellow
+                        font.family: Theme.fontMono
+                        font.pixelSize: 18
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.t("settings.monitorspage.confirm_new_configuration", {
+                                seconds: root.manager.confirmSeconds
+                            })
+                            color: Theme.text
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                        Text {
+                            text: I18n.t("settings.monitorspage.if_the_picture_disappeared_or_became_uncomfo")
+                            color: Theme.textMuted
+                            font.pixelSize: 10
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+                    ActionButton {
+                        label: I18n.t("settings.monitorspage.revert")
+                        icon: "󰕌"
+                        danger: true
+                        onClicked: root.manager.rollbackPending("settings.monitorspage.previous_configuration_restored")
+                    }
+                    ActionButton {
+                        label: I18n.t("palette.commandpalette.confirm")
+                        icon: "󰄬"
+                        primary: true
+                        onClicked: root.manager.confirmApply()
+                    }
+                }
+            }
+
+            // Action bar
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: actionsFlow.implicitHeight + 20
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.glassBorder
+                border.width: 1
+
+                Flow {
+                    id: actionsFlow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 10
+                    spacing: 8
+
+                    ActionButton {
+                        label: I18n.t("settings.monitorspage.auto_arrange")
+                        icon: "󰒺"
+                        enabled: !root.manager.pendingConfirm && !root.manager.applying && !root.manager.rollbackActive
+                        onClicked: root.manager.autoArrangeDraft()
+                    }
+                    ActionButton {
+                        label: I18n.t("settings.colorpickerpopup.apply")
+                        icon: "󰄬"
+                        primary: true
+                        enabled: root.manager.dirty && !root.manager.pendingConfirm
+                                 && !root.manager.applying && !root.manager.rollbackActive
+                                 && root.manager.validationError.length === 0
+                        onClicked: root.manager.applyDraft()
+                    }
+                    ActionButton {
+                        label: I18n.t("wifimenu.cancel")
+                        icon: "󰕌"
+                        enabled: root.manager.dirty && !root.manager.pendingConfirm
+                                 && !root.manager.applying && !root.manager.rollbackActive
+                        onClicked: root.manager.cancelDraft()
+                    }
+                    ActionButton {
+                        label: I18n.t("settings.displaysettingspanel.make_primary")
+                        icon: "󰍹"
+                        enabled: root.manager.selectedMonitor !== null
+                                 && !root.manager.selectedMonitor.disabled
+                                 && !root.manager.pendingConfirm
+                                 && root.manager.draftPrimary !== root.manager.selectedMonitor.name
+                        onClicked: root.manager.setDraftPrimary(root.manager.selectedMonitor.name)
+                    }
+                    ActionButton {
+                        label: I18n.t("settings.monitorspage.restore_previous_configuration")
+                        icon: "󰁯"
+                        enabled: root.manager.previousAvailable && !root.manager.pendingConfirm
+                                 && !root.manager.applying && !root.manager.rollbackActive
+                        onClicked: root.manager.restorePrevious()
+                    }
+                }
+            }
+
+            // Validation / status line
+            Text {
+                Layout.fillWidth: true
+                visible: root.manager.validationError.length > 0
+                text: "⚠ " + root.manager.validationError
+                color: Theme.accentRed
+                font.family: Theme.fontUi
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: root.manager.applyStatus.length > 0 || root.manager.applyError.length > 0
+                text: root.manager.applyError.length > 0
+                      ? root.manager.applyError : root.manager.applyStatus
+                color: root.manager.applyError.length > 0 ? Theme.accentRed : Theme.textSub
+                font.family: Theme.fontUi
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+
+            // Selector chips (also include disabled displays)
+            Text {
+                text: I18n.t("settings.monitorspage.displays")
+                color: Theme.textMuted
+                font.family: Theme.fontMono
+                font.pixelSize: 9
+                font.bold: true
+                font.letterSpacing: 1.0
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: root.manager.draft || []
+                    delegate: Rectangle {
+                        id: chip
+                        required property var modelData
+                        readonly property bool selected: root.manager.selectedMonitor
+                            && root.manager.selectedMonitor.name === modelData.name
+                        readonly property bool primary: root.manager.draftPrimary === modelData.name
+                        implicitWidth: chipRow.implicitWidth + 20
+                        implicitHeight: 30
+                        radius: 15
+                        color: selected
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                            : Theme.glassBg
+                        border.color: selected ? Theme.accent : (primary ? Theme.accentSecondary : Theme.glassBorder)
+                        border.width: selected ? 2 : 1
+                        opacity: modelData.disabled ? 0.55 : 1
+
+                        RowLayout {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                text: modelData.name
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                font.bold: true
+                            }
+                            Text {
+                                visible: chip.primary
+                                text: "●"
+                                color: Theme.accentSecondary
+                                font.pixelSize: 9
+                            }
+                            Text {
+                                visible: chip.modelData.disabled
+                                text: I18n.t("palette.commandpalette.disabled")
+                                color: Theme.accentRed
+                                font.pixelSize: 9
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.manager.selectMonitor(chip.modelData.name)
+                        }
+                    }
+                }
+            }
+
+            // Monitor schematic
+            DisplayCanvas {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 300
+                manager: root.manager
+                visible: root.manager.draft && root.manager.draft.length > 0
+                onSelectRequested: function(name) { root.manager.selectMonitor(name) }
+            }
+
+            // No monitors
+            Text {
+                visible: root.manager.monitors && root.manager.monitors.length === 0 && !root.manager.loading
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: I18n.t("settings.monitorspage.no_monitors_detected")
+                color: Theme.textMuted
+                font.family: Theme.fontMono
+                font.pixelSize: 13
+            }
+
+            // Settings of selected monitor
+            DisplaySettingsPanel {
+                Layout.fillWidth: true
+                manager: root.manager
+                monitor: root.manager.selectedMonitor
+            }
+
+            // Existing multi-monitor TopBar mode remains available.
+            Rectangle {
+                visible: root.manager.draft && root.manager.draft.length > 1
+                Layout.fillWidth: true
+                implicitHeight: multiRow.implicitHeight + 20
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Config.monitorsMultiMonitorMode ? Theme.accent : Theme.glassBorder
                 border.width: 1
 
-                ColumnLayout {
-                    id: multiModeCol
+                RowLayout {
+                    id: multiRow
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 12
+                    anchors.margins: 10
                     spacing: 10
-
-                    RowLayout {
+                    ToggleTile {
                         Layout.fillWidth: true
-                        spacing: 10
-
-                        ToggleTile {
-                            Layout.fillWidth: true
-                            icon: "󰍹"
-                            title: "Режим декількох моніторів"
-                            subtitle: "Закріпити TopBar за обраним основним дисплеєм"
-                            active: Config.monitorsMultiMonitorMode
-                            onClicked: root.setMultiMode(!Config.monitorsMultiMonitorMode)
-                        }
-
-                        Text {
-                            text: Config.monitorsMultiMonitorMode ? "УВІМКНО" : "ВИМКНО"
-                            color: Config.monitorsMultiMonitorMode ? Theme.accent : Theme.textMuted
-                            font.pixelSize: 10
-                            font.bold: true
-                            font.family: Theme.fontMono
-                        }
+                        icon: "󰍹"
+                        title: I18n.t("settings.monitorspage.multiple_monitor_mode")
+                        subtitle: I18n.t("settings.monitorspage.pin_topbar_to_the_primary_display")
+                        active: Config.monitorsMultiMonitorMode
+                        onClicked: Config.setProp("Monitors.multiMonitorMode", !Config.monitorsMultiMonitorMode)
                     }
-
-                    // Список виявлених моніторів з вибором основного.
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        visible: Config.monitorsMultiMonitorMode
-
-                        Text {
-                            text: "ОСНОВНИЙ МОНІТОР"
-                            color: Theme.textMuted
-                            font.pixelSize: 10
-                            font.bold: true
-                            font.family: Theme.fontMono
-                        }
-
-                        Repeater {
-                            model: root.manager ? root.manager.monitors : []
-
-                            delegate: Rectangle {
-                                id: primaryRow
-
-                                readonly property bool isPrimary: root.primaryName === modelData.name
-                                readonly property bool isAvailable: !modelData.disabled
-
-                                Layout.fillWidth: true
-                                implicitHeight: primaryRowContent.implicitHeight + 16
-                                radius: Theme.radiusSm
-                                color: isPrimary
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                    : (primaryRowMa.containsMouse && isAvailable
-                                        ? Theme.glassCardHover : Theme.glassCard)
-                                border.color: isPrimary ? Theme.accent : Theme.glassBorder
-                                border.width: isPrimary ? 2 : 1
-                                opacity: isAvailable ? 1.0 : 0.55
-
-                                RowLayout {
-                                    id: primaryRowContent
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: 8
-                                    spacing: 10
-
-                                    Text {
-                                        text: "󰍹"
-                                        color: primaryRow.isPrimary ? Theme.accent : Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 16
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 1
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: modelData.name
-                                            color: Theme.text
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: {
-                                                if (modelData.disabled)
-                                                    return "Дисконектнуто / вимкнено"
-                                                return modelData.description || modelData.name
-                                            }
-                                            color: modelData.disabled ? Theme.textMuted : Theme.textSub
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 10
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-
-                                    Text {
-                                        visible: modelData.focused && !modelData.disabled
-                                        text: "АКТИВНИЙ"
-                                        color: Theme.accent
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 9
-                                        font.bold: true
-                                    }
-
-                                    // Радіо-індикатор вибору основного.
-                                    Rectangle {
-                                        width: 20
-                                        height: 20
-                                        radius: 10
-                                        color: "transparent"
-                                        border.color: primaryRow.isPrimary ? Theme.accent : Theme.textMuted
-                                        border.width: 2
-
-                                        Rectangle {
-                                            visible: primaryRow.isPrimary
-                                            anchors.centerIn: parent
-                                            width: 10
-                                            height: 10
-                                            radius: 5
-                                            color: Theme.accent
-                                        }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: primaryRowMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: primaryRow.isAvailable
-                                        ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onClicked: {
-                                        if (primaryRow.isAvailable)
-                                            root.setPrimaryMonitor(modelData.name)
-                                    }
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            visible: root.primaryMissing
-                            text: "Збережений основний монітор недоступний — TopBar тимчасово показано на іншому дисплеї. Після reconnect вибір відновиться автоматично."
-                            color: Theme.accentYellow
-                            font.pixelSize: 10
-                            font.family: Theme.fontMono
-                            wrapMode: Text.WordWrap
-                        }
+                    Text {
+                        text: Config.monitorsMultiMonitorMode
+                              ? I18n.t("settings.monitorspage.topbar_value", {
+                                value: Config.monitorsPrimary || I18n.t("wallpaperpicker.not_selected")
+                            })
+                              : I18n.t("settings.monitorspage.topbar_follows_focus")
+                        color: Theme.textSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
                     }
                 }
-            }
-
-            // -------- No monitors / Loading states --------
-            Text {
-                visible: manager && manager.monitors && manager.monitors.length === 0 && !manager.loading
-                Layout.alignment: Qt.AlignHCenter
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: "Монітори не виявлено"
-                color: Theme.textMuted
-                font.pixelSize: 14
-                font.family: Theme.fontMono
-            }
-
-            // -------- Monitor cards (adaptive wrapping row) --------
-            Item {
-                id: cardsContainer
-                Layout.fillWidth: true
-
-                readonly property real cardGap: 12
-                readonly property real cardMinWidth: 220
-                readonly property real cardMaxWidth: 900
-                readonly property real cardHeight: 150
-
-                readonly property real availW: width > 0 ? width : (pageColumn.width > 0 ? pageColumn.width : 400)
-                readonly property int numCards: root.manager && root.manager.monitors ? root.manager.monitors.length : 0
-                readonly property int cols: Math.max(1, Math.min(numCards > 0 ? numCards : 1, Math.floor((availW + cardGap) / (cardMinWidth + cardGap))))
-                readonly property real calcCardWidth: cols > 0 ? Math.min(cardMaxWidth, (availW - (cols - 1) * cardGap) / cols) : cardMinWidth
-                readonly property int rows: cols > 0 ? Math.ceil(numCards / cols) : 0
-
-                implicitHeight: rows === 0 ? 0 : (rows * cardHeight + Math.max(0, rows - 1) * cardGap)
-
-                Flow {
-                    id: cardsFlow
-                    anchors.fill: parent
-                    spacing: cardsContainer.cardGap
-
-                    Repeater {
-                        model: root.manager ? root.manager.monitors : []
-                        delegate: MonitorCard {
-                            manager: root.manager
-                            monitor: modelData
-                            cardWidth: cardsContainer.calcCardWidth
-                            cardHeight: cardsContainer.cardHeight
-                            selected: (root.manager && root.manager.selectedMonitor && modelData.name === root.manager.selectedMonitor.name)
-                            multi: root.multi
-                        }
-                    }
-                }
-            }
-
-            // -------- Settings panel --------
-            MonitorSettings {
-                id: settingsPanel
-                Layout.fillWidth: true
-                manager: root.manager
-                monitor: root.manager ? root.manager.selectedMonitor : null
-                multi: root.multi
             }
         }
     }

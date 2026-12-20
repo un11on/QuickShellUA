@@ -114,7 +114,7 @@ Item {
                         Text {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter
-                            text: "Пошук процесу або PID…"
+                            text: I18n.t("system.processtable.search_by_process_name_or_pid")
                             color: Theme.textMuted
                             font.pixelSize: 12
                             visible: searchInput.text.length === 0
@@ -144,7 +144,10 @@ Item {
             }
 
             Text {
-                text: "Показано: " + root.rows.length + " / " + (root.processes ? root.processes.length : 0)
+                text: I18n.t("system.processtable.showing_value", {
+                    shown: root.rows.length,
+                    total: root.processes ? root.processes.length : 0
+                })
                 color: Theme.textSub
                 font.family: Theme.fontMono
                 font.pixelSize: 10
@@ -153,7 +156,7 @@ Item {
 
         Text {
             Layout.fillWidth: true
-            text: "CPU %: 100% = одне логічне ядро (як у top/htop). Оновлення кожні 3 с."
+            text: I18n.t("system.processtable.cpu_100_one_logical_core_like_top_htop_refre")
             color: Theme.textMuted
             font.pixelSize: 10
             elide: Text.ElideRight
@@ -192,7 +195,9 @@ Item {
                             color: "transparent"
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "ПРОЦЕС" + root.arrow("name")
+                                text: I18n.t("system.processtable.process_sort", {
+                                    arrow: root.arrow("name")
+                                })
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 9
@@ -332,7 +337,7 @@ Item {
             Text {
                 anchors.centerIn: parent
                 visible: root.rows.length === 0
-                text: root.ready ? "Нічого не знайдено" : "Завантаження процесів…"
+                text: root.ready ? I18n.t("wallpaperpicker.nothing_found") : I18n.t("system.processtable.loading_processes")
                 color: Theme.textMuted
                 font.pixelSize: 12
             }

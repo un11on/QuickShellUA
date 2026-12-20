@@ -31,6 +31,11 @@ Item {
     readonly property var definition: WidgetRegistry.get(widgetId)
     readonly property bool selected: WidgetManager.selectedInstanceId === instanceId
     readonly property alias inputRegion: inputRegion
+    readonly property bool frameless: definition !== null && definition !== undefined
+                                      && definition.frameless === true
+    // Frameless-віджети самі малюють фон/рамку; у режимі редагування
+    // повертаємо стандартну підкладку, щоб було видно межі та ручки.
+    readonly property bool frameHidden: root.frameless && !root.editMode
 
     x: displayX
     y: displayY
@@ -47,18 +52,22 @@ Item {
     Region {
         id: inputRegion
         item: root
-        radius: Theme.radiusLg
+        radius: root.frameHidden ? 0 : Theme.radiusLg
     }
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.radiusLg
-        color: root.instanceSettings && root.instanceSettings.transparent
-               ? "transparent" : Theme.glassPopupSolid
-        border.color: root.editMode
-                ? (root.selected ? Theme.accent : Theme.glassBorderHover)
-                : Theme.glassBorder
-        border.width: root.editMode ? (root.selected ? 3 : 2) : 1
+        radius: root.frameHidden ? 0 : Theme.radiusLg
+        color: root.frameHidden
+               ? "transparent"
+               : (root.instanceSettings && root.instanceSettings.transparent
+                  ? "transparent" : Theme.glassPopupSolid)
+        border.color: root.frameHidden
+                ? "transparent"
+                : (root.editMode
+                   ? (root.selected ? Theme.accent : Theme.glassBorderHover)
+                   : Theme.glassBorder)
+        border.width: root.frameHidden ? 0 : (root.editMode ? (root.selected ? 3 : 2) : 1)
         clip: true
 
         Loader {

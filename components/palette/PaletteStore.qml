@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import ".."
 
 // Separate, non-critical storage for palette history and favorites.
 // Failure to read or write this file must never disable the palette itself.
@@ -14,7 +15,12 @@ QtObject {
     property var favorites: []
     property var history: []
     property bool available: true
-    property string lastError: ""
+    property string lastErrorKey: ""
+    property var lastErrorParams: ({})
+    property string lastErrorRaw: ""
+    readonly property string lastError: root.lastErrorKey.length > 0
+        ? I18n.t(root.lastErrorKey, root.lastErrorParams)
+        : root.lastErrorRaw
     property bool ready: false
 
     property bool _dirty: false
@@ -32,16 +38,16 @@ QtObject {
                 return
             }
             root.available = false
-            root.lastError = "palette.json: " + FileViewError.toString(error)
+            root.setLastErrorRaw("palette.json: " + FileViewError.toString(error))
             root.ready = true
         }
         onSaved: {
             root.available = true
-            root.lastError = ""
+            root.clearLastError()
         }
         onSaveFailed: function(error) {
             root.available = false
-            root.lastError = "palette.json: " + FileViewError.toString(error)
+            root.setLastErrorRaw("palette.json: " + FileViewError.toString(error))
         }
     }
 
@@ -49,6 +55,24 @@ QtObject {
         interval: 500
         repeat: false
         onTriggered: root.flush()
+    }
+
+    function clearLastError() {
+        root.lastErrorKey = ""
+        root.lastErrorParams = ({})
+        root.lastErrorRaw = ""
+    }
+
+    function setLastErrorKey(key, params) {
+        root.lastErrorKey = String(key || "")
+        root.lastErrorParams = params || ({})
+        root.lastErrorRaw = ""
+    }
+
+    function setLastErrorRaw(message) {
+        root.lastErrorKey = ""
+        root.lastErrorParams = ({})
+        root.lastErrorRaw = String(message || "")
     }
 
     function validId(value) {
@@ -77,7 +101,7 @@ QtObject {
                 data = parsed
         } catch (error) {
             root.available = false
-            root.lastError = "palette.json: пошкоджений JSON"
+            root.setLastErrorKey("palette.palettestore.palette_json_corrupted_json")
         }
         root.favorites = root.uniqueIds(data.favorites, root.maxFavorites)
         root.history = root.uniqueIds(data.history, root.maxHistory)
@@ -142,7 +166,7 @@ QtObject {
             root._dirty = false
         } catch (error) {
             root.available = false
-            root.lastError = "palette.json: " + String(error)
+            root.setLastErrorRaw("palette.json: " + String(error))
         }
     }
 }

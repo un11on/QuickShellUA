@@ -2,3 +2,10 @@ singleton SystemMonitor 1.0 SystemMonitor.qml
 MetricCard 1.0 MetricCard.qml
 Sparkline 1.0 Sparkline.qml
 ProcessTable 1.0 ProcessTable.qml
+PackageManagerTab 1.0 PackageManagerTab.qml
+singleton BatteryMonitor 1.0 BatteryMonitor.qml
+BatteryTab 1.0 BatteryTab.qml
+DiskManagerTab 1.0 DiskManagerTab.qml
+CpuManagerTab 1.0 CpuManagerTab.qml
+GpuManagerTab 1.0 GpuManagerTab.qml
+HardwareChart 1.0 HardwareChart.qml

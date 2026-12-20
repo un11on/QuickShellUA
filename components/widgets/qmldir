@@ -7,6 +7,9 @@ singleton WeatherService 1.0 services/WeatherService.qml
 singleton NetworkService 1.0 services/NetworkService.qml
 singleton BatteryService 1.0 services/BatteryService.qml
 singleton StorageService 1.0 services/StorageService.qml
+singleton LyricsService 1.0 services/LyricsService.qml
+LyricsEngine 1.0 services/LyricsEngine.qml
+singleton CavaService 1.0 services/CavaService.qml
 WidgetEngine 1.0 WidgetEngine.qml
 WidgetRenderer 1.0 WidgetRenderer.qml
 WidgetInstance 1.0 WidgetInstance.qml
@@ -20,3 +23,13 @@ ClockWidget 1.0 widgets/ClockWidget.qml
 CalendarWidget 1.0 widgets/CalendarWidget.qml
 WeatherWidget 1.0 widgets/WeatherWidget.qml
 SystemMonitorWidget 1.0 widgets/SystemMonitorWidget.qml
+LyricsWidget 1.0 widgets/LyricsWidget.qml
+CrossfadeText 1.0 widgets/lyrics/CrossfadeText.qml
+StatusView 1.0 widgets/lyrics/StatusView.qml
+PlainLyricsScroll 1.0 widgets/lyrics/PlainLyricsScroll.qml
+MinimalStyle 1.0 widgets/lyrics/MinimalStyle.qml
+KaraokeStyle 1.0 widgets/lyrics/KaraokeStyle.qml
+ImmersiveStyle 1.0 widgets/lyrics/ImmersiveStyle.qml
+ClassicScrollStyle 1.0 widgets/lyrics/ClassicScrollStyle.qml
+WaveStyle 1.0 widgets/lyrics/WaveStyle.qml
+BigTypeStyle 1.0 widgets/lyrics/BigTypeStyle.qml

@@ -60,6 +60,7 @@ Item {
         onValueChanged: Qt.callLater(function() { psCtrl.value = psRoot.value })
 
         Text {
+            font.family: Theme.fontUi
             text: psRoot.label
             color: Theme.textSub
             font.pixelSize: 12
@@ -140,7 +141,7 @@ Item {
                 readonly property bool occupied: !active && index < preview.occupiedLimit
                 readonly property color stateColor: active
                     ? Theme.accent
-                    : (occupied ? Theme.textSub : Theme.glassBorder)
+                    : (occupied ? Theme.textSub : Theme.softBorder)
 
                 width: preview.style === "segments" ? (active ? 14 : 10)
                     : preview.style === "bars" ? 7 : 13
@@ -155,7 +156,7 @@ Item {
                     color: cell.active
                         ? Theme.accent
                         : (cell.occupied ? Theme.glassCardActive : "transparent")
-                    border.color: cell.active ? Theme.accentHover : Theme.glassBorder
+                    border.color: cell.active ? Theme.accentHover : Theme.softBorder
                     border.width: 1
                 }
 
@@ -235,7 +236,7 @@ Item {
 
             // --- Заголовок ---
             Text {
-                text: "Панель"
+                text: I18n.t("settingssidebar.panel")
                 color: Theme.text
                 font.pixelSize: 22
                 font.bold: true
@@ -243,7 +244,8 @@ Item {
             }
 
             Text {
-                text: "Геометрія та розташування верхньої панелі"
+                font.family: Theme.fontUi
+                text: I18n.t("settings.panelpage.top_panel_geometry_and_position")
                 color: Theme.textSub
                 font.pixelSize: 12
             }
@@ -254,7 +256,7 @@ Item {
                 Layout.preferredHeight: densityCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -267,7 +269,7 @@ Item {
                         Layout.fillWidth: true
 
                         Text {
-                            text: "РЕЖИМ ЩІЛЬНОСТІ"
+                            text: I18n.t("settings.panelpage.density_mode")
                             color: Theme.textMuted
                             font.pixelSize: 11
                             font.bold: true
@@ -277,7 +279,8 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: "лише геометрія; ручні зміни нижче доступні"
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.panelpage.geometry_only_manual_changes_below_are_avail")
                             color: Theme.textMuted
                             font.pixelSize: 10
                         }
@@ -289,9 +292,9 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "compact",  label: "Compact",  icon: "󰛁" },
-                                { key: "normal",   label: "Normal",   icon: "󰡨" },
-                                { key: "spacious", label: "Spacious", icon: "󰛂" }
+                                { key: "compact",  labelKey: "settings.panelpage.density_compact",  icon: "󰛁" },
+                                { key: "normal",   labelKey: "settings.panelpage.density_normal",   icon: "󰡨" },
+                                { key: "spacious", labelKey: "settings.panelpage.density_spacious", icon: "󰛂" }
                             ]
 
                             delegate: Rectangle {
@@ -308,7 +311,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: densMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                                 border.color: active ? Theme.glassBorderFocus
-                                            : densMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
+                                            : densMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
                                 border.width: active ? 2 : 1
 
                                 scale: densMa.pressed ? 0.95 : 1.0
@@ -325,7 +328,9 @@ Item {
                                         font.pixelSize: 13
                                     }
                                     Text {
-                                        text: densCard.modelData.label
+                                        font.family: Theme.fontUi
+                                        text: (densCard.modelData && densCard.modelData.labelKey)
+                                              ? I18n.t(densCard.modelData.labelKey) : ""
                                         color: densCard.active ? Theme.text : Theme.textSub
                                         font.pixelSize: 11
                                         font.bold: densCard.active
@@ -356,7 +361,7 @@ Item {
                 Layout.preferredHeight: wsStyleCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -366,7 +371,7 @@ Item {
                     spacing: 12
 
                     Text {
-                        text: "СТИЛЬ ІНДИКАТОРА РОБОЧИХ СТОЛІВ"
+                        text: I18n.t("settings.panelpage.workspace_indicator_style")
                         color: Theme.textMuted
                         font.pixelSize: 11
                         font.bold: true
@@ -379,11 +384,11 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "smart",    label: "Smart Workspaces", hint: "Цифри + зайняті" },
-                                { key: "dots",     label: "Minimal Dots",     hint: "Точки" },
-                                { key: "segments", label: "Segments",         hint: "Сегменти" },
-                                { key: "blocks",   label: "Blocks",           hint: "Блоки" },
-                                { key: "bars",     label: "Bars",             hint: "Смуги" }
+                                { key: "smart",    labelKey: "settings.panelpage.workspace_smart",    hint: I18n.t("settings.panelpage.digits_occupied") },
+                                { key: "dots",     labelKey: "settings.panelpage.workspace_dots",     hint: I18n.t("settings.panelpage.dots") },
+                                { key: "segments", labelKey: "settings.panelpage.workspace_segments", hint: I18n.t("settings.panelpage.segments") },
+                                { key: "blocks",   labelKey: "settings.panelpage.workspace_blocks",   hint: I18n.t("settings.panelpage.blocks") },
+                                { key: "bars",     labelKey: "settings.panelpage.workspace_bars",     hint: I18n.t("settings.panelpage.bars") }
                             ]
 
                             delegate: Rectangle {
@@ -403,7 +408,7 @@ Item {
                                 border.color: active
                                     ? Theme.glassBorderFocus
                                     : (wsStyleMa.containsMouse
-                                        ? Theme.glassBorderHover : Theme.glassBorder)
+                                        ? Theme.glassBorderHover : Theme.softBorder)
                                 border.width: active ? 2 : 1
 
                                 scale: wsStyleMa.pressed ? 0.97 : 1.0
@@ -425,8 +430,10 @@ Item {
                                     }
 
                                     Text {
+                                        font.family: Theme.fontUi
                                         Layout.fillWidth: true
-                                        text: wsStyleCard.modelData.label
+                                        text: (wsStyleCard.modelData && wsStyleCard.modelData.labelKey)
+                                              ? I18n.t(wsStyleCard.modelData.labelKey) : ""
                                         color: active ? Theme.text : Theme.textSub
                                         font.pixelSize: 10
                                         font.bold: active
@@ -435,6 +442,7 @@ Item {
                                     }
 
                                     Text {
+                                        font.family: Theme.fontUi
                                         Layout.fillWidth: true
                                         text: wsStyleCard.modelData.hint
                                         color: Theme.textMuted
@@ -459,8 +467,9 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Кольори, прозорість і акцент успадковуються з поточної теми."
+                        text: I18n.t("settings.panelpage.colors_opacity_and_accent_are_inherited_from")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true
@@ -475,7 +484,7 @@ Item {
                 Layout.preferredHeight: geoCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -485,7 +494,7 @@ Item {
                     spacing: 10
 
                     Text {
-                        text: "ГЕОМЕТРІЯ"
+                        text: I18n.t("settings.panelpage.geometry")
                         color: Theme.textMuted
                         font.pixelSize: 11
                         font.bold: true
@@ -493,37 +502,42 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Висота панелі"
+                        label: I18n.t("settings.panelpage.panel_height")
                         from: 24; to: 64
                         value: Config.panelHeight
                         prop: "Panel.height"
                     }
 
                     ParamSlider {
-                        label: "Макс. ширина"
+                        label: I18n.t("settings.panelpage.max_width")
                         from: 0; to: 2560
                         step: 40
                         value: Config.panelMaxWidth
                         prop: "Panel.maxWidth"
-                        format: v => v > 0 ? Math.round(v) : "авто"
+                        format: {
+                            var _lang = I18n.language
+                            return function(v) {
+                                return v > 0 ? Math.round(v) : I18n.t("settings.mediaplayerpage.auto")
+                            }
+                        }
                     }
 
                     ParamSlider {
-                        label: "Верхній відступ"
+                        label: I18n.t("settings.panelpage.top_margin")
                         from: 0; to: 24
                         value: Config.panelMarginTop
                         prop: "Panel.marginTop"
                     }
 
                     ParamSlider {
-                        label: "Лівий відступ"
+                        label: I18n.t("settings.panelpage.left_margin")
                         from: 0; to: 40
                         value: Config.panelMarginLeft
                         prop: "Panel.marginLeft"
                     }
 
                     ParamSlider {
-                        label: "Правий відступ"
+                        label: I18n.t("settings.panelpage.right_margin")
                         from: 0; to: 40
                         value: Config.panelMarginRight
                         prop: "Panel.marginRight"
@@ -537,7 +551,7 @@ Item {
                 Layout.preferredHeight: advCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: advHover.hovered ? Theme.glassBorderHover : Theme.glassBorder
+                border.color: advHover.hovered ? Theme.glassBorderHover : Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -560,7 +574,7 @@ Item {
                         }
 
                         Text {
-                            text: "ДОДАТКОВІ НАЛАШТУВАННЯ"
+                            text: I18n.t("settings.panelpage.additional_settings")
                             color: Theme.textMuted
                             font.pixelSize: 11
                             font.bold: true
@@ -570,7 +584,8 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: panelRoot.advExpanded ? "" : "фони та скруглення, відстані"
+                            font.family: Theme.fontUi
+                            text: panelRoot.advExpanded ? "" : I18n.t("settings.panelpage.backgrounds_and_rounding_spacing")
                             color: Theme.textMuted
                             font.pixelSize: 10
                         }
@@ -587,8 +602,9 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         visible: panelRoot.advExpanded
-                        text: "Відстані між блоками панелі та всередині островків. Усі зміни застосовуються одразу."
+                        text: I18n.t("settings.panelpage.spacing_between_panel_blocks_and_inside_isla")
                         color: Theme.textMuted
                         font.pixelSize: 10
                         Layout.fillWidth: true
@@ -597,7 +613,7 @@ Item {
 
                     ParamSlider {
                         visible: panelRoot.advExpanded
-                        label: "Відстань правий блок ↔ AI"
+                        label: I18n.t("settings.panelpage.gap_right_block_ai")
                         from: 0; to: 32
                         value: Config.panelBlockSpacing
                         prop: "Panel.blockSpacing"
@@ -605,7 +621,7 @@ Item {
 
                     ParamSlider {
                         visible: panelRoot.advExpanded
-                        label: "Відступ всередині островків"
+                        label: I18n.t("settings.panelpage.padding_inside_islands")
                         from: 4; to: 24
                         value: Config.panelIslandPadH
                         prop: "Panel.islandPadH"
@@ -613,7 +629,7 @@ Item {
 
                     ParamSlider {
                         visible: panelRoot.advExpanded
-                        label: "Відстань між елементами"
+                        label: I18n.t("settings.panelpage.spacing_between_elements")
                         from: 0; to: 16
                         value: Config.panelIslandSpacing
                         prop: "Panel.islandSpacing"
@@ -633,7 +649,7 @@ Item {
                     height: 32
                     radius: Theme.radiusSm
                     color: pResetMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
-                    border.color: pResetMa.containsMouse ? Theme.accentRed : Theme.glassBorder
+                    border.color: pResetMa.containsMouse ? Theme.accentRed : Theme.softBorder
                     border.width: 1
 
                     RowLayout {
@@ -642,7 +658,7 @@ Item {
                         spacing: 6
 
                         Text { text: "󰜺"; color: Theme.accentRed; font.family: Theme.fontMono; font.pixelSize: 14 }
-                        Text { text: "Скинути панель"; color: Theme.text; font.pixelSize: 11; font.bold: true }
+                        Text { text: I18n.t("settings.panelpage.reset_panel"); color: Theme.text; font.pixelSize: 11; font.bold: true ; font.family: Theme.fontUi }
                     }
 
                     MouseArea {
@@ -661,7 +677,7 @@ Item {
                 Layout.preferredHeight: posCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -671,7 +687,7 @@ Item {
                     spacing: 12
 
                     Text {
-                        text: "ПОЛОЖЕННЯ ПАНЕЛІ"
+                        text: I18n.t("settings.panelpage.panel_position")
                         color: Theme.textMuted
                         font.pixelSize: 11
                         font.bold: true
@@ -684,10 +700,10 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "top",    label: "▲ Верх",    icon: "▲" },
-                                { key: "bottom", label: "▼ Низ",     icon: "▼" },
-                                { key: "left",   label: "◀ Ліворуч", icon: "◀" },
-                                { key: "right",  label: "▶ Праворуч",icon: "▶" }
+                                { key: "top",    label: I18n.t("settings.panelpage.top"),    icon: "▲" },
+                                { key: "bottom", label: I18n.t("settings.panelpage.bottom"),     icon: "▼" },
+                                { key: "left",   label: I18n.t("settings.panelpage.left"), icon: "◀" },
+                                { key: "right",  label: I18n.t("settings.panelpage.right"),icon: "▶" }
                             ]
 
                             delegate: Rectangle {
@@ -702,7 +718,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: posMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                                 border.color: active ? Theme.glassBorderFocus
-                                            : posMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
+                                            : posMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
                                 border.width: active ? 2 : 1
 
                                 scale: posMa.pressed ? 0.95 : 1.0
@@ -719,6 +735,7 @@ Item {
                                         font.pixelSize: 13
                                     }
                                     Text {
+                                        font.family: Theme.fontUi
                                         text: posCard.modelData.label
                                         color: active ? Theme.text : Theme.textSub
                                         font.pixelSize: 11
@@ -747,7 +764,7 @@ Item {
                 Layout.preferredHeight: ahCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -763,14 +780,14 @@ Item {
                         ToggleTile {
                             Layout.fillWidth: true
                             icon: "󰥔"
-                            title: "Автоскриття панелі"
-                            subtitle: "Приховати у край екрана, з’являтись під курсором"
+                            title: I18n.t("settings.panelpage.auto_hide_panel")
+                            subtitle: I18n.t("settings.panelpage.hide_at_the_screen_edge_appear_under_the_cur")
                             active: Config.panelAutoHide
                             onClicked: Config.setProp("Panel.autoHide", !Config.panelAutoHide)
                         }
 
                         Text {
-                            text: Config.panelAutoHide ? "УВІМКНО" : "ВИМКНО"
+                            text: Config.panelAutoHide ? I18n.t("settings.panelpage.on") : I18n.t("settings.panelpage.off")
                             color: Config.panelAutoHide ? Theme.accent : Theme.textMuted
                             font.pixelSize: 10
                             font.bold: true
@@ -779,7 +796,7 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Затримка сховавання (мс)"
+                        label: I18n.t("settings.panelpage.hide_delay_ms")
                         from: 0; to: 2000; step: 50
                         value: Config.panelAutoHideDelay
                         prop: "Panel.autoHideDelay"
@@ -787,7 +804,7 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Затримка появи (мс)"
+                        label: I18n.t("settings.panelpage.show_delay_ms")
                         from: 0; to: 1000; step: 50
                         value: Config.panelAutoHideShowDelay
                         prop: "Panel.autoHideShowDelay"
@@ -795,7 +812,7 @@ Item {
                     }
 
                     ParamSlider {
-                        label: "Чутлива зона у краю (пікселів)"
+                        label: I18n.t("settings.panelpage.edge_trigger_zone_pixels")
                         from: 0; to: 60; step: 2
                         value: Config.panelAutoHideEdgeZone
                         prop: "Panel.autoHideEdgeZone"
@@ -803,8 +820,9 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         visible: Config.panelAutoHide
-                        text: "Панель не сховається, доки відкрито будь-яке пов’язане спливаюче вікно."
+                        text: I18n.t("settings.panelpage.the_panel_will_not_hide_while_any_related_po")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true

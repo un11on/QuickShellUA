@@ -1,18 +1,16 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Io
 import "."
-import "./widgets"
 
 PanelWindow {
     id: picker
 
-    // ================= PUBLIC STATE =================
+    // ================= PUBLIC STATE (контракт зі shell.qml / IPC) =================
     property bool shown: false
     property bool closing: false
     property string selectedPath: ""
@@ -21,22 +19,153 @@ PanelWindow {
 
     signal settingsRequested()
 
-    readonly property var selectedImage: {
-        var list = WallpaperService.images
-        for (var i = 0; i < list.length; ++i) {
-            if (list[i].path === picker.selectedPath)
-                return list[i]
-        }
-        return null
+    // ================= CAROUSEL STATE =================
+    readonly property int slotHalf: 3
+    readonly property int slotCount: 7
+
+    property int selectedIndex: -1
+    property real carouselPos: 0.0
+    property int slideTarget: -1
+    property int windowCenter: 0
+    property var slotIndices: [-1, -1, -1, -1, -1, -1, -1]
+
+    property bool _ready: false
+    property bool _jumping: false
+    property bool dragCandidate: false
+    property bool dragActive: false
+    property real dragStartX: 0.0
+    property real dragStartPos: 0.0
+    property double suppressClicksUntil: 0
+    property real wheelAccum: 0.0
+    property double lastWheelTime: 0
+
+    // Фізична геометрія моніторів (для точного прев'ю режиму center 1:1).
+    property var monitorGeometry: ({})
+    property int monitorGeometryRevision: 0
+
+    // ================= THEME TOKENS =================
+    // Усі кольори — похідні від Theme (Config/Colorif), без фіксованої палітри.
+    readonly property color uiBg: Theme.cfgBg
+    readonly property color uiSurface: Theme.cfgSurface
+    readonly property color uiAccent: Theme.accent
+    readonly property color uiAccent2: Theme.accentSecondary
+    readonly property color uiText: Theme.text
+    readonly property color uiTextSub: Theme.textSub
+    readonly property color uiTextMuted: Theme.textMuted
+    readonly property color uiSuccess: Theme.cfgSuccess
+    readonly property color uiError: Theme.cfgError
+    readonly property color uiWarning: Theme.cfgWarning
+
+    readonly property bool opened: picker.shown && !picker.closing
+    readonly property int openCloseDur: Math.max(1, Theme.animDurFor("window", 280))
+    readonly property int slideBaseDur: Theme.animDurFor("element", 360)
+
+    readonly property var modeValues: ["fill", "fit", "stretch", "center"]
+    readonly property var modeLabels: [
+        I18n.t("settings.wallpaperpage.mode_fill"),
+        I18n.t("settings.wallpaperpage.mode_fit"),
+        I18n.t("settings.wallpaperpage.mode_stretch"),
+        I18n.t("settings.wallpaperpage.mode_center")
+    ]
+
+    readonly property string activeModeKey: {
+        var m = String(Config.wallpaperFillMode || "fill").toLowerCase()
+        return picker.modeValues.indexOf(m) >= 0 ? m : "fill"
+    }
+    readonly property string modeLabel: {
+        var idx = picker.modeValues.indexOf(picker.activeModeKey)
+        return idx >= 0 ? picker.modeLabels[idx] : I18n.t("settings.wallpaperpage.mode_fill")
+    }
+    readonly property int modeIndexValue: Math.max(0, picker.modeValues.indexOf(picker.activeModeKey))
+
+    readonly property var monitorOptionsModel: {
+        var _lang = I18n.language
+        var rev = WallpaperService.monitorRevision
+        return WallpaperService.monitorOptions()
+    }
+    readonly property int monitorIndexValue: {
+        var rev = WallpaperService.monitorRevision
+        return WallpaperService.monitorIndex(Config.wallpaperMonitor)
     }
 
-    readonly property string selectedName: picker.selectedImage
-            ? picker.selectedImage.name : ""
+    // Актуальний монітор для передпросмотру: явно вибраний у налаштуваннях,
+    // а для "Усі монітори" — сфокусований / основний / перший доступний.
+    readonly property var previewMonitor: {
+        var rev = picker.monitorGeometryRevision
+        var names = WallpaperService.monitorNames || []
+        var geo = picker.monitorGeometry || ({})
+        var target = String(Config.wallpaperMonitor || "All")
+        var primary = String(Config.monitorsPrimary || "")
+        var chosen = ""
+        if (target !== "All" && target !== "") {
+            chosen = target
+        } else {
+            var keys = Object.keys(geo)
+            for (var i = 0; i < keys.length; ++i) {
+                if (geo[keys[i]] && geo[keys[i]].focused) {
+                    chosen = keys[i]
+                    break
+                }
+            }
+            if (chosen === "" && primary !== "" && geo[primary])
+                chosen = primary
+            if (chosen === "" && primary !== "" && names.indexOf(primary) >= 0)
+                chosen = primary
+            if (chosen === "" && names.length > 0)
+                chosen = names[0]
+            if (chosen === "" && keys.length > 0)
+                chosen = keys[0]
+        }
+        var g = (chosen !== "" && geo[chosen]) ? geo[chosen] : null
+        if (g && g.width > 0 && g.height > 0) {
+            return {
+                name: chosen,
+                width: g.width,
+                height: g.height,
+                focused: g.focused === true,
+                physical: true
+            }
+        }
+        var scr = picker.screenFor(chosen)
+        if (!scr && names.length > 0)
+            scr = picker.screenFor(names[0])
+        if (scr && scr.width > 0 && scr.height > 0) {
+            return {
+                name: scr.name || chosen,
+                width: scr.width,
+                height: scr.height,
+                focused: false,
+                physical: false
+            }
+        }
+        return { name: chosen, width: 1920, height: 1080, focused: false, physical: false }
+    }
+    readonly property real previewAspect: picker.previewMonitor.height > 0
+            ? picker.previewMonitor.width / picker.previewMonitor.height
+            : 1.6
+    readonly property string previewMonitorLabel: {
+        var rev = WallpaperService.monitorRevision
+        var target = String(Config.wallpaperMonitor || "All")
+        var names = WallpaperService.allMonitors()
+        if (target !== "All" && target !== "")
+            return target
+        if (names.length > 1)
+            return I18n.t("wallpaperpicker.all_monitors_count", { count: names.length })
+        if (names.length === 1)
+            return names[0]
+        return I18n.t("wallpaperpicker.monitor")
+    }
 
+    readonly property var selectedEntry: {
+        if (picker.selectedIndex < 0 || picker.selectedIndex >= picker.filtered.length)
+            return null
+        return picker.filtered[picker.selectedIndex]
+    }
+
+    // ================= WINDOW =================
     visible: picker.shown
     color: "transparent"
 
-    // Пикер обоев открывается с панели — используем её монитор.
     screen: PanelController.panelScreen
             ? PanelController.panelScreen
             : (Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor
@@ -55,23 +184,26 @@ PanelWindow {
     WlrLayershell.keyboardFocus: picker.shown
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    // ================= OPEN / CLOSE =================
+    // ================= LIFECYCLE =================
     function open() {
         if (picker.shown && !picker.closing)
             return
         closeTimer.stop()
         picker.closing = false
         picker.shown = true
-        if (!WallpaperService.applying) {
-            WallpaperService.applyError = ""
-            WallpaperService.applyStatus = ""
-        }
+        if (!WallpaperService.applying)
+            WallpaperService.clearApplyMessages()
+        picker.refreshMonitorGeometry()
         WallpaperService.refreshCurrent()
         WallpaperService.ensureScanned()
+        picker.searchText = String(picker.searchText || "")
+        picker.updateFiltered()
+        picker._ready = true
         Qt.callLater(function() {
-            searchField.forceActiveFocus()
-            picker.ensureSelection()
+            if (picker.shown && !picker.closing)
+                picker.grabKeyboardFocus()
         })
+        focusTimer.restart()
     }
 
     function close() {
@@ -88,60 +220,52 @@ PanelWindow {
             picker.open()
     }
 
-    function updateFiltered() {
-        var needle = picker.searchText.trim().toLowerCase()
-        var source = WallpaperService.images
-        var out = []
-        for (var i = 0; i < source.length; ++i) {
-            if (needle === ""
-                    || String(source[i].name).toLowerCase().indexOf(needle) >= 0)
-                out.push(source[i])
-        }
-        picker.filtered = out
-        picker.ensureSelection()
-    }
-
-    function ensureSelection() {
-        var list = picker.filtered
-        if (list.length === 0) {
-            picker.selectedPath = ""
+    function grabKeyboardFocus() {
+        if (!picker.shown || picker.closing)
             return
-        }
-        for (var i = 0; i < list.length; ++i) {
-            if (list[i].path === picker.selectedPath)
-                return
-        }
-        if (WallpaperService.currentPath !== "") {
-            for (var j = 0; j < list.length; ++j) {
-                if (list[j].path === WallpaperService.currentPath) {
-                    picker.selectedPath = list[j].path
-                    return
-                }
-            }
-        }
-        picker.selectedPath = list[0].path
+        if (typeof searchField !== "undefined" && searchField && searchField.editing)
+            return
+        keyScope.forceActiveFocus()
     }
 
-    function urlToPath(u) {
-        var s = String(u || "")
-        if (s.indexOf("file://") === 0)
-            s = s.substring(7)
-        try {
-            s = decodeURIComponent(s)
-        } catch (e) {
-            // залишаємо як є
+    onShownChanged: {
+        if (!picker.shown) {
+            picker._ready = false
+            picker.dragCandidate = false
+            picker.dragActive = false
+            closeTimer.stop()
+            focusTimer.stop()
+            slideAnim.stop()
+            jumpPulse.stop()
+            picker._jumping = true
+            picker.slotIndices = [-1, -1, -1, -1, -1, -1, -1]
+            picker._jumping = false
+            if (monitorProc.running)
+                monitorProc.running = false
         }
-        return s
     }
 
-    Component.onCompleted: picker.updateFiltered()
+    onCarouselPosChanged: {
+        if (picker._ready && !picker._jumping)
+            picker.ensureWindow(picker.carouselPos)
+    }
+
+    Component.onCompleted: {
+        picker.updateFiltered()
+    }
 
     Connections {
         target: WallpaperService
         function onImagesChanged() { picker.updateFiltered() }
         function onScanFinished() { picker.updateFiltered() }
-        function onCurrentPathChanged() { picker.ensureSelection() }
-        function onOpenPickerRequested() { picker.open() }
+    }
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            if (picker.shown)
+                picker.refreshMonitorGeometry()
+        }
     }
 
     Shortcut {
@@ -152,7 +276,7 @@ PanelWindow {
 
     Timer {
         id: closeTimer
-        interval: Math.max(1, Theme.animNormal)
+        interval: picker.openCloseDur
         repeat: false
         onTriggered: {
             picker.shown = false
@@ -160,928 +284,1774 @@ PanelWindow {
         }
     }
 
-    // ================= IPC =================
-    IpcHandler {
-        target: "wallpaper"
-
-        function toggle(): void {
-            picker.toggle()
-        }
-
-        function open(): void {
-            picker.open()
-        }
-
-        function close(): void {
-            picker.close()
-        }
-
-        function refresh(): string {
-            WallpaperService.refresh()
-            return "started"
-        }
-
-        function setFolder(path: string): string {
-            WallpaperService.setFolder(path)
-            return "started"
-        }
-
-        function apply(path: string, monitor: string, mode: string): string {
-            WallpaperService.applyWallpaper(path, monitor, mode, false)
-            return "started"
-        }
-
-        function settings(): void {
-            picker.settingsRequested()
-        }
-
-        function state(): string {
-            return JSON.stringify({
-                shown: picker.shown,
-                closing: picker.closing,
-                folder: WallpaperService.folder,
-                resolvedFolder: WallpaperService.resolvedFolder,
-                total: WallpaperService.totalCount,
-                filtered: picker.filtered.length,
-                current: WallpaperService.currentPath,
-                selected: picker.selectedPath,
-                monitor: Config.wallpaperMonitor,
-                mode: Config.wallpaperFillMode,
-                loading: WallpaperService.loading,
-                error: WallpaperService.error,
-                backendReady: WallpaperService.backendReady,
-                backendError: WallpaperService.backendError,
-                applying: WallpaperService.applying,
-                applyStatus: WallpaperService.applyStatus,
-                applyError: WallpaperService.applyError
-            })
-        }
+    Timer {
+        id: focusTimer
+        interval: 40
+        repeat: false
+        onTriggered: picker.grabKeyboardFocus()
     }
 
-    // ================= INLINE COMPONENTS =================
-    component CyberButton: Rectangle {
-        id: btn
-
-        property string label: ""
-        property string glyph: ""
-        property bool primary: false
-        property bool danger: false
-        signal clicked()
-
-        implicitWidth: Math.max(34, btnRow.implicitWidth + 20)
-        implicitHeight: 34
-        radius: Theme.radiusSm
-        color: btn.primary
-                ? (btnMa.containsMouse
-                   ? Qt.rgba(Theme.wpIce.r, Theme.wpIce.g, Theme.wpIce.b, 0.22)
-                   : Qt.rgba(Theme.wpIce.r, Theme.wpIce.g, Theme.wpIce.b, 0.12))
-                : btn.danger
-                  ? (btnMa.containsMouse
-                     ? Qt.rgba(Theme.wpError.r, Theme.wpError.g, Theme.wpError.b, 0.22)
-                     : Qt.rgba(Theme.wpError.r, Theme.wpError.g, Theme.wpError.b, 0.08))
-                  : (btnMa.containsMouse ? Theme.wpSurfaceHover : Theme.wpSurface)
-        border.width: 1
-        border.color: btn.primary ? Theme.wpBorderFocus
-                    : btn.danger ? Qt.rgba(Theme.wpError.r, Theme.wpError.g, Theme.wpError.b, 0.55)
-                    : btnMa.containsMouse ? Theme.wpBorderHover : Theme.wpBorder
-        opacity: btn.enabled ? 1 : 0.38
-
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
-
-        Row {
-            id: btnRow
-            anchors.centerIn: parent
-            spacing: 7
-
-            Text {
-                visible: btn.glyph !== ""
-                text: btn.glyph
-                color: btn.primary ? Theme.wpIce
-                     : btn.danger ? Theme.wpError
-                     : Theme.wpTextSub
-                font.family: Theme.fontMono
-                font.pixelSize: 14
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                visible: btn.label !== ""
-                text: btn.label
-                color: btn.primary ? Theme.wpIceBright
-                     : btn.danger ? Theme.wpError
-                     : Theme.wpText
-                font.family: Theme.fontMono
-                font.pixelSize: 10
-                font.bold: btn.primary
-                anchors.verticalCenter: parent.verticalCenter
-            }
+    // ================= SELECTION / FILTERING =================
+    function indexOfPath(list, path) {
+        if (!list || path === "")
+            return -1
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].path === path)
+                return i
         }
-
-        MouseArea {
-            id: btnMa
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: btn.enabled
-            cursorShape: Qt.PointingHandCursor
-            onClicked: btn.clicked()
-        }
+        return -1
     }
 
-    component CyberSearch: TextField {
-        id: field
-
-        implicitHeight: 34
-        leftPadding: 12
-        rightPadding: 12
-        color: Theme.wpText
-        placeholderTextColor: Theme.wpTextMuted
-        selectionColor: Theme.wpIce
-        selectedTextColor: Theme.wpBg
-        font.family: Theme.fontMono
-        font.pixelSize: 11
-        selectByMouse: true
-
-        background: Rectangle {
-            radius: Theme.radiusSm
-            color: field.activeFocus ? Theme.wpSurfaceActive
-                 : field.hovered ? Theme.wpSurfaceHover : Theme.wpSurface
-            border.width: field.activeFocus ? 2 : 1
-            border.color: field.activeFocus ? Theme.wpBorderFocus
-                        : field.hovered ? Theme.wpBorderHover : Theme.wpBorder
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
-            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
-        }
+    function setSearch(text) {
+        var value = String(text || "")
+        if (picker.searchText === value)
+            return
+        picker.searchText = value
+        picker.updateFiltered()
     }
 
-    component CyberCombo: ComboBox {
-        id: combo
-
-        implicitHeight: 32
-        leftPadding: 10
-        rightPadding: 30
-        hoverEnabled: true
-
-        contentItem: Text {
-            leftPadding: 0
-            rightPadding: 0
-            text: combo.displayText
-            color: Theme.wpText
-            font.family: Theme.fontMono
-            font.pixelSize: 10
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
+    function updateFiltered() {
+        var needle = String(picker.searchText || "").trim().toLowerCase()
+        var source = WallpaperService.images || []
+        var out = []
+        for (var i = 0; i < source.length; ++i) {
+            var item = source[i]
+            if (!item)
+                continue
+            if (needle === ""
+                    || String(item.name || "").toLowerCase().indexOf(needle) >= 0)
+                out.push(item)
         }
+        picker.filtered = out
+        picker.reconcileSelection()
+    }
 
-        indicator: Text {
-            x: combo.width - width - 10
-            anchors.verticalCenter: parent.verticalCenter
-            text: "󰅀"
-            color: combo.popup.visible || combo.hovered ? Theme.wpIce : Theme.wpTextMuted
-            font.family: Theme.fontMono
-            font.pixelSize: 12
-            rotation: combo.popup.visible ? 180 : 0
-            Behavior on rotation { NumberAnimation { duration: Theme.animFast } }
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+    function reconcileSelection() {
+        var list = picker.filtered
+        if (!list || list.length === 0) {
+            picker.clearSelection()
+            return
         }
+        var idx = -1
+        if (picker.selectedPath !== "")
+            idx = picker.indexOfPath(list, picker.selectedPath)
+        if (idx < 0 && WallpaperService.lastPreviewPath !== "")
+            idx = picker.indexOfPath(list, WallpaperService.lastPreviewPath)
+        if (idx < 0 && WallpaperService.currentPath !== "")
+            idx = picker.indexOfPath(list, WallpaperService.currentPath)
+        if (idx < 0)
+            idx = 0
+        picker.commitInstant(idx)
+    }
 
-        background: Rectangle {
-            radius: Theme.radiusSm
-            color: combo.down ? Theme.wpSurfaceActive
-                 : combo.hovered ? Theme.wpSurfaceHover : Theme.wpSurface
-            border.width: combo.activeFocus || combo.popup.visible ? 2 : 1
-            border.color: combo.activeFocus || combo.popup.visible ? Theme.wpBorderFocus
-                        : combo.hovered ? Theme.wpBorderHover : Theme.wpBorder
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
-            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+    function setSelectedIndex(index) {
+        var list = picker.filtered
+        if (index < 0 || index >= list.length) {
+            picker.clearSelection()
+            return
         }
+        var entry = list[index]
+        var changed = picker.selectedIndex !== index
+                || picker.selectedPath !== entry.path
+        picker.selectedIndex = index
+        picker.selectedPath = entry.path
+        WallpaperService.lastPreviewPath = entry.path
+        if (changed && picker.opened)
+            infoAnim.restart()
+    }
 
-        delegate: ItemDelegate {
-            id: option
-            width: combo.popup.width - 8
-            implicitHeight: 32
-            highlighted: combo.highlightedIndex === index
-
-            contentItem: Text {
-                text: modelData
-                color: option.highlighted ? Theme.wpIce : Theme.wpTextSub
-                font.family: Theme.fontMono
-                font.pixelSize: 10
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-            }
-            background: Rectangle {
-                radius: Theme.radiusSm
-                color: option.highlighted ? Theme.wpSurfaceHover : "transparent"
-            }
+    function commitInstant(index) {
+        var list = picker.filtered
+        if (index < 0 || index >= list.length) {
+            picker.clearSelection()
+            return
         }
+        picker.setSelectedIndex(index)
+        picker.jumpInstant(index)
+    }
 
-        popup: Popup {
-            y: combo.height + 5
-            width: combo.width
-            implicitHeight: Math.min(250, contentItem.implicitHeight + 8)
-            padding: 4
+    function clearSelection() {
+        picker._jumping = true
+        slideAnim.stop()
+        picker.slideTarget = -1
+        picker.windowCenter = 0
+        picker.carouselPos = 0
+        picker.slotIndices = [-1, -1, -1, -1, -1, -1, -1]
+        picker._jumping = false
+        picker.selectedIndex = -1
+        picker.selectedPath = ""
+    }
 
-            contentItem: ListView {
-                clip: true
-                implicitHeight: contentHeight
-                model: combo.delegateModel
-                currentIndex: combo.highlightedIndex
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollIndicator.vertical: ScrollIndicator { }
-            }
-            background: Rectangle {
-                radius: Theme.radiusMd
-                color: Theme.wpPanel
-                border.color: Theme.wpBorderHover
-                border.width: 1
+    // ================= SLIDING WINDOW OF CARDS =================
+    function jumpInstant(index) {
+        var list = picker.filtered
+        if (!list || index < 0 || index >= list.length) {
+            picker._jumping = true
+            slideAnim.stop()
+            picker.slideTarget = -1
+            picker.windowCenter = 0
+            picker.carouselPos = 0
+            picker.slotIndices = [-1, -1, -1, -1, -1, -1, -1]
+            picker._jumping = false
+            return
+        }
+        picker._jumping = true
+        slideAnim.stop()
+        picker.slideTarget = index
+        picker.windowCenter = index
+        picker.carouselPos = index
+        var arr = []
+        for (var k = -picker.slotHalf; k <= picker.slotHalf; ++k) {
+            var j = index + k
+            arr.push(j >= 0 && j < list.length ? j : -1)
+        }
+        picker.slotIndices = arr
+        picker._jumping = false
+    }
+
+    function ensureWindow(pos) {
+        var n = picker.filtered.length
+        if (n <= 0)
+            return
+        var guard = 0
+        while (guard < 10) {
+            guard++
+            if (pos > picker.windowCenter + 0.5) {
+                var leaving = picker.windowCenter - picker.slotHalf
+                var entering = picker.windowCenter + picker.slotHalf + 1
+                picker.shiftSlot(leaving, (entering >= 0 && entering < n) ? entering : -1)
+                picker.windowCenter += 1
+            } else if (pos < picker.windowCenter - 0.5) {
+                var leaving2 = picker.windowCenter + picker.slotHalf
+                var entering2 = picker.windowCenter - picker.slotHalf - 1
+                picker.shiftSlot(leaving2, (entering2 >= 0 && entering2 < n) ? entering2 : -1)
+                picker.windowCenter -= 1
+            } else {
+                break
             }
         }
     }
 
-    // ================= BACKDROP =================
-    Rectangle {
+    function shiftSlot(leavingIndex, enteringIndex) {
+        var arr = picker.slotIndices.slice()
+        var at = -1
+        for (var i = 0; i < arr.length; ++i) {
+            if (arr[i] === leavingIndex) {
+                at = i
+                break
+            }
+        }
+        if (at < 0) {
+            for (var j = 0; j < arr.length; ++j) {
+                if (arr[j] === -1) {
+                    at = j
+                    break
+                }
+            }
+        }
+        if (at < 0) {
+            at = 0
+            for (var k = 1; k < arr.length; ++k) {
+                if (Math.abs(arr[k] - picker.windowCenter)
+                        > Math.abs(arr[at] - picker.windowCenter))
+                    at = k
+            }
+        }
+        arr[at] = enteringIndex
+        picker.slotIndices = arr
+    }
+
+    // ================= CAROUSEL NAVIGATION =================
+    function goTo(index, fastSnap) {
+        var n = picker.filtered.length
+        if (n === 0)
+            return
+        index = Math.max(0, Math.min(n - 1, Math.round(index)))
+        var dist = Math.abs(index - picker.carouselPos)
+        if (index === picker.selectedIndex && dist < 0.01)
+            return
+        picker.setSelectedIndex(index)
+        if (dist < 0.01) {
+            picker.jumpInstant(index)
+            return
+        }
+        var canAnimate = Theme.animEnabled && picker.slideBaseDur > 1 && dist <= 2.3
+        if (!canAnimate) {
+            picker.jumpInstant(index)
+            picker.triggerJumpPulse()
+            return
+        }
+        var base = fastSnap === true ? 230 : (360 + Math.round(dist * 45))
+        var dur = Theme.animDurFor("element", base)
+        if (dur <= 0) {
+            picker.jumpInstant(index)
+            picker.triggerJumpPulse()
+            return
+        }
+        picker.slideTarget = index
+        slideAnim.stop()
+        slideAnim.from = picker.carouselPos
+        slideAnim.to = index
+        slideAnim.duration = dur
+        slideAnim.start()
+    }
+
+    function step(delta) {
+        var n = picker.filtered.length
+        if (n <= 1 || delta === 0 || picker.dragActive)
+            return
+        var base = slideAnim.running ? picker.slideTarget : picker.selectedIndex
+        if (base < 0)
+            base = 0
+        var target = Math.max(0, Math.min(n - 1, base + Math.round(delta)))
+        if (target === base && Math.abs(picker.carouselPos - target) < 0.01)
+            return
+        picker.goTo(target, false)
+    }
+
+    function jumpTo(index) {
+        var n = picker.filtered.length
+        if (n === 0 || picker.dragActive)
+            return
+        index = Math.max(0, Math.min(n - 1, Math.round(index)))
+        if (index === picker.selectedIndex
+                && Math.abs(picker.carouselPos - index) < 0.01)
+            return
+        picker.setSelectedIndex(index)
+        picker.jumpInstant(index)
+        picker.triggerJumpPulse()
+    }
+
+    function triggerJumpPulse() {
+        if (!picker.opened)
+            return
+        if (!Theme.animEnabled) {
+            cardsLayer.opacity = 1
+            return
+        }
+        jumpPulse.stop()
+        cardsLayer.opacity = 0.25
+        jumpPulse.restart()
+    }
+
+    function activateCard(index) {
+        if (Date.now() < picker.suppressClicksUntil || picker.dragActive)
+            return
+        if (index < 0 || index >= picker.filtered.length)
+            return
+        picker.goTo(index, false)
+    }
+
+    function applySelected() {
+        if (!picker.opened || WallpaperService.applying || WallpaperService.loading)
+            return
+        if (picker.filtered.length === 0 || picker.selectedPath === "")
+            return
+        WallpaperService.applyWallpaper(picker.selectedPath,
+                                        Config.wallpaperMonitor,
+                                        Config.wallpaperFillMode)
+    }
+
+    // ================= POINTER (drag / wheel) =================
+    function rubberPos(p) {
+        var n = picker.filtered.length
+        if (n <= 1)
+            return 0
+        var max = n - 1
+        if (p < 0)
+            return -Math.min(0.32, -p * 0.28)
+        if (p > max)
+            return max + Math.min(0.32, (p - max) * 0.28)
+        return p
+    }
+
+    function pointerPressed(x) {
+        picker.dragCandidate = false
+        if (WallpaperService.loading || picker.filtered.length <= 1)
+            return
+        picker.dragCandidate = true
+        picker.dragActive = false
+        picker.dragStartX = x
+        picker.dragStartPos = picker.carouselPos
+        picker.wheelAccum = 0
+    }
+
+    function pointerMoved(x) {
+        if (!picker.dragCandidate)
+            return
+        var dx = x - picker.dragStartX
+        if (!picker.dragActive) {
+            if (Math.abs(dx) < 8)
+                return
+            if (picker.filtered.length <= 1)
+                return
+            picker.dragActive = true
+            slideAnim.stop()
+            jumpPulse.stop()
+            cardsLayer.opacity = 1
+        }
+        var raw = picker.dragStartPos - dx / Math.max(100, stage.stepPx)
+        picker.carouselPos = picker.rubberPos(raw)
+    }
+
+    function pointerReleased() {
+        var wasCandidate = picker.dragCandidate
+        picker.dragCandidate = false
+        if (!wasCandidate || !picker.dragActive)
+            return
+        picker.dragActive = false
+        picker.suppressClicksUntil = Date.now() + 260
+        var n = picker.filtered.length
+        if (n === 0)
+            return
+        var target = Math.max(0, Math.min(n - 1, Math.round(picker.carouselPos)))
+        picker.goTo(target, true)
+    }
+
+    function pointerCanceled() {
+        var wasActive = picker.dragActive
+        picker.dragCandidate = false
+        picker.dragActive = false
+        if (wasActive) {
+            var n = picker.filtered.length
+            if (n > 0)
+                picker.goTo(Math.max(0, Math.min(n - 1, Math.round(picker.carouselPos))), true)
+        }
+    }
+
+    function handleWheel(angleY, pixelY) {
+        if (picker.dragActive || WallpaperService.loading || picker.filtered.length <= 1)
+            return
+        var now = Date.now()
+        if (now - picker.lastWheelTime > 240)
+            picker.wheelAccum = 0
+        picker.lastWheelTime = now
+        var delta = angleY !== 0 ? angleY : pixelY * 2.5
+        if (delta === 0)
+            return
+        picker.wheelAccum += delta
+        if (Math.abs(picker.wheelAccum) >= 70) {
+            var dir = picker.wheelAccum > 0 ? -1 : 1
+            picker.wheelAccum = 0
+            picker.step(dir)
+        }
+    }
+
+    // ================= METADATA / LABELS =================
+    function gcd(a, b) {
+        a = Math.abs(Math.round(a))
+        b = Math.abs(Math.round(b))
+        while (b > 0) {
+            var t = b
+            b = a % b
+            a = t
+        }
+        return a > 0 ? a : 1
+    }
+
+    function entryFormat(entry) {
+        if (!entry)
+            return "—"
+        var fmt = String(entry.format || "").trim().toUpperCase()
+        if (fmt === "JPEG")
+            return "JPG"
+        if (fmt !== "")
+            return fmt
+        var name = String(entry.name || "")
+        var dot = name.lastIndexOf(".")
+        return dot >= 0 ? name.substring(dot + 1).toUpperCase() : "IMG"
+    }
+
+    function entryResolution(entry) {
+        if (!entry)
+            return "—"
+        var w = Number(entry.width || 0)
+        var h = Number(entry.height || 0)
+        if (w > 0 && h > 0)
+            return Math.round(w) + " × " + Math.round(h)
+        return "—"
+    }
+
+    function entryAspect(entry) {
+        if (!entry)
+            return "—"
+        var w = Number(entry.width || 0)
+        var h = Number(entry.height || 0)
+        if (w <= 0 || h <= 0)
+            return "—"
+        var r = w / h
+        var standards = [
+            [16, 9], [16, 10], [4, 3], [3, 2], [21, 9], [32, 9], [5, 4], [1, 1]
+        ]
+        for (var i = 0; i < standards.length; ++i) {
+            var sr = standards[i][0] / standards[i][1]
+            var tol = (standards[i][0] === 21 && standards[i][1] === 9) ? 0.045 : 0.015
+            if (Math.abs(r - sr) <= tol)
+                return standards[i][0] + ":" + standards[i][1]
+        }
+        var g = picker.gcd(w, h)
+        var sw = Math.round(w / g)
+        var sh = Math.round(h / g)
+        if (sw <= 64 && sh <= 64)
+            return sw + ":" + sh
+        return r.toFixed(2) + ":1"
+    }
+
+    function entrySize(entry) {
+        if (!entry)
+            return "—"
+        var b = Number(entry.sizeBytes || 0)
+        if (b > 0) {
+            if (b >= 1073741824)
+                return (b / 1073741824).toFixed(2) + " GB"
+            if (b >= 1048576)
+                return (b / 1048576).toFixed(2) + " MB"
+            if (b >= 1024)
+                return Math.round(b / 1024) + " KB"
+            return Math.round(b) + " B"
+        }
+        return "—"
+    }
+
+    function statusLine() {
+        if (WallpaperService.applyError !== "")
+            return "󰅚  " + WallpaperService.applyError
+        if (WallpaperService.applyStatus !== "")
+            return (WallpaperService.applying ? "󰔟  " : "󰄬  ") + WallpaperService.applyStatus
+        return ""
+    }
+
+    function statusTone() {
+        if (WallpaperService.applyError !== "")
+            return Theme.cfgError
+        if (WallpaperService.applying)
+            return Theme.accent
+        return Theme.cfgSuccess
+    }
+
+    // ================= FOLDER / EMPTY STATES =================
+    function homeDir() {
+        return String(Quickshell.env("HOME") || "")
+    }
+
+    function folderFullPath() {
+        return String(WallpaperService.resolvedFolder || WallpaperService.folder || "").trim()
+    }
+
+    function folderDisplay() {
+        var f = picker.folderFullPath()
+        if (f === "")
+            return I18n.t("wallpaperpicker.not_selected")
+        var home = picker.homeDir()
+        if (home !== "" && f === home)
+            return "~"
+        if (home !== "" && f.indexOf(home + "/") === 0)
+            return "~" + f.substring(home.length)
+        return f
+    }
+
+    function collectionBadge() {
+        if (WallpaperService.loading)
+            return "…"
+        if (picker.searchText.trim() !== "" && WallpaperService.totalCount > 0)
+            return picker.filtered.length + "/" + WallpaperService.totalCount
+        if (WallpaperService.totalCount > 0)
+            return String(WallpaperService.totalCount)
+        return "0"
+    }
+
+    function hasSearchFilter() {
+        return String(picker.searchText || "").trim() !== ""
+    }
+
+    function searchHidesAll() {
+        return picker.hasSearchFilter() && WallpaperService.totalCount > 0
+                && picker.filtered.length === 0
+    }
+
+    function trimmedFolder() {
+        return String(WallpaperService.folder || "").trim()
+    }
+
+    function emptyGlyph() {
+        if (picker.searchHidesAll())
+            return "󰸉"
+        if (WallpaperService.error !== "")
+            return WallpaperService.errorIsWarning ? "󰋼" : "󰅚"
+        return "󰸉"
+    }
+
+    function _folderUnavailableError() {
+        var key = String(WallpaperService.errorKey || "")
+        return key === "wallpaperservice.folder_does_not_exist"
+            || key === "wallpaperservice.folder_unavailable"
+            || key === "wallpaperservice.path_is_not_a_folder"
+            || key === "wallpaperservice.no_permission_to_read_folder"
+    }
+
+    function emptyTitle() {
+        if (picker.searchHidesAll())
+            return I18n.t("wallpaperpicker.nothing_found")
+        if (picker.trimmedFolder() === "")
+            return I18n.t("wallpaperpicker.no_wallpaper_folder_selected")
+        var err = String(WallpaperService.error || "")
+        if (err !== "") {
+            if (WallpaperService.errorIsWarning)
+                return I18n.t("wallpaperpicker.no_images_in_this_folder")
+            if (picker._folderUnavailableError())
+                return I18n.t("wallpaperpicker.folder_unavailable")
+            return I18n.t("wallpaperpicker.collection_unavailable")
+        }
+        return I18n.t("wallpaperpicker.no_images_to_show")
+    }
+
+    function emptyDetail() {
+        if (picker.searchHidesAll())
+            return I18n.t("wallpaperpicker.no_results_for_query",
+                          { query: picker.searchText.trim() })
+        if (picker.trimmedFolder() === "")
+            return I18n.t("wallpaperpicker.choose_a_wallpaper_folder_in_wallpaper_setti")
+        var err = String(WallpaperService.error || "")
+        if (err !== "") {
+            if (WallpaperService.errorIsWarning)
+                return I18n.t("wallpaperpicker.empty_warning_detail", { error: err })
+            return I18n.t("wallpaperpicker.empty_error_detail", { error: err })
+        }
+        return I18n.t("wallpaperpicker.refresh_the_collection_or_change_the_folder")
+    }
+
+    function emptyCanRefresh() {
+        return picker.trimmedFolder() !== "" && !WallpaperService.loading
+    }
+
+    function emptyCanOpenSettings() {
+        return !picker.searchHidesAll()
+    }
+
+    function infoTitleText() {
+        if (picker.selectedEntry !== null)
+            return picker.selectedEntry.name
+        if (WallpaperService.loading)
+            return I18n.t("wallpaperpicker.scanning_collection")
+        if (picker.searchHidesAll())
+            return I18n.t("wallpaperpicker.nothing_found")
+        if (picker.trimmedFolder() === "")
+            return I18n.t("wallpaperpicker.no_wallpaper_folder_selected")
+        if (WallpaperService.error !== "" && !WallpaperService.errorIsWarning)
+            return I18n.t("wallpaperpicker.collection_unavailable")
+        if (WallpaperService.error !== "")
+            return I18n.t("wallpaperpicker.no_images_in_this_folder")
+        return I18n.t("wallpaperpicker.no_images")
+    }
+
+    function emptySettingsLabel() {
+        return picker.trimmedFolder() === ""
+                ? I18n.t("wallpaperpicker.choose_folder_in_settings")
+                : I18n.t("wallpaperpicker.open_settings")
+    }
+
+    function debugState() {
+        return {
+            opened: picker.opened,
+            shown: picker.shown,
+            closing: picker.closing,
+            selectedPath: picker.selectedPath,
+            selectedIndex: picker.selectedIndex,
+            carouselPos: Math.round(picker.carouselPos * 1000) / 1000,
+            windowCenter: picker.windowCenter,
+            slots: picker.slotIndices,
+            filteredCount: picker.filtered.length,
+            totalCount: WallpaperService.totalCount,
+            loading: WallpaperService.loading,
+            error: WallpaperService.error,
+            errorIsWarning: WallpaperService.errorIsWarning,
+            hasScanned: WallpaperService.hasScanned,
+            resolvedFolder: WallpaperService.resolvedFolder,
+            search: picker.searchText,
+            monitor: Config.wallpaperMonitor,
+            mode: Config.wallpaperFillMode,
+            previewMonitor: picker.previewMonitor,
+            previewAspect: picker.previewAspect,
+            applying: WallpaperService.applying,
+            applyStatus: WallpaperService.applyStatus,
+            applyError: WallpaperService.applyError,
+            currentPath: WallpaperService.currentPath,
+            lastPreviewPath: WallpaperService.lastPreviewPath
+        }
+    }
+
+    // ================= MONITOR GEOMETRY PROCESS =================
+    function screenFor(name) {
+        var screens = Quickshell.screens || []
+        if (name && name !== "") {
+            for (var i = 0; i < screens.length; ++i) {
+                if (screens[i] && screens[i].name === name)
+                    return screens[i]
+            }
+        }
+        var focused = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+        for (var j = 0; j < screens.length; ++j) {
+            if (screens[j] && screens[j].name === focused)
+                return screens[j]
+        }
+        return screens.length > 0 ? screens[0] : null
+    }
+
+    function refreshMonitorGeometry() {
+        if (monitorProc.running)
+            return
+        monitorProc.running = true
+    }
+
+    Process {
+        id: monitorProc
+        command: ["hyprctl", "monitors", "-j"]
+        stdout: StdioCollector { id: monitorOut; waitForEnd: true }
+        stderr: StdioCollector { id: monitorErr; waitForEnd: true }
+        onExited: function(code, status) {
+            if (code !== 0)
+                return
+            try {
+                var arr = JSON.parse(String(monitorOut.text || "[]"))
+                var map = {}
+                for (var i = 0; i < arr.length; ++i) {
+                    var m = arr[i]
+                    if (!m || !m.name)
+                        continue
+                    map[m.name] = {
+                        width: Number(m.width) || 0,
+                        height: Number(m.height) || 0,
+                        focused: m.focused === true
+                    }
+                }
+                picker.monitorGeometry = map
+                picker.monitorGeometryRevision++
+            } catch (e) {
+                // Некоректний вивід hyprctl — залишаємо логічний fallback.
+            }
+        }
+    }
+
+    // ================= ANIMATIONS =================
+    NumberAnimation {
+        id: slideAnim
+        target: picker
+        property: "carouselPos"
+        duration: Math.max(1, picker.slideBaseDur)
+        easing.type: Theme.animEnabled ? Easing.OutCubic : Easing.Linear
+        onFinished: {
+            if (picker.slideTarget >= 0
+                    && Math.abs(picker.carouselPos - picker.slideTarget) > 0.0001)
+                picker.carouselPos = picker.slideTarget
+        }
+    }
+
+    NumberAnimation {
+        id: jumpPulse
+        target: cardsLayer
+        property: "opacity"
+        from: 0.25
+        to: 1.0
+        duration: Math.max(1, Theme.animDurFor("element", 260))
+        easing.type: Theme.easingStandard
+    }
+
+    SequentialAnimation {
+        id: infoAnim
+        NumberAnimation {
+            target: infoContent
+            property: "opacity"
+            to: 0.25
+            duration: Math.max(1, Theme.animDurFor("hover", 80))
+            easing.type: Easing.OutQuad
+        }
+        NumberAnimation {
+            target: infoContent
+            property: "opacity"
+            to: 1.0
+            duration: Math.max(1, Theme.animDurFor("element", 240))
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    // ================= ROOT FOCUS + KEYBOARD =================
+    FocusScope {
+        id: keyScope
         anchors.fill: parent
-        color: Qt.rgba(0.01, 0.02, 0.04, 0.72)
-        opacity: picker.shown && !picker.closing ? 1 : 0
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
-        }
+        focus: true
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: picker.close()
-        }
-    }
-
-    // ================= PANEL =================
-    Rectangle {
-        id: panel
-
-        anchors.centerIn: parent
-        width: Math.min(1320, parent.width - 72)
-        height: Math.min(820, parent.height - 72)
-        radius: Theme.radiusXl
-        color: Theme.wpPanel
-        border.width: 1
-        border.color: picker.closing ? Theme.wpBorder : Theme.wpBorderHover
-        opacity: picker.shown && !picker.closing ? 1 : 0
-        scale: picker.shown && !picker.closing ? 1 : 0.94
-
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
-        }
-        Behavior on scale {
-            NumberAnimation {
-                duration: Theme.animUseSpring ? Theme.animNormal : Theme.animFast
-                easing.type: Theme.animUseSpring ? Theme.easingSpring : Theme.easingStandard
-                easing.overshoot: Theme.easingOvershoot
+        Keys.onPressed: function(event) {
+            if (searchField.editing)
+                return
+            var n = picker.filtered.length
+            if (event.key === Qt.Key_Left) {
+                picker.step(-1)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Right) {
+                picker.step(1)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Home) {
+                picker.jumpTo(0)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_End) {
+                picker.jumpTo(n - 1)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_PageUp) {
+                picker.step(-10)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_PageDown) {
+                picker.step(10)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                picker.applySelected()
+                event.accepted = true
+                return
+            }
+            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_F) {
+                searchField.focusText("")
+                event.accepted = true
+                return
+            }
+            var txt = event.text ? String(event.text) : ""
+            if (txt === "/") {
+                searchField.focusText("")
+                event.accepted = true
+                return
+            }
+            if (txt.length === 1 && txt.charCodeAt(0) >= 32
+                    && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                searchField.focusText(txt)
+                event.accepted = true
             }
         }
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: {} // поглинаємо клік
-        }
-
-        // Ice-cyber фон
+        // ================= BACKDROP =================
         Rectangle {
             anchors.fill: parent
-            radius: panel.radius
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Theme.wpBgDeep }
-                GradientStop { position: 0.55; color: Theme.wpBg }
-                GradientStop { position: 1.0; color: Qt.rgba(0.02, 0.06, 0.11, 1.0) }
+            color: Qt.rgba(Theme.cfgBg.r * 0.12, Theme.cfgBg.g * 0.12,
+                           Theme.cfgBg.b * 0.12, 0.80)
+            opacity: picker.opened ? 1 : 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: picker.openCloseDur
+                    easing.type: Theme.easingStandard
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: picker.close()
             }
         }
 
-        // Ледь помітна технічна сітка
-        Repeater {
-            model: 26
-            Rectangle {
-                x: Math.round(index * (panel.width / 26))
-                y: 0
-                width: 1
-                height: panel.height
-                color: Theme.wpGridLine
+        // ================= PANEL =================
+        Rectangle {
+            id: panel
+
+            anchors.centerIn: parent
+            width: Math.min(1540, parent.width - 40)
+            height: Math.min(960, parent.height - 40)
+            radius: 26
+            color: "transparent"
+            clip: true
+            opacity: picker.opened ? 1 : 0
+            scale: picker.opened ? 1 : 0.965
+            border.width: 1
+            border.color: picker.opened ? Theme.glassBorderHover : Theme.glassBorder
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: picker.openCloseDur
+                    easing.type: Theme.easingStandard
+                }
             }
-        }
-        Repeater {
-            model: 14
+            Behavior on scale {
+                NumberAnimation {
+                    duration: picker.openCloseDur
+                    easing.type: Theme.easingStandard
+                }
+            }
+            Behavior on border.color {
+                ColorAnimation { duration: picker.openCloseDur }
+            }
+
+            // Тло панелі з похідних кольорів Theme.
             Rectangle {
-                x: 0
-                y: Math.round(index * (panel.height / 14))
-                width: panel.width
+                anchors.fill: parent
+                radius: panel.radius
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop {
+                        position: 0.0
+                        color: Theme.mixColor(Theme.cfgBg, "#000000", 0.18)
+                    }
+                    GradientStop {
+                        position: 0.55
+                        color: Theme.mixColor(Theme.cfgBg, Theme.cfgSurface, 0.55)
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: Theme.mixColor(Theme.cfgBg, Theme.accent, 0.06)
+                    }
+                }
+            }
+
+            // Дешеві акцентні градієнтні плями (без blur/shader).
+            Rectangle {
+                x: -Math.max(120, panel.width * 0.1)
+                y: -Math.max(130, panel.height * 0.14)
+                width: Math.max(420, panel.width * 0.46)
+                height: Math.max(340, panel.height * 0.56)
+                radius: width
+                rotation: -18
+                color: "transparent"
+                opacity: picker.opened ? 1 : 0
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.07)
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.0)
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: picker.openCloseDur; easing.type: Theme.easingStandard }
+                }
+            }
+            Rectangle {
+                x: panel.width - width * 0.62
+                y: panel.height - height * 0.58
+                width: Math.max(420, panel.width * 0.44)
+                height: Math.max(320, panel.height * 0.52)
+                radius: width
+                rotation: 24
+                color: "transparent"
+                opacity: picker.opened ? 1 : 0
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: Qt.rgba(Theme.accentSecondary.r, Theme.accentSecondary.g,
+                                       Theme.accentSecondary.b, 0.055)
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: Qt.rgba(Theme.accentSecondary.r, Theme.accentSecondary.g,
+                                       Theme.accentSecondary.b, 0.0)
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: picker.openCloseDur; easing.type: Theme.easingStandard }
+                }
+            }
+
+            // Верхня акцентна лінія.
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
                 height: 1
-                color: Theme.wpGridLine
+                opacity: picker.opened ? 1 : 0
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.0) }
+                    GradientStop { position: 0.22; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) }
+                    GradientStop { position: 0.5; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.85) }
+                    GradientStop { position: 0.78; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) }
+                    GradientStop { position: 1.0; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.0) }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: picker.openCloseDur; easing.type: Theme.easingStandard }
+                }
             }
-        }
 
-        // Верхня акцентна лінія
-        Rectangle {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 14
-            height: 1
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.2; color: Theme.wpGlow }
-                GradientStop { position: 0.5; color: Theme.wpIce }
-                GradientStop { position: 0.8; color: Theme.wpGlow }
-                GradientStop { position: 1.0; color: "transparent" }
+            // Поглинач кліків по тлу панелі: клік поза інтерактивними елементами
+            // не повинен «провалюватись» на фоновий MouseArea закриття.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton
+                onClicked: {}
+                onWheel: function(wheel) {
+                    picker.handleWheel(wheel.angleDelta.y, wheel.pixelDelta.y)
+                    wheel.accepted = true
+                }
             }
-        }
 
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 12
+            // ================= CONTENT =================
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 22
+                anchors.rightMargin: 22
+                anchors.topMargin: 16
+                anchors.bottomMargin: 14
+                spacing: 8
 
-            // ================= TOP BAR =================
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 46
-                spacing: 10
+                // ---------- TOP BAR ----------
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
 
-                RowLayout {
-                    spacing: 10
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: 10
 
+                        RowLayout {
+                            spacing: 10
+
+                            Rectangle {
+                                Layout.preferredWidth: 38
+                                Layout.preferredHeight: 38
+                                radius: 12
+                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.13)
+                                border.width: 1
+                                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "󰸉"
+                                    color: Theme.accent
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 18
+                                }
+                            }
+
+                            ColumnLayout {
+                                spacing: 0
+                                Layout.alignment: Qt.AlignVCenter
+
+                                Text {
+                                    text: I18n.t("wallpaperpicker.wallpaper_studio")
+                                    color: Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 15
+                                    font.bold: true
+                                    font.letterSpacing: 1.8
+                                }
+                                Text {
+                                    text: I18n.t("wallpaperpicker.wallpaper_gallery")
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 8
+                                    font.letterSpacing: 1.4
+                                }
+                            }
+                        }
+
+                        // Чип поточної папки з налаштувань (лише перегляд/перехід до налаштувань).
+                        Rectangle {
+                            id: folderChip
+                            Layout.preferredWidth: Math.min(360, Math.max(170, panel.width * 0.22))
+                            Layout.preferredHeight: 34
+                            Layout.leftMargin: 4
+                            radius: 12
+                            color: Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.38)
+                            border.width: 1
+                            border.color: folderMouse.containsMouse ? Theme.glassBorderHover : Theme.softBorder
+
+                            Behavior on border.color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 11
+                                anchors.rightMargin: 10
+                                spacing: 8
+
+                                Text {
+                                    text: "󰉋"
+                                    color: Theme.accent
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 13
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: picker.folderDisplay()
+                                    color: Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
+                                    elide: Text.ElideMiddle
+                                    maximumLineCount: 1
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                                Rectangle {
+                                    implicitWidth: countLabel.implicitWidth + 12
+                                    implicitHeight: 20
+                                    radius: 10
+                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+                                    border.width: 1
+                                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.25)
+
+                                    Text {
+                                        id: countLabel
+                                        anchors.centerIn: parent
+                                        text: picker.collectionBadge()
+                                        color: Theme.accent
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 8
+                                        font.bold: true
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: folderMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    picker.close()
+                                    picker.settingsRequested()
+                                }
+                            }
+
+                            ToolTip.visible: folderMouse.containsMouse
+                            ToolTip.delay: 500
+                            ToolTip.text: I18n.t("wallpaperpicker.folder_tooltip", {
+                                path: picker.folderFullPath() !== ""
+                                    ? picker.folderFullPath()
+                                    : I18n.t("wallpaperpicker.not_selected")
+                            })
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        StudioSearchField {
+                            id: searchField
+                            Layout.preferredWidth: Math.min(230, Math.max(150, panel.width * 0.16))
+                            Layout.preferredHeight: 36
+                            onTextEdited: function(value) { picker.setSearch(value) }
+                            onFocusReturnRequested: keyScope.forceActiveFocus()
+                            onCloseRequested: picker.close()
+                        }
+
+                        StudioIconButton {
+                            glyph: "󰒓"
+                            tip: I18n.t("wallpaperpicker.wallpaper_settings")
+                            onClicked: {
+                                picker.close()
+                                picker.settingsRequested()
+                            }
+                        }
+
+                        StudioIconButton {
+                            glyph: "✕"
+                            tip: I18n.t("wallpaperpicker.close_esc")
+                            danger: true
+                            onClicked: picker.close()
+                        }
+                    }
+                }
+
+                // ---------- CAROUSEL STAGE ----------
+                Item {
+                    id: stage
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 180
+
+                    readonly property real cardW: Math.max(220, Math.min(
+                            width * 0.42,
+                            height * 0.80 * picker.previewAspect,
+                            880))
+                    readonly property real cardH: cardW / Math.max(0.2, picker.previewAspect)
+                    readonly property real stepPx: Math.max(100, cardW * 0.56)
+                    readonly property real centerX: width * 0.5
+                    readonly property real centerY: height * 0.5
+
+                    function distFor(o) {
+                        var a = Math.abs(o)
+                        var s = o < 0 ? -1 : 1
+                        var step1 = cardW * 0.56
+                        var step2 = cardW * 0.44
+                        var d = a <= 1 ? a * step1 : step1 + (a - 1) * step2
+                        return s * d
+                    }
+                    function scaleFor(o) {
+                        return Math.pow(0.735, Math.min(3.2, Math.abs(o)))
+                    }
+                    function dropFor(o) {
+                        var a = Math.min(3.0, Math.abs(o))
+                        return a * a * 4.0
+                    }
+                    function angleFor(o) {
+                        var c = Math.max(-2.6, Math.min(2.6, o))
+                        return c * 15.0
+                    }
+                    function opacityFor(o) {
+                        var a = Math.abs(o)
+                        if (a >= 3.0)
+                            return 0
+                        var base = Math.max(0, 1 - a * 0.14)
+                        var t = Math.max(0, Math.min(1, (3.0 - a) / 0.85))
+                        var edge = t * t * (3 - 2 * t)
+                        return base * edge
+                    }
+
+                    // М'яка акцентна підсвітка «підлоги» під центральною карткою.
                     Rectangle {
-                        width: 34
-                        height: 34
-                        radius: 10
-                        color: Qt.rgba(Theme.wpIce.r, Theme.wpIce.g, Theme.wpIce.b, 0.12)
+                        z: 1
+                        x: stage.centerX - width * 0.5
+                        y: stage.centerY + stage.cardH * 0.5 + 4
+                        width: stage.cardW * 0.86
+                        height: 96
+                        color: "transparent"
+                        opacity: picker.opened && picker.filtered.length > 0 ? 1 : 0
+                        gradient: Gradient {
+                            GradientStop {
+                                position: 0.0
+                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.0)
+                            }
+                            GradientStop {
+                                position: 0.38
+                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+                            }
+                            GradientStop {
+                                position: 1.0
+                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.0)
+                            }
+                        }
+                        Behavior on opacity {
+                            NumberAnimation { duration: picker.openCloseDur; easing.type: Theme.easingStandard }
+                        }
+                    }
+
+                    // Фон сцени: порожній простір навколо карток (drag / wheel).
+                    MouseArea {
+                        id: stagePointer
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
+                        onPressed: function(mouse) { picker.pointerPressed(mouse.x) }
+                        onPositionChanged: function(mouse) {
+                            if (pressed)
+                                picker.pointerMoved(mouse.x)
+                        }
+                        onReleased: function(mouse) { picker.pointerReleased() }
+                        onCanceled: picker.pointerCanceled()
+                        onWheel: function(wheel) {
+                            picker.handleWheel(wheel.angleDelta.y, wheel.pixelDelta.y)
+                            wheel.accepted = true
+                        }
+                    }
+
+                    // Вікно з 7 слотів: лише вони існують одночасно (ліниве завантаження).
+                    Item {
+                        id: cardsLayer
+                        anchors.fill: parent
+                        z: 10
+
+                        Repeater {
+                            model: picker.slotCount
+
+                            delegate: WallpaperCarouselCard {
+                                id: cardDelegate
+
+                                readonly property int slotId: index
+                                readonly property int entryIndex: {
+                                    var slots = picker.slotIndices
+                                    if (!slots || slotId < 0 || slotId >= slots.length)
+                                        return -1
+                                    return slots[slotId]
+                                }
+                                readonly property var entry: {
+                                    var idx = cardDelegate.entryIndex
+                                    if (idx < 0 || idx >= picker.filtered.length)
+                                        return null
+                                    return picker.filtered[idx]
+                                }
+                                readonly property real offset: cardDelegate.entry !== null
+                                        ? (cardDelegate.entryIndex - picker.carouselPos)
+                                        : 99.0
+
+                                width: stage.cardW
+                                height: stage.cardH
+                                visible: cardDelegate.entry !== null
+                                        && cardDelegate.opacity > 0.001
+                                x: stage.centerX - width * 0.5 + stage.distFor(cardDelegate.offset)
+                                y: stage.centerY - height * 0.5 + stage.dropFor(cardDelegate.offset)
+                                z: 100 - Math.abs(cardDelegate.offset)
+                                scale: stage.scaleFor(cardDelegate.offset)
+                                opacity: cardDelegate.entry !== null
+                                        ? stage.opacityFor(cardDelegate.offset)
+                                        : 0
+
+                                path: cardDelegate.entry !== null ? cardDelegate.entry.path : ""
+                                name: cardDelegate.entry !== null ? cardDelegate.entry.name : ""
+                                valid: cardDelegate.entry !== null
+                                itemIndex: cardDelegate.entryIndex
+                                isCenterCard: Math.abs(cardDelegate.offset) < 0.5
+                                centerness: Math.max(0, 1 - Math.abs(cardDelegate.offset))
+                                isCurrent: cardDelegate.entry !== null
+                                        && WallpaperService.currentPath === cardDelegate.entry.path
+                                fillMode: picker.activeModeKey
+                                imageWidth: cardDelegate.entry !== null
+                                        ? Number(cardDelegate.entry.width || 0) : 0
+                                imageHeight: cardDelegate.entry !== null
+                                        ? Number(cardDelegate.entry.height || 0) : 0
+                                monitorPixelWidth: picker.previewMonitor
+                                        ? Number(picker.previewMonitor.width || 0) : 0
+                                monitorPixelHeight: picker.previewMonitor
+                                        ? Number(picker.previewMonitor.height || 0) : 0
+                                monitorLabel: picker.previewMonitorLabel
+                                modeLabel: picker.modeLabel
+
+                                transform: Rotation {
+                                    origin.x: cardDelegate.width * 0.5
+                                    origin.y: cardDelegate.height * 0.5
+                                    axis { x: 0; y: 1; z: 0 }
+                                    angle: stage.angleFor(cardDelegate.offset)
+                                }
+
+                                onActivated: picker.activateCard(cardDelegate.entryIndex)
+                                onPressedAt: function(x, y) { picker.pointerPressed(x) }
+                                onMovedAt: function(x, y) { picker.pointerMoved(x) }
+                                onReleasedAt: function(x, y) { picker.pointerReleased() }
+                                onCanceled: picker.pointerCanceled()
+                                onWheeled: function(angleY, pixelY) {
+                                    picker.handleWheel(angleY, pixelY)
+                                }
+                            }
+                        }
+                    }
+
+                    // Навігаційні стрілки.
+                    Rectangle {
+                        id: prevButton
+                        z: 60
+                        anchors.left: parent.left
+                        anchors.leftMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: picker.filtered.length > 1 && !WallpaperService.loading
+                        width: 42
+                        height: 42
+                        radius: 21
+                        color: prevMa.containsMouse
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                : Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b, 0.55)
                         border.width: 1
-                        border.color: Theme.wpBorderFocus
+                        border.color: prevMa.containsMouse
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                                : Theme.softBorder
+                        opacity: enabled ? 1 : 0.28
+
+                        Behavior on color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on border.color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on opacity { NumberAnimation { duration: Math.max(1, Theme.animFast) } }
 
                         Text {
                             anchors.centerIn: parent
-                            text: "󰸉"
-                            color: Theme.wpIce
-                            font.family: Theme.fontMono
-                            font.pixelSize: 18
-                        }
-                    }
-
-                    ColumnLayout {
-                        spacing: 0
-
-                        Text {
-                            text: "WALLPAPER STUDIO"
-                            color: Theme.wpIceBright
-                            font.family: Theme.fontMono
-                            font.pixelSize: 15
+                            anchors.verticalCenterOffset: -2
+                            text: "‹"
+                            color: prevMa.containsMouse ? Theme.accent : Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 30
                             font.bold: true
-                            font.letterSpacing: 1.4
                         }
+
+                        MouseArea {
+                            id: prevMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: picker.selectedIndex > 0
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: picker.step(-1)
+                        }
+                    }
+
+                    Rectangle {
+                        id: nextButton
+                        z: 60
+                        anchors.right: parent.right
+                        anchors.rightMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: picker.filtered.length > 1 && !WallpaperService.loading
+                        width: 42
+                        height: 42
+                        radius: 21
+                        color: nextMa.containsMouse
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                : Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b, 0.55)
+                        border.width: 1
+                        border.color: nextMa.containsMouse
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                                : Theme.softBorder
+                        opacity: enabled ? 1 : 0.28
+
+                        Behavior on color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on border.color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on opacity { NumberAnimation { duration: Math.max(1, Theme.animFast) } }
+
                         Text {
-                            text: "ICE-CYBER COLLECTION"
-                            color: Theme.wpTextMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 8
-                            font.letterSpacing: 1.8
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: -2
+                            text: "›"
+                            color: nextMa.containsMouse ? Theme.accent : Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 30
+                            font.bold: true
+                        }
+
+                        MouseArea {
+                            id: nextMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: picker.selectedIndex >= 0
+                                    && picker.selectedIndex < picker.filtered.length - 1
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: picker.step(1)
                         }
                     }
-                }
 
-                Item { Layout.fillWidth: true }
-
-                CyberSearch {
-                    id: searchField
-                    Layout.preferredWidth: Math.min(280, Math.max(180, panel.width * 0.22))
-                    placeholderText: "Пошук за назвою…"
-                    onTextChanged: {
-                        picker.searchText = text
-                        picker.updateFiltered()
-                    }
-                }
-
-                Text {
-                    text: WallpaperService.loading
-                          ? "СКАНУВАННЯ…"
-                          : (picker.filtered.length + " / " + WallpaperService.totalCount)
-                    color: Theme.wpTextSub
-                    font.family: Theme.fontMono
-                    font.pixelSize: 9
-                    font.bold: true
-                    Layout.preferredWidth: 72
-                    horizontalAlignment: Text.AlignRight
-                }
-
-                CyberButton {
-                    glyph: "󰉋"
-                    label: "ПАПКА"
-                    onClicked: folderDialog.open()
-                }
-
-                CyberButton {
-                    glyph: "󰑐"
-                    onClicked: WallpaperService.refresh()
-                }
-
-                CyberButton {
-                    glyph: "󰒓"
-                    onClicked: {
-                        picker.close()
-                        picker.settingsRequested()
-                    }
-                }
-
-                CyberButton {
-                    glyph: "✕"
-                    danger: true
-                    onClicked: picker.close()
-                }
-            }
-
-            // ================= ERROR BANNER =================
-            Rectangle {
-                Layout.fillWidth: true
-                visible: WallpaperService.error.length > 0
-                implicitHeight: errorText.implicitHeight + 14
-                radius: Theme.radiusSm
-                color: Qt.rgba(Theme.wpError.r, Theme.wpError.g, Theme.wpError.b, 0.10)
-                border.width: 1
-                border.color: Qt.rgba(Theme.wpError.r, Theme.wpError.g, Theme.wpError.b, 0.45)
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 7
-                    spacing: 8
-
-                    Text {
-                        text: "󰅚"
-                        color: Theme.wpError
-                        font.family: Theme.fontMono
-                        font.pixelSize: 14
-                    }
-                    Text {
-                        id: errorText
-                        Layout.fillWidth: true
-                        text: WallpaperService.error
-                        color: Theme.wpError
-                        font.family: Theme.fontMono
-                        font.pixelSize: 10
-                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                    }
-                }
-            }
-
-            // ================= MAIN =================
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 14
-
-                // ---------- PREVIEW ----------
-                Rectangle {
-                    Layout.preferredWidth: Math.max(320, Math.min(430, panel.width * 0.34))
-                    Layout.fillHeight: true
-                    radius: Theme.radiusLg
-                    color: Qt.rgba(0.03, 0.07, 0.12, 0.72)
-                    border.width: 1
-                    border.color: Theme.wpBorder
-
-                    ColumnLayout {
+                    // ---------- LOADING / EMPTY OVERLAY ----------
+                    Item {
+                        id: stateOverlay
                         anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 10
+                        z: 100
+                        visible: WallpaperService.loading || picker.filtered.length === 0
 
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.minimumHeight: 200
-                            radius: Theme.radiusMd
-                            color: Theme.wpBgDeep
-                            border.width: 1
-                            border.color: Theme.wpBorder
-                            clip: true
-
-                            Image {
-                                id: previewImage
-                                anchors.fill: parent
-                                anchors.margins: 6
-                                source: picker.selectedPath
-                                        ? WallpaperService.fileUrl(picker.selectedPath) : ""
-                                sourceSize.width: 900
-                                sourceSize.height: 620
-                                asynchronous: true
-                                cache: true
-                                smooth: true
-                                fillMode: Image.PreserveAspectFit
-                                visible: picker.selectedPath !== ""
-                                        && status !== Image.Error
-                                opacity: status === Image.Ready ? 1 : 0
-                                Behavior on opacity {
-                                    NumberAnimation { duration: Theme.animNormal }
-                                }
-                            }
-
-                            Text {
-                                anchors.centerIn: parent
-                                visible: picker.selectedPath === ""
-                                text: "󰸉"
-                                color: Theme.wpTextMuted
-                                font.family: Theme.fontMono
-                                font.pixelSize: 44
-                            }
-
-                            Column {
-                                anchors.centerIn: parent
-                                spacing: 8
-                                visible: picker.selectedPath === ""
-
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "Виберіть зображення"
-                                    color: Theme.wpTextSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                }
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "з колекції праворуч"
-                                    color: Theme.wpTextMuted
-                                    font.pixelSize: 9
-                                }
-                            }
-
-                            Column {
-                                anchors.centerIn: parent
-                                spacing: 8
-                                visible: picker.selectedPath !== ""
-                                        && previewImage.status === Image.Loading
-
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "󰔟"
-                                    color: Theme.wpIce
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 26
-                                    RotationAnimator on rotation {
-                                        from: 0; to: 360
-                                        duration: 1100
-                                        loops: Animation.Infinite
-                                        running: previewImage.status === Image.Loading
-                                    }
-                                }
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "Завантаження прев'ю…"
-                                    color: Theme.wpTextMuted
-                                    font.pixelSize: 9
-                                }
-                            }
-
-                            Column {
-                                anchors.centerIn: parent
-                                spacing: 8
-                                visible: picker.selectedPath !== ""
-                                        && previewImage.status === Image.Error
-
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "󰋩"
-                                    color: Theme.wpError
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 28
-                                }
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "Не вдалося завантажити прев'ю"
-                                    color: Theme.wpError
-                                    font.pixelSize: 9
-                                }
+                            anchors.fill: parent
+                            color: Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b,
+                                           WallpaperService.loading ? 0.72 : 0.0)
+                            Behavior on color {
+                                ColorAnimation { duration: Math.max(1, Theme.animFast) }
                             }
                         }
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            onWheel: function(wheel) { wheel.accepted = true }
+                        }
+
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 12
+                            visible: WallpaperService.loading
 
                             Text {
-                                Layout.fillWidth: true
-                                text: picker.selectedName !== "" ? picker.selectedName : "—"
-                                color: Theme.wpText
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "󰔟"
+                                color: Theme.accent
                                 font.family: Theme.fontMono
-                                font.pixelSize: 12
+                                font.pixelSize: 30
+
+                                RotationAnimator on rotation {
+                                    from: 0
+                                    to: 360
+                                    duration: 1000
+                                    loops: Animation.Infinite
+                                    running: WallpaperService.loading
+                                }
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: I18n.t("wallpaperpicker.scanning_collection")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 14
                                 font.bold: true
-                                elide: Text.ElideMiddle
                             }
-
-                            Rectangle {
-                                visible: picker.selectedPath !== ""
-                                        && WallpaperService.currentPath === picker.selectedPath
-                                implicitWidth: currentLabel.implicitWidth + 14
-                                implicitHeight: 20
-                                radius: 10
-                                color: Qt.rgba(0.37, 0.95, 0.75, 0.12)
-                                border.width: 1
-                                border.color: Theme.wpSuccess
-
-                                Text {
-                                    id: currentLabel
-                                    anchors.centerIn: parent
-                                    text: "ПОТОЧНІ"
-                                    color: Theme.wpSuccess
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                    font.bold: true
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: picker.selectedPath !== ""
-                                  ? picker.selectedPath
-                                  : "Папка: " + (WallpaperService.folder || "не вибрана")
-                            color: Theme.wpTextMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 8
-                            elide: Text.ElideMiddle
-                            maximumLineCount: 1
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 1
-                            color: Theme.wpBorder
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
-
-                                Text {
-                                    text: "МОНІТОР"
-                                    color: Theme.wpTextMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                    font.bold: true
-                                }
-                                CyberCombo {
-                                    id: monitorCombo
-                                    Layout.fillWidth: true
-                                    model: WallpaperService.monitorOptions()
-                                    currentIndex: WallpaperService.monitorIndex(
-                                                      Config.wallpaperMonitor)
-                                    onActivated: function(index) {
-                                        WallpaperService.setMonitor(
-                                                    WallpaperService.monitorValueAt(index))
-                                    }
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
-
-                                Text {
-                                    text: "РЕЖИМ"
-                                    color: Theme.wpTextMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                    font.bold: true
-                                }
-                                CyberCombo {
-                                    id: modeCombo
-                                    Layout.fillWidth: true
-                                    model: ["Fill", "Fit", "Stretch", "Center"]
-                                    currentIndex: Math.max(0, ["fill", "fit", "stretch", "center"]
-                                                   .indexOf(Config.wallpaperFillMode))
-                                    onActivated: function(index) {
-                                        WallpaperService.setFillMode(
-                                            ["fill", "fit", "stretch", "center"][index])
-                                    }
-                                }
-                            }
-                        }
-
-                        CyberButton {
-                            Layout.fillWidth: true
-                            implicitHeight: 38
-                            label: WallpaperService.applying
-                                   ? "ЗАСТОСУВАННЯ…"
-                                   : "ЗАСТОСУВАТИ ОБОЇ"
-                            glyph: WallpaperService.applying ? "󰔟" : "󰄬"
-                            primary: true
-                            enabled: picker.selectedPath !== ""
-                                     && !WallpaperService.applying
-                            onClicked: WallpaperService.applyWallpaper(
-                                           picker.selectedPath,
-                                           Config.wallpaperMonitor,
-                                           Config.wallpaperFillMode)
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            visible: WallpaperService.applyStatus.length > 0
-                                     && WallpaperService.applyError.length === 0
-                            text: WallpaperService.applyStatus
-                            color: Theme.wpSuccess
-                            font.family: Theme.fontMono
-                            font.pixelSize: 9
-                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            visible: WallpaperService.applyError.length > 0
-                            text: WallpaperService.applyError
-                            color: Theme.wpError
-                            font.family: Theme.fontMono
-                            font.pixelSize: 9
-                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            visible: WallpaperService.currentPath !== ""
-                            text: "Зараз: " + WallpaperService.baseName(
-                                      WallpaperService.currentPath)
-                            color: Theme.wpTextMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 8
-                            elide: Text.ElideMiddle
-                        }
-                    }
-                }
-
-                // ---------- GRID ----------
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: Theme.radiusLg
-                    color: Qt.rgba(0.03, 0.07, 0.12, 0.55)
-                    border.width: 1
-                    border.color: Theme.wpBorder
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 10
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-
                             Text {
-                                text: "КОЛЕКЦІЯ"
-                                color: Theme.wpTextMuted
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(520, Math.max(160, stage.width - 90))
+                                horizontalAlignment: Text.AlignHCenter
+                                text: picker.folderFullPath()
+                                color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 9
-                                font.bold: true
-                                font.letterSpacing: 1.5
-                            }
-
-                            Rectangle {
-                                width: 5
-                                height: 5
-                                radius: 3
-                                color: Theme.wpIce
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Text {
-                                text: WallpaperService.truncated
-                                      ? "ЛІМІТ 2000"
-                                      : "ЛОКАЛЬНІ ФАЙЛИ"
-                                color: Theme.wpTextMuted
-                                font.family: Theme.fontMono
-                                font.pixelSize: 8
+                                elide: Text.ElideMiddle
                             }
                         }
 
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 12
+                            width: Math.min(560, Math.max(240, stage.width - 70))
+                            visible: !WallpaperService.loading && picker.filtered.length === 0
 
-                            GridView {
-                                id: grid
-                                anchors.fill: parent
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                cacheBuffer: 420
-                                cellWidth: Math.max(120, width / Math.max(2,
-                                           Math.floor(width / 188)))
-                                cellHeight: Math.round(cellWidth * 0.72)
-                                model: picker.filtered
-                                ScrollBar.vertical: ScrollBar {
-                                    policy: ScrollBar.AsNeeded
-                                    contentItem: Rectangle {
-                                        implicitWidth: 4
-                                        radius: 2
-                                        color: Theme.wpIceDim
-                                        opacity: 0.55
-                                    }
-                                }
-
-                                delegate: WallpaperCard {
-                                    width: grid.cellWidth - 10
-                                    height: grid.cellHeight - 10
-                                    path: modelData.path
-                                    name: modelData.name
-                                    isCurrent: WallpaperService.currentPath === modelData.path
-                                    isSelected: picker.selectedPath === modelData.path
-                                    onActivated: {
-                                        picker.selectedPath = modelData.path
-                                    }
-                                }
-                            }
-
-                            // Порожній стан
-                            Column {
-                                anchors.centerIn: parent
-                                spacing: 10
-                                visible: !WallpaperService.loading
-                                         && picker.filtered.length === 0
-
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "󰸉"
-                                    color: Theme.wpTextMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 40
-                                }
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: WallpaperService.error.length > 0
-                                          ? "Колекція недоступна"
-                                          : "Нічого не знайдено"
-                                    color: Theme.wpTextSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 12
-                                }
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: Math.min(360, grid.width - 40)
-                                    text: WallpaperService.error.length > 0
-                                          ? WallpaperService.error
-                                          : "Змініть пошуковий запит або виберіть іншу папку"
-                                    color: Theme.wpTextMuted
-                                    font.pixelSize: 9
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                }
-                            }
-
-                            // Індикатор сканування
                             Rectangle {
-                                anchors.fill: parent
-                                visible: WallpaperService.loading
-                                color: Qt.rgba(0.02, 0.04, 0.07, 0.55)
-                                radius: Theme.radiusMd
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 64
+                                height: 64
+                                radius: 20
+                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+                                border.width: 1
+                                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
 
-                                Column {
+                                Text {
                                     anchors.centerIn: parent
-                                    spacing: 10
+                                    text: picker.emptyGlyph()
+                                    color: Theme.accent
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 27
+                                }
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: picker.emptyTitle()
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 18
+                                font.bold: true
+                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(480, parent.width)
+                                horizontalAlignment: Text.AlignHCenter
+                                text: picker.emptyDetail()
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                lineHeight: 1.35
+                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                            }
+                            Text {
+                                visible: picker.folderFullPath() !== ""
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(480, parent.width)
+                                horizontalAlignment: Text.AlignHCenter
+                                text: picker.folderFullPath()
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                elide: Text.ElideMiddle
+                            }
+                            Row {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                spacing: 10
 
-                                    Text {
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        text: "󰔟"
-                                        color: Theme.wpIce
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 30
-                                        RotationAnimator on rotation {
-                                            from: 0; to: 360
-                                            duration: 1100
-                                            loops: Animation.Infinite
-                                            running: WallpaperService.loading
-                                        }
+                                StudioButton {
+                                    visible: picker.searchHidesAll()
+                                    label: I18n.t("wallpaperpicker.clear_search")
+                                    glyph: "✕"
+                                    primary: true
+                                    onClicked: {
+                                        searchField.clearText()
+                                        keyScope.forceActiveFocus()
                                     }
-                                    Text {
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        text: "Сканування колекції…"
-                                        color: Theme.wpTextSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 10
+                                }
+                                StudioButton {
+                                    visible: picker.emptyCanRefresh()
+                                    label: I18n.t("wallpaperpicker.refresh")
+                                    glyph: "󰑐"
+                                    primary: false
+                                    onClicked: WallpaperService.refresh()
+                                }
+                                StudioButton {
+                                    label: picker.emptySettingsLabel()
+                                    glyph: "󰒓"
+                                    primary: picker.emptyCanOpenSettings()
+                                    onClicked: {
+                                        picker.close()
+                                        picker.settingsRequested()
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-        }
-    }
 
-    // ================= FOLDER DIALOG =================
-    FolderDialog {
-        id: folderDialog
-        title: "Оберіть папку з обоями"
-        currentFolder: "file://" + (WallpaperService.expandPath(
-                           WallpaperService.folder) || Quickshell.env("HOME"))
-        onAccepted: {
-            WallpaperService.setFolder(picker.urlToPath(selectedFolder))
+                // ---------- INFO PANEL ----------
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 68
+
+                    Column {
+                        id: infoContent
+                        anchors.centerIn: parent
+                        width: Math.min(panel.width * 0.78, parent.width)
+                        spacing: 7
+
+                        Item {
+                            width: parent.width
+                            height: 27
+
+                            Text {
+                                id: infoName
+                                anchors.fill: parent
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: picker.infoTitleText()
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 19
+                                font.bold: true
+                                elide: Text.ElideMiddle
+                                maximumLineCount: 1
+                            }
+
+                            MouseArea {
+                                id: nameHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: picker.selectedEntry !== null
+                            }
+
+                            ToolTip.visible: nameHover.containsMouse
+                                          && picker.selectedEntry !== null
+                            ToolTip.delay: 600
+                            ToolTip.text: picker.selectedEntry
+                                          ? picker.selectedEntry.name : ""
+                        }
+
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: 8
+                            visible: picker.selectedEntry !== null
+
+                            StudioBadge {
+                                text: picker.entryFormat(picker.selectedEntry)
+                                tone: Theme.textSub
+                            }
+                            StudioBadge {
+                                visible: text !== "—"
+                                text: picker.entryResolution(picker.selectedEntry)
+                                tone: Theme.textSub
+                            }
+                            StudioBadge {
+                                visible: text !== "—"
+                                text: picker.entryAspect(picker.selectedEntry)
+                                tone: Theme.textSub
+                            }
+                            StudioBadge {
+                                visible: text !== "—"
+                                text: picker.entrySize(picker.selectedEntry)
+                                tone: Theme.textSub
+                            }
+                            StudioBadge {
+                                text: (picker.selectedIndex + 1) + " / " + picker.filtered.length
+                                tone: Theme.accent
+                            }
+                            StudioBadge {
+                                visible: picker.selectedEntry !== null
+                                         && WallpaperService.currentPath === picker.selectedEntry.path
+                                text: I18n.t("wallpapercarouselcard.current")
+                                tone: Theme.cfgSuccess
+                            }
+                        }
+                    }
+                }
+
+                // ---------- COLLECTION POSITION RAIL ----------
+                WallpaperPositionRail {
+                    id: rail
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 36
+                    opacity: picker.filtered.length > 1 && !WallpaperService.loading ? 1 : 0
+                    enabled: picker.filtered.length > 1 && !WallpaperService.loading
+                    count: picker.filtered.length
+                    currentIndex: Math.max(0, picker.selectedIndex)
+                    accentColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.95)
+                    accentSecondary: Qt.rgba(Theme.accentSecondary.r, Theme.accentSecondary.g,
+                                             Theme.accentSecondary.b, 0.55)
+                    trackColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.13)
+                    textColor: Theme.text
+                    bubbleColor: Theme.mixColor(Theme.cfgBg, Theme.cfgSurface, 0.55)
+                    borderColor: Theme.glassBorder
+                    fontFamily: Theme.fontMono
+                    Behavior on opacity { NumberAnimation { duration: Math.max(1, Theme.animFast) } }
+                    onScrubbed: function(targetIndex) { picker.jumpTo(targetIndex) }
+                }
+
+                // ---------- CONTROLS ----------
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
+                    spacing: 10
+
+                    RowLayout {
+                        spacing: 8
+
+                        Text {
+                            text: I18n.t("wallpaperpicker.monitor_2")
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 8
+                            font.bold: true
+                            font.letterSpacing: 1.1
+                        }
+                        StudioCombo {
+                            id: monitorCombo
+                            Layout.preferredWidth: Math.min(190, Math.max(126, panel.width * 0.115))
+                            model: picker.monitorOptionsModel
+                            currentIndex: picker.monitorIndexValue
+                            onActivated: function(index) {
+                                WallpaperService.setMonitor(WallpaperService.monitorValueAt(index))
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 8
+
+                        Text {
+                            text: I18n.t("wallpaperpicker.mode")
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 8
+                            font.bold: true
+                            font.letterSpacing: 1.1
+                        }
+                        StudioCombo {
+                            id: modeCombo
+                            Layout.preferredWidth: Math.min(140, Math.max(104, panel.width * 0.085))
+                            model: picker.modeLabels
+                            currentIndex: picker.modeIndexValue
+                            onActivated: function(index) {
+                                WallpaperService.setFillMode(picker.modeValues[index])
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Rectangle {
+                        id: applyBtn
+                        readonly property bool busy: WallpaperService.applying
+                        readonly property bool ready: picker.opened
+                                && picker.selectedPath !== ""
+                                && picker.filtered.length > 0
+                                && !WallpaperService.loading
+                                && !busy
+
+                        Layout.preferredWidth: applyRow.implicitWidth + 46
+                        Layout.preferredHeight: 46
+                        radius: 14
+                        color: busy
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                : ready
+                                  ? (applyMouse.containsMouse ? Theme.accentHover : Theme.accent)
+                                  : Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.55)
+                        border.width: 1
+                        border.color: busy
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                                : ready ? Theme.accentHover : Theme.softBorder
+                        scale: applyMouse.pressed && ready ? 0.97 : 1.0
+
+                        Behavior on color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on border.color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on scale {
+                            NumberAnimation {
+                                duration: Math.max(1, Theme.animFast)
+                                easing.type: Theme.easingStandard
+                            }
+                        }
+
+                        Row {
+                            id: applyRow
+                            anchors.centerIn: parent
+                            spacing: 10
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: applyBtn.busy ? "󰔟" : "󰄬"
+                                color: applyBtn.busy
+                                        ? Theme.accent
+                                        : (applyBtn.ready ? Theme.textDark : Theme.textMuted)
+                                font.family: Theme.fontMono
+                                font.pixelSize: 16
+
+                                RotationAnimator on rotation {
+                                    from: 0
+                                    to: 360
+                                    duration: 900
+                                    loops: Animation.Infinite
+                                    running: applyBtn.busy
+                                }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: applyBtn.busy
+                                      ? I18n.t("wallpaperpicker.applying")
+                                      : I18n.t("wallpaperpicker.apply_wallpaper")
+                                color: applyBtn.busy
+                                        ? Theme.accent
+                                        : (applyBtn.ready ? Theme.textDark : Theme.textMuted)
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                font.bold: true
+                                font.letterSpacing: 1.1
+                            }
+                        }
+
+                        MouseArea {
+                            id: applyMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: applyBtn.ready
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: picker.applySelected()
+                        }
+                    }
+                }
+
+                // ---------- APPLY STATUS ----------
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 18
+
+                    Text {
+                        anchors.centerIn: parent
+                        width: Math.min(panel.width * 0.8, parent.width)
+                        horizontalAlignment: Text.AlignHCenter
+                        visible: text !== ""
+                        text: picker.statusLine()
+                        color: picker.statusTone()
+                        font.family: Theme.fontMono
+                        font.pixelSize: 9
+                        font.bold: true
+                        elide: Text.ElideMiddle
+                        maximumLineCount: 1
+
+                        Behavior on color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                    }
+                }
+
+                // ---------- FOOTER HINTS ----------
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 14
+
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: 12
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.t("wallpaperpicker.wheel_browse_search_enter_apply_esc_close")
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 8
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                        }
+                        Text {
+                            visible: WallpaperService.truncated
+                            text: I18n.t("wallpaperpicker.showing_first_2000_files")
+                            color: Theme.cfgWarning
+                            font.family: Theme.fontMono
+                            font.pixelSize: 8
+                        }
+                    }
+                }
+            }
         }
     }
 }

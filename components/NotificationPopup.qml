@@ -25,7 +25,10 @@ PanelWindow {
 
     // DashboardMenu: для виклику дій живої Notification (без збереження
     // посилань на QObject у делегатах — безпечно після dismiss).
-    property var dashboard: null
+    property var dashboard: NotificationService
+
+    Component.onCompleted: NotificationService.registerToastHost(toastWindow)
+    Component.onDestruction: NotificationService.unregisterToastHost(toastWindow)
 
     // Знімки тостів у порядку відображення (ListModel дає інкрементальні
     // вставки/видалення без повного regenerate усіх делегатів).

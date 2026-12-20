@@ -37,7 +37,7 @@ Item {
             return (used >= 1024 ? (used / 1024).toFixed(1) + " GB" : Math.round(used) + " MB")
                 + " / " + (total / 1024).toFixed(1) + " GB"
         }
-        return SystemMonitor.gpuVramShared ? "Спільна з RAM" : "—"
+        return SystemMonitor.gpuVramShared ? I18n.t("monitorpage.shared_with_ram") : "—"
     }
 
     // Compatibility helpers (pure parsers).
@@ -83,14 +83,16 @@ Item {
         if (mhz === null || mhz === undefined || !isFinite(mhz) || mhz <= 0)
             return ""
         if (mhz >= 1000)
-            return (mhz / 1000).toFixed(digits === undefined ? 1 : digits) + " ГГц"
-        return Math.round(mhz) + " МГц"
+            return I18n.t("monitorpage.freq_ghz_value", {
+                value: (mhz / 1000).toFixed(digits === undefined ? 1 : digits)
+            })
+        return I18n.t("monitorpage.freq_mhz_value", { value: Math.round(mhz) })
     }
 
     function formatPower(w) {
         if (w === null || w === undefined || !isFinite(w) || w < 0)
             return ""
-        return (Math.round(w * 10) / 10) + " Вт"
+        return I18n.t("monitorpage.power_w_value", { value: Math.round(w * 10) / 10 })
     }
 
     function formatLoad(v) {
@@ -134,10 +136,10 @@ Item {
         s -= h * 3600
         let m = Math.floor(s / 60)
         if (d > 0)
-            return d + "д " + h + "г"
+            return I18n.t("monitorpage.uptime_dhm", { days: d, hours: h, minutes: m })
         if (h > 0)
-            return h + "г " + m + "хв"
-        return m + "хв"
+            return I18n.t("monitorpage.uptime_hm", { hours: h, minutes: m })
+        return I18n.t("monitorpage.uptime_m", { minutes: m })
     }
 
     function diskRate(field) {
@@ -203,7 +205,7 @@ Item {
     readonly property string swapText: !root.ramReady ? "…"
         : (SystemMonitor.swapTotalGiB > 0
             ? (SystemMonitor.swapUsedGiB.toFixed(1) + " / " + SystemMonitor.swapTotalGiB.toFixed(1) + " GiB")
-            : "Немає")
+            : I18n.t("audiocontrolpopup.none"))
     readonly property string cacheText: root.ramReady
         ? (SystemMonitor.memory.cacheGiB.toFixed(1) + " GiB") : "…"
     readonly property string freeText: root.ramReady
@@ -232,7 +234,7 @@ Item {
             return root.tempColor(t)
         return SystemMonitor.gpuName ? Theme.textSub : Theme.textMuted
     }
-    readonly property string gpuCardName: !root.monReady ? "Визначення…"
+    readonly property string gpuCardName: !root.monReady ? I18n.t("monitorpage.detecting")
         : (root.compactGpuName(SystemMonitor.gpuName) || "N/A")
     readonly property string gpuVendorTag: root.monReady && SystemMonitor.gpuVendor
         ? String(SystemMonitor.gpuVendor).toUpperCase() : ""
@@ -268,8 +270,8 @@ Item {
             return Math.round(SystemMonitor.gpuVramUsedMiB) + " / "
                 + Math.round(SystemMonitor.gpuVramTotalMiB) + " MB"
         if (SystemMonitor.gpuVramShared)
-            return "спільна RAM"
-        return SystemMonitor.gpuName ? "N/A" : "немає GPU"
+            return I18n.t("monitorpage.shared_ram")
+        return SystemMonitor.gpuName ? "N/A" : I18n.t("monitorpage.no_gpu")
     }
     readonly property bool vramSparkVisible: root.monReady && SystemMonitor.gpuHasVram
 
@@ -493,7 +495,7 @@ Item {
                                 spacing: 4
 
                                 Text {
-                                    text: "Темп."
+                                    text: I18n.t("monitorpage.temp")
                                     color: Theme.textMuted
                                     font.family: Theme.fontMono
                                     font.pixelSize: 7
@@ -517,7 +519,7 @@ Item {
                                 spacing: 4
 
                                 Text {
-                                    text: "Част."
+                                    text: I18n.t("monitorpage.freq")
                                     color: Theme.textMuted
                                     font.family: Theme.fontMono
                                     font.pixelSize: 7
@@ -542,7 +544,7 @@ Item {
                                 spacing: 4
 
                                 Text {
-                                    text: "Load"
+                                    text: I18n.t("monitorpage.load_label")
                                     color: Theme.textMuted
                                     font.family: Theme.fontMono
                                     font.pixelSize: 7
@@ -610,7 +612,7 @@ Item {
                                 color: Theme.accentSapphire
                             }
                             Text {
-                                text: "ПАМ'ЯТЬ"
+                                text: I18n.t("monitorpage.memory")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 8
@@ -625,7 +627,7 @@ Item {
                             spacing: 4
 
                             Text {
-                                text: "Swap"
+                                text: I18n.t("monitorpage.swap_label")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 8
@@ -647,7 +649,7 @@ Item {
                             spacing: 4
 
                             Text {
-                                text: "Кеш"
+                                text: I18n.t("monitorpage.cache")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 8
@@ -669,7 +671,7 @@ Item {
                             spacing: 4
 
                             Text {
-                                text: "Вільно"
+                                text: I18n.t("monitorpage.free")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 8
@@ -797,7 +799,7 @@ Item {
                             color: Theme.accentGreen
                         }
                         Text {
-                            text: "ДИСК"
+                            text: I18n.t("monitorpage.disk")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 8
@@ -887,7 +889,7 @@ Item {
                             color: Theme.accentSapphire
                         }
                         Text {
-                            text: "МЕРЕЖА"
+                            text: I18n.t("monitorpage.network")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 7
@@ -986,7 +988,7 @@ Item {
                             color: Theme.accentYellow
                         }
                         Text {
-                            text: "UPTIME"
+                            text: I18n.t("monitorpage.uptime_label")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 7

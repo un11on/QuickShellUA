@@ -37,6 +37,7 @@ Item {
         onValueChanged: Qt.callLater(function() { asCtrl.value = asRoot.value })
 
         Text {
+            font.family: Theme.fontUi
             text: asRoot.label
             color: Theme.textSub
             font.pixelSize: 12
@@ -109,6 +110,7 @@ Item {
         spacing: 10
 
         Text {
+            font.family: Theme.fontUi
             text: atRoot.label
             color: Theme.textSub
             font.pixelSize: 12
@@ -119,7 +121,7 @@ Item {
         Rectangle {
             width: 44; height: 24; radius: 12
             color: atRoot.value ? Theme.accent : Theme.textMuted
-            border.color: Theme.glassBorder; border.width: 1
+            border.color: Theme.softBorder; border.width: 1
             MouseArea {
                 anchors.fill: parent
                 onClicked: Config.setProp(atRoot.prop, !atRoot.value)
@@ -134,7 +136,7 @@ Item {
         }
 
         Text {
-            text: atRoot.value ? "УВІМКНЕНО" : "ВИМКНЕНО"
+            text: atRoot.value ? I18n.t("settings.animationspage.enabled") : I18n.t("settings.animationspage.disabled")
             color: atRoot.value ? Theme.accent : Theme.textMuted
             font.pixelSize: 10
             font.bold: true
@@ -169,14 +171,15 @@ Item {
 
             // --- Заголовок ---
             Text {
-                text: "Анімації"
+                text: I18n.t("settingssidebar.animations")
                 color: Theme.text
                 font.pixelSize: 22
                 font.bold: true
                 font.family: Theme.fontMono
             }
             Text {
-                text: "Налаштуйте швидкість та стиль переходів оболочки"
+                font.family: Theme.fontUi
+                text: I18n.t("settings.animationspage.adjust_the_speed_and_style_of_shell_transiti")
                 color: Theme.textSub
                 font.pixelSize: 12
             }
@@ -187,7 +190,7 @@ Item {
                 Layout.preferredHeight: generalCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -197,7 +200,7 @@ Item {
                     spacing: 12
 
                     Text {
-                        text: "ЗАГАЛЬНІ"
+                        text: I18n.t("settings.animationspage.general")
                         color: Theme.textMuted
                         font.pixelSize: 11
                         font.bold: true
@@ -206,21 +209,25 @@ Item {
 
                     // Увімкнути анімації
                     AnimToggle {
-                        label: "Увімкнути анімації"
+                        label: I18n.t("settings.animationspage.enable_animations")
                         prop: "Animations.enabled"
                         value: Config.animationsEnabled
                     }
 
                     // Тривалість (ms)
                     AnimSlider {
-                        label: "Тривалість (мс)"
+                        label: I18n.t("settings.animationspage.duration_ms")
                         prop: "Animations.duration"
                         from: 50
                         to: 1000
                         step: 10
                         value: Config.animationsDuration
                         enabled: Config.animationsEnabled
-                        format: function(v) { return Math.round(v) + " мс" }
+                        format: function(v) {
+                            return I18n.t("settings.animationspage.ms_value", {
+                                value: Math.round(v)
+                            })
+                        }
                     }
 
                     // Тип поведінки
@@ -229,7 +236,8 @@ Item {
                         Layout.fillWidth: true
 
                         Text {
-                            text: "Тип поведінки"
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.animationspage.behavior_type")
                             color: Theme.textSub
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
@@ -240,7 +248,7 @@ Item {
                             height: 36
                             radius: Theme.radiusSm
                             color: Config.animationsSpringEnabled ? Theme.accent : Theme.bgSurface
-                            border.color: Theme.glassBorder; border.width: 1
+                            border.color: Theme.softBorder; border.width: 1
 
                             RowLayout {
                                 anchors.fill: parent
@@ -259,7 +267,7 @@ Item {
                                     }
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Стандартна"
+                                        text: I18n.t("settings.animationspage.standard")
                                         color: !Config.animationsSpringEnabled ? Theme.textDark : Theme.textSub
                                         font.pixelSize: 10
                                         font.bold: true
@@ -279,7 +287,7 @@ Item {
                                     }
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Spring"
+                                        text: I18n.t("settings.animationspage.spring")
                                         color: Config.animationsSpringEnabled ? Theme.textDark : Theme.textSub
                                         font.pixelSize: 10
                                         font.bold: true
@@ -292,7 +300,7 @@ Item {
 
                     // Spring параметри (активні лише для Spring)
                     AnimSlider {
-                        label: "Spring Stiffness"
+                        label: I18n.t("settings.animationspage.spring_stiffness")
                         prop: "Animations.springStiffness"
                         from: 50
                         to: 500
@@ -302,7 +310,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Spring Damping"
+                        label: I18n.t("settings.animationspage.spring_damping")
                         prop: "Animations.springDamping"
                         from: 5
                         to: 60
@@ -312,7 +320,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Overshoot"
+                        label: I18n.t("settings.animationspage.overshoot")
                         prop: "Animations.overshoot"
                         from: 0.5
                         to: 2.0
@@ -329,7 +337,7 @@ Item {
                 Layout.preferredHeight: catsCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -339,7 +347,7 @@ Item {
                     spacing: 12
 
                     Text {
-                        text: "КАТЕГОРІЇ"
+                        text: I18n.t("settings.animationspage.category")
                         color: Theme.textMuted
                         font.pixelSize: 11
                         font.bold: true
@@ -347,7 +355,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Окна"
+                        label: I18n.t("settings.animationspage.windows")
                         prop: "Animations.window"
                         from: 0.25
                         to: 2.0
@@ -357,7 +365,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Попапи та меню"
+                        label: I18n.t("settings.animationspage.popups_and_menus")
                         prop: "Animations.popup"
                         from: 0.25
                         to: 2.0
@@ -367,7 +375,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Появлення елементів"
+                        label: I18n.t("settings.animationspage.element_appearance")
                         prop: "Animations.element"
                         from: 0.25
                         to: 2.0
@@ -377,7 +385,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Переключення вкладок"
+                        label: I18n.t("settings.animationspage.tab_switching")
                         prop: "Animations.tab"
                         from: 0.25
                         to: 2.0
@@ -387,7 +395,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Hover та нажаття"
+                        label: I18n.t("settings.animationspage.hover_and_press")
                         prop: "Animations.hover"
                         from: 0.25
                         to: 2.0
@@ -397,7 +405,7 @@ Item {
                     }
 
                     AnimSlider {
-                        label: "Панелі"
+                        label: I18n.t("settings.animationspage.panels")
                         prop: "Animations.panel"
                         from: 0.25
                         to: 2.0
@@ -418,14 +426,14 @@ Item {
                     height: 36
                     radius: Theme.radiusSm
                     color: Theme.bgSurface
-                    border.color: Theme.glassBorder; border.width: 1
+                    border.color: Theme.softBorder; border.width: 1
                     MouseArea {
                         anchors.fill: parent
                         onClicked: animRoot.resetAnimations()
                     }
                     Text {
                         anchors.centerIn: parent
-                        text: "Скинути до за замовчуванням"
+                        text: I18n.t("settings.animationspage.reset_to_defaults")
                         color: Theme.textSub
                         font.pixelSize: 11
                         font.family: Theme.fontMono

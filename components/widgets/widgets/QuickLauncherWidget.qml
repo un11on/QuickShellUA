@@ -58,9 +58,13 @@ Item {
         }
     }
 
-    Component.onCompleted: {
-        if (!root.previewMode)
-            appLoader.running = true
+    property bool _appsRequested: false
+
+    function ensureApps() {
+        if (root.previewMode || root._appsRequested)
+            return
+        root._appsRequested = true
+        appLoader.running = true
     }
 
     function filteredApps() {
@@ -68,14 +72,19 @@ Item {
         var result = []
 
         if (!needle && root.favorites.length > 0) {
-            // Show favorites first
+            // Show favorites first. Before the lazy .desktop scan completes,
+            // keep favorites visible as lightweight placeholders.
             for (var f = 0; f < root.favorites.length; f++) {
+                var found = false
                 for (var a = 0; a < root.allApps.length; a++) {
                     if (root.allApps[a].name === root.favorites[f]) {
                         result.push(root.allApps[a])
+                        found = true
                         break
                     }
                 }
+                if (!found)
+                    result.push({ name: root.favorites[f], icon: "", exec: "" })
             }
             return result
         }
@@ -115,7 +124,7 @@ Item {
     }
 
     function launchApp(exec) {
-        if (!exec) return
+        if (!exec) { root.ensureApps(); return }
         var args = splitExec(exec)
         var clean = []
         var expandable = []
@@ -174,14 +183,15 @@ Item {
             }
             Text {
                 text: root.searchQuery.length === 0 && root.favorites.length > 0
-                    ? "ОБРАНЕ" : "ЗАПУСК"
+                    ? I18n.t("widgets.widgets.quicklauncherwidget.favorites") : I18n.t("settings.wallpaperpage.startup")
                 color: Theme.text
                 font.pixelSize: 14
                 font.bold: true
                 Layout.fillWidth: true
             }
             Text {
-                text: root.allApps.length + " додатків"
+                text: I18n.plural("widgets.widgets.quicklauncherwidget.app_count",
+                                  root.allApps.length)
                 color: Theme.textMuted
                 font.pixelSize: 9
             }
@@ -217,7 +227,11 @@ Item {
                     font.family: Theme.fontMono
                     clip: true
                     selectByMouse: true
-                    onTextChanged: root.searchQuery = text
+                    onActiveFocusChanged: if (activeFocus) root.ensureApps()
+                    onTextChanged: {
+                        root.ensureApps()
+                        root.searchQuery = text
+                    }
                 }
             }
 
@@ -226,7 +240,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 32
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Пошук додатків…"
+                text: I18n.t("widgets.widgets.quicklauncherwidget.search_apps")
                 color: Theme.textMuted
                 font.pixelSize: 12
                 font.family: Theme.fontMono
@@ -316,7 +330,7 @@ Item {
                 Text {
                     visible: root.filteredApps().length === 0
                     Layout.fillWidth: true
-                    text: root.allApps.length === 0 ? "Завантаження…" : "Нічого не знайдено"
+                    text: root.allApps.length === 0 ? I18n.t("widgets.widgets.quicklauncherwidget.loading") : I18n.t("wallpaperpicker.nothing_found")
                     color: Theme.textMuted
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter

@@ -69,10 +69,14 @@ Item {
         var hours = Math.floor((totalSec % 86400) / 3600)
         var minutes = Math.floor((totalSec % 3600) / 60)
         if (days > 0)
-            return days + "д " + hours + "г " + minutes + "хв"
+            return I18n.t("monitorpage.uptime_dhm", {
+                days: days, hours: hours, minutes: minutes
+            })
         if (hours > 0)
-            return hours + "г " + minutes + "хв"
-        return minutes + "хв"
+            return I18n.t("monitorpage.uptime_hm", {
+                hours: hours, minutes: minutes
+            })
+        return I18n.t("monitorpage.uptime_m", { minutes: minutes })
     }
 
     ColumnLayout {
@@ -90,7 +94,7 @@ Item {
                 font.pixelSize: 24
             }
             Text {
-                text: "АПТАЙМ"
+                text: I18n.t("widgets.widgets.systemuptimewidget.uptime")
                 color: Theme.text
                 font.pixelSize: 14
                 font.bold: true
@@ -122,7 +126,7 @@ Item {
             columnSpacing: 12
             rowSpacing: 6
 
-            Text { text: "Запуск:"; color: Theme.textMuted; font.pixelSize: 11 }
+            Text { text: I18n.t("widgets.widgets.systemuptimewidget.started"); color: Theme.textMuted; font.pixelSize: 11 }
             Text {
                 text: root.bootTime || "—"
                 color: Theme.textSub
@@ -132,7 +136,7 @@ Item {
                 elide: Text.ElideRight
             }
 
-            Text { text: "Зараз:"; color: Theme.textMuted; font.pixelSize: 11 }
+            Text { text: I18n.t("widgets.widgets.systemuptimewidget.now"); color: Theme.textMuted; font.pixelSize: 11 }
             Text {
                 text: Qt.formatDateTime(clock.date, "dd.MM.yyyy HH:mm")
                 color: Theme.textSub

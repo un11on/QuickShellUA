@@ -66,7 +66,7 @@ Rectangle {
             var label = String(a.text || "").trim()
             if (label.length === 0) {
                 if (id === "default")
-                    label = "Відкрити"
+                    label = I18n.t("audiocontrolpopup.open")
                 else if (id.length > 0)
                     label = id
                 else
@@ -401,7 +401,7 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: root.appName.length > 0 ? root.appName : "Сповіщення"
+                        text: root.appName.length > 0 ? root.appName : I18n.t("notificationtoastcard.notifications")
                         color: Theme.accent
                         font.pixelSize: Math.round(root.m.appFont)
                         font.bold: true
@@ -647,7 +647,7 @@ Rectangle {
                 spacing: 4
 
                 Text {
-                    text: root.expanded ? "Згорнути" : "Показати повністю"
+                    text: root.expanded ? I18n.t("notificationhistory.collapse") : I18n.t("notificationhistory.show_all")
                     color: Theme.accent
                     font.pixelSize: Math.round(root.m.actionFont)
                     font.bold: true

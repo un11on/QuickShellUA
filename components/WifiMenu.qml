@@ -47,8 +47,13 @@ PopupWindow {
     property int connectedSignal: 0
     readonly property bool connected: connectedSsid.length > 0
 
-    property string errorText: ""
-    property string _pendingSecret: ""
+    // Semantic error state; errorText is derived so it follows live language changes.
+    property string errorKey: ""
+    property var errorParams: ({})
+    property string errorRaw: ""
+    readonly property string errorText: root.errorKey.length > 0
+        ? I18n.t(root.errorKey, root.errorParams)
+        : root.errorRaw
 
     // ---------- View / dialog state ----------
     property string viewMode: "orbit"
@@ -80,23 +85,26 @@ PopupWindow {
         if (root.errorText.length > 0)
             return root.errorText
         if (!root.backendAvailable)
-            return "Диспетчер мереж недоступний (nmcli)"
+            return I18n.t("wifimenu.network_manager_unavailable_nmcli")
         if (!root.hasAdapter)
-            return "Wi-Fi-адаптер не знайдено"
+            return I18n.t("wifimenu.no_wi_fi_adapter_found")
         if (!root.wifiOn)
-            return "Wi-Fi вимкнено"
+            return I18n.t("wifimenu.wi_fi_is_off")
         if (root.connecting)
-            return "Підключення до «" + root.connectingSsid + "»…"
+            return I18n.t("wifimenu.status_connecting", { ssid: root.connectingSsid })
         if (root.disconnecting)
-            return "Відключення від «" + root.disconnectingSsid + "»…"
+            return I18n.t("wifimenu.status_disconnecting", { ssid: root.disconnectingSsid })
         if (root.connected)
-            return "Підключено до «" + root.connectedSsid + "» · " + root.connectedSignal + "%"
+            return I18n.t("wifimenu.status_connected", {
+                ssid: root.connectedSsid, signal: root.connectedSignal
+            })
         if (root.networks.length === 0)
-            return root.scanning ? "Сканування…" : "Мереж не знайдено — натисніть «Оновити»"
+            return root.scanning ? I18n.t("bluetoothmenu.scanning") : I18n.t("wifimenu.no_networks_found_press_refresh")
         if (root.networks.length > Theme.solarMaxOrbitItems)
-            return "Показано " + Theme.solarMaxOrbitItems + " із " + root.networks.length
-                + " — решта у списку"
-        return "Клікніть на планету, щоб обрати мережу"
+            return I18n.t("wifimenu.showing_limited", {
+                shown: Theme.solarMaxOrbitItems, total: root.networks.length
+            })
+        return I18n.t("wifimenu.click_on_a_planet_to_select_a_network")
     }
 
     readonly property int popupAnim: Theme.animDurFor("popup", Theme.animNormal)
@@ -123,7 +131,10 @@ PopupWindow {
         onExited: function(code) {
             if (code !== 0) {
                 var err = root.friendlyError(radioSetErr.text)
-                root.errorText = err.length > 0 ? err : "Не вдалося перемкнути Wi-Fi"
+                if (err.length > 0)
+                    root.setRawError(err)
+                else
+                    root.setError("wifimenu.failed_to_switch_wi_fi")
             }
             // Після ввімкнення одразу запускаємо свіже сканування,
             // після вимкнення достатньо перечитати порожній список.
@@ -158,7 +169,7 @@ PopupWindow {
             if (code !== 0 && root.interfaceReady && root.wifiOn) {
                 var err = root.friendlyError(listErr.text)
                 if (err.length > 0)
-                    root.errorText = err
+                    root.setRawError(err)
             }
         }
     }
@@ -177,7 +188,10 @@ PopupWindow {
                 root.scanning = false
                 if (root.visible && root.interfaceReady && root.wifiOn) {
                     var err = root.friendlyError(rescanErr.text)
-                    root.errorText = err.length > 0 ? err : "Не вдалося запустити сканування"
+                    if (err.length > 0)
+                        root.setRawError(err)
+                    else
+                        root.setError("wifimenu.failed_to_start_scan")
                     if (!listGet.running)
                         listGet.running = true
                 }
@@ -239,17 +253,9 @@ PopupWindow {
 
     Process {
         id: connectProc
-        stdinEnabled: true
         stdout: StdioCollector { id: connectOut }
         stderr: StdioCollector { id: connectErr }
-        onStarted: {
-            if (root._pendingSecret.length > 0) {
-                write(root._pendingSecret + "\n")
-            }
-            root._pendingSecret = ""
-        }
         onExited: function(code) {
-            root._pendingSecret = ""
             // Якщо процес зупинено таймаутом, стан уже скинуто —
             // не перезаписуємо повідомлення про помилку.
             if (!root.connecting)
@@ -262,7 +268,7 @@ PopupWindow {
                 root.passwordMode = false
                 root.pendingSsid = ""
                 root.password = ""
-                root.errorText = ""
+                root.clearError()
                 if (ssid.length > 0)
                     root.selectedSsid = ssid
                 root.refreshAll(false)
@@ -277,14 +283,19 @@ PopupWindow {
                 var hadPasswordDialog = root.passwordMode
                 root.passwordMode = root.pendingNetwork !== null
                 if (root.pendingNetwork !== null) {
-                    root.errorText = hadPasswordDialog
-                        ? "Невірний пароль або потрібні додаткові дані доступу"
-                        : "Потрібен пароль для «" + root.pendingNetwork.ssid + "»"
+                    if (hadPasswordDialog)
+                        root.setError("wifimenu.the_password_is_incorrect_or_additional_acce")
+                    else
+                        root.setError("wifimenu.password_required_for_ssid", {
+                            ssid: root.pendingNetwork.ssid
+                        })
                 } else {
-                    root.errorText = "Не вдалося підключитися: потрібен пароль"
+                    root.setError("wifimenu.failed_to_connect_password_required")
                 }
+            } else if (err.length > 0) {
+                root.setRawError(err)
             } else {
-                root.errorText = err.length > 0 ? err : "Не вдалося підключитися"
+                root.setError("wifimenu.could_not_connect")
             }
         }
     }
@@ -303,7 +314,10 @@ PopupWindow {
                 var err = root.friendlyError(disconnectErr.text)
                 if (err.length === 0)
                     err = root.friendlyError(disconnectOut.text)
-                root.errorText = err.length > 0 ? err : "Не вдалося відключитися"
+                if (err.length > 0)
+                    root.setRawError(err)
+                else
+                    root.setError("wifimenu.could_not_disconnect")
             }
             root.refreshAll(false)
         }
@@ -332,14 +346,13 @@ PopupWindow {
             if (!root.connecting)
                 return
             connectProc.running = false
-            root._pendingSecret = ""
-            root.password = ""
             var ssid = root.connectingSsid
             root.connecting = false
             root.connectingSsid = ""
-            root.errorText = ssid.length > 0
-                ? "Не вдалося підключитися до «" + ssid + "»: перевищено час очікування"
-                : "Не вдалося підключитися: перевищено час очікування"
+            if (ssid.length > 0)
+                root.setError("wifimenu.failed_to_connect_to_ssid_timeout", { ssid: ssid })
+            else
+                root.setError("wifimenu.failed_to_connect_timed_out")
         }
     }
 
@@ -354,9 +367,10 @@ PopupWindow {
             var ssid = root.disconnectingSsid
             root.disconnecting = false
             root.disconnectingSsid = ""
-            root.errorText = ssid.length > 0
-                ? "Не вдалося відключитися від «" + ssid + "»: перевищено час очікування"
-                : "Не вдалося відключитися: перевищено час очікування"
+            if (ssid.length > 0)
+                root.setError("wifimenu.failed_to_disconnect_from_ssid_timeout", { ssid: ssid })
+            else
+                root.setError("wifimenu.failed_to_disconnect_timed_out")
         }
     }
 
@@ -381,28 +395,27 @@ PopupWindow {
         }
     }
 
-    // Єдиний фоновий таймер: оновлює індикатор у барі, коли меню закрите.
-    // Список мереж не перезапитується періодично — лише за потреби.
-    Timer {
-        interval: 15000
-        repeat: true
-        running: true
-        triggeredOnStart: true
-        onTriggered: {
-            if (!radioGet.running)
-                radioGet.running = true
-            if (!activeGet.running)
-                activeGet.running = true
-            // Наявність адаптера перевіряємо лише коли вікно відкрите
-            // (або ще жодного разу не перевіряли), щоб не смикати nmcli дарма.
-            if (!deviceGet.running && (root.visible || !root.backendChecked))
-                deviceGet.running = true
-        }
-    }
-
     // =========================================================================
     // Backend parsing / state
     // =========================================================================
+    function clearError() {
+        root.errorKey = ""
+        root.errorParams = ({})
+        root.errorRaw = ""
+    }
+
+    function setError(key, params) {
+        root.errorKey = String(key || "")
+        root.errorParams = params || ({})
+        root.errorRaw = ""
+    }
+
+    function setRawError(message) {
+        root.errorKey = ""
+        root.errorParams = ({})
+        root.errorRaw = String(message || "")
+    }
+
     function friendlyError(text) {
         var lines = String(text || "").split("\n")
         var out = ""
@@ -429,7 +442,7 @@ PopupWindow {
             root.pendingSsid = ""
             root.password = ""
             root.selectedSsid = ""
-            root.errorText = ""
+            root.clearError()
         } else if (root.visible && root.networks.length === 0) {
             Qt.callLater(function() { root.refreshAll(true) })
         }
@@ -643,25 +656,27 @@ PopupWindow {
         if (!net)
             return ""
         if (net.hidden)
-            return "Підключено · прихована мережа"
+            return I18n.t("wifimenu.connected_hidden_network")
         if (net.inUse)
-            return "Підключено · " + net.signal + "%"
+            return I18n.t("wifimenu.subtitle_connected", { signal: net.signal })
         if (net.open)
-            return "Відкрита мережа · " + net.signal + "%"
+            return I18n.t("wifimenu.subtitle_open", { signal: net.signal })
         if (net.known)
-            return "Збережена · " + net.signal + "%"
-        return (net.security.length > 0 ? net.security : "Захищена")
-            + " · " + net.signal + "%"
+            return I18n.t("wifimenu.subtitle_saved", { signal: net.signal })
+        return I18n.t("wifimenu.subtitle_secured", {
+            security: net.security.length > 0 ? net.security : I18n.t("wifimenu.secured"),
+            signal: net.signal
+        })
     }
 
     function netActionText(net) {
         if (!net)
-            return "Підключити"
+            return I18n.t("bluetoothmenu.connect")
         if (root.disconnecting && root.disconnectingSsid === net.ssid)
-            return "Відключення…"
+            return I18n.t("bluetoothmenu.disconnecting")
         if (root.connecting && root.connectingSsid === net.ssid)
-            return "Підключення…"
-        return net.inUse ? "Відключити" : "Підключити"
+            return I18n.t("bluetoothmenu.connecting")
+        return net.inUse ? I18n.t("bluetoothmenu.disconnect") : I18n.t("bluetoothmenu.connect")
     }
 
     function planetSize(signal) {
@@ -700,11 +715,12 @@ PopupWindow {
 
     function setWifi(on) {
         if (!root.hasAdapter) {
-            root.errorText = "Wi-Fi-адаптер не знайдено"
+            root.setError("wifimenu.no_wi_fi_adapter_found")
             return
         }
-        root.errorText = ""
+        root.clearError()
         root.wifiOn = on
+        WifiService.setWifi(on)
         radioSet.command = ["nmcli", "radio", "wifi", on ? "on" : "off"]
         radioSet.running = true
     }
@@ -712,7 +728,7 @@ PopupWindow {
     function selectNetwork(net) {
         if (!net)
             return
-        root.errorText = ""
+        root.clearError()
         root.selectedSsid = net.ssid
     }
 
@@ -720,15 +736,15 @@ PopupWindow {
         if (!net || root.connecting || root.disconnecting)
             return
         if (!root.hasAdapter) {
-            root.errorText = "Wi-Fi-адаптер не знайдено"
+            root.setError("wifimenu.no_wi_fi_adapter_found")
             return
         }
         if (!root.wifiOn) {
-            root.errorText = "Спочатку увімкніть Wi-Fi"
+            root.setError("wifimenu.turn_on_wi_fi_first")
             return
         }
 
-        root.errorText = ""
+        root.clearError()
         root.selectedSsid = net.ssid
         root.pendingSsid = net.ssid
         root.password = ""
@@ -744,15 +760,13 @@ PopupWindow {
     function connectNetwork(net, psk) {
         if (!net || root.connecting || root.disconnecting)
             return
-        root.errorText = ""
+        root.clearError()
         root.pendingSsid = net.ssid
         root.connecting = true
         root.connectingSsid = net.ssid
 
-        // Пароль не передається в argv: nmcli --ask читає його зі stdin.
-        root._pendingSecret = (psk && psk.length > 0) ? psk : ""
-        if (root._pendingSecret.length > 0)
-            connectProc.command = ["nmcli", "--ask", "device", "wifi", "connect", net.ssid]
+        if (psk && psk.length > 0)
+            connectProc.command = ["nmcli", "device", "wifi", "connect", net.ssid, "password", psk]
         else
             connectProc.command = ["nmcli", "device", "wifi", "connect", net.ssid]
         connectTimeout.restart()
@@ -762,7 +776,7 @@ PopupWindow {
     function disconnectNetwork(net) {
         if (!net || root.disconnecting || root.connecting)
             return
-        root.errorText = ""
+        root.clearError()
         root.disconnecting = true
         root.disconnectingSsid = net.ssid
         // Відключаємо сам пристрій, а не профіль за назвою: назва збереженого
@@ -780,7 +794,7 @@ PopupWindow {
         if (!root.pendingNetwork)
             return
         if (root.password.length === 0) {
-            root.errorText = "Пароль не може бути порожнім"
+            root.setError("wifimenu.password_cannot_be_empty")
             return
         }
         root.connectNetwork(root.pendingNetwork, root.password)
@@ -790,7 +804,7 @@ PopupWindow {
         root.passwordMode = false
         root.pendingSsid = ""
         root.password = ""
-        root.errorText = ""
+        root.clearError()
     }
 
     // =========================================================================
@@ -798,7 +812,7 @@ PopupWindow {
     // =========================================================================
     onVisibleChanged: {
         if (root.visible) {
-            root.errorText = ""
+            root.clearError()
             root.passwordMode = false
             root.pendingSsid = ""
             root.password = ""
@@ -893,7 +907,7 @@ PopupWindow {
                 }
 
                 Text {
-                    text: "Wi-Fi Solar System"
+                    text: I18n.t("wifimenu.title")
                     color: Theme.solarText
                     font.family: Theme.fontMono
                     font.pixelSize: 14
@@ -924,7 +938,7 @@ PopupWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "Орбіти"
+                                text: I18n.t("bluetoothmenu.orbits")
                                 color: root.viewMode === "orbit"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
@@ -934,7 +948,7 @@ PopupWindow {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.errorText = ""
+                                    root.clearError()
                                     root.viewMode = "orbit"
                                 }
                             }
@@ -949,7 +963,7 @@ PopupWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "Список"
+                                text: I18n.t("bluetoothmenu.list")
                                 color: root.viewMode === "list"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
@@ -959,7 +973,7 @@ PopupWindow {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.errorText = ""
+                                    root.clearError()
                                     root.viewMode = "list"
                                 }
                             }
@@ -1069,7 +1083,7 @@ PopupWindow {
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "ПК"
+                                text: I18n.t("bluetoothmenu.pc")
                                 color: Theme.contrastText(Theme.cfgAccent)
                                 font.bold: true
                                 font.pixelSize: 10
@@ -1077,7 +1091,7 @@ PopupWindow {
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: root.connected ? "ONLINE" : "STANDBY"
+                                text: I18n.t(root.connected ? "wifimenu.online" : "wifimenu.standby")
                                 color: root.connected
                                     ? Theme.solarConnected : Theme.contrastText(Theme.cfgAccent)
                                 font.bold: true
@@ -1291,10 +1305,10 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         text: !root.backendAvailable
-                            ? "Диспетчер мереж недоступний (nmcli)"
+                            ? I18n.t("wifimenu.network_manager_unavailable_nmcli")
                             : (!root.hasAdapter
-                                ? "Wi-Fi-адаптер не знайдено"
-                                : (!root.wifiOn ? "Wi-Fi вимкнено" : "Мереж не знайдено"))
+                                ? I18n.t("wifimenu.no_wi_fi_adapter_found")
+                                : (!root.wifiOn ? I18n.t("wifimenu.wi_fi_is_off") : I18n.t("wifimenu.no_networks_found")))
                         color: Theme.solarTextSub
                         font.family: Theme.fontMono
                         font.pixelSize: 12
@@ -1305,7 +1319,7 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         visible: root.interfaceReady && root.wifiOn && root.orbitNetworks.length === 0
-                        text: root.scanning ? "Сканування…" : "Натисніть «Оновити» внизу"
+                        text: root.scanning ? I18n.t("bluetoothmenu.scanning") : I18n.t("wifimenu.click_update_at_the_bottom")
                         color: Theme.solarTextMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -1328,7 +1342,7 @@ PopupWindow {
                     spacing: 10
 
                     Text {
-                        text: "Поточне з'єднання"
+                        text: I18n.t("wifimenu.current_connection")
                         color: Theme.solarText
                         font.bold: true
                         font.pixelSize: 12
@@ -1336,7 +1350,7 @@ PopupWindow {
 
                     Text {
                         visible: root.connectedNetworks.length === 0
-                        text: "Немає активного Wi-Fi-з'єднання"
+                        text: I18n.t("wifimenu.no_active_wi_fi_connection")
                         color: Theme.solarTextMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -1473,7 +1487,8 @@ PopupWindow {
                     }
 
                     Text {
-                        text: "Доступні мережі · " + root.availableNetworks.length
+                        text: I18n.plural("wifimenu.available_networks_count",
+                                          root.availableNetworks.length)
                         color: Theme.solarText
                         font.bold: true
                         font.pixelSize: 12
@@ -1482,7 +1497,7 @@ PopupWindow {
 
                     Text {
                         visible: root.availableNetworks.length === 0
-                        text: root.scanning ? "Сканування…" : "Мереж не знайдено"
+                        text: root.scanning ? I18n.t("bluetoothmenu.scanning") : I18n.t("wifimenu.no_networks_found")
                         color: Theme.solarTextMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -1640,10 +1655,10 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         text: !root.backendAvailable
-                            ? "Диспетчер мереж недоступний (nmcli)"
+                            ? I18n.t("wifimenu.network_manager_unavailable_nmcli")
                             : (!root.hasAdapter
-                                ? "Wi-Fi-адаптер не знайдено"
-                                : "Wi-Fi вимкнено")
+                                ? I18n.t("wifimenu.no_wi_fi_adapter_found")
+                                : I18n.t("wifimenu.wi_fi_is_off"))
                         color: Theme.solarTextSub
                         font.family: Theme.fontMono
                         font.pixelSize: 12
@@ -1701,7 +1716,7 @@ PopupWindow {
                         Text {
                             Layout.fillWidth: true
                             text: root.selectedNetwork
-                                ? root.selectedNetwork.ssid : "Мережу не знайдено"
+                                ? root.selectedNetwork.ssid : I18n.t("wifimenu.network_not_found")
                             color: root.selectedNetwork ? Theme.solarText : Theme.solarTextMuted
                             font.bold: true
                             font.pixelSize: 12
@@ -1713,7 +1728,7 @@ PopupWindow {
                                 ? root.errorText
                                 : (root.selectedNetwork
                                     ? root.netSubtitle(root.selectedNetwork)
-                                    : "Оновіть список або оберіть іншу планету")
+                                    : I18n.t("wifimenu.update_the_list_or_choose_another_planet"))
                             color: root.errorText.length > 0
                                 ? Theme.solarError
                                 : (root.selectedNetwork && root.selectedNetwork.inUse
@@ -1826,7 +1841,7 @@ PopupWindow {
                                 }
                             }
                             Text {
-                                text: root.scanning ? "Сканування…" : "Оновити"
+                                text: root.scanning ? I18n.t("bluetoothmenu.scanning") : I18n.t("wallpaperpicker.refresh")
                                 color: Theme.solarText
                                 font.bold: true
                                 font.pixelSize: 10
@@ -1840,7 +1855,7 @@ PopupWindow {
                             enabled: root.interfaceReady && root.wifiOn && !root.scanning
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                root.errorText = ""
+                                root.clearError()
                                 root.refreshAll(true)
                             }
                         }
@@ -1858,7 +1873,7 @@ PopupWindow {
                     }
 
                     Text {
-                        text: root.networks.length + " мереж"
+                        text: I18n.plural("wifimenu.networks_count", root.networks.length)
                         color: Theme.solarTextMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -1897,7 +1912,7 @@ PopupWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Підключення до Wi-Fi"
+                        text: I18n.t("wifimenu.wi_fi_connection")
                         color: Theme.solarText
                         font.family: Theme.fontMono
                         font.pixelSize: 13
@@ -1945,7 +1960,7 @@ PopupWindow {
                             anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             visible: pwdInput.text.length === 0
-                            text: "Пароль"
+                            text: I18n.t("wifimenu.password")
                             color: Theme.solarTextMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 11
@@ -1978,7 +1993,7 @@ PopupWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "Скасувати"
+                                text: I18n.t("wifimenu.cancel")
                                 color: Theme.solarTextSub
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
@@ -2004,7 +2019,7 @@ PopupWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: root.connecting ? "Підключення…" : "Підключити"
+                                text: root.connecting ? I18n.t("bluetoothmenu.connecting") : I18n.t("bluetoothmenu.connect")
                                 color: Theme.solarText
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10

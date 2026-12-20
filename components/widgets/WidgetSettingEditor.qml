@@ -17,7 +17,10 @@ ColumnLayout {
     property string draftMode: "city"
     property string draftUnit: "celsius"
     property var citySuggestions: []
-    property string citySearchError: ""
+    property string citySearchErrorKey: ""
+    property var citySearchErrorParams: ({})
+    readonly property string citySearchError: citySearchErrorKey === ""
+        ? "" : I18n.t(citySearchErrorKey, citySearchErrorParams)
     property bool citySearchRunning: false
     property bool suggestionSelected: false
     property int searchGeneration: 0
@@ -37,6 +40,11 @@ ColumnLayout {
     readonly property var record: {
         WidgetManager.revision
         return WidgetManager.snapshot(root.instanceId)
+    }
+
+    function setCityError(key, params) {
+        root.citySearchErrorKey = key || ""
+        root.citySearchErrorParams = params || ({})
     }
 
     function syncDrafts() {
@@ -64,7 +72,7 @@ ColumnLayout {
         root.searchGeneration++
         var generation = root.searchGeneration
         root.citySuggestions = []
-        root.citySearchError = ""
+        root.setCityError("")
         if (query.length < 2 || root.draftMode !== "city") {
             root.citySearchRunning = false
             return
@@ -72,7 +80,7 @@ ColumnLayout {
 
         root.citySearchRunning = true
         var request = new XMLHttpRequest()
-        request.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=5&language=uk&name="
+        request.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=5&language=" + encodeURIComponent(I18n.language) + "&name="
                      + encodeURIComponent(query), true)
         request.timeout = 10000
         request.onreadystatechange = function() {
@@ -84,26 +92,29 @@ ColumnLayout {
                     var json = JSON.parse(request.responseText)
                     root.citySuggestions = json.results || []
                     if (root.citySuggestions.length === 0)
-                        root.citySearchError = "Місто не знайдено"
+                        root.setCityError("widgets.widgetsettingeditor.city_not_found")
                 } catch (e) {
-                    root.citySearchError = "Некоректна відповідь геокодера"
+                    root.setCityError("widgets.widgetsettingeditor.invalid_geocoder_response")
                 }
             } else {
-                root.citySearchError = request.status === 0
-                        ? "Немає інтернет-з'єднання"
-                        : "Помилка геокодера HTTP " + request.status
+                if (request.status === 0) {
+                    root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
+                } else {
+                    root.setCityError("widgets.widgetsettingeditor.geocoder_http_error_value",
+                                      { status: request.status })
+                }
             }
         }
         request.onerror = function() {
             if (generation === root.searchGeneration) {
                 root.citySearchRunning = false
-                root.citySearchError = "Немає інтернет-з'єднання"
+                root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
             }
         }
         request.ontimeout = function() {
             if (generation === root.searchGeneration) {
                 root.citySearchRunning = false
-                root.citySearchError = "Таймаут пошуку міста"
+                root.setCityError("widgets.widgetsettingeditor.city_search_timeout")
             }
         }
         request.send()
@@ -115,7 +126,7 @@ ColumnLayout {
         root.draftLongitude = String(item.longitude)
         root.suggestionSelected = true
         root.citySuggestions = []
-        root.citySearchError = ""
+        root.setCityError("")
     }
 
     function commitWeatherSettings(patch) {
@@ -132,7 +143,7 @@ ColumnLayout {
                 locationMode: "city", city: "", latitude: "", longitude: "",
                 temperatureUnit: root.draftUnit
             })
-            root.citySearchError = "Оберіть місто"
+            root.setCityError("widgets.widgetsettingeditor.choose_a_city")
             return
         }
 
@@ -142,7 +153,7 @@ ColumnLayout {
             if (isNaN(latitude) || isNaN(longitude)
                     || latitude < -90 || latitude > 90
                     || longitude < -180 || longitude > 180) {
-                root.citySearchError = "Вкажіть коректні координати"
+                root.setCityError("widgets.widgetsettingeditor.enter_valid_coordinates")
                 return
             }
             root.commitWeatherSettings({
@@ -150,7 +161,7 @@ ColumnLayout {
                 latitude: String(latitude), longitude: String(longitude),
                 temperatureUnit: root.draftUnit
             })
-            root.citySearchError = ""
+            root.setCityError("")
             return
         }
 
@@ -160,7 +171,7 @@ ColumnLayout {
                 latitude: root.draftLatitude, longitude: root.draftLongitude,
                 temperatureUnit: root.draftUnit
             })
-            root.citySearchError = ""
+            root.setCityError("")
             return
         }
 
@@ -168,7 +179,7 @@ ColumnLayout {
         // typed a city but did not click a suggestion.
         root.citySearchRunning = true
         var request = new XMLHttpRequest()
-        request.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language=uk&name="
+        request.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language=" + encodeURIComponent(I18n.language) + "&name="
                      + encodeURIComponent(city), true)
         request.timeout = 10000
         request.onreadystatechange = function() {
@@ -179,7 +190,7 @@ ColumnLayout {
                 try {
                     var json = JSON.parse(request.responseText)
                     if (!json.results || json.results.length === 0) {
-                        root.citySearchError = "Місто не знайдено"
+                        root.setCityError("widgets.widgetsettingeditor.city_not_found")
                         return
                     }
                     root.chooseSuggestion(json.results[0])
@@ -189,21 +200,24 @@ ColumnLayout {
                         temperatureUnit: root.draftUnit
                     })
                 } catch (e) {
-                    root.citySearchError = "Некоректна відповідь геокодера"
+                    root.setCityError("widgets.widgetsettingeditor.invalid_geocoder_response")
                 }
             } else {
-                root.citySearchError = request.status === 0
-                        ? "Немає інтернет-з'єднання"
-                        : "Помилка геокодера HTTP " + request.status
+                if (request.status === 0) {
+                    root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
+                } else {
+                    root.setCityError("widgets.widgetsettingeditor.geocoder_http_error_value",
+                                      { status: request.status })
+                }
             }
         }
         request.onerror = function() {
             root.citySearchRunning = false
-            root.citySearchError = "Немає інтернет-з'єднання"
+            root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
         }
         request.ontimeout = function() {
             root.citySearchRunning = false
-            root.citySearchError = "Таймаут пошуку міста"
+            root.setCityError("widgets.widgetsettingeditor.city_search_timeout")
         }
         request.send()
     }
@@ -211,6 +225,67 @@ ColumnLayout {
     onInstanceIdChanged: Qt.callLater(root.syncDrafts)
     onDefinitionChanged: Qt.callLater(root.syncDrafts)
     Component.onCompleted: Qt.callLater(root.syncDrafts)
+
+    // --- Допоміжні функції для типів number / color / choice ---
+    function settingOptions(entry) {
+        return entry && entry.options ? entry.options : []
+    }
+
+    function settingLabels(entry) {
+        var options = root.settingOptions(entry)
+        var labels = entry && entry.optionLabels ? entry.optionLabels : null
+        var out = []
+        for (var i = 0; i < options.length; ++i) {
+            out.push(labels && i < labels.length ? String(labels[i]) : String(options[i]))
+        }
+        return out
+    }
+
+    function settingChoiceIndex(entry, current) {
+        return Math.max(0, root.settingOptions(entry).indexOf(String(current)))
+    }
+
+    function numberValue(entry, current) {
+        var n = Number(current)
+        if (current === undefined || current === null || current === "" || !isFinite(n)) {
+            var min = entry && entry.min !== undefined ? Number(entry.min) : 0
+            var max = entry && entry.max !== undefined ? Number(entry.max) : 100
+            n = isFinite(min) ? min : 0
+            if (isFinite(max))
+                n = Math.min(max, n)
+        }
+        return n
+    }
+
+    function roundNumber(entry, value) {
+        var min = entry && entry.min !== undefined ? Number(entry.min) : 0
+        var step = entry && entry.step !== undefined ? Number(entry.step) : 1
+        var n = Number(value)
+        if (!isFinite(n))
+            return min
+        if (isFinite(step) && step > 0)
+            n = min + Math.round((n - min) / step) * step
+        return Math.round(n * 1000000) / 1000000
+    }
+
+    function formatNumber(entry, value) {
+        var n = root.numberValue(entry, value)
+        var step = entry && entry.step !== undefined ? Number(entry.step) : 1
+        var decimals = (isFinite(step) && step > 0 && step < 1) ? 2 : 0
+        var s = n.toFixed(decimals)
+        if (decimals > 0)
+            s = s.replace(/0+$/, "").replace(/\.$/, "")
+        var suffix = entry && entry.suffix ? String(entry.suffix) : ""
+        return s + suffix
+    }
+
+    function validHexColor(value) {
+        return /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/.test(String(value || ""))
+    }
+
+    function fallbackColorFor(key) {
+        return key === "activeColor" ? Theme.accent : Theme.text
+    }
 
     Timer {
         id: searchTimer
@@ -221,7 +296,11 @@ ColumnLayout {
 
     Text {
         Layout.fillWidth: true
-        text: root.definition ? root.definition.name + " — налаштування" : "Налаштування"
+        text: root.definition
+            ? I18n.t("widgets.widgetsettingeditor.widget_title", {
+                  name: root.definition.name
+              })
+            : I18n.t("dashboardmenu.settings")
         color: Theme.text
         font.pixelSize: 14
         font.bold: true
@@ -234,23 +313,23 @@ ColumnLayout {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "Локація"; color: Theme.textSub; Layout.fillWidth: true }
+            Text { text: I18n.t("widgets.widgetsettingeditor.location"); color: Theme.textSub; Layout.fillWidth: true }
             WidgetComboBox {
                 Layout.preferredWidth: 180
                 model: ["city", "coordinates"]
-                displayText: currentText === "coordinates" ? "Координати" : "Місто"
+                displayText: currentText === "coordinates" ? I18n.t("widgets.widgetsettingeditor.coordinates") : I18n.t("widgets.widgetregistry.city")
                 currentIndex: Math.max(0, model.indexOf(root.draftMode))
                 onActivated: function(index) {
                     root.draftMode = model[index]
                     root.citySuggestions = []
-                    root.citySearchError = ""
+                    root.setCityError("")
                 }
             }
         }
 
         WidgetTextField {
             Layout.fillWidth: true
-            placeholderText: "Kyiv, Nadvirna, Lviv…"
+            placeholderText: I18n.t("widgets.widgetsettingeditor.city_placeholder")
             text: root.draftCity
             onTextEdited: {
                 root.draftCity = text
@@ -266,13 +345,13 @@ ColumnLayout {
             Layout.fillWidth: true
             WidgetTextField {
                 Layout.fillWidth: true
-                placeholderText: "Широта"
+                placeholderText: I18n.t("widgets.widgetregistry.latitude")
                 text: root.draftLatitude
                 onTextEdited: root.draftLatitude = text
             }
             WidgetTextField {
                 Layout.fillWidth: true
-                placeholderText: "Довгота"
+                placeholderText: I18n.t("widgets.widgetregistry.longitude")
                 text: root.draftLongitude
                 onTextEdited: root.draftLongitude = text
             }
@@ -295,7 +374,7 @@ ColumnLayout {
 
         Text {
             visible: root.citySearchRunning
-            text: "Пошук міста…"
+            text: I18n.t("widgets.widgetsettingeditor.search_city")
             color: Theme.accent
             font.pixelSize: 10
             SequentialAnimation on opacity {
@@ -317,7 +396,7 @@ ColumnLayout {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "Температура"; color: Theme.textSub; Layout.fillWidth: true }
+            Text { text: I18n.t("settings.systemmonitorpage.temperature"); color: Theme.textSub; Layout.fillWidth: true }
             WidgetComboBox {
                 Layout.preferredWidth: 150
                 model: ["celsius", "fahrenheit"]
@@ -330,7 +409,7 @@ ColumnLayout {
         WidgetButton {
             Layout.fillWidth: true
             tone: "accent"
-            text: root.citySearchRunning ? "Зачекайте…" : (root.hasUnsavedWeatherChanges ? "Зберегти й оновити" : "Зберегти й оновити")
+            text: root.citySearchRunning ? I18n.t("widgets.widgetsettingeditor.please_wait") : (root.hasUnsavedWeatherChanges ? I18n.t("widgets.widgetsettingeditor.save_refresh") : I18n.t("widgets.widgetsettingeditor.save_refresh"))
             enabled: !root.citySearchRunning
             onClicked: root.saveWeatherSettings()
         }
@@ -338,7 +417,7 @@ ColumnLayout {
         Text {
             visible: root.hasUnsavedWeatherChanges && !root.citySearchRunning
             Layout.fillWidth: true
-            text: "Є незбережені зміни"
+            text: I18n.t("settings.keyboardpage.unsaved_changes")
             color: Theme.accent
             font.pixelSize: 10
             font.italic: true
@@ -384,13 +463,122 @@ ColumnLayout {
 
             WidgetComboBox {
                 visible: settingRow.modelData.type === "choice"
-                Layout.preferredWidth: 170
-                model: settingRow.modelData.options || []
-                currentIndex: Math.max(0, model.indexOf(String(settingRow.currentValue)))
+                Layout.preferredWidth: 190
+                model: root.settingLabels(settingRow.modelData)
+                currentIndex: root.settingChoiceIndex(settingRow.modelData, settingRow.currentValue)
                 onActivated: function(index) {
-                    WidgetManager.updateSetting(root.instanceId,
-                                                settingRow.modelData.key,
-                                                model[index])
+                    var options = root.settingOptions(settingRow.modelData)
+                    if (index >= 0 && index < options.length) {
+                        WidgetManager.updateSetting(root.instanceId,
+                                                    settingRow.modelData.key,
+                                                    options[index])
+                    }
+                }
+            }
+
+            RowLayout {
+                visible: settingRow.modelData.type === "number"
+                Layout.preferredWidth: 230
+                spacing: 8
+
+                Slider {
+                    id: numberSlider
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 150
+                    from: settingRow.modelData.min !== undefined ? Number(settingRow.modelData.min) : 0
+                    to: settingRow.modelData.max !== undefined ? Number(settingRow.modelData.max) : 100
+                    stepSize: settingRow.modelData.step !== undefined ? Number(settingRow.modelData.step) : 1
+                    snapMode: Slider.SnapAlways
+                    value: root.numberValue(settingRow.modelData, settingRow.currentValue)
+                    onMoved: {
+                        WidgetManager.updateSetting(root.instanceId,
+                                                    settingRow.modelData.key,
+                                                    root.roundNumber(settingRow.modelData, value))
+                    }
+
+                    background: Rectangle {
+                        x: numberSlider.leftPadding
+                        y: numberSlider.topPadding + numberSlider.availableHeight / 2 - height / 2
+                        implicitWidth: 150
+                        implicitHeight: 4
+                        width: numberSlider.availableWidth
+                        height: implicitHeight
+                        radius: 2
+                        color: Theme.glassBorder
+
+                        Rectangle {
+                            width: numberSlider.visualPosition * parent.width
+                            height: parent.height
+                            radius: 2
+                            color: Theme.accent
+                        }
+                    }
+
+                    handle: Rectangle {
+                        x: numberSlider.leftPadding
+                           + numberSlider.visualPosition * (numberSlider.availableWidth - width)
+                        y: numberSlider.topPadding + numberSlider.availableHeight / 2 - height / 2
+                        implicitWidth: 14
+                        implicitHeight: 14
+                        radius: 7
+                        color: numberSlider.pressed ? Theme.accent : Theme.text
+                        border.color: Theme.accent
+                        border.width: 2
+                    }
+                }
+
+                Text {
+                    Layout.preferredWidth: 48
+                    horizontalAlignment: Text.AlignRight
+                    text: root.formatNumber(settingRow.modelData, settingRow.currentValue)
+                    color: Theme.textSub
+                    font.family: Theme.fontMono
+                    font.pixelSize: 10
+                }
+            }
+
+            RowLayout {
+                visible: settingRow.modelData.type === "color"
+                Layout.preferredWidth: 230
+                spacing: 8
+
+                Rectangle {
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    radius: Theme.radiusSm
+                    color: root.validHexColor(settingRow.currentValue)
+                           ? String(settingRow.currentValue)
+                           : root.fallbackColorFor(settingRow.modelData.key)
+                    border.color: Theme.glassBorderHover
+                    border.width: 1
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !root.validHexColor(settingRow.currentValue)
+                        text: "A"
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        font.bold: true
+                    }
+                }
+
+                WidgetTextField {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 170
+                    placeholderText: I18n.t("widgets.widgetsettingeditor.rrggbb_or_empty")
+                    text: settingRow.currentValue === undefined ? "" : String(settingRow.currentValue)
+                    onEditingFinished: {
+                        var cleaned = text.trim()
+                        if (cleaned.length === 0 || root.validHexColor(cleaned)) {
+                            WidgetManager.updateSetting(root.instanceId,
+                                                        settingRow.modelData.key,
+                                                        cleaned)
+                        } else {
+                            text = settingRow.currentValue === undefined
+                                   ? "" : String(settingRow.currentValue)
+                        }
+                    }
                 }
             }
         }

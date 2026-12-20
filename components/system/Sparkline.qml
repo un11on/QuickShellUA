@@ -13,7 +13,7 @@ Item {
     property color lineColor: Theme.accent
     property color fillColor: Qt.rgba(lineColor.r, lineColor.g, lineColor.b, 0.14)
     property bool available: true
-    property string emptyText: "Недоступно"
+    property string emptyText: I18n.t("audiocontrolpopup.unavailable")
 
     implicitHeight: 64
 

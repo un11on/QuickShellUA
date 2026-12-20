@@ -60,7 +60,7 @@ Item {
 
             Text {
                 visible: root.modDisplay !== "icon"
-                text: root.modSize === "expanded" ? "AI Assistant" : "AI"
+                text: I18n.t(root.modSize === "expanded" ? "bar.barai.ai_assistant" : "bar.barai.ai_short")
                 color: root.aiActive ? Theme.accentSecondary : Theme.text
                 font.family: Theme.fontMono
                 font.pixelSize: 11

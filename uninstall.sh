@@ -13,6 +13,7 @@ Usage: ./uninstall.sh [OPTIONS]
   --target DIR       Target directory (default: ${XDG_CONFIG_HOME:-$HOME/.config}/quickshell)
   --dry-run          Show what would be removed/restored; change nothing
   --purge            Also delete settings.json, widgets.json, palette.json, notes/tasks
+                     and generated cava configs in the target directory
                      (requires typing PURGE unless --yes is given)
   --yes              Skip --purge confirmation (use only in trusted automation)
   --restore BACKUP   Restore a directory from an install/uninstall backup.
@@ -117,4 +118,9 @@ else
     say "No files to remove."
 fi
 if [ -d "$TARGET" ] && [ -z "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ]; then rmdir -- "$TARGET" 2>/dev/null || true; fi
-say "User runtime files were preserved." 
+if [ "$PURGE" -eq 1 ]; then
+    say "User runtime files in the target directory were removed (--purge)."
+    say "External state/cache (display-manager.json, palette-apps cache, backups) was left untouched."
+else
+    say "User runtime files were preserved."
+fi

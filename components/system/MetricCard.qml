@@ -12,50 +12,61 @@ Rectangle {
     property real fraction: -1
     property bool available: true
 
-    implicitHeight: 84
-    radius: Theme.radiusMd
+    implicitHeight: 102
+    radius: Theme.radiusLg
     color: Theme.glassCard
-    border.color: Theme.glassBorder
+    border.color: Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.25)
     border.width: 1
+
+    // Деликатный верхний блик для ощущения объёма
+    Rectangle {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: root.radius
+        anchors.rightMargin: root.radius
+        height: 1
+        color: Qt.rgba(1, 1, 1, Theme.isLightTheme ? 0.35 : 0.07)
+    }
+
+    // Мягкий акцентный индикатор слева
+    Rectangle {
+        anchors.left: parent.left
+        anchors.leftMargin: 6
+        anchors.top: parent.top
+        anchors.topMargin: 14
+        width: 3
+        height: 20
+        radius: 2
+        color: root.accent
+        opacity: root.available ? 0.9 : 0.3
+    }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: 14
+        anchors.leftMargin: 18
         anchors.rightMargin: 14
         anchors.topMargin: 10
-        anchors.bottomMargin: 10
-        spacing: 4
+        anchors.bottomMargin: 12
+        spacing: 2
 
-        RowLayout {
+        Text {
             Layout.fillWidth: true
-            spacing: 6
-
-            Rectangle {
-                implicitWidth: 6
-                implicitHeight: 6
-                radius: 3
-                color: root.accent
-                opacity: root.available ? 1 : 0.35
-            }
-            Text {
-                Layout.fillWidth: true
-                text: root.title
-                color: Theme.textMuted
-                font.family: Theme.fontMono
-                font.pixelSize: 9
-                font.bold: true
-                font.letterSpacing: 0.8
-                elide: Text.ElideRight
-            }
+            text: root.title
+            color: Theme.textSub
+            font.family: Theme.fontUi
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
         }
 
         Text {
             Layout.fillWidth: true
             text: root.valueText
             color: root.available ? Theme.text : Theme.textMuted
-            font.family: Theme.fontMono
-            font.pixelSize: 19
-            font.bold: true
+            font.family: Theme.fontUi
+            font.pixelSize: 22
+            font.weight: Font.Bold
             elide: Text.ElideRight
             maximumLineCount: 1
         }
@@ -63,8 +74,9 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             text: root.subtitle
-            color: Theme.textSub
-            font.pixelSize: 10
+            color: Theme.textMuted
+            font.family: Theme.fontUi
+            font.pixelSize: 11
             elide: Text.ElideRight
             maximumLineCount: 1
             visible: text.length > 0
@@ -74,8 +86,8 @@ Rectangle {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 4
-            radius: 2
+            Layout.preferredHeight: 5
+            radius: 3
             color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
             visible: root.fraction >= 0
 
@@ -85,6 +97,7 @@ Rectangle {
                 radius: parent.radius
                 color: root.accent
                 visible: root.fraction >= 0
+                Behavior on width { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
             }
         }
     }

@@ -53,7 +53,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             Text { text: "󰍛"; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 24 }
-            Text { text: "СИСТЕМА"; color: Theme.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
+            Text { text: I18n.t("widgets.widgets.systemmonitorwidget.system"); color: Theme.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
         }
 
         MetricRow {

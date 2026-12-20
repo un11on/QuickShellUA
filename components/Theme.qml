@@ -153,6 +153,8 @@ QtObject {
     readonly property color glassBorder:       Qt.rgba(cfgBorder.r, cfgBorder.g, cfgBorder.b, 0.55)
     readonly property color glassBorderHover:  Qt.rgba(cfgBorder.r, cfgBorder.g, cfgBorder.b, 0.95)
     readonly property color glassBorderFocus:  Qt.rgba(cfgAccent.r, cfgAccent.g, cfgAccent.b, 0.50)
+    readonly property color softBorder:        Qt.rgba(cfgBorder.r, cfgBorder.g, cfgBorder.b, 0.25)
+    readonly property color topHighlight:      Qt.rgba(1, 1, 1, isLightTheme ? 0.35 : 0.07)
 
     // === ACCENTS ===
     // accent, accentHover і рамки фокусу прив'язані до обраного акценту.
@@ -190,6 +192,7 @@ QtObject {
     readonly property color textMuted: isLightTheme ? "#6c6f85" : "#6c7086"
 
     readonly property string fontMono: "JetBrainsMono Nerd Font"
+    readonly property string fontUi: "Open Sans"
 
     // === RADII ===
     readonly property int radiusSm: 8
@@ -461,7 +464,12 @@ QtObject {
 
     // Convenience properties for fast visual binding in UI components
     readonly property string effectCategory: activeEffect.category || "classic_dark"
-    readonly property string effectTitle: activeEffect.title || "Default Effect"
+    readonly property string effectTitle: activeEffect.title || I18n.t("theme.default_effect_title")
+
+    // Display-only theme name; activeThemeName stays an internal lookup key.
+    readonly property string activeThemeDisplayName: activeThemeName === "Default"
+        ? I18n.t("theme.default_theme_name")
+        : activeThemeName
     readonly property string effectGlowType: activeEffect.glowType || "soft"
     readonly property color  effectGlowColor: Qt.color(activeEffect.glowColor || cfgAccent)
     readonly property real   effectGlowIntensity: (activeEffect.glowIntensity !== undefined ? activeEffect.glowIntensity : 0.6) * effectsIntensity

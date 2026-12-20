@@ -19,10 +19,10 @@ die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<EOF
 Usage: ./install.sh [--target DIR] [--dry-run] [--force]
-Installs QuickShellUA source files into \${XDG_CONFIG_HOME:-\$HOME/.config}/quickshell.
+Installs QuickShellUA source files into ${XDG_CONFIG_HOME:-$HOME/.config}/quickshell.
 Supports Arch Linux and CachyOS. Runtime user data is never copied from the
 source tree and is preserved when updating QuickShellUA. Requires quickshell
-and hyprctl; packages are never installed automatically.
+and hyprctl; optional tools are reported but never installed automatically.
 EOF
 }
 while [ $# -gt 0 ]; do
@@ -70,13 +70,49 @@ else
     warn "No Wayland/Hyprland session detected in this shell; installation can continue."
 fi
 
+# Optional tools. Missing tools never block installation; affected features
+# show an unavailable state or fall back to alternative commands in the UI.
+OPTIONAL_MISSING=()
+check_optional() {
+    command -v "$1" >/dev/null 2>&1 || OPTIONAL_MISSING+=("$1 — $2")
+}
+check_optional python3 "Command Palette applications and System Monitor packages tab"
+check_optional nmcli "Wi-Fi menu (NetworkManager)"
+check_optional wpctl "audio default-device switching fallback (PipeWire)"
+check_optional pactl "per-stream audio routing"
+check_optional pavucontrol "open system audio settings from the popup"
+check_optional brightnessctl "display brightness control"
+check_optional cava "Audio Visualizer widget and Wave lyrics style"
+check_optional cliphist "Clipboard Manager history"
+check_optional wl-copy "Clipboard Manager copy"
+check_optional wl-paste "cliphist watchers for capture"
+check_optional socat "live updates in Workspace Overview widget"
+check_optional hyprpaper "wallpaper backend (via hyprctl hyprpaper)"
+check_optional magick "Wallpaper Studio previews/scaling and image checks"
+check_optional ffprobe "embedded lyrics tags in local audio files"
+check_optional checkupdates "faster package update check (falls back to pacman -Qu)"
+check_optional paru "AUR packages in System Monitor → Packages"
+check_optional yay "AUR packages in System Monitor → Packages"
+check_optional flatpak "Flatpak packages in System Monitor → Packages"
+check_optional pkexec "graphical Polkit elevation for package actions"
+check_optional smartctl "SMART disk health in System Monitor"
+check_optional sensors "temperature sensors in System Monitor"
+check_optional nvidia-smi "NVIDIA GPU telemetry"
+check_optional intel_gpu_top "Intel GPU usage telemetry"
+if [ "${#OPTIONAL_MISSING[@]}" -gt 0 ]; then
+    say "Optional dependencies not found (features degrade gracefully; nothing is installed automatically):"
+    for item in "${OPTIONAL_MISSING[@]}"; do printf '    - %s\n' "$item"; done
+else
+    say "All optional tools checked by the installer are available."
+fi
+
 # Project files only. Runtime state and repository metadata are excluded.
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|docs/*|assets/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|docs/*|assets/*|scripts/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
-            *.bak|*.bak.*|*.orig|*.rej|*~) ;;
+            *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
         esac
     done )
@@ -97,6 +133,20 @@ if [ -d "$TARGET" ]; then
         # Legacy QuickShellUA installation created before the manifest existed.
         OWN=1
         warn "Existing QuickShellUA installation has no manifest; updating and preserving runtime data."
+    elif [ -n "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        # Reinstall after uninstall: only known QuickShellUA runtime files remain.
+        RUNTIME_ONLY=1
+        while IFS= read -r -d '' p; do
+            b=$(basename -- "$p")
+            case "$b" in
+                settings.json|widgets.json|widgets.json.bak|palette.json|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+                *) RUNTIME_ONLY=0; break ;;
+            esac
+        done < <(find "$TARGET" -mindepth 1 -maxdepth 1 -print0)
+        if [ "$RUNTIME_ONLY" -eq 1 ]; then
+            OWN=1
+            warn "Existing QuickShellUA runtime data without application files; installing and preserving user data."
+        fi
     fi
 fi
 say "Source: $SRC_DIR"

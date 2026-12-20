@@ -53,11 +53,11 @@ Item {
             spacing: 8
 
             WidgetButton {
-                text: "Скинути розташування"
+                text: I18n.t("widgets.widgeteditor.reset_location")
                 onClicked: WidgetManager.resetLayout(root.targetScreen)
             }
             WidgetButton {
-                text: "Готово"
+                text: I18n.t("settings.keyboardpage.done")
                 tone: "accent"
                 onClicked: WidgetManager.endEdit()
             }

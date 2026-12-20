@@ -68,8 +68,7 @@ Item {
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                 Timer {
-                    // Compact clock shows only hh:mm; no need to wake every second.
-                    // Normal/expanded intentionally display seconds, so they stay 1 Hz.
+                    // Compact shows hh:mm only; normal/expanded keep seconds.
                     interval: root.modSize === "compact" ? 60000 : 1000
                     running: true
                     repeat: true

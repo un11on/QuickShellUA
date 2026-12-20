@@ -58,14 +58,15 @@ Item {
                 font.pixelSize: 22
             }
             Text {
-                text: "НОТАТКИ"
+                text: I18n.t("widgets.widgets.quicknoteswidget.notes")
                 color: Theme.text
                 font.pixelSize: 14
                 font.bold: true
                 Layout.fillWidth: true
             }
             Text {
-                text: root.noteText.length + " символів"
+                text: I18n.plural("widgets.widgets.quicknoteswidget.characters_count",
+                                  root.noteText.length)
                 color: Theme.textMuted
                 font.pixelSize: 9
             }
@@ -119,7 +120,7 @@ Item {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: 12
-                text: "Напишіть нотатку…"
+                text: I18n.t("widgets.widgets.quicknoteswidget.write_a_note")
                 color: Theme.textMuted
                 font.pixelSize: 12
                 font.family: Theme.fontMono

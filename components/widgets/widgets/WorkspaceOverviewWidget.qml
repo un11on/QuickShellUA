@@ -185,7 +185,7 @@ Item {
                 font.pixelSize: 24
             }
             Text {
-                text: "РОБОЧІ СТОЛИ"
+                text: I18n.t("workspaceoverview.workspaces")
                 color: Theme.text
                 font.pixelSize: 13
                 font.bold: true
@@ -199,7 +199,8 @@ Item {
                 Text {
                     id: activeLabel
                     anchors.centerIn: parent
-                    text: root.workspaces.length + " шт."
+                    text: I18n.plural("widgets.widgets.workspaceoverviewwidget.workspace_count",
+                                      root.workspaces.length)
                     color: Theme.accent
                     font.pixelSize: 10
                     font.bold: true
@@ -246,7 +247,8 @@ Item {
                         }
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: wsCard.modelData.windows + " вікон"
+                            text: I18n.plural("workspaceoverview.window_count",
+                                              wsCard.modelData.windows)
                             color: Theme.textMuted
                             font.pixelSize: 9
                         }
@@ -272,7 +274,7 @@ Item {
         Text {
             visible: root.workspaces.length === 0
             Layout.fillWidth: true
-            text: "Hyprland не виявлено"
+            text: I18n.t("widgets.widgets.workspaceoverviewwidget.hyprland_not_detected")
             color: Theme.textMuted
             font.pixelSize: 11
             horizontalAlignment: Text.AlignHCenter

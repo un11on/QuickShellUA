@@ -41,7 +41,7 @@ PopupWindow {
         var t = String(player.trackTitle || "").trim()
         if (t.length > 0)
             return t
-        return isVideo ? "Відео" : "Невідомий трек"
+        return isVideo ? I18n.t("mediaplayerpanel.video") : I18n.t("mediaplayerpanel.unknown_track")
     }
     readonly property string trackArtist: {
         if (!hasPlayer || isVideo)
@@ -331,15 +331,15 @@ PopupWindow {
         || root.lyricsState === "unavailable" || root.lyricsState === "error"
     readonly property string lyricsMessage: {
         if (root.lyricsState === "loading")
-            return "Шукаю текст…"
+            return I18n.t("mediaplayerpanel.searching_for_lyrics")
         if (root.lyricsState === "unavailable")
-            return "Текст пісні не знайдено"
+            return I18n.t("mediaplayerpanel.lyrics_not_found")
         if (root.lyricsState === "error")
-            return "Не вдалося завантажити текст"
-        return "Текст пісні ще не завантажено"
+            return I18n.t("mediaplayerpanel.failed_to_load_lyrics")
+        return I18n.t("mediaplayerpanel.lyrics_not_loaded_yet")
     }
     readonly property string lyricsActionText:
-        root.lyricsState === "idle" ? "Знайти текст" : "Спробувати ще"
+        root.lyricsState === "idle" ? I18n.t("mediaplayerpanel.find_lyrics") : I18n.t("mediaplayerpanel.try_again")
 
     readonly property string plainLyricsText: {
         var out = []
@@ -778,7 +778,7 @@ PopupWindow {
                     spacing: 0
 
                     Text {
-                        text: root.isVideo ? "ВІДЕО" : "МУЗИКА"
+                        text: root.isVideo ? I18n.t("mediaplayerpanel.video_2") : I18n.t("mediaplayerpanel.music")
                         color: Theme.text
                         font.pixelSize: 10
                         font.bold: true
@@ -899,7 +899,7 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         visible: root.isVideo && root.appName.length > 0
-                        text: "Плеєр: " + root.appName
+                        text: I18n.t("mediaplayerpanel.player_value", { player: root.appName })
                         color: Theme.textSub
                         font.pixelSize: 10
                         elide: Text.ElideRight
@@ -1051,7 +1051,7 @@ PopupWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: root.lyricsOpen ? "Сховати текст" : "Текст пісні"
+                        text: root.lyricsOpen ? I18n.t("mediaplayerpanel.hide_lyrics") : I18n.t("mediaplayerpanel.lyrics")
                         color: root.lyricsOpen ? Theme.text : Theme.textSub
                         font.pixelSize: 10
                         font.bold: root.lyricsOpen

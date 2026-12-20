@@ -23,7 +23,7 @@ PopupWindow {
 
     // DashboardMenu: notifModel, notifTimes, notifTimeText(), clearNotifications(),
     // unreadCount, dismissNotificationById(), invokeNotificationAction().
-    property var dashboard: null
+    property var dashboard: NotificationService
 
     readonly property string sizeKey: NotificationAppearance.normalizeSize(Config.notificationsSize)
     readonly property var m: NotificationAppearance.metrics(history.sizeKey)
@@ -121,7 +121,7 @@ PopupWindow {
                     var label = String(a.text || "").trim()
                     if (label.length === 0) {
                         if (id === "default")
-                            label = "Відкрити"
+                            label = I18n.t("audiocontrolpopup.open")
                         else if (id.length > 0)
                             label = id
                         else
@@ -185,18 +185,18 @@ PopupWindow {
         var startToday = new Date(nowDate.getFullYear(), nowDate.getMonth(),
                                  nowDate.getDate()).getTime()
         var startYesterday = startToday - 86400000
-        var MONTHS = ["січня", "лютого", "березня", "квітня", "травня", "червня",
-                      "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"]
+        var MONTHS = [I18n.t("notificationhistory.january"), I18n.t("notificationhistory.february"), I18n.t("notificationhistory.march"), I18n.t("notificationhistory.april"), I18n.t("notificationhistory.may"), I18n.t("notificationhistory.june"),
+                      I18n.t("notificationhistory.july"), I18n.t("notificationhistory.august"), I18n.t("notificationhistory.september"), I18n.t("notificationhistory.october"), I18n.t("notificationhistory.november"), I18n.t("notificationhistory.december")]
 
         function dayInfo(ts) {
             if (!ts || ts <= 0)
-                return { key: "unknown", label: "Раніше" }
+                return { key: "unknown", label: I18n.t("notificationhistory.earlier") }
             var d = new Date(ts)
             var start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
             if (start === startToday)
-                return { key: "d" + start, label: "Сьогодні" }
+                return { key: "d" + start, label: I18n.t("notificationhistory.today") }
             if (start === startYesterday)
-                return { key: "d" + start, label: "Вчора" }
+                return { key: "d" + start, label: I18n.t("notificationhistory.yesterday") }
             return {
                 key: "d" + start,
                 label: d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear()
@@ -221,7 +221,7 @@ PopupWindow {
             if (!group) {
                 group = {
                     key: gk,
-                    appName: String(n.appName || n.desktopEntry || "Без назви"),
+                    appName: String(n.appName || n.desktopEntry || I18n.t("notificationhistory.untitled")),
                     appIcon: String(n.appIcon || ""),
                     desktopEntry: String(n.desktopEntry || ""),
                     notifications: [],
@@ -440,6 +440,10 @@ PopupWindow {
 
     // ---------- Реактивне оновлення моделі ----------
     Connections {
+        target: I18n
+        function onLanguageChanged() { history.scheduleSync() }
+    }
+    Connections {
         target: history.dashboard
         function onNotifRevisionChanged() { history.scheduleSync() }
     }
@@ -532,7 +536,7 @@ PopupWindow {
                 }
 
                 Text {
-                    text: "Історія сповіщень"
+                    text: I18n.t("notificationhistory.notification_history")
                     color: Theme.text
                     font.pixelSize: 13
                     font.bold: true
@@ -585,7 +589,7 @@ PopupWindow {
                             font.pixelSize: 11
                         }
                         Text {
-                            text: "Очистити"
+                            text: I18n.t("aisidebar.clear")
                             color: histClearMa.containsMouse ? Theme.accentHover : Theme.accent
                             font.pixelSize: 10
                             font.bold: true
@@ -669,13 +673,13 @@ PopupWindow {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Немає сповіщень"
+                        text: I18n.t("notificationhistory.no_notifications")
                         color: Theme.textMuted
                         font.pixelSize: 11
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Нові повідомлення з’являться тут"
+                        text: I18n.t("notificationhistory.new_messages_will_appear_here")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         opacity: 0.8
@@ -857,7 +861,7 @@ PopupWindow {
 
                                 Text {
                                     Layout.maximumWidth: Math.max(120, appHeader.width * 0.5)
-                                    text: entry.appName.length > 0 ? entry.appName : "Без назви"
+                                    text: entry.appName.length > 0 ? entry.appName : I18n.t("notificationhistory.untitled")
                                     color: Theme.accent
                                     font.pixelSize: Math.round(history.m.histHeaderFont)
                                     font.bold: true
@@ -1079,8 +1083,8 @@ PopupWindow {
                                         spacing: 4
 
                                         Text {
-                                            text: entry.isExpanded ? "Згорнути"
-                                                : (entry.hasLongText ? "Показати повністю" : "Дії")
+                                            text: entry.isExpanded ? I18n.t("notificationhistory.collapse")
+                                                : (entry.hasLongText ? I18n.t("notificationhistory.show_all") : I18n.t("notificationhistory.actions"))
                                             color: Theme.accent
                                             font.pixelSize: Math.max(9, Math.round(history.m.actionFont))
                                             font.bold: true

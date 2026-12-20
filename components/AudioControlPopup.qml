@@ -29,15 +29,17 @@ PopupWindow {
 
     // ---------- View state ----------
     property string currentTab: "output" // "output" | "input" | "streams"
-    property string errorText: ""
+    property string errorKey: ""
+    readonly property string errorText: root.errorKey !== ""
+        ? I18n.t(root.errorKey) : ""
     property bool animating: false
     property bool pactlAvailable: false
     property bool wpctlAvailable: false
     property string settingsCommand: ""
 
     // ---------- PipeWire state ----------
-    readonly property var sink: Pipewire.defaultAudioSink
-    readonly property var source: Pipewire.defaultAudioSource
+    readonly property var sink: AudioService.sink
+    readonly property var source: AudioService.source
     readonly property real sinkVolume: sink && sink.audio ? sink.audio.volume : 0.0
     readonly property bool sinkMuted: sink && sink.audio ? sink.audio.muted : false
     readonly property real sourceVolume: source && source.audio ? source.audio.volume : 0.0
@@ -75,16 +77,21 @@ PopupWindow {
             && root.currentTab === "input"
     }
 
-    Component.onCompleted: updatePeakMonitor()
-
+    Component.onCompleted: {
+        currentTab = AudioService.lastTab
+        updatePeakMonitor()
+    }
     onSourceChanged: updatePeakMonitor()
     onPeakSupportedChanged: updatePeakMonitor()
-    onCurrentTabChanged: updatePeakMonitor()
+    onCurrentTabChanged: {
+        AudioService.lastTab = currentTab
+        updatePeakMonitor()
+    }
 
     onVisibleChanged: {
         if (visible) {
-            currentTab = "output"
-            errorText = ""
+            currentTab = AudioService.lastTab
+            root.clearError()
             animating = true
             animTimer.restart()
         } else {
@@ -109,7 +116,7 @@ PopupWindow {
     Timer {
         id: errorTimer
         interval: 4500
-        onTriggered: root.errorText = ""
+        onTriggered: root.clearError()
     }
 
     onErrorTextChanged: {
@@ -199,7 +206,7 @@ PopupWindow {
             return nick
         if (desc.length > 0)
             return desc
-        return name.length > 0 ? name : "Аудіопристрій"
+        return name.length > 0 ? name : I18n.t("audiocontrolpopup.audio_device")
     }
 
     function deviceTag(node) {
@@ -209,7 +216,7 @@ PopupWindow {
         if (desc.indexOf("GB206") >= 0)
             return "GPU"
         if (desc.indexOf("Chipset") >= 0)
-            return "Вбудований"
+            return I18n.t("audiocontrolpopup.integrated")
         return ""
     }
 
@@ -234,7 +241,7 @@ PopupWindow {
 
     function connectionLabel(node) {
         if (!node)
-            return "Немає"
+            return I18n.t("audiocontrolpopup.none")
         var props = node.properties || ({})
         var bus = String(props["device.bus"] || "").toLowerCase()
         var api = String(props["device.api"] || "").toLowerCase()
@@ -250,12 +257,12 @@ PopupWindow {
         if (bus === "usb" || api.indexOf("usb") >= 0)
             return "USB"
         if (bus === "pci")
-            return "Вбудований"
+            return I18n.t("audiocontrolpopup.integrated")
         if (icon.indexOf("headset") >= 0 || icon.indexOf("headphone") >= 0)
-            return "Навушники"
+            return I18n.t("audiocontrolpopup.headphones")
         if (icon.indexOf("speaker") >= 0)
-            return "Динаміки"
-        return "Аудіо"
+            return I18n.t("audiocontrolpopup.speakers")
+        return I18n.t("audiocontrolpopup.audio")
     }
 
     function deviceIcon(node, isSource) {
@@ -281,7 +288,7 @@ PopupWindow {
 
     function deviceSubtitle(node, isSource) {
         if (!node)
-            return "Пристрій недоступний"
+            return I18n.t("audiocontrolpopup.device_unavailable")
         var parts = []
         var connection = connectionLabel(node)
         if (connection.length > 0)
@@ -290,13 +297,13 @@ PopupWindow {
         if (desc.length > 0 && desc !== nodeTitle(node))
             parts.push(desc)
         var active = isSource ? Pipewire.defaultAudioSource : Pipewire.defaultAudioSink
-        parts.push(node === active ? "Активний" : "Доступний")
+        parts.push(node === active ? I18n.t("audiocontrolpopup.active") : I18n.t("audiocontrolpopup.available"))
         return parts.join(" · ")
     }
 
     function streamTitle(node) {
         if (!node)
-            return "Аудіопотік"
+            return I18n.t("audiocontrolpopup.audio_stream")
         var props = node.properties || ({})
         var app = String(props["application.name"] || "").trim()
         if (app.length > 0)
@@ -305,7 +312,7 @@ PopupWindow {
         if (media.length > 0)
             return media
         var name = String(node.name || "").trim()
-        return name.length > 0 ? name : "Аудіопотік"
+        return name.length > 0 ? name : I18n.t("audiocontrolpopup.audio_stream")
     }
 
     function streamSubtitle(node) {
@@ -380,8 +387,12 @@ PopupWindow {
         return Math.round(v * 100) + "%"
     }
 
-    function reportError(message) {
-        errorText = message
+    function clearError() {
+        root.errorKey = ""
+    }
+
+    function reportError(key) {
+        root.errorKey = String(key || "")
         errorTimer.restart()
     }
 
@@ -391,7 +402,7 @@ PopupWindow {
     function switchSink(node) {
         if (!node || node === Pipewire.defaultAudioSink)
             return
-        errorText = ""
+        root.clearError()
         Pipewire.preferredDefaultAudioSink = node
         if (wpctlAvailable) {
             defaultSinkProc.command = ["wpctl", "set-default", String(node.id)]
@@ -402,7 +413,7 @@ PopupWindow {
     function switchSource(node) {
         if (!node || node === Pipewire.defaultAudioSource)
             return
-        errorText = ""
+        root.clearError()
         Pipewire.preferredDefaultAudioSource = node
         if (wpctlAvailable) {
             defaultSourceProc.command = ["wpctl", "set-default", String(node.id)]
@@ -448,29 +459,29 @@ PopupWindow {
         if (!node || !target)
             return
         if (!pactlAvailable) {
-            reportError("Маршрутизація недоступна: pactl не знайдено")
+            reportError("audiocontrolpopup.routing_not_available_pactl_not_found")
             return
         }
         if (target === streamSink(node))
             return
         var serial = streamSerial(node)
         if (serial <= 0) {
-            reportError("Цей потік не підтримує перемаршрутизацію")
+            reportError("audiocontrolpopup.this_flow_does_not_support_rerouting")
             return
         }
         var sinkName = String(target.name || "")
         if (sinkName.length === 0) {
-            reportError("Не вдалося визначити пристрій виводу")
+            reportError("audiocontrolpopup.the_output_device_could_not_be_determined")
             return
         }
-        errorText = ""
+        root.clearError()
         routeProc.command = ["pactl", "move-sink-input", String(serial), sinkName]
         routeProc.running = true
     }
 
     function openSettings() {
         if (settingsCommand.length === 0) {
-            reportError("Системні аудіоналаштування недоступні")
+            reportError("audiocontrolpopup.system_audio_settings_are_not_available")
             return
         }
         if (settingsCommand === "systemsettings")
@@ -488,7 +499,7 @@ PopupWindow {
         id: defaultSinkProc
         onExited: function(code) {
             if (code !== 0)
-                root.reportError("Не вдалося перемкнути пристрій виводу")
+                root.reportError("audiocontrolpopup.failed_to_switch_output_device")
         }
     }
 
@@ -496,7 +507,7 @@ PopupWindow {
         id: defaultSourceProc
         onExited: function(code) {
             if (code !== 0)
-                root.reportError("Не вдалося перемкнути пристрій вводу")
+                root.reportError("audiocontrolpopup.failed_to_switch_input_device")
         }
     }
 
@@ -504,7 +515,7 @@ PopupWindow {
         id: routeProc
         onExited: function(code) {
             if (code !== 0)
-                root.reportError("Не вдалося змінити маршрут потоку")
+                root.reportError("audiocontrolpopup.failed_to_reroute_stream")
         }
     }
 
@@ -512,7 +523,7 @@ PopupWindow {
         id: settingsProc
         onExited: function(code) {
             if (code !== 0)
-                root.reportError("Не вдалося відкрити системні налаштування")
+                root.reportError("audiocontrolpopup.failed_to_open_system_preferences")
         }
     }
 
@@ -643,7 +654,7 @@ PopupWindow {
                     spacing: 1
 
                     Text {
-                        text: "Звук"
+                        text: I18n.t("audiocontrolpopup.sound")
                         color: Theme.text
                         font.pixelSize: 14
                         font.bold: true
@@ -653,9 +664,9 @@ PopupWindow {
                         Layout.fillWidth: true
                         text: {
                             if (!Pipewire.ready)
-                                return "Підключення до PipeWire…"
+                                return I18n.t("audiocontrolpopup.connecting_to_pipewire")
                             if (!root.sink)
-                                return "Аудіопристрій недоступний"
+                                return I18n.t("audiocontrolpopup.the_audio_device_is_not_available")
                             return root.nodeTitle(root.sink) + " · "
                                 + root.connectionLabel(root.sink)
                         }
@@ -705,9 +716,9 @@ PopupWindow {
 
                     Repeater {
                         model: [
-                            { key: "output", label: "Вивід", icon: "󰕾" },
-                            { key: "input", label: "Ввід", icon: "󰍬" },
-                            { key: "streams", label: "Потоки", icon: "󰝚" }
+                            { key: "output", label: I18n.t("audiocontrolpopup.output"), icon: "󰕾" },
+                            { key: "input", label: I18n.t("audiocontrolpopup.input"), icon: "󰍬" },
+                            { key: "streams", label: I18n.t("audiocontrolpopup.threads"), icon: "󰝚" }
                         ]
 
                         delegate: Rectangle {
@@ -836,7 +847,7 @@ PopupWindow {
                                         Layout.fillWidth: true
                                         text: root.sink
                                             ? root.nodeTitle(root.sink)
-                                            : "Немає пристрою виводу"
+                                            : I18n.t("audiocontrolpopup.no_output_device")
                                         color: Theme.text
                                         font.pixelSize: 11
                                         font.bold: true
@@ -846,8 +857,10 @@ PopupWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: root.sink
-                                            ? root.connectionLabel(root.sink) + " · Активний"
-                                            : "Перевірте PipeWire"
+                                            ? I18n.t("audiocontrolpopup.connection_active", {
+                                                connection: root.connectionLabel(root.sink)
+                                            })
+                                            : I18n.t("audiocontrolpopup.check_pipewire")
                                         color: Theme.textMuted
                                         font.pixelSize: 9
                                         elide: Text.ElideRight
@@ -893,7 +906,7 @@ PopupWindow {
 
                                 Text {
                                     text: root.sinkMuted
-                                        ? "Тихо" : root.percent(root.sinkVolume)
+                                        ? I18n.t("audiocontrolpopup.muted") : root.percent(root.sinkVolume)
                                     color: root.sinkMuted
                                         ? Theme.accentRed : Theme.textSub
                                     font.family: Theme.fontMono
@@ -907,7 +920,7 @@ PopupWindow {
                                 spacing: 8
 
                                 Text {
-                                    text: "Гучність"
+                                    text: I18n.t("audiocontrolpopup.volume")
                                     color: Theme.textMuted
                                     font.pixelSize: 9
                                     Layout.preferredWidth: 54
@@ -928,7 +941,7 @@ PopupWindow {
                         spacing: 6
 
                         Text {
-                            text: "Пристрої виводу"
+                            text: I18n.t("audiocontrolpopup.output_devices")
                             color: Theme.textSub
                             font.pixelSize: 9
                             font.bold: true
@@ -944,7 +957,7 @@ PopupWindow {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: "клік — перемкнути"
+                            text: I18n.t("audiocontrolpopup.click_to_switch")
                             color: Theme.textMuted
                             font.pixelSize: 8
                         }
@@ -1042,7 +1055,7 @@ PopupWindow {
                                         Layout.fillWidth: true
                                         text: root.source
                                             ? root.nodeTitle(root.source)
-                                            : "Немає мікрофона"
+                                            : I18n.t("audiocontrolpopup.no_microphone")
                                         color: Theme.text
                                         font.pixelSize: 11
                                         font.bold: true
@@ -1052,8 +1065,10 @@ PopupWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: root.source
-                                            ? root.connectionLabel(root.source) + " · Активний"
-                                            : "Перевірте PipeWire"
+                                            ? I18n.t("audiocontrolpopup.connection_active", {
+                                                connection: root.connectionLabel(root.source)
+                                            })
+                                            : I18n.t("audiocontrolpopup.check_pipewire")
                                         color: Theme.textMuted
                                         font.pixelSize: 9
                                         elide: Text.ElideRight
@@ -1099,7 +1114,7 @@ PopupWindow {
 
                                 Text {
                                     text: root.sourceMuted
-                                        ? "Тихо" : root.percent(root.sourceVolume)
+                                        ? I18n.t("audiocontrolpopup.muted") : root.percent(root.sourceVolume)
                                     color: root.sourceMuted
                                         ? Theme.accentRed : Theme.textSub
                                     font.family: Theme.fontMono
@@ -1113,7 +1128,7 @@ PopupWindow {
                                 spacing: 8
 
                                 Text {
-                                    text: "Чутливість"
+                                    text: I18n.t("audiocontrolpopup.sensitivity")
                                     color: Theme.textMuted
                                     font.pixelSize: 9
                                     Layout.preferredWidth: 54
@@ -1132,7 +1147,7 @@ PopupWindow {
                                 spacing: 8
 
                                 Text {
-                                    text: "Рівень"
+                                    text: I18n.t("audiocontrolpopup.level")
                                     color: Theme.textMuted
                                     font.pixelSize: 9
                                     Layout.preferredWidth: 54
@@ -1183,7 +1198,7 @@ PopupWindow {
                                 Text {
                                     visible: !root.peakSupported
                                     Layout.fillWidth: true
-                                    text: "індикатор недоступний для цього пристрою"
+                                    text: I18n.t("audiocontrolpopup.indicator_is_not_available_for_this_device")
                                     color: Theme.textMuted
                                     font.pixelSize: 8
                                     elide: Text.ElideRight
@@ -1197,7 +1212,7 @@ PopupWindow {
                         spacing: 6
 
                         Text {
-                            text: "Пристрої вводу"
+                            text: I18n.t("audiocontrolpopup.input_devices")
                             color: Theme.textSub
                             font.pixelSize: 9
                             font.bold: true
@@ -1213,7 +1228,7 @@ PopupWindow {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: "клік — перемкнути"
+                            text: I18n.t("audiocontrolpopup.click_to_switch")
                             color: Theme.textMuted
                             font.pixelSize: 8
                         }
@@ -1264,7 +1279,7 @@ PopupWindow {
                         spacing: 6
 
                         Text {
-                            text: "Активні потоки"
+                            text: I18n.t("audiocontrolpopup.active_streams")
                             color: Theme.textSub
                             font.pixelSize: 9
                             font.bold: true
@@ -1280,7 +1295,7 @@ PopupWindow {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: "гучність · маршрут"
+                            text: I18n.t("audiocontrolpopup.volume_route")
                             color: Theme.textMuted
                             font.pixelSize: 8
                         }
@@ -1351,7 +1366,7 @@ PopupWindow {
 
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "Немає активних аудіопотоків"
+                                text: I18n.t("audiocontrolpopup.there_are_no_active_audio_streams")
                                 color: Theme.textSub
                                 font.pixelSize: 11
                                 font.bold: true
@@ -1361,7 +1376,7 @@ PopupWindow {
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 width: parent.width
-                                text: "Увімкніть відтворення в будь-якому застосунку — потік з'явиться тут автоматично."
+                                text: I18n.t("audiocontrolpopup.turn_on_playback_in_any_application_the_stre")
                                 color: Theme.textMuted
                                 font.pixelSize: 9
                                 wrapMode: Text.WordWrap
@@ -1402,14 +1417,14 @@ PopupWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Системні аудіоналаштування"
+                        text: I18n.t("audiocontrolpopup.system_audio_settings")
                         color: Theme.text
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
 
                     Text {
-                        text: root.settingsCommand.length > 0 ? "Відкрити" : "Недоступно"
+                        text: root.settingsCommand.length > 0 ? I18n.t("audiocontrolpopup.open") : I18n.t("audiocontrolpopup.unavailable")
                         color: root.settingsCommand.length > 0
                             ? Theme.textSub : Theme.textMuted
                         font.pixelSize: 9

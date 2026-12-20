@@ -12,21 +12,84 @@ Item {
     anchors.fill: parent
 
     property string bindingState: "unknown"
-    property string bindingDetail: ""
+    property string bindingDetailKey: ""
+    property var bindingDetailParams: ({})
+    property string bindingDetailRaw: ""
+    readonly property string bindingDetail: page.bindingDetailKey.length > 0
+        ? I18n.t(page.bindingDetailKey, page.bindingDetailParams)
+        : page.bindingDetailRaw
+    property string selectedPath: ""
 
     readonly property var modeValues: ["fill", "fit", "stretch", "center"]
-    readonly property var modeLabels: ["Fill", "Fit", "Stretch", "Center"]
+    readonly property var modeLabels: [
+        I18n.t("settings.wallpaperpage.mode_fill"),
+        I18n.t("settings.wallpaperpage.mode_fit"),
+        I18n.t("settings.wallpaperpage.mode_stretch"),
+        I18n.t("settings.wallpaperpage.mode_center")
+    ]
+
+    function clearBindingDetail() {
+        page.bindingDetailKey = ""
+        page.bindingDetailParams = ({})
+        page.bindingDetailRaw = ""
+    }
+
+    function setBindingDetail(key, params) {
+        page.bindingDetailKey = String(key || "")
+        page.bindingDetailParams = params || ({})
+        page.bindingDetailRaw = ""
+    }
+
+    function setBindingDetailRaw(message) {
+        page.bindingDetailKey = ""
+        page.bindingDetailParams = ({})
+        page.bindingDetailRaw = String(message || "")
+    }
 
     function urlToPath(u) {
-        var s = String(u || "")
-        if (s.indexOf("file://") === 0)
-            s = s.substring(7)
-        try {
-            s = decodeURIComponent(s)
-        } catch (e) {
-            // залишаємо як є
+        return WallpaperService.urlToPath(u)
+    }
+
+    function openFolderDialog() {
+        folderDialog.currentFolder = WallpaperService.dialogFolderUrl()
+        folderDialog.open()
+    }
+
+    function ensureSelection() {
+        var list = WallpaperService.images
+        if (!list || list.length === 0) {
+            page.selectedPath = ""
+            return
         }
-        return s
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i].path === page.selectedPath)
+                return
+        }
+        if (Config.wallpaperCurrentPath !== "") {
+            for (var j = 0; j < list.length; ++j) {
+                if (list[j].path === Config.wallpaperCurrentPath) {
+                    page.selectedPath = list[j].path
+                    return
+                }
+            }
+        }
+        page.selectedPath = list[0].path
+    }
+
+    function applyPath(path) {
+        if (!path)
+            return
+        page.selectedPath = path
+        WallpaperService.applyWallpaper(path,
+                                        Config.wallpaperMonitor,
+                                        Config.wallpaperFillMode)
+    }
+
+    function applySelected() {
+        var p = page.selectedPath !== "" ? page.selectedPath
+                                         : Config.wallpaperCurrentPath
+        if (p !== "")
+            page.applyPath(p)
     }
 
     function modeIndex(value) {
@@ -36,7 +99,7 @@ Item {
 
     function checkBinding() {
         page.bindingState = "checking"
-        page.bindingDetail = ""
+        page.clearBindingDetail()
         if (bindingProc.running)
             bindingProc.running = false
         bindingProc.running = true
@@ -54,24 +117,34 @@ Item {
 
     function statusText() {
         if (page.bindingState === "ok")
-            return "АКТИВНИЙ"
+            return I18n.t("workspaceoverviewcard.active")
         if (page.bindingState === "conflict")
-            return "КОНФЛІКТ"
+            return I18n.t("settings.wallpaperpage.conflict")
         if (page.bindingState === "missing")
-            return "НЕ ЗНАЙДЕНО"
+            return I18n.t("settings.wallpaperpage.not_found")
         if (page.bindingState === "checking")
-            return "ПЕРЕВІРКА…"
-        return "НЕВІДОМО"
+            return I18n.t("settings.wallpaperpage.checking")
+        return I18n.t("settings.wallpaperpage.unknown")
     }
 
     Component.onCompleted: {
         WallpaperService.ensureScanned()
+        page.ensureSelection()
         page.checkBinding()
     }
 
     Connections {
         target: WallpaperService
-        function onScanFinished() { /* стан оновлюється через властивості */ }
+        function onScanFinished() { page.ensureSelection() }
+        function onImagesChanged() { page.ensureSelection() }
+        function onCurrentPathChanged() { page.ensureSelection() }
+    }
+
+    Connections {
+        target: Config
+        function onWallpaperFolderChanged() {
+            folderField.text = Config.wallpaperFolder
+        }
     }
 
     Flickable {
@@ -109,14 +182,14 @@ Item {
                     spacing: 2
 
                     Text {
-                        text: "Шпалери"
+                        text: I18n.t("settingssidebar.wallpapers")
                         color: Theme.text
                         font.family: Theme.fontMono
                         font.pixelSize: 22
                         font.bold: true
                     }
                     Text {
-                        text: "Wallpaper Studio · локальна колекція та застосування через hyprpaper"
+                        text: I18n.t("settings.wallpaperpage.wallpaper_studio_local_collection_and_hyprpa")
                         color: Theme.textMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 11
@@ -143,7 +216,7 @@ Item {
                 }
 
                 WidgetButton {
-                    text: "Відкрити Picker"
+                    text: I18n.t("settings.wallpaperpage.open_picker")
                     tone: "accent"
                     onClicked: WallpaperService.requestOpenPicker()
                 }
@@ -156,7 +229,7 @@ Item {
                 radius: Theme.radiusLg
                 color: Theme.glassCard
                 border.width: 1
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
 
                 ColumnLayout {
                     id: collectionCol
@@ -168,7 +241,7 @@ Item {
                         Layout.fillWidth: true
 
                         Text {
-                            text: "КОЛЕКЦІЯ"
+                            text: I18n.t("settings.wallpaperpage.collection")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 10
@@ -180,9 +253,11 @@ Item {
 
                         Text {
                             text: WallpaperService.loading
-                                  ? "Сканування…"
-                                  : (WallpaperService.totalCount + " зображень"
-                                     + (WallpaperService.truncated ? " · ліміт 2000" : ""))
+                                  ? I18n.t("bluetoothmenu.scanning")
+                                  : (I18n.plural("settings.wallpaperpage.images_count",
+                                                 WallpaperService.totalCount)
+                                     + (WallpaperService.truncated
+                                        ? I18n.t("settings.wallpaperpage.limit_2000") : ""))
                             color: Theme.textSub
                             font.family: Theme.fontMono
                             font.pixelSize: 10
@@ -197,20 +272,23 @@ Item {
                             id: folderField
                             Layout.fillWidth: true
                             text: Config.wallpaperFolder
-                            placeholderText: "Шлях до папки з обоями"
+                            placeholderText: I18n.t("settings.wallpaperpage.no_wallpaper_folder_selected_yet")
                             onEditingFinished: {
-                                if (text.trim() !== "" && text.trim() !== Config.wallpaperFolder)
-                                    WallpaperService.setFolder(text.trim())
+                                var t = text.trim()
+                                if (t !== "" && t !== Config.wallpaperFolder)
+                                    WallpaperService.setFolder(t)
+                                else if (t === "")
+                                    text = Config.wallpaperFolder
                             }
                         }
 
                         WidgetButton {
-                            text: "Обрати папку"
-                            onClicked: folderDialog.open()
+                            text: I18n.t("settings.wallpaperpage.choose_folder")
+                            onClicked: page.openFolderDialog()
                         }
 
                         WidgetButton {
-                            text: "Оновити"
+                            text: I18n.t("wallpaperpicker.refresh")
                             onClicked: WallpaperService.refresh()
                         }
                     }
@@ -218,7 +296,9 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         visible: WallpaperService.resolvedFolder !== ""
-                        text: "Сканується: " + WallpaperService.resolvedFolder
+                        text: I18n.t("settings.wallpaperpage.scanning_value", {
+                            folder: WallpaperService.resolvedFolder
+                        })
                         color: Theme.textMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 9
@@ -230,9 +310,13 @@ Item {
                         visible: WallpaperService.error.length > 0
                         implicitHeight: collectionError.implicitHeight + 16
                         radius: Theme.radiusSm
-                        color: Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.12)
+                        color: WallpaperService.errorIsWarning
+                               ? Qt.rgba(Theme.accentYellow.r, Theme.accentYellow.g, Theme.accentYellow.b, 0.10)
+                               : Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.12)
                         border.width: 1
-                        border.color: Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.45)
+                        border.color: WallpaperService.errorIsWarning
+                                      ? Qt.rgba(Theme.accentYellow.r, Theme.accentYellow.g, Theme.accentYellow.b, 0.45)
+                                      : Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.45)
 
                         RowLayout {
                             anchors.fill: parent
@@ -240,8 +324,8 @@ Item {
                             spacing: 8
 
                             Text {
-                                text: "󰅚"
-                                color: Theme.accentRed
+                                text: WallpaperService.errorIsWarning ? "󰋼" : "󰅚"
+                                color: WallpaperService.errorIsWarning ? Theme.accentYellow : Theme.accentRed
                                 font.family: Theme.fontMono
                                 font.pixelSize: 14
                             }
@@ -249,7 +333,7 @@ Item {
                                 id: collectionError
                                 Layout.fillWidth: true
                                 text: WallpaperService.error
-                                color: Theme.accentRed
+                                color: WallpaperService.errorIsWarning ? Theme.accentYellow : Theme.accentRed
                                 font.family: Theme.fontMono
                                 font.pixelSize: 10
                                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -258,13 +342,108 @@ Item {
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Підтримуються png, jpg, jpeg, webp"
-                              + (WallpaperService.supportsAvif ? ", avif" : "")
-                              + ". Сканується лише вибрана папка (без підпапок)."
+                        text: I18n.t("settings.wallpaperpage.formats_note", {
+                            avif: WallpaperService.supportsAvif ? ", avif" : ""
+                        })
                         color: Theme.textMuted
                         font.pixelSize: 9
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    }
+
+                    // ================= THUMBNAILS =================
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 330
+                        radius: Theme.radiusMd
+                        color: Theme.bgCrust
+                        border.width: 1
+                        border.color: Theme.softBorder
+                        clip: true
+
+                        GridView {
+                            id: galleryGrid
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            cacheBuffer: 320
+                            cellWidth: Math.max(132, width / Math.max(2,
+                                       Math.floor(width / 168)))
+                            cellHeight: Math.round(cellWidth * 0.72)
+                            model: WallpaperService.images
+                            ScrollBar.vertical: ScrollBar {
+                                policy: ScrollBar.AsNeeded
+                                contentItem: Rectangle {
+                                    implicitWidth: 4
+                                    radius: 2
+                                    color: Theme.textMuted
+                                    opacity: 0.4
+                                }
+                            }
+
+                            delegate: WallpaperCard {
+                                width: galleryGrid.cellWidth - 8
+                                height: galleryGrid.cellHeight - 8
+                                path: modelData.path
+                                name: modelData.name
+                                isCurrent: WallpaperService.currentPath === modelData.path
+                                isSelected: page.selectedPath === modelData.path
+                                onActivated: page.applyPath(modelData.path)
+                            }
+                        }
+
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 8
+                            visible: !WallpaperService.loading
+                                     && WallpaperService.totalCount === 0
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "󰸉"
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 30
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: WallpaperService.folder === ""
+                                      ? I18n.t("settings.wallpaperpage.choose_a_wallpaper_folder")
+                                      : I18n.t("settings.wallpaperpage.no_available_images_in_this_folder")
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                            }
+                        }
+
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 8
+                            visible: WallpaperService.loading
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "󰔟"
+                                color: Theme.accent
+                                font.family: Theme.fontMono
+                                font.pixelSize: 24
+                                RotationAnimator on rotation {
+                                    from: 0; to: 360
+                                    duration: 1100
+                                    loops: Animation.Infinite
+                                    running: WallpaperService.loading
+                                }
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: I18n.t("wallpaperpicker.scanning_collection")
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                            }
+                        }
                     }
                 }
             }
@@ -276,7 +455,7 @@ Item {
                 radius: Theme.radiusLg
                 color: Theme.glassCard
                 border.width: 1
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
 
                 ColumnLayout {
                     id: applyCol
@@ -285,7 +464,7 @@ Item {
                     spacing: 12
 
                     Text {
-                        text: "ЗАСТОСУВАННЯ"
+                        text: I18n.t("settings.wallpaperpage.apply")
                         color: Theme.textMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -303,10 +482,11 @@ Item {
                             radius: Theme.radiusMd
                             color: Theme.bgCrust
                             border.width: 1
-                            border.color: Theme.glassBorder
+                            border.color: Theme.softBorder
                             clip: true
 
                             Image {
+                                id: currentPreview
                                 anchors.fill: parent
                                 anchors.margins: 3
                                 source: Config.wallpaperCurrentPath
@@ -323,10 +503,15 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 visible: Config.wallpaperCurrentPath === ""
-                                text: "󰸉"
-                                color: Theme.textMuted
+                                         || currentPreview.status === Image.Error
+                                text: Config.wallpaperCurrentPath !== ""
+                                      ? I18n.t("settings.wallpaperpage.the_file_is_not_available")
+                                      : "󰸉"
+                                horizontalAlignment: Text.AlignHCenter
+                                color: Config.wallpaperCurrentPath !== ""
+                                       ? Theme.accentRed : Theme.textMuted
                                 font.family: Theme.fontMono
-                                font.pixelSize: 30
+                                font.pixelSize: Config.wallpaperCurrentPath !== "" ? 10 : 30
                             }
                         }
 
@@ -338,7 +523,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: Config.wallpaperCurrentPath !== ""
                                       ? WallpaperService.baseName(Config.wallpaperCurrentPath)
-                                      : "Обої ще не застосовані"
+                                      : I18n.t("settings.wallpaperpage.wallpaper_not_applied_yet")
                                 color: Theme.text
                                 font.family: Theme.fontMono
                                 font.pixelSize: 13
@@ -350,7 +535,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: Config.wallpaperCurrentPath !== ""
                                       ? Config.wallpaperCurrentPath
-                                      : "Виберіть зображення у Wallpaper Picker"
+                                      : I18n.t("settings.wallpaperpage.select_an_image_in_the_collection_or_wallpap")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 9
@@ -366,7 +551,10 @@ Item {
                                 WidgetComboBox {
                                     id: pageMonitorCombo
                                     Layout.preferredWidth: 180
-                                    model: WallpaperService.monitorOptions()
+                                    model: {
+                                        var _lang = I18n.language
+                                        return WallpaperService.monitorOptions()
+                                    }
                                     currentIndex: WallpaperService.monitorIndex(
                                                       Config.wallpaperMonitor)
                                     onActivated: function(index) {
@@ -386,15 +574,27 @@ Item {
                                 }
 
                                 WidgetButton {
-                                    text: "Застосувати"
+                                    text: page.selectedPath !== "" && page.selectedPath !== Config.wallpaperCurrentPath
+                                          ? I18n.t("settings.wallpaperpage.apply_selected") : I18n.t("settings.colorpickerpopup.apply")
                                     tone: "accent"
-                                    enabled: Config.wallpaperCurrentPath !== ""
+                                    enabled: (page.selectedPath !== ""
+                                              || Config.wallpaperCurrentPath !== "")
                                              && !WallpaperService.applying
-                                    onClicked: WallpaperService.applyWallpaper(
-                                                   Config.wallpaperCurrentPath,
-                                                   Config.wallpaperMonitor,
-                                                   Config.wallpaperFillMode)
+                                    onClicked: page.applySelected()
                                 }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: page.selectedPath !== ""
+                                         && page.selectedPath !== Config.wallpaperCurrentPath
+                                text: I18n.t("settings.wallpaperpage.selected_value", {
+                                    name: WallpaperService.baseName(page.selectedPath)
+                                })
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                elide: Text.ElideMiddle
                             }
                         }
                     }
@@ -429,7 +629,7 @@ Item {
                 radius: Theme.radiusLg
                 color: Theme.glassCard
                 border.width: 1
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
 
                 ColumnLayout {
                     id: launchCol
@@ -441,7 +641,7 @@ Item {
                         Layout.fillWidth: true
 
                         Text {
-                            text: "ЗАПУСК"
+                            text: I18n.t("settings.wallpaperpage.startup")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 10
@@ -486,14 +686,14 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "відкриває / закриває Wallpaper Picker"
+                            text: I18n.t("settings.wallpaperpage.opens_closes_wallpaper_picker")
                             color: Theme.textSub
                             font.family: Theme.fontMono
                             font.pixelSize: 10
                         }
 
                         WidgetButton {
-                            text: "Перевірити бинд"
+                            text: I18n.t("settings.wallpaperpage.check_keybind")
                             onClicked: page.checkBinding()
                         }
                     }
@@ -513,26 +713,27 @@ Item {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 1
-                        color: Theme.glassBorder
+                        color: Theme.softBorder
                     }
 
                     WidgetSwitch {
                         Layout.fillWidth: true
-                        text: "Відновлювати останні обої після запуску"
+                        text: I18n.t("settings.wallpaperpage.restore_last_wallpaper_after_startup")
                         checked: Config.wallpaperRestoreOnStartup
                         onToggled: Config.setProp("Wallpaper.restoreOnStartup", checked)
                     }
 
                     WidgetSwitch {
                         Layout.fillWidth: true
-                        text: "Відкривати Picker після запуску оболонки"
+                        text: I18n.t("settings.wallpaperpage.open_picker_after_shell_startup")
                         checked: Config.wallpaperOpenOnStartup
                         onToggled: Config.setProp("Wallpaper.openOnStartup", checked)
                     }
 
                     Text {
+                        font.family: Theme.fontUi
                         Layout.fillWidth: true
-                        text: "Picker працює як окреме вікно і не залежить від відкритих Налаштувань."
+                        text: I18n.t("settings.wallpaperpage.picker_opens_as_a_separate_window_and_works")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -547,9 +748,8 @@ Item {
     // ================= FOLDER DIALOG =================
     FolderDialog {
         id: folderDialog
-        title: "Оберіть папку з обоями"
-        currentFolder: "file://" + (WallpaperService.expandPath(
-                           Config.wallpaperFolder) || Quickshell.env("HOME"))
+        title: I18n.t("settings.wallpaperpage.choose_a_wallpaper_folder")
+        currentFolder: WallpaperService.dialogFolderUrl()
         onAccepted: {
             WallpaperService.setFolder(page.urlToPath(selectedFolder))
         }
@@ -559,28 +759,29 @@ Item {
     Process {
         id: bindingProc
         command: ["sh", "-c",
-            "cfg=\"$1\"; any=0; " +
-            "for f in \"$cfg/hyprland.lua\" \"$cfg/hyprland.conf\"; do " +
-            "  [ -r \"$f\" ] || continue; any=1; " +
-            "  if grep -q -F 'wallpaper toggle' \"$f\" 2>/dev/null; then printf 'ok:%s' \"$f\"; exit 0; fi; " +
-            "done; " +
-            "[ \"$any\" -eq 1 ] && printf 'missing' || printf 'noconfig'",
-            "sh", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr"]
+            "for f in \"$1/.config/hypr/hyprland.lua\" \"$1/.config/hypr/hyprland.conf\"; do " +
+            "[ -f \"$f\" ] && grep -n -A2 -F 'SUPER + A' \"$f\" 2>/dev/null && break; " +
+            "done || true",
+            "sh", Quickshell.env("HOME")]
         stdout: StdioCollector {
             id: bindingOut
             waitForEnd: true
         }
         onExited: function(code, status) {
             var out = String(bindingOut.text || "").trim()
-            if (out.indexOf("ok:") === 0) {
+            if (out === "") {
+                page.bindingState = "missing"
+                page.setBindingDetail("settings.wallpaperpage.super_a_keybind_not_found_in_hyprland_config")
+                return
+            }
+            if (out.indexOf("wallpaper toggle") >= 0) {
                 page.bindingState = "ok"
-                page.bindingDetail = "Знайдено виклик wallpaper toggle у " + out.substring(3)
-            } else if (out === "missing") {
-                page.bindingState = "missing"
-                page.bindingDetail = "У конфігурації Hyprland не знайдено виклик wallpaper toggle. Додайте власну привʼязку за потреби."
+                page.setBindingDetailRaw("Super + A → quickshell ipc call wallpaper toggle")
             } else {
-                page.bindingState = "missing"
-                page.bindingDetail = "Конфігурацію Hyprland не знайдено у " + (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr"
+                page.bindingState = "conflict"
+                page.setBindingDetail("settings.wallpaperpage.super_a_bound_to_value", {
+                    action: out
+                })
             }
         }
     }

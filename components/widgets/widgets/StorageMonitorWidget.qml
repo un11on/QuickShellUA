@@ -48,7 +48,7 @@ Item {
                 font.pixelSize: 24
             }
             Text {
-                text: "ДИСКИ"
+                text: I18n.t("widgets.widgets.storagemonitorwidget.disks")
                 color: Theme.text
                 font.pixelSize: 14
                 font.bold: true
@@ -56,7 +56,8 @@ Item {
             }
             Text {
                 visible: root.visibleMounts.length > 0
-                text: root.visibleMounts.length + " розділ" + (root.visibleMounts.length > 1 ? "ів" : "")
+                text: I18n.plural("widgets.widgets.storagemonitorwidget.volume_count",
+                                  root.visibleMounts.length)
                 color: Theme.textMuted
                 font.pixelSize: 9
             }
@@ -130,7 +131,9 @@ Item {
                             }
                             Item { Layout.fillWidth: true }
                             Text {
-                                text: StorageService.formatBytes(diskItem.modelData.availBytes) + " вільно"
+                                text: I18n.t("system.diskmanagertab.free_value", {
+                                    value: StorageService.formatBytes(diskItem.modelData.availBytes)
+                                })
                                 color: Theme.textMuted
                                 font.pixelSize: 10
                                 font.family: Theme.fontMono
@@ -150,7 +153,7 @@ Item {
                 Text {
                     visible: root.visibleMounts.length === 0
                     Layout.fillWidth: true
-                    text: StorageService.ready ? "Немає даних про диски" : "Завантаження…"
+                    text: StorageService.ready ? I18n.t("widgets.widgets.storagemonitorwidget.no_disk_data") : I18n.t("widgets.widgets.quicklauncherwidget.loading")
                     color: Theme.textMuted
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter

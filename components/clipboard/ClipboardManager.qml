@@ -49,7 +49,11 @@ PanelWindow {
     property int totalCount: 0
     property bool _loading: false
     property bool _busy: false
-    property string statusMessage: ""
+    property string statusMessageKey: ""
+    property var statusMessageParams: ({})
+    readonly property string statusMessage: root.statusMessageKey !== ""
+        ? I18n.t(root.statusMessageKey, root.statusMessageParams)
+        : ""
     property bool statusIsError: false
 
     // ---------------- Bookkeeping (ids/timestamps only, no content) ----------------
@@ -63,6 +67,7 @@ PanelWindow {
     property int _actionSession: -1
     property int _listSession: -1
     property var _listLines: []
+    property string _rawList: ""
 
     // ---------------- Confirmation dialog ----------------
     property string confirmAction: ""
@@ -72,7 +77,11 @@ PanelWindow {
     property bool previewOpen: false
     property var previewItem: null
     property string previewPath: ""
-    property string previewError: ""
+    property string previewErrorKey: ""
+    property string previewErrorRaw: ""
+    readonly property string previewError: root.previewErrorRaw !== ""
+        ? root.previewErrorRaw
+        : (root.previewErrorKey !== "" ? I18n.t(root.previewErrorKey) : "")
     property bool previewLoading: false
     property int previewFileSize: 0
     property int previewDecodedWidth: 0
@@ -98,13 +107,23 @@ PanelWindow {
         var it = root.previewItem
         if (it && it.sizeText)
             return String(it.sizeText)
-        return ClipboardFormat.formatBytes(root.previewFileSize) || "—"
+        return root.formatSize(root.previewFileSize) || "—"
+    }
+
+    function formatSize(bytes) {
+        var _lang = I18n.language
+        return ClipboardFormat.formatBytes(bytes)
+    }
+
+    function whenText(ts) {
+        var _lang = I18n.language
+        return ClipboardFormat.formatWhen(ts, root._clockNow)
     }
     readonly property var typeCounts: ClipboardFormat.counts(root._items)
     readonly property var filterTabs: [
-        { key: ClipboardFormat.TYPE_ALL, label: "Усі", count: root.typeCounts.all },
-        { key: ClipboardFormat.TYPE_TEXT, label: "Текст", count: root.typeCounts.text },
-        { key: ClipboardFormat.TYPE_IMAGE, label: "Зображення", count: root.typeCounts.images }
+        { key: ClipboardFormat.TYPE_ALL, label: I18n.t("clipboard.clipboardmanager.all"), count: root.typeCounts.all },
+        { key: ClipboardFormat.TYPE_TEXT, label: I18n.t("clipboard.clipboardmanager.text"), count: root.typeCounts.text },
+        { key: ClipboardFormat.TYPE_IMAGE, label: I18n.t("clipboard.clipboardformat.image"), count: root.typeCounts.images }
     ]
 
     // ========================================================================
@@ -161,14 +180,14 @@ PanelWindow {
         root._loading = false
         root.confirmAction = ""
         root.confirmId = ""
-        root.statusMessage = ""
-        root.statusIsError = false
+        root.clearStatus()
         root.query = ""
         root.typeFilter = ClipboardFormat.TYPE_ALL
         root.selectedIndex = -1
         root._items = []
         root.filtered = []
         root._listLines = []
+        root._rawList = ""
         root.totalCount = 0
         root._clockNow = Date.now()
         if (searchField) {
@@ -198,8 +217,7 @@ PanelWindow {
         root.confirmId = ""
         root.shown = false
         root.closing = true
-        root.statusMessage = ""
-        root.statusIsError = false
+        root.clearStatus()
         statusTimer.stop()
         closeTimer.restart()
     }
@@ -221,17 +239,54 @@ PanelWindow {
         root._items = []
         root.filtered = []
         root._listLines = []
+        root._rawList = ""
         root.totalCount = 0
         root.query = ""
         root.typeFilter = ClipboardFormat.TYPE_ALL
         root.selectedIndex = -1
         root.confirmAction = ""
         root.confirmId = ""
-        root.statusMessage = ""
-        root.statusIsError = false
+        root.clearStatus()
         root._loading = false
         if (searchField)
             searchField.text = ""
+    }
+
+    Connections {
+        target: I18n
+        function onLanguageChanged() {
+            root._relocalizeItems()
+        }
+    }
+
+    // Rebuild cached list entries (display/meta/search labels) after a live
+    // interface-language switch without re-running cliphist.
+    function _relocalizeItems() {
+        if (root._rawList === "")
+            return
+        var parsed = ClipboardFormat.parseList(root._rawList, root.maxItems)
+        var items = parsed.items
+        var times = root._seenTimes || ({})
+        for (var i = 0; i < items.length; ++i) {
+            var id = items[i].id
+            if (times[id] !== undefined)
+                items[i].time = times[id]
+        }
+        var keepId = root.currentSelectedId()
+        var keepIndex = root.selectedIndex
+        root._items = items
+        root.applyFilter(keepId, keepIndex)
+        if (root.previewItem) {
+            var pid = String(root.previewItem.id || "")
+            var updated = root.previewItem
+            for (var j = 0; j < items.length; ++j) {
+                if (items[j].id === pid) {
+                    updated = items[j]
+                    break
+                }
+            }
+            root.previewItem = updated
+        }
     }
 
     Timer {
@@ -269,8 +324,7 @@ PanelWindow {
         interval: 2600
         repeat: false
         onTriggered: {
-            root.statusMessage = ""
-            root.statusIsError = false
+            root.clearStatus()
         }
     }
 
@@ -309,7 +363,7 @@ PanelWindow {
             if (!root.shown || root.closing)
                 return
             if (code !== 0) {
-                root.showStatus("Не вдалося прочитати історію cliphist", true)
+                root.showStatus("clipboard.clipboardmanager.failed_to_read_cliphist_history", true)
                 return
             }
             root.ingestList(raw)
@@ -331,7 +385,7 @@ PanelWindow {
                 if (code === 0)
                     root.requestClose()
                 else
-                    root.showStatus("Не вдалося скопіювати запис", true)
+                    root.showStatus("clipboard.clipboardmanager.failed_to_copy_entry", true)
             }
         }
     }
@@ -349,10 +403,10 @@ PanelWindow {
             if (!root.shown || root.closing)
                 return
             if (code === 0) {
-                root.showStatus("Запис видалено")
+                root.showStatus("clipboard.clipboardmanager.entry_deleted")
                 root.refreshNow()
             } else {
-                root.showStatus("Не вдалося видалити запис", true)
+                root.showStatus("clipboard.clipboardmanager.failed_to_delete_entry", true)
             }
         }
     }
@@ -378,10 +432,10 @@ PanelWindow {
                 root.typeFilter = ClipboardFormat.TYPE_ALL
                 if (searchField)
                     searchField.text = ""
-                root.showStatus("Історію очищено")
+                root.showStatus("clipboard.clipboardmanager.history_cleared")
                 root.refreshNow()
             } else {
-                root.showStatus("Не вдалося очистити історію", true)
+                root.showStatus("clipboard.clipboardmanager.failed_to_clear_history", true)
             }
         }
     }
@@ -424,9 +478,10 @@ PanelWindow {
                 if (outPath !== "")
                     root.removePreviewFile(outPath)
                 root.previewLoading = false
-                root.previewError = code === 0
-                    ? "Не вдалося підготувати зображення для перегляду."
-                    : "Не вдалося декодувати зображення з історії cliphist."
+                root.previewErrorRaw = ""
+                root.previewErrorKey = code === 0
+                    ? "clipboard.clipboardmanager.failed_to_prepare_image_for_viewing"
+                    : "clipboard.clipboardmanager.failed_to_decode_image_from_cliphist_history"
                 return
             }
             root.previewFileSize = (isFinite(decodedSize) && decodedSize > 0)
@@ -454,7 +509,7 @@ PanelWindow {
         root.previewPath = ""
         root.previewOpen = false
         root.previewItem = null
-        root.previewError = ""
+        root.clearPreviewError()
         root.previewLoading = false
         root.previewFileSize = 0
         root.previewDecodedWidth = 0
@@ -467,7 +522,8 @@ PanelWindow {
         var id = String(item.id || "")
         if (!ClipboardFormat.isSafeId(id)) {
             root.previewLoading = false
-            root.previewError = "Некоректний запис зображення."
+            root.previewErrorRaw = ""
+            root.previewErrorKey = "clipboard.clipboardmanager.invalid_image_entry"
             return
         }
         var ext = String(item.ext || "img")
@@ -476,7 +532,7 @@ PanelWindow {
         root._previewSerial++
         root._previewDecodeSerial = root._previewSerial
         root.previewPath = ""
-        root.previewError = ""
+        root.clearPreviewError()
         root.previewFileSize = 0
         root.previewDecodedWidth = 0
         root.previewDecodedHeight = 0
@@ -497,7 +553,7 @@ PanelWindow {
         root.previewOpen = true
         root.previewItem = item
         root.previewPath = ""
-        root.previewError = ""
+        root.clearPreviewError()
         root.previewFileSize = 0
         root.previewDecodedWidth = 0
         root.previewDecodedHeight = 0
@@ -525,9 +581,15 @@ PanelWindow {
         })
     }
 
-    function previewFailed(message) {
+    function clearPreviewError() {
+        root.previewErrorKey = ""
+        root.previewErrorRaw = ""
+    }
+
+    function previewFailed(key) {
         root.previewLoading = false
-        root.previewError = String(message || "Не вдалося відкрити зображення.")
+        root.previewErrorRaw = ""
+        root.previewErrorKey = String(key || "clipboard.clipboardmanager.failed_to_open_image")
         root.previewDecodedWidth = 0
         root.previewDecodedHeight = 0
         if (root.previewPath !== "") {
@@ -592,6 +654,7 @@ PanelWindow {
     }
 
     function ingestList(raw) {
+        root._rawList = String(raw === undefined || raw === null ? "" : raw)
         var parsed = ClipboardFormat.parseList(raw, root.maxItems)
         var items = parsed.items
         var now = Date.now()
@@ -624,8 +687,15 @@ PanelWindow {
         root.applyFilter(keepId, keepIndex)
     }
 
-    function showStatus(message, isError) {
-        root.statusMessage = String(message || "")
+    function clearStatus() {
+        root.statusMessageKey = ""
+        root.statusMessageParams = ({})
+        root.statusIsError = false
+    }
+
+    function showStatus(key, isError, params) {
+        root.statusMessageKey = String(key || "")
+        root.statusMessageParams = params && typeof params === "object" ? params : ({})
         root.statusIsError = isError === true
         statusTimer.restart()
     }
@@ -989,7 +1059,7 @@ PanelWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Буфер обміну"
+                        text: I18n.t("clipboard.clipboardmanager.clipboard")
                         color: Theme.text
                         font.pixelSize: 15
                         font.bold: true
@@ -999,8 +1069,12 @@ PanelWindow {
                     Text {
                         Layout.fillWidth: true
                         text: root.totalCount > root._items.length
-                            ? ("cliphist · показано останні " + root._items.length + " із " + root.totalCount)
-                            : ("cliphist · " + root._items.length + " записів")
+                            ? I18n.t("clipboard.clipboardmanager.showing_last_of_total", {
+                                  shown: root._items.length,
+                                  total: root.totalCount
+                              })
+                            : I18n.plural("clipboard.clipboardmanager.cliphist_entries",
+                                          root._items.length)
                         color: Theme.textMuted
                         font.pixelSize: 10
                         elide: Text.ElideRight
@@ -1059,7 +1133,7 @@ PanelWindow {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Очистити"
+                            text: I18n.t("aisidebar.clear")
                             color: root._items.length > 0 ? Theme.accentRed : Theme.textMuted
                             font.pixelSize: 10
                             font.bold: true
@@ -1115,8 +1189,8 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: searchField.text.length === 0
                     text: root.confirmAction !== ""
-                        ? "Підтвердьте дію…"
-                        : "Пошук в історії…"
+                        ? I18n.t("clipboard.clipboardmanager.confirm_action")
+                        : I18n.t("clipboard.clipboardmanager.search_history")
                     color: Theme.textMuted
                     font.pixelSize: 14
                     elide: Text.ElideRight
@@ -1312,8 +1386,7 @@ PanelWindow {
                         readonly property bool selected: root.selectedIndex === index
                         readonly property bool isBinary: modelData.isBinary === true
                         readonly property bool isImage: modelData.isImage === true
-                        readonly property string whenText: ClipboardFormat.formatWhen(
-                            modelData.time, root._clockNow)
+                        readonly property string whenText: root.whenText(modelData.time)
 
                         width: listView.width
                         height: 62
@@ -1498,12 +1571,12 @@ PanelWindow {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: root._loading
-                            ? "Завантаження історії…"
+                            ? I18n.t("clipboard.clipboardmanager.loading_history")
                             : (root.statusIsError && root.statusMessage !== ""
-                                ? "Історія недоступна"
+                                ? I18n.t("clipboard.clipboardmanager.history_unavailable")
                                 : ((root.query !== "" || root.typeFilter !== ClipboardFormat.TYPE_ALL)
-                                    ? "Нічого не знайдено"
-                                    : "Історія порожня"))
+                                    ? I18n.t("wallpaperpicker.nothing_found")
+                                    : I18n.t("clipboard.clipboardmanager.history_is_empty")))
                         color: Theme.textSub
                         font.pixelSize: 13
                         font.bold: true
@@ -1516,12 +1589,12 @@ PanelWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: root._loading
-                            ? "Читаємо cliphist…"
+                            ? I18n.t("clipboard.clipboardmanager.reading_cliphist")
                             : (root.statusIsError && root.statusMessage !== ""
                                 ? root.statusMessage
                                 : ((root.query !== "" || root.typeFilter !== ClipboardFormat.TYPE_ALL)
-                                    ? "Спробуйте змінити запит або фільтр типу"
-                                    : "Скопіюйте текст або зображення — cliphist збереже його тут"))
+                                    ? I18n.t("clipboard.clipboardmanager.try_changing_the_query_or_type_filter")
+                                    : I18n.t("clipboard.clipboardmanager.copy_text_or_an_image_cliphist_will_save_it")))
                         color: Theme.textMuted
                         font.pixelSize: 10
                         lineHeight: 1.25
@@ -1540,10 +1613,10 @@ PanelWindow {
                     text: root.statusMessage !== ""
                         ? root.statusMessage
                         : (root.confirmAction !== ""
-                            ? "Enter — підтвердити · Esc — скасувати"
+                            ? I18n.t("clipboard.clipboardmanager.enter_confirm_esc_cancel")
                             : (root.selectedItem() !== null && root.selectedItem().isImage
-                                ? "↑↓ вибір · Enter копіювати · клік — перегляд · Del видалити · Esc закрити"
-                                : "↑↓ вибір · Enter копіювати · Del видалити · Esc закрити"))
+                                ? I18n.t("clipboard.clipboardmanager.select_enter_copy_click_view_del_delete_esc")
+                                : I18n.t("clipboard.clipboardmanager.select_enter_copy_del_delete_esc_close")))
                     color: root.statusIsError
                         ? Theme.accentRed
                         : (root.statusMessage !== "" ? Theme.accent : Theme.textMuted)
@@ -1607,7 +1680,7 @@ PanelWindow {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Перегляд зображення"
+                            text: I18n.t("clipboard.clipboardmanager.image_preview")
                             color: Theme.text
                             font.pixelSize: 14
                             font.bold: true
@@ -1656,7 +1729,7 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Скопіювати"
+                                text: I18n.t("clipboard.clipboardmanager.copy")
                                 color: Theme.accent
                                 font.pixelSize: 10
                                 font.bold: true
@@ -1770,7 +1843,7 @@ PanelWindow {
                                 root.previewDecodedWidth = Math.round(previewImage.implicitWidth)
                                 root.previewDecodedHeight = Math.round(previewImage.implicitHeight)
                             } else if (status === Image.Error && root.previewOpen) {
-                                root.previewFailed("Файл пошкоджено або формат зображення не підтримується.")
+                                root.previewFailed("clipboard.clipboardmanager.file_is_corrupted_or_the_image_format_is_not")
                             }
                         }
                     }
@@ -1795,7 +1868,7 @@ PanelWindow {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: "Завантаження зображення…"
+                            text: I18n.t("clipboard.clipboardmanager.loading_image")
                             color: Theme.textSub
                             font.pixelSize: 12
                             font.bold: true
@@ -1806,7 +1879,7 @@ PanelWindow {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: "Декодуємо запис із cliphist"
+                            text: I18n.t("clipboard.clipboardmanager.decoding_entry_from_cliphist")
                             color: Theme.textMuted
                             font.pixelSize: 10
                         }
@@ -1831,7 +1904,7 @@ PanelWindow {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: "Не вдалося відкрити зображення"
+                            text: I18n.t("clipboard.clipboardmanager.failed_to_open_image_2")
                             color: Theme.text
                             font.pixelSize: 12
                             font.bold: true
@@ -1872,7 +1945,7 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Формат"
+                                text: I18n.t("clipboard.clipboardmanager.format")
                                 color: Theme.textMuted
                                 font.pixelSize: 8
                             }
@@ -1903,7 +1976,7 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Пікселі"
+                                text: I18n.t("clipboard.clipboardmanager.pixels")
                                 color: Theme.textMuted
                                 font.pixelSize: 8
                             }
@@ -1934,7 +2007,7 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Вага"
+                                text: I18n.t("clipboard.clipboardmanager.size")
                                 color: Theme.textMuted
                                 font.pixelSize: 8
                             }
@@ -1955,7 +2028,7 @@ PanelWindow {
                         Layout.minimumWidth: 0
                         text: root.statusMessage !== ""
                             ? root.statusMessage
-                            : "Enter — скопіювати · Esc — закрити"
+                            : I18n.t("clipboard.clipboardmanager.enter_copy_esc_close")
                         color: root.statusIsError
                             ? Theme.accentRed
                             : (root.statusMessage !== "" ? Theme.accent : Theme.textMuted)
@@ -2017,8 +2090,8 @@ PanelWindow {
                         Text {
                             Layout.fillWidth: true
                             text: root.confirmAction === "wipe"
-                                ? "Очистити історію?"
-                                : "Видалити запис?"
+                                ? I18n.t("clipboard.clipboardmanager.clear_history")
+                                : I18n.t("clipboard.clipboardmanager.delete_entry")
                             color: Theme.text
                             font.pixelSize: 14
                             font.bold: true
@@ -2029,8 +2102,9 @@ PanelWindow {
                     Text {
                         Layout.fillWidth: true
                         text: root.confirmAction === "wipe"
-                            ? ("Буде видалено всі записи cliphist (" + root.totalCount + "). Системний буфер обміну не зміниться. Цю дію не можна скасувати.")
-                            : "Запис буде видалено з історії cliphist. Цю дію не можна скасувати."
+                            ? I18n.t("clipboard.clipboardmanager.wipe_confirmation",
+                                     { count: root.totalCount })
+                            : I18n.t("clipboard.clipboardmanager.the_entry_will_be_deleted_from_cliphist_hist")
                         color: Theme.textMuted
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
@@ -2054,7 +2128,7 @@ PanelWindow {
                             Text {
                                 id: cancelLabel
                                 anchors.centerIn: parent
-                                text: "Скасувати"
+                                text: I18n.t("wifimenu.cancel")
                                 color: Theme.textSub
                                 font.pixelSize: 10
                             }
@@ -2081,7 +2155,7 @@ PanelWindow {
                             Text {
                                 id: confirmLabel
                                 anchors.centerIn: parent
-                                text: root.confirmAction === "wipe" ? "Очистити" : "Видалити"
+                                text: root.confirmAction === "wipe" ? I18n.t("aisidebar.clear") : I18n.t("clipboard.clipboardmanager.delete")
                                 color: Theme.bgCrust
                                 font.pixelSize: 10
                                 font.bold: true

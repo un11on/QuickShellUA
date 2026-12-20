@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import ".."
 
 QtObject {
     id: root
@@ -13,7 +14,11 @@ QtObject {
     property bool loaded: false
     property bool writable: true
     property bool saving: false
-    property string errorMessage: ""
+    property string errorMessageKey: ""
+    property var errorMessageParams: ({})
+    readonly property string errorMessage: root.errorMessageKey !== ""
+        ? I18n.t(root.errorMessageKey, root.errorMessageParams)
+        : ""
     property var storedInstances: []
     property var pendingInstances: null
     property bool _backupTried: false
@@ -45,7 +50,9 @@ QtObject {
 
         onLoadFailed: function(error) {
             if (root._backupTried)
-                root.failLoad("Unable to load widgets.json.bak: " + FileViewError.toString(error))
+                root.failLoad("widgets.widgetstorage.unable_to_load_backup", {
+                    error: FileViewError.toString(error)
+                })
         }
 
         onSaveFailed: function(error) {
@@ -77,8 +84,18 @@ QtObject {
         }
     }
 
-    function failLoad(message) {
-        root.errorMessage = message
+    function clearErrorMessage() {
+        root.errorMessageKey = ""
+        root.errorMessageParams = ({})
+    }
+
+    function setErrorMessage(key, params) {
+        root.errorMessageKey = String(key || "")
+        root.errorMessageParams = params && typeof params === "object" ? params : ({})
+    }
+
+    function failLoad(key, params) {
+        root.setErrorMessage(key, params)
         root.writable = false
         root._backupTried = false
         root._hasConfirmedMain = false
@@ -95,15 +112,19 @@ QtObject {
             // A newer schema is valid data we must not overwrite with an older
             // backup. Refuse to save instead of "repairing" it.
             if (!fromBackup && message.indexOf("Unsupported widget schema version") >= 0) {
-                root.failLoad("widgets.json: " + message)
+                root.failLoad("widgets.widgetstorage.invalid_data", { message: message })
                 return
             }
             if (fromBackup) {
-                root.failLoad("widgets.json: " + message + "; widgets.json.bak is also unusable")
+                root.failLoad("widgets.widgetstorage.invalid_backup_also_unusable", {
+                    message: message
+                })
             } else {
                 // Main JSON is corrupt/unreadable: keep loaded=false and try .bak.
                 root._backupTried = true
-                root.errorMessage = "widgets.json: " + message
+                root.setErrorMessage("widgets.widgetstorage.invalid_data", {
+                    message: message
+                })
                 backupFile.reload()
             }
             return
@@ -117,14 +138,14 @@ QtObject {
         if (fromBackup) {
             // Recovered from .bak: the main file is unusable. Keep the recovered
             // state as pending and repair the main file through the normal path.
-            root.errorMessage = "widgets.json was corrupt; recovered from widgets.json.bak"
+            root.setErrorMessage("widgets.widgetstorage.corrupt_recovered")
             root._confirmedText = ""
             root.pendingInstances = JSON.parse(JSON.stringify(migrated.instances))
             root._revision++
             root._retryCount = 0
             saveTimer.restart()
         } else {
-            root.errorMessage = ""
+            root.clearErrorMessage()
             root._confirmedText = text
             root._hasConfirmedMain = true
         }
@@ -143,7 +164,7 @@ QtObject {
 
     function reload() {
         root.loaded = false
-        root.errorMessage = ""
+        root.clearErrorMessage()
         root._backupTried = false
         // Do not touch pendingInstances or storedInstances here;
         // they are only updated after a successful acceptText().
@@ -178,7 +199,7 @@ QtObject {
             return
 
         var text = root.documentText()
-        root.errorMessage = ""
+        root.clearErrorMessage()
 
         // The file already holds exactly the last confirmed content, so there
         // is nothing to write and FileView would not emit saved().
@@ -211,7 +232,7 @@ QtObject {
         root._inflightText = ""
         root._confirmedText = text
         root._retryCount = 0
-        root.errorMessage = ""
+        root.clearErrorMessage()
         root._hasConfirmedMain = true
 
         // Mirror the confirmed state into .bak only after the main write
@@ -233,7 +254,9 @@ QtObject {
         root.saving = false
         root._inflightRevision = -1
         root._inflightText = ""
-        root.errorMessage = "Unable to save widgets.json: " + FileViewError.toString(error)
+        root.setErrorMessage("widgets.widgetstorage.unable_to_save", {
+            error: FileViewError.toString(error)
+        })
 
         // pendingInstances is intentionally kept: the change set stays in
         // memory and is retried with bounded backoff.
@@ -258,7 +281,7 @@ QtObject {
             if (error === FileViewError.FileNotFound) {
                 // First run: an empty document is valid. Create it.
                 root.storedInstances = []
-                root.errorMessage = ""
+                root.clearErrorMessage()
                 root.writable = true
                 root.loaded = true
                 root._confirmedText = ""
@@ -272,7 +295,9 @@ QtObject {
                 root._backupTried = true
                 backupFile.reload()
             } else {
-                root.failLoad("Unable to load widgets.json: " + FileViewError.toString(error))
+                root.failLoad("widgets.widgetstorage.unable_to_load", {
+                    error: FileViewError.toString(error)
+                })
             }
         }
 

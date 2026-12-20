@@ -1,4 +1,5 @@
 .pragma library
+.import "../translations/I18nCore.js" as I18nCore
 
 // ============================================================================
 // Command Palette data + pure helpers.
@@ -10,67 +11,78 @@
 // DashboardMenu, WallpaperPicker, WorkspaceOverview, WidgetManager).
 // ============================================================================
 
-var CATEGORIES = [
-    { key: "all",       label: "Усі",          short: "Усі" },
-    { key: "apps",      label: "Застосунки",   short: "Apps" },
-    { key: "actions",   label: "Дії",          short: "Дії" },
-    { key: "settings",  label: "Налаштування", short: "Налашт." },
-    { key: "windows",   label: "Вікна",        short: "Вікна" },
-    { key: "workspaces", label: "Столи",       short: "Столи" },
-    { key: "widgets",   label: "Віджети",      short: "Віджети" }
+var CATEGORIES = []
+function _resetCategories() {
+CATEGORIES = [
+    { key: "all",       label: I18nCore.t("clipboard.clipboardmanager.all"),          short: I18nCore.t("clipboard.clipboardmanager.all") },
+    { key: "apps",      label: I18nCore.t("palette.palettedata.applications"),   short: I18nCore.t("palette.palettedata.applications_short") },
+    { key: "actions",   label: I18nCore.t("notificationhistory.actions"),          short: I18nCore.t("notificationhistory.actions") },
+    { key: "settings",  label: I18nCore.t("dashboardmenu.settings"), short: I18nCore.t("palette.palettedata.settings") },
+    { key: "windows",   label: I18nCore.t("palette.palettedata.windows"),        short: I18nCore.t("palette.palettedata.windows") },
+    { key: "workspaces", label: I18nCore.t("palette.palettedata.workspaces"),       short: I18nCore.t("palette.palettedata.workspaces") },
+    { key: "widgets",   label: I18nCore.t("settingssidebar.widgets"),      short: I18nCore.t("settingssidebar.widgets") }
 ]
+}
 
-var SETTINGS_PAGES = [
-    { page: "overview",   title: "Огляд",           subtitle: "Загальний стан оболонки",                 icon: "󰕮", keywords: "overview огляд головна main" },
-    { page: "monitoring", title: "Моніторинг",      subtitle: "CPU, RAM, GPU, процеси, диски та мережа", icon: "󰐰", keywords: "monitoring моніторинг система system monitor cpu ram gpu процеси диски мережа температура" },
-    { page: "appearance", title: "Вигляд і тема",   subtitle: "Кольори, градієнти та ефекти",            icon: "󰸌", keywords: "appearance theme тема вигляд кольори colors" },
-    { page: "panel",      title: "Панель",          subtitle: "Розкладка, положення та автоприховування", icon: "󰍜", keywords: "panel панель бар bar layout" },
-    { page: "media",      title: "Медіаплеєр",      subtitle: "Тексти пісень і поведінка плеєра",        icon: "󰎆", keywords: "media медіа музика music lyrics" },
-    { page: "monitors",   title: "Монітори",        subtitle: "Дисплеї та режим кількох екранів",        icon: "󰍹", keywords: "monitors монітори дисплеї displays screens" },
-    { page: "wallpaper",  title: "Обої",            subtitle: "Тека, режим заповнення та відновлення",   icon: "󰸉", keywords: "wallpaper обої шпалери фон background" },
-    { page: "widgets",    title: "Віджети",         subtitle: "Керування віджетами робочого столу",      icon: "󰕮", keywords: "widgets віджети віджет desktop widgets" },
-    { page: "animations", title: "Анімації",        subtitle: "Тривалість, пружини та множники",         icon: "󰔚", keywords: "animations анімації motion" }
+var SETTINGS_PAGES = []
+function _resetSettingsPages() {
+SETTINGS_PAGES = [
+    { page: "overview",   title: I18nCore.t("settingssidebar.overview"),           subtitle: I18nCore.t("palette.palettedata.overall_shell_status"),                 icon: "󰕮", keywords: "overview огляд головна main" },
+    { page: "monitoring", title: I18nCore.t("dashboardmenu.monitoring"),      subtitle: I18nCore.t("palette.palettedata.cpu_ram_gpu_processes_disks_and_network"), icon: "󰐰", keywords: "monitoring моніторинг система system monitor cpu ram gpu процеси диски мережа температура" },
+    { page: "appearance", title: I18nCore.t("palette.palettedata.appearance_theme"),   subtitle: I18nCore.t("palette.palettedata.colors_gradients_and_effects"),            icon: "󰸌", keywords: "appearance theme тема вигляд кольори colors" },
+    { page: "panel",      title: I18nCore.t("settingssidebar.panel"),          subtitle: I18nCore.t("palette.palettedata.layout_position_and_auto_hide"), icon: "󰍜", keywords: "panel панель бар bar layout" },
+    { page: "keyboard",   title: I18nCore.t("palette.palettedata.keyboard_layouts"), subtitle: I18nCore.t("palette.palettedata.languages_switching_and_indicator"),   icon: "󰌌", keywords: "keyboard keyboard layout клавіатура розкладка мова мови перемикання" },
+    { page: "media",      title: I18nCore.t("settingssidebar.media_player"),      subtitle: I18nCore.t("palette.palettedata.lyrics_and_player_behavior"),        icon: "󰎆", keywords: "media медіа музика music lyrics" },
+    { page: "monitors",   title: I18nCore.t("palette.palettedata.monitors"),        subtitle: I18nCore.t("palette.palettedata.displays_and_multi_monitor_mode"),        icon: "󰍹", keywords: "monitors монітори дисплеї displays screens" },
+    { page: "wallpaper",  title: I18nCore.t("palette.palettedata.wallpapers"),            subtitle: I18nCore.t("palette.palettedata.folder_scaling_mode_and_restoration"),   icon: "󰸉", keywords: "wallpaper обої шпалери фон background" },
+    { page: "widgets",    title: I18nCore.t("settingssidebar.widgets"),         subtitle: I18nCore.t("palette.palettedata.desktop_widgets_management"),      icon: "󰕮", keywords: "widgets віджети віджет desktop widgets" },
+    { page: "animations", title: I18nCore.t("settingssidebar.animations"),        subtitle: I18nCore.t("palette.palettedata.duration_springs_and_multipliers"),         icon: "󰔚", keywords: "animations анімації motion" },
+    { page: "language",   title: I18nCore.t("common.language"),                subtitle: I18nCore.t("palette.palettedata.interface_language"),                 icon: "󰗊", keywords: "language мова english українська interface інтерфейс localization locale" }
 ]
+}
 
 // A whitelisted action catalog. `handler` is resolved in CommandPalette.qml;
 // no user text ever becomes a shell command line.
-var ACTIONS = [
-    { key: "dashboard", title: "Відкрити Dashboard", subtitle: "Сповіщення, яскравість і живлення", icon: "󰕮", keywords: "dashboard дашборд огляд панель", handler: "openDashboard" },
-    { key: "controlcenter", title: "Відкрити Control Center", subtitle: "Центр налаштувань QuickShellUA", icon: "󰒓", keywords: "control center controlcenter налаштування настройки settings", handler: "openControlCenter" },
-    { key: "overview", title: "Огляд робочих столів", subtitle: "Усі столи та вікна на одному екрані", icon: "󰧨", keywords: "overview workspace overview огляд столи вікна", handler: "openWorkspaceOverview" },
-    { key: "wallpaper", title: "Відкрити вибір обоїв", subtitle: "Wallpaper Picker", icon: "󰸉", keywords: "wallpaper обої шпалери фон picker", handler: "openWallpaper" },
+var ACTIONS = []
+function _resetActions() {
+ACTIONS = [
+    { key: "dashboard", title: I18nCore.t("palette.palettedata.open_dashboard"), subtitle: I18nCore.t("palette.palettedata.notifications_brightness_and_power"), icon: "󰕮", keywords: "dashboard дашборд огляд панель", handler: "openDashboard" },
+    { key: "controlcenter", title: I18nCore.t("palette.palettedata.open_control_center"), subtitle: I18nCore.t("palette.palettedata.quickshellua_settings_center"), icon: "󰒓", keywords: "control center controlcenter налаштування настройки settings", handler: "openControlCenter" },
+    { key: "overview", title: I18nCore.t("palette.palettedata.workspace_overview"), subtitle: I18nCore.t("palette.palettedata.all_workspaces_and_windows_on_one_screen"), icon: "󰧨", keywords: "overview workspace overview огляд столи вікна", handler: "openWorkspaceOverview" },
+    { key: "wallpaper", title: I18nCore.t("palette.palettedata.open_wallpaper_picker"), subtitle: I18nCore.t("palette.palettedata.wallpaper_picker"), icon: "󰸉", keywords: "wallpaper обої шпалери фон picker", handler: "openWallpaper" },
 
-    { key: "wifi.menu", title: "Відкрити меню Wi-Fi", subtitle: "Мережі, сканування та підключення", icon: "󰖩", keywords: "wifi wi-fi вайфай вай-фай мережа network wireless", handler: "wifiMenu" },
-    { key: "wifi.on",   title: "Увімкнути Wi-Fi", subtitle: "Радіомодуль Wi-Fi", icon: "󰖩", keywords: "wifi on увімкнути включити вайфай", handler: "wifiOn" },
-    { key: "wifi.off",  title: "Вимкнути Wi-Fi", subtitle: "Радіомодуль Wi-Fi", icon: "󰖪", keywords: "wifi off вимкнути відключити вайфай", handler: "wifiOff" },
+    { key: "wifi.menu", title: I18nCore.t("palette.palettedata.open_wi_fi_menu"), subtitle: I18nCore.t("palette.palettedata.networks_scanning_and_connection"), icon: "󰖩", keywords: "wifi wi-fi вайфай вай-фай мережа network wireless", handler: "wifiMenu" },
+    { key: "wifi.on",   title: I18nCore.t("palette.palettedata.turn_wi_fi_on"), subtitle: I18nCore.t("palette.palettedata.wi_fi_radio"), icon: "󰖩", keywords: "wifi on увімкнути включити вайфай", handler: "wifiOn" },
+    { key: "wifi.off",  title: I18nCore.t("palette.palettedata.turn_wi_fi_off"), subtitle: I18nCore.t("palette.palettedata.wi_fi_radio"), icon: "󰖪", keywords: "wifi off вимкнути відключити вайфай", handler: "wifiOff" },
 
-    { key: "bt.menu", title: "Відкрити меню Bluetooth", subtitle: "Пристрої, підключення та сканування", icon: "󰂯", keywords: "bluetooth bt блютуз блютус пристрої", handler: "btMenu" },
-    { key: "bt.on",   title: "Увімкнути Bluetooth", subtitle: "Адаптер Bluetooth", icon: "󰂯", keywords: "bluetooth on увімкнути включити блютуз", handler: "btOn" },
-    { key: "bt.off",  title: "Вимкнути Bluetooth", subtitle: "Адаптер Bluetooth", icon: "󰂲", keywords: "bluetooth off вимкнути відключити блютуз", handler: "btOff" },
+    { key: "bt.menu", title: I18nCore.t("palette.palettedata.open_bluetooth_menu"), subtitle: I18nCore.t("palette.palettedata.devices_pairing_and_scanning"), icon: "󰂯", keywords: "bluetooth bt блютуз блютус пристрої", handler: "btMenu" },
+    { key: "bt.on",   title: I18nCore.t("palette.palettedata.turn_bluetooth_on"), subtitle: I18nCore.t("palette.palettedata.bluetooth_adapter"), icon: "󰂯", keywords: "bluetooth on увімкнути включити блютуз", handler: "btOn" },
+    { key: "bt.off",  title: I18nCore.t("palette.palettedata.turn_bluetooth_off"), subtitle: I18nCore.t("palette.palettedata.bluetooth_adapter"), icon: "󰂲", keywords: "bluetooth off вимкнути відключити блютуз", handler: "btOff" },
 
-    { key: "audio.menu", title: "Відкрити керування звуком", subtitle: "Пристрої виводу, входу та потоки", icon: "󰕾", keywords: "audio sound звук аудіо гучність volume", handler: "audioMenu" },
-    { key: "audio.out",  title: "Аудіо: вихід", subtitle: "Пристрої виводу та гучність", icon: "󰓃", keywords: "audio output вихід динаміки speakers", handler: "audioOut" },
-    { key: "audio.in",   title: "Аудіо: вхід", subtitle: "Мікрофони та рівень входу", icon: "󰍬", keywords: "audio input вхід мікрофон microphone", handler: "audioIn" },
+    { key: "audio.menu", title: I18nCore.t("palette.palettedata.open_sound_controls"), subtitle: I18nCore.t("palette.palettedata.output_and_input_devices_and_streams"), icon: "󰕾", keywords: "audio sound звук аудіо гучність volume", handler: "audioMenu" },
+    { key: "audio.out",  title: I18nCore.t("palette.palettedata.audio_output"), subtitle: I18nCore.t("palette.palettedata.output_devices_and_volume"), icon: "󰓃", keywords: "audio output вихід динаміки speakers", handler: "audioOut" },
+    { key: "audio.in",   title: I18nCore.t("palette.palettedata.audio_input"), subtitle: I18nCore.t("palette.palettedata.microphones_and_input_level"), icon: "󰍬", keywords: "audio input вхід мікрофон microphone", handler: "audioIn" },
 
-    { key: "volume.mute",   title: "Вимкнути звук", subtitle: "Основний вихід", icon: "󰖁", keywords: "volume mute вимкнути звук без звуку", handler: "muteOutput" },
-    { key: "volume.unmute", title: "Увімкнути звук", subtitle: "Основний вихід", icon: "󰕾", keywords: "volume unmute увімкнути звук", handler: "unmuteOutput" },
-    { key: "mic.mute",      title: "Вимкнути мікрофон", subtitle: "Основний вхід", icon: "󰍭", keywords: "mic mute мікрофон вимкнути", handler: "muteInput" },
-    { key: "mic.unmute",    title: "Увімкнути мікрофон", subtitle: "Основний вхід", icon: "󰍬", keywords: "mic unmute мікрофон увімкнути", handler: "unmuteInput" },
+    { key: "volume.mute",   title: I18nCore.t("palette.palettedata.mute_output"), subtitle: I18nCore.t("palette.palettedata.main_output"), icon: "󰖁", keywords: "volume mute вимкнути звук без звуку", handler: "muteOutput" },
+    { key: "volume.unmute", title: I18nCore.t("palette.palettedata.unmute_output"), subtitle: I18nCore.t("palette.palettedata.main_output"), icon: "󰕾", keywords: "volume unmute увімкнути звук", handler: "unmuteOutput" },
+    { key: "mic.mute",      title: I18nCore.t("palette.palettedata.mute_microphone"), subtitle: I18nCore.t("palette.palettedata.main_input"), icon: "󰍭", keywords: "mic mute мікрофон вимкнути", handler: "muteInput" },
+    { key: "mic.unmute",    title: I18nCore.t("palette.palettedata.unmute_microphone"), subtitle: I18nCore.t("palette.palettedata.main_input"), icon: "󰍬", keywords: "mic unmute мікрофон увімкнути", handler: "unmuteInput" },
 
-    { key: "dnd.on",     title: "Увімкнути «Не турбувати»", subtitle: "Приховати спливаючі сповіщення", icon: "󰂛", keywords: "dnd не турбувати сповіщення notifications mute", handler: "dndOn" },
-    { key: "dnd.off",    title: "Вимкнути «Не турбувати»", subtitle: "Показувати сповіщення знову", icon: "󰂚", keywords: "dnd не турбувати сповіщення notifications", handler: "dndOff" },
-    { key: "dnd.toggle", title: "Перемкнути «Не турбувати»", subtitle: "Режим DND", icon: "󰂛", keywords: "dnd toggle не турбувати сповіщення", handler: "dndToggle" },
+    { key: "dnd.on",     title: I18nCore.t("palette.palettedata.enable_do_not_disturb"), subtitle: I18nCore.t("palette.palettedata.hide_popup_notifications"), icon: "󰂛", keywords: "dnd не турбувати сповіщення notifications mute", handler: "dndOn" },
+    { key: "dnd.off",    title: I18nCore.t("palette.palettedata.disable_do_not_disturb"), subtitle: I18nCore.t("palette.palettedata.show_notifications_again"), icon: "󰂚", keywords: "dnd не турбувати сповіщення notifications", handler: "dndOff" },
+    { key: "dnd.toggle", title: I18nCore.t("palette.palettedata.toggle_do_not_disturb"), subtitle: I18nCore.t("palette.palettedata.dnd_mode"), icon: "󰂛", keywords: "dnd toggle не турбувати сповіщення", handler: "dndToggle" },
 
-    { key: "notifications", title: "Історія сповіщень", subtitle: "Останні повідомлення", icon: "󰂚", keywords: "notifications сповіщення історія history", handler: "notifications" },
-    { key: "media", title: "Медіаплеєр", subtitle: "Поточний MPRIS-плеєр", icon: "󰎆", keywords: "media медіа музика music player", handler: "mediaPanel" },
+    { key: "notifications", title: I18nCore.t("notificationhistory.notification_history"), subtitle: I18nCore.t("palette.palettedata.recent_messages"), icon: "󰂚", keywords: "notifications сповіщення історія history", handler: "notifications" },
+    { key: "media", title: I18nCore.t("settingssidebar.media_player"), subtitle: I18nCore.t("palette.palettedata.current_mpris_player"), icon: "󰎆", keywords: "media медіа музика music player", handler: "mediaPanel" },
 
-    { key: "power", title: "Живлення…", subtitle: "Сон, перезапуск і вимкнення з підтвердженням", icon: "󰐥", keywords: "power живлення питание вимкнення перезапуск сон sleep reboot shutdown", handler: "powerPanel" },
-    { key: "brightness.up",   title: "Яскравість: яскравіше", subtitle: "Вбудований дисплей, +10%", icon: "󰃟", keywords: "brightness яскравість яркость світло light", handler: "brightnessUp" },
-    { key: "brightness.down", title: "Яскравість: темніше", subtitle: "Вбудований дисплей, −10%", icon: "󰃞", keywords: "brightness яскравість яркость темно dim", handler: "brightnessDown" },
+    { key: "power", title: I18nCore.t("palette.palettedata.power"), subtitle: I18nCore.t("palette.palettedata.sleep_restart_and_shutdown_with_confirmation"), icon: "󰐥", keywords: "power живлення питание вимкнення перезапуск сон sleep reboot shutdown", handler: "powerPanel" },
+    { key: "brightness.up",   title: I18nCore.t("palette.palettedata.brightness_brighter"), subtitle: I18nCore.t("palette.palettedata.built_in_display_10"), icon: "󰃟", keywords: "brightness яскравість яркость світло light", handler: "brightnessUp" },
+    { key: "brightness.down", title: I18nCore.t("palette.palettedata.brightness_darker"), subtitle: I18nCore.t("palette.palettedata.built_in_display_10_2"), icon: "󰃞", keywords: "brightness яскравість яркость темно dim", handler: "brightnessDown" },
 
-    { key: "widgets.manager", title: "Керувати віджетами", subtitle: "Сторінка віджетів у Control Center", icon: "󰕮", keywords: "widgets віджети віджет manager керування", handler: "widgetManager" },
-    { key: "widgets.edit", title: "Редагувати віджети на екрані", subtitle: "Переміщення та налаштування на поточному моніторі", icon: "󰑕", keywords: "widgets edit редагувати віджети переміщення", handler: "widgetEdit" }
+    { key: "widgets.manager", title: I18nCore.t("palette.palettedata.manage_widgets"), subtitle: I18nCore.t("palette.palettedata.widgets_page_in_control_center"), icon: "󰕮", keywords: "widgets віджети віджет manager керування", handler: "widgetManager" },
+    { key: "widgets.edit", title: I18nCore.t("palette.palettedata.edit_widgets_on_screen"), subtitle: I18nCore.t("palette.palettedata.move_and_configure_on_the_current_monitor"), icon: "󰑕", keywords: "widgets edit редагувати віджети переміщення", handler: "widgetEdit" }
 ]
+}
 
 // Items shown on an empty query, in this order.
 var QUICK_IDS = [
@@ -126,7 +138,53 @@ var APP_ALIASES = {
     "libreoffice": "офіс office документи documents",
     "calculator": "калькулятор calculator",
     "settings": "налаштування настройки settings параметри",
-    "terminal": "термінал терминал terminal консоль"
+    "terminal": "термінал терминал terminal консоль",
+    "btop": "системний монітор процеси ресурси system monitor",
+    "helix": "хелікс редактор тексту text editor",
+    "nvim": "neovim неовім редактор тексту text editor",
+    "unsloth": "unsloth studio штучний інтелект llm",
+    "scrcpy": "андроїд телефон android phone"
+}
+
+// Common freedesktop categories mapped to Ukrainian search terms in addition
+// to the raw English category names (which are already searchable).
+var CATEGORY_ALIASES = {
+    "AudioVideo": "аудіо відео мультимедіа media",
+    "Audio": "аудіо звук",
+    "Video": "відео",
+    "Player": "плеєр програвач",
+    "Recorder": "запис",
+    "Graphics": "графіка",
+    "ImageViewer": "переглядач зображень фото",
+    "ImageEditor": "редактор зображень фото",
+    "Office": "офіс документи",
+    "WordProcessor": "текстовий процесор документ",
+    "Spreadsheet": "таблиці",
+    "Presentation": "презентації",
+    "Network": "мережа інтернет",
+    "WebBrowser": "браузер веб",
+    "Email": "пошта email",
+    "InstantMessaging": "месенджер чат",
+    "Chat": "чат месенджер",
+    "Game": "ігри гра game",
+    "Education": "освіта навчання",
+    "Science": "наука",
+    "Development": "розробка програмування код",
+    "IDE": "середовище розробки",
+    "TextEditor": "редактор тексту",
+    "Utility": "утиліти інструменти",
+    "System": "система",
+    "Settings": "налаштування",
+    "FileManager": "файловий менеджер файли",
+    "TerminalEmulator": "термінал",
+    "Compression": "архіви",
+    "Archiving": "архіви",
+    "Maps": "карти",
+    "Geography": "географія",
+    "Photography": "фотографія",
+    "Emulator": "емулятор",
+    "Virtualization": "віртуалізація",
+    "Security": "безпека"
 }
 
 function fold(value) {
@@ -162,6 +220,31 @@ function appAliases(id, name) {
     for (var key in APP_ALIASES) {
         if (probe.indexOf(key) >= 0)
             out.push(APP_ALIASES[key])
+    }
+    return out.join(" ")
+}
+
+// Splits identifiers/categories/executable names into searchable words:
+// "WebBrowser" -> "web browser", "zen-bin" -> "zen bin".
+function searchWords(value) {
+    var text = String(value === undefined || value === null ? "" : value)
+    text = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    text = text.replace(/[._/-]+/g, " ")
+    return fold(text)
+}
+
+function categoryAliases(value) {
+    var list = Array.isArray(value)
+        ? value : String(value || "").split(/[\s,;]+/)
+    var out = []
+    var seen = ({})
+    for (var i = 0; i < list.length; ++i) {
+        var key = String(list[i] || "").trim()
+        if (key === "" || seen[key] === true)
+            continue
+        seen[key] = true
+        if (CATEGORY_ALIASES[key] !== undefined)
+            out.push(CATEGORY_ALIASES[key])
     }
     return out.join(" ")
 }
@@ -254,22 +337,22 @@ function pageExists(page) {
 
 function commandCatalog() {
     return [
-        { usage: "> cc [page]", desc: "Control Center (сторінка необов'язкова)", fill: "> cc ", complete: false, match: "cc control center налаштування настройки settings" },
-        { usage: "> dashboard", desc: "Відкрити Dashboard", fill: "> dashboard", complete: true, match: "dashboard дашборд огляд" },
-        { usage: "> overview", desc: "Огляд робочих столів", fill: "> overview", complete: true, match: "overview огляд столи workspace" },
-        { usage: "> wifi on|off|menu", desc: "Керування Wi-Fi", fill: "> wifi ", complete: false, match: "wifi вайфай мережа wireless" },
-        { usage: "> bt on|off|menu", desc: "Керування Bluetooth", fill: "> bt ", complete: false, match: "bt bluetooth блютуз" },
-        { usage: "> audio [out|in]", desc: "Відкрити керування звуком", fill: "> audio ", complete: false, match: "audio звук аудіо sound гучність" },
-        { usage: "> dnd on|off|toggle", desc: "Режим «Не турбувати»", fill: "> dnd ", complete: false, match: "dnd не турбувати сповіщення notifications" },
-        { usage: "> volume mute|unmute", desc: "Звук основного виходу", fill: "> volume ", complete: false, match: "volume звук mute гучність" },
-        { usage: "> mic mute|unmute", desc: "Мікрофон", fill: "> mic ", complete: false, match: "mic мікрофон microphone" },
-        { usage: "> wallpaper", desc: "Вибір обоїв", fill: "> wallpaper", complete: true, match: "wallpaper обої шпалери фон" },
-        { usage: "> settings <page>", desc: "Сторінка Control Center", fill: "> settings ", complete: false, match: "settings налаштування настройки" },
-        { usage: "> workspace <key>", desc: "Перейти на робочий стіл", fill: "> workspace ", complete: false, match: "workspace стіл робочий простір" },
-        { usage: "> widget add <type>", desc: "Додати віджет на поточний екран", fill: "> widget add ", complete: false, match: "widget віджет додати add" },
-        { usage: "> widget manager", desc: "Сторінка керування віджетами", fill: "> widget manager", complete: true, match: "widget віджет manager керування" },
-        { usage: "> power", desc: "Панель живлення з підтвердженням", fill: "> power", complete: true, match: "power живлення питание" },
-        { usage: "> brightness 0-100|up|down", desc: "Яскравість вбудованого дисплея", fill: "> brightness ", complete: false, match: "brightness яскравість яркость" }
+        { usage: "> cc [page]", desc: I18nCore.t("palette.palettedata.control_center_page_optional"), fill: "> cc ", complete: false, match: "cc control center налаштування настройки settings" },
+        { usage: "> dashboard", desc: I18nCore.t("palette.palettedata.open_dashboard"), fill: "> dashboard", complete: true, match: "dashboard дашборд огляд" },
+        { usage: "> overview", desc: I18nCore.t("palette.palettedata.workspace_overview"), fill: "> overview", complete: true, match: "overview огляд столи workspace" },
+        { usage: "> wifi on|off|menu", desc: I18nCore.t("palette.palettedata.wi_fi_controls"), fill: "> wifi ", complete: false, match: "wifi вайфай мережа wireless" },
+        { usage: "> bt on|off|menu", desc: I18nCore.t("palette.palettedata.bluetooth_controls"), fill: "> bt ", complete: false, match: "bt bluetooth блютуз" },
+        { usage: "> audio [out|in]", desc: I18nCore.t("palette.palettedata.open_sound_controls"), fill: "> audio ", complete: false, match: "audio звук аудіо sound гучність" },
+        { usage: "> dnd on|off|toggle", desc: I18nCore.t("palette.palettedata.do_not_disturb_mode"), fill: "> dnd ", complete: false, match: "dnd не турбувати сповіщення notifications" },
+        { usage: "> volume mute|unmute", desc: I18nCore.t("palette.palettedata.main_output_sound"), fill: "> volume ", complete: false, match: "volume звук mute гучність" },
+        { usage: "> mic mute|unmute", desc: I18nCore.t("dashboardmenu.microphone"), fill: "> mic ", complete: false, match: "mic мікрофон microphone" },
+        { usage: "> wallpaper", desc: I18nCore.t("palette.palettedata.wallpaper_picker"), fill: "> wallpaper", complete: true, match: "wallpaper обої шпалери фон" },
+        { usage: "> settings <page>", desc: I18nCore.t("palette.palettedata.control_center_page"), fill: "> settings ", complete: false, match: "settings налаштування настройки" },
+        { usage: "> workspace <key>", desc: I18nCore.t("palette.palettedata.switch_to_workspace"), fill: "> workspace ", complete: false, match: "workspace стіл робочий простір" },
+        { usage: "> widget add <type>", desc: I18nCore.t("palette.palettedata.add_widget_to_current_screen"), fill: "> widget add ", complete: false, match: "widget віджет додати add" },
+        { usage: "> widget manager", desc: I18nCore.t("palette.palettedata.widget_management_page"), fill: "> widget manager", complete: true, match: "widget віджет manager керування" },
+        { usage: "> power", desc: I18nCore.t("palette.palettedata.power_menu_with_confirmation"), fill: "> power", complete: true, match: "power живлення питание" },
+        { usage: "> brightness 0-100|up|down", desc: I18nCore.t("palette.palettedata.built_in_display_brightness"), fill: "> brightness ", complete: false, match: "brightness яскравість яркость" }
     ]
 }
 
@@ -293,106 +376,107 @@ function commandSuggestions(raw) {
 function parseCommand(input) {
     var raw = String(input || "").replace(/^\s*>\s*/, "").trim()
     if (raw === "")
-        return { ok: false, empty: true, error: "" }
+        return { ok: false, empty: true, errorKey: "", errorParams: ({}) }
     var parts = raw.split(/\s+/)
     var name = parts[0].toLowerCase()
     var args = parts.slice(1)
     var error = ""
 
-    function fail(message) {
-        return { ok: false, error: message }
+    function fail(messageKey, messageParams) {
+        return { ok: false, errorKey: String(messageKey || ""),
+                 errorParams: messageParams || ({}) }
     }
 
     if (name === "cc" || name === "settings" || name === "controlcenter") {
         if (args.length > 1)
-            return fail("Забагато аргументів. Формат: > cc [page]")
+            return fail("palette.palettedata.too_many_arguments_format_cc_page")
         var page = args.length > 0 ? args[0].toLowerCase() : ""
         if (page !== "" && !pageExists(page))
-            return fail("Невідома сторінка: " + page)
+            return fail("palette.palettedata.unknown_page_value", { value: page })
         return { ok: true, action: page === "" ? "openControlCenter" : "openSettingsPage", page: page }
     }
 
     if (name === "dashboard") {
         if (args.length > 0)
-            return fail("Команда не приймає аргументів")
+            return fail("palette.palettedata.command_takes_no_arguments")
         return { ok: true, action: "openDashboard" }
     }
 
     if (name === "overview") {
         if (args.length > 0)
-            return fail("Команда не приймає аргументів")
+            return fail("palette.palettedata.command_takes_no_arguments")
         return { ok: true, action: "openWorkspaceOverview" }
     }
 
     if (name === "wallpaper") {
         if (args.length > 0)
-            return fail("Команда не приймає аргументів")
+            return fail("palette.palettedata.command_takes_no_arguments")
         return { ok: true, action: "openWallpaper" }
     }
 
     if (name === "power") {
         if (args.length > 0)
-            return fail("Команда не приймає аргументів")
+            return fail("palette.palettedata.command_takes_no_arguments")
         return { ok: true, action: "powerPanel" }
     }
 
     if (name === "wifi") {
         if (args.length !== 1)
-            return fail("Формат: > wifi on|off|menu")
+            return fail("palette.palettedata.format_wifi_on_off_menu")
         if (args[0] === "on") return { ok: true, action: "wifiOn" }
         if (args[0] === "off") return { ok: true, action: "wifiOff" }
         if (args[0] === "menu") return { ok: true, action: "wifiMenu" }
-        return fail("Невідома дія Wi-Fi: " + args[0])
+        return fail("palette.palettedata.unknown_wi_fi_action_value", { value: args[0] })
     }
 
     if (name === "bt" || name === "bluetooth") {
         if (args.length !== 1)
-            return fail("Формат: > bt on|off|menu")
+            return fail("palette.palettedata.format_bt_on_off_menu")
         if (args[0] === "on") return { ok: true, action: "btOn" }
         if (args[0] === "off") return { ok: true, action: "btOff" }
         if (args[0] === "menu") return { ok: true, action: "btMenu" }
-        return fail("Невідома дія Bluetooth: " + args[0])
+        return fail("palette.palettedata.unknown_bluetooth_action_value", { value: args[0] })
     }
 
     if (name === "audio") {
         if (args.length > 1)
-            return fail("Формат: > audio [out|in]")
+            return fail("palette.palettedata.format_audio_out_in")
         if (args.length === 0) return { ok: true, action: "audioMenu" }
         if (args[0] === "out") return { ok: true, action: "audioOut" }
         if (args[0] === "in") return { ok: true, action: "audioIn" }
-        return fail("Невідомий аудіоканал: " + args[0])
+        return fail("palette.palettedata.unknown_audio_channel_value", { value: args[0] })
     }
 
     if (name === "dnd") {
         if (args.length !== 1)
-            return fail("Формат: > dnd on|off|toggle")
+            return fail("palette.palettedata.format_dnd_on_off_toggle")
         if (args[0] === "on") return { ok: true, action: "dndOn" }
         if (args[0] === "off") return { ok: true, action: "dndOff" }
         if (args[0] === "toggle") return { ok: true, action: "dndToggle" }
-        return fail("Невідома дія DND: " + args[0])
+        return fail("palette.palettedata.unknown_dnd_action_value", { value: args[0] })
     }
 
     if (name === "volume") {
         if (args.length !== 1)
-            return fail("Формат: > volume mute|unmute")
+            return fail("palette.palettedata.format_volume_mute_unmute")
         if (args[0] === "mute") return { ok: true, action: "muteOutput" }
         if (args[0] === "unmute") return { ok: true, action: "unmuteOutput" }
-        return fail("Невідома дія звуку: " + args[0])
+        return fail("palette.palettedata.unknown_audio_action_value", { value: args[0] })
     }
 
     if (name === "mic") {
         if (args.length !== 1)
-            return fail("Формат: > mic mute|unmute")
+            return fail("palette.palettedata.format_mic_mute_unmute")
         if (args[0] === "mute") return { ok: true, action: "muteInput" }
         if (args[0] === "unmute") return { ok: true, action: "unmuteInput" }
-        return fail("Невідома дія мікрофона: " + args[0])
+        return fail("palette.palettedata.unknown_microphone_action_value", { value: args[0] })
     }
 
     if (name === "workspace") {
         if (args.length !== 1)
-            return fail("Формат: > workspace <key>")
+            return fail("palette.palettedata.format_workspace_key")
         if (args[0].length > 128)
-            return fail("Ключ робочого столу задовгий")
+            return fail("palette.palettedata.workspace_key_is_too_long")
         return { ok: true, action: "activateWorkspace", key: args[0] }
     }
 
@@ -401,31 +485,43 @@ function parseCommand(input) {
             return { ok: true, action: "widgetManager" }
         if (args.length === 2 && args[0] === "add")
             return { ok: true, action: "addWidget", type: args[1] }
-        return fail("Формат: > widget add <type> | > widget manager")
+        return fail("palette.palettedata.format_widget_add_type_widget_manager")
     }
 
     if (name === "brightness") {
         if (args.length !== 1)
-            return fail("Формат: > brightness 0-100|up|down")
+            return fail("palette.palettedata.format_brightness_0_100_up_down")
         if (args[0] === "up") return { ok: true, action: "brightnessUp" }
         if (args[0] === "down") return { ok: true, action: "brightnessDown" }
         var value = Number(args[0])
         if (isNaN(value) || value < 0 || value > 100)
-            return fail("Яскравість має бути 0-100, up або down")
+            return fail("palette.palettedata.brightness_must_be_0_100_up_or_down")
         return { ok: true, action: "brightnessSet", value: Math.round(value) }
     }
 
-    return fail("Невідома команда: " + name)
+    return fail("palette.palettedata.unknown_command_value", { value: name })
 }
 
-var SHORTCUTS = [
-    { keys: "↑ / ↓", desc: "Переміщення по результатах" },
-    { keys: "Enter", desc: "Виконати вибрану дію" },
-    { keys: "Esc", desc: "Закрити палітру або скасувати підтвердження" },
-    { keys: "Tab / Shift+Tab", desc: "Наступна / попередня категорія" },
-    { keys: "PageUp / PageDown", desc: "Швидке переміщення на 8 позицій" },
-    { keys: ">", desc: "Режим команд (на початку порожнього запиту)" },
-    { keys: "?", desc: "Ця довідка" },
-    { keys: "Ctrl+D", desc: "Додати або прибрати з обраного" },
-    { keys: "SUPER + D", desc: "Відкрити або закрити палітру" }
+var SHORTCUTS = []
+function _resetShortcuts() {
+SHORTCUTS = [
+    { keys: "↑ / ↓", desc: I18nCore.t("palette.palettedata.navigate_results") },
+    { keys: "Enter", desc: I18nCore.t("palette.palettedata.run_selected_action") },
+    { keys: "Esc", desc: I18nCore.t("palette.palettedata.close_palette_or_cancel_confirmation") },
+    { keys: "Tab / Shift+Tab", desc: I18nCore.t("palette.palettedata.next_previous_category") },
+    { keys: "PageUp / PageDown", desc: I18nCore.t("palette.palettedata.jump_8_items") },
+    { keys: ">", desc: I18nCore.t("palette.palettedata.command_mode_at_the_start_of_an_empty_query") },
+    { keys: "?", desc: I18nCore.t("palette.palettedata.this_help") },
+    { keys: "Ctrl+D", desc: I18nCore.t("palette.palettedata.add_or_remove_from_favorites") },
+    { keys: "SUPER + D", desc: I18nCore.t("palette.palettedata.open_or_close_palette") }
 ]
+}
+
+function refreshTranslations() {
+    _resetCategories()
+    _resetSettingsPages()
+    _resetActions()
+    _resetShortcuts()
+}
+
+refreshTranslations()

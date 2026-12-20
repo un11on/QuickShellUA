@@ -212,7 +212,7 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         Layout.fillWidth: true
         horizontalAlignment: Text.AlignHCenter
-        text: "Оберіть дисплей зі списку вище"
+        text: I18n.t("settings.monitorsettings.select_a_display_from_the_list_above")
         color: Theme.textMuted
         font.pixelSize: 13
         font.family: Theme.fontMono
@@ -225,7 +225,7 @@ ColumnLayout {
         implicitHeight: group1Col.implicitHeight + 20
         radius: Theme.radiusMd
         color: Theme.glassCard
-        border.color: Theme.glassBorder
+        border.color: Theme.softBorder
         border.width: 1
 
         ColumnLayout {
@@ -239,7 +239,7 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
-                    text: "ВИБІР ДИСПЛЕЯ"
+                    text: I18n.t("settings.monitorsettings.display_selection")
                     color: Theme.textMuted
                     font.pixelSize: 10
                     font.bold: true
@@ -267,7 +267,7 @@ ColumnLayout {
                         implicitHeight: 28
                         radius: Theme.radiusSm
                         color: (root.monitor && modelData.name === root.monitor.name) ? Theme.accent : Theme.glassCardHover
-                        border.color: (root.monitor && modelData.name === root.monitor.name) ? Theme.accent : Theme.glassBorder
+                        border.color: (root.monitor && modelData.name === root.monitor.name) ? Theme.accent : Theme.softBorder
                         border.width: 1
 
                         RowLayout {
@@ -309,7 +309,7 @@ ColumnLayout {
         implicitHeight: group2Col.implicitHeight + 24
         radius: Theme.radiusMd
         color: Theme.glassCard
-        border.color: Theme.glassBorder
+        border.color: Theme.softBorder
         border.width: 1
 
         ColumnLayout {
@@ -321,7 +321,7 @@ ColumnLayout {
             spacing: 12
 
             Text {
-                text: "ЕКРАН"
+                text: I18n.t("settings.monitorsettings.screen")
                 color: Theme.textMuted
                 font.pixelSize: 10
                 font.bold: true
@@ -334,7 +334,7 @@ ColumnLayout {
                 spacing: 10
 
                 Text {
-                    text: "Роздільна здатність"
+                    text: I18n.t("settings.displaysettingspanel.resolution")
                     color: Theme.textSub
                     font.pixelSize: 12
                     font.family: Theme.fontMono
@@ -369,7 +369,7 @@ ColumnLayout {
                     background: Rectangle {
                         implicitHeight: 32
                         color: Theme.glassCardHover
-                        border.color: resCombo.activeFocus ? Theme.accent : Theme.glassBorder
+                        border.color: resCombo.activeFocus ? Theme.accent : Theme.softBorder
                         border.width: 1
                         radius: Theme.radiusSm
                     }
@@ -414,7 +414,7 @@ ColumnLayout {
                         }
                         background: Rectangle {
                             color: Theme.glassPopupSolid
-                            border.color: Theme.glassBorder
+                            border.color: Theme.softBorder
                             border.width: 1
                             radius: Theme.radiusSm
                         }
@@ -428,7 +428,7 @@ ColumnLayout {
                 spacing: 10
 
                 Text {
-                    text: "Частота оновлення"
+                    text: I18n.t("settings.displaysettingspanel.refresh_rate")
                     color: Theme.textSub
                     font.pixelSize: 12
                     font.family: Theme.fontMono
@@ -461,7 +461,7 @@ ColumnLayout {
                     background: Rectangle {
                         implicitHeight: 32
                         color: Theme.glassCardHover
-                        border.color: rateCombo.activeFocus ? Theme.accent : Theme.glassBorder
+                        border.color: rateCombo.activeFocus ? Theme.accent : Theme.softBorder
                         border.width: 1
                         radius: Theme.radiusSm
                     }
@@ -506,7 +506,7 @@ ColumnLayout {
                         }
                         background: Rectangle {
                             color: Theme.glassPopupSolid
-                            border.color: Theme.glassBorder
+                            border.color: Theme.softBorder
                             border.width: 1
                             radius: Theme.radiusSm
                         }
@@ -523,7 +523,7 @@ ColumnLayout {
         implicitHeight: group3Col.implicitHeight + 24
         radius: Theme.radiusMd
         color: Theme.glassCard
-        border.color: Theme.glassBorder
+        border.color: Theme.softBorder
         border.width: 1
 
         ColumnLayout {
@@ -535,7 +535,7 @@ ColumnLayout {
             spacing: 12
 
             Text {
-                text: "МАСШТАБ ТА ОРІЄНТАЦІЯ"
+                text: I18n.t("settings.monitorsettings.scale_orientation")
                 color: Theme.textMuted
                 font.pixelSize: 10
                 font.bold: true
@@ -548,7 +548,7 @@ ColumnLayout {
                 spacing: 10
 
                 Text {
-                    text: "Масштаб"
+                    text: I18n.t("settings.displaysettingspanel.scale")
                     color: Theme.textSub
                     font.pixelSize: 12
                     font.family: Theme.fontMono
@@ -619,7 +619,7 @@ ColumnLayout {
                         implicitHeight: 26
                         radius: Theme.radiusSm
                         color: Math.abs(root.workingScale - modelData) < 0.01 ? Theme.accent : Theme.glassCardHover
-                        border.color: Math.abs(root.workingScale - modelData) < 0.01 ? Theme.accent : Theme.glassBorder
+                        border.color: Math.abs(root.workingScale - modelData) < 0.01 ? Theme.accent : Theme.softBorder
                         border.width: 1
 
                         Text {
@@ -650,7 +650,7 @@ ColumnLayout {
                 spacing: 6
 
                 Text {
-                    text: "Орієнтація"
+                    text: I18n.t("settings.displaysettingspanel.orientation")
                     color: Theme.textSub
                     font.pixelSize: 12
                     font.family: Theme.fontMono
@@ -664,7 +664,7 @@ ColumnLayout {
                         implicitHeight: 30
                         radius: Theme.radiusSm
                         color: root.workingTransform === modelData.key ? Theme.accent : Theme.glassCardHover
-                        border.color: root.workingTransform === modelData.key ? Theme.accent : Theme.glassBorder
+                        border.color: root.workingTransform === modelData.key ? Theme.accent : Theme.softBorder
                         border.width: 1
 
                         Text {
@@ -696,7 +696,7 @@ ColumnLayout {
         implicitHeight: group4Col.implicitHeight + 24
         radius: Theme.radiusMd
         color: Theme.glassCard
-        border.color: Theme.glassBorder
+        border.color: Theme.softBorder
         border.width: 1
 
         ColumnLayout {
@@ -708,7 +708,7 @@ ColumnLayout {
             spacing: 8
 
             Text {
-                text: "РОЗТАШУВАННЯ"
+                text: I18n.t("settings.monitorsettings.arrangement")
                 color: Theme.textMuted
                 font.pixelSize: 10
                 font.bold: true
@@ -720,7 +720,7 @@ ColumnLayout {
                 spacing: 10
 
                 Text {
-                    text: "Координати X / Y"
+                    text: I18n.t("settings.monitorsettings.x_y_coordinates")
                     color: Theme.textSub
                     font.pixelSize: 12
                     font.family: Theme.fontMono
@@ -745,7 +745,7 @@ ColumnLayout {
         implicitHeight: group5Col.implicitHeight + 20
         radius: Theme.radiusMd
         color: Theme.glassCard
-        border.color: Theme.glassBorder
+        border.color: Theme.softBorder
         border.width: 1
 
         ColumnLayout {
@@ -759,8 +759,8 @@ ColumnLayout {
             ToggleTile {
                 Layout.fillWidth: true
                 icon: "󰍹"
-                title: root.workingDisabled ? "Увімкнути дисплей" : "Вимкнути дисплей"
-                subtitle: root.workingDisabled ? "Дисплей деактивовано" : "Дисплей активний"
+                title: root.workingDisabled ? I18n.t("settings.monitorsettings.enable_display") : I18n.t("settings.monitorsettings.disable_display")
+                subtitle: root.workingDisabled ? I18n.t("settings.monitorsettings.display_disabled") : I18n.t("settings.monitorsettings.display_active")
                 active: !root.workingDisabled
                 onClicked: {
                     if (root.multi && !root.workingDisabled) {
@@ -791,14 +791,14 @@ ColumnLayout {
             height: 34
             radius: Theme.radiusSm
             color: cancelMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-            border.color: Theme.glassBorder
+            border.color: Theme.softBorder
             border.width: 1
 
             RowLayout {
                 anchors.centerIn: parent
                 spacing: 6
                 Text { text: "󰐜"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 12 }
-                Text { text: "Скасувати"; color: Theme.text; font.pixelSize: 11; font.bold: true }
+                Text { text: I18n.t("wifimenu.cancel"); color: Theme.text; font.pixelSize: 11; font.bold: true ; font.family: Theme.fontUi }
             }
 
             MouseArea {
@@ -820,7 +820,7 @@ ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 6
                 Text { text: "󰄬"; color: Theme.textDark; font.family: Theme.fontMono; font.pixelSize: 12 }
-                Text { text: "Застосувати"; color: Theme.textDark; font.pixelSize: 11; font.bold: true }
+                Text { text: I18n.t("settings.colorpickerpopup.apply"); color: Theme.textDark; font.pixelSize: 11; font.bold: true ; font.family: Theme.fontUi }
             }
 
             MouseArea {

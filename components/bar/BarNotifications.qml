@@ -12,7 +12,7 @@ Item {
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
-    readonly property int unread: (barWindow && barWindow.systemMenu) ? barWindow.systemMenu.unreadCount : 0
+    readonly property int unread: NotificationService.unreadCount
     readonly property bool hasUnread: unread > 0
 
     implicitHeight: h
@@ -104,7 +104,7 @@ Item {
 
             Text {
                 visible: root.modDisplay !== "icon"
-                text: root.hasUnread ? (root.unread + " new") : "0"
+                text: root.hasUnread ? I18n.plural("bar.barnotifications.new", root.unread) : "0"
                 color: root.hasUnread ? Theme.accent : Theme.textMuted
                 font.family: Theme.fontMono
                 font.pixelSize: 11

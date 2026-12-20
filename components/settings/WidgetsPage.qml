@@ -14,7 +14,7 @@ Item {
     property int activeTab: 0  // 0=Усі, 1=Системні, 2=Інструменти
 
     readonly property var tabSystemIds: ["system-monitor", "network-monitor", "battery", "storage-monitor", "system-uptime", "workspace-overview"]
-    readonly property var tabToolIds: ["clock", "calendar", "pomodoro", "quick-notes", "tasks", "audio-visualizer", "quick-launcher"]
+    readonly property var tabToolIds: ["clock", "calendar", "pomodoro", "quick-notes", "tasks", "audio-visualizer", "quick-launcher", "lyrics"]
     property string selectedInstanceId: WidgetManager.selectedInstanceId
     property var screenNames: {
         var result = []
@@ -44,7 +44,8 @@ Item {
             // Category dropdown filtering
             if (root.category !== "All" && definition.category !== root.category)
                 continue
-            var haystack = (definition.name + " " + definition.description + " " + definition.category).toLowerCase()
+            var haystack = (definition.name + " " + definition.description + " "
+                    + definition.category + " " + WidgetRegistry.categoryLabel(definition.category)).toLowerCase()
             if (needle && haystack.indexOf(needle) < 0)
                 continue
             result.push(definition)
@@ -72,8 +73,8 @@ Item {
                 Layout.fillWidth: true
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Text { text: "Віджети"; color: Theme.text; font.pixelSize: 22; font.bold: true }
-                    Text { text: "Каталог і розташування віджетів робочого столу"; color: Theme.textMuted; font.pixelSize: 11 }
+                    Text { text: I18n.t("settingssidebar.widgets"); color: Theme.text; font.pixelSize: 22; font.bold: true ; font.family: Theme.fontUi }
+                    Text { text: I18n.t("settings.widgetspage.desktop_widget_catalog_and_positions"); color: Theme.textMuted; font.pixelSize: 11 ; font.family: Theme.fontUi }
                 }
                 WidgetComboBox {
                     id: monitorCombo
@@ -81,7 +82,7 @@ Item {
                     Layout.preferredWidth: 160
                 }
                 WidgetButton {
-                    text: WidgetManager.editScreenKey ? "Завершити редагування" : "Редагувати робочий стіл"
+                    text: WidgetManager.editScreenKey ? I18n.t("settings.widgetspage.finish_editing") : I18n.t("settings.widgetspage.edit_desktop")
                     tone: WidgetManager.editScreenKey ? "accent" : "normal"
                     enabled: root.selectedScreen() !== null
                     onClicked: {
@@ -101,6 +102,7 @@ Item {
                 color: Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.14)
                 border.color: Theme.accentRed
                 Text {
+                    font.family: Theme.fontUi
                     id: storageError
                     anchors.fill: parent
                     anchors.margins: 10
@@ -114,17 +116,23 @@ Item {
                 Layout.fillWidth: true
                 WidgetTextField {
                     Layout.fillWidth: true
-                    placeholderText: "Пошук віджетів…"
+                    placeholderText: I18n.t("settings.widgetspage.search_widgets")
                     onTextChanged: root.searchText = text
                 }
                 WidgetComboBox {
-                    model: WidgetRegistry.categories()
+                    model: WidgetRegistry.categoryOptions()
+                    textRole: "label"
+                    currentIndex: WidgetRegistry.categoryIndex(root.category)
                     Layout.preferredWidth: 170
-                    onCurrentTextChanged: root.category = currentText || "All"
+                    onActivated: function(index) {
+                        var options = WidgetRegistry.categoryOptions()
+                        if (index >= 0 && index < options.length)
+                            root.category = options[index].key
+                    }
                 }
             }
 
-            Text { text: "КАТАЛОГ"; color: Theme.textMuted; font.pixelSize: 10; font.bold: true }
+            Text { text: I18n.t("settings.widgetspage.catalog"); color: Theme.textMuted; font.pixelSize: 10; font.bold: true ; font.family: Theme.fontUi }
 
             Flow {
                 Layout.fillWidth: true
@@ -139,7 +147,7 @@ Item {
                         height: 190
                         radius: Theme.radiusLg
                         color: Theme.glassCard
-                        border.color: cardMouse.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
+                        border.color: cardMouse.containsMouse ? Theme.glassBorderHover : Theme.softBorder
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -160,11 +168,12 @@ Item {
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    Text { text: catalogCard.modelData.name; color: Theme.text; font.bold: true; font.pixelSize: 14 }
-                                    Text { text: catalogCard.modelData.category; color: Theme.accent; font.pixelSize: 10 }
+                                    Text { text: catalogCard.modelData.name; color: Theme.text; font.bold: true; font.pixelSize: 14 ; font.family: Theme.fontUi }
+                                    Text { text: WidgetRegistry.categoryLabel(catalogCard.modelData.category); color: Theme.accent; font.pixelSize: 10 ; font.family: Theme.fontUi }
                                 }
                             }
                             Text {
+                                font.family: Theme.fontUi
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 text: catalogCard.modelData.description
@@ -180,7 +189,10 @@ Item {
                             }
                             WidgetButton {
                                 Layout.fillWidth: true
-                                text: "Додати на " + (monitorCombo.currentText || "екран")
+                                text: I18n.t("settings.widgetspage.add_to_value", {
+                                    target: monitorCombo.currentText
+                                        || I18n.t("workspaceoverview.screen_2")
+                                })
                                 tone: "accent"
                                 enabled: root.selectedScreen() !== null && WidgetStorage.writable
                                 onClicked: WidgetManager.addWidget(catalogCard.modelData.id, root.selectedScreen())
@@ -191,16 +203,17 @@ Item {
                 }
             }
 
-            Text { text: "МОЇ ВІДЖЕТИ"; color: Theme.textMuted; font.pixelSize: 10; font.bold: true }
+            Text { text: I18n.t("settings.widgetspage.my_widgets"); color: Theme.textMuted; font.pixelSize: 10; font.bold: true ; font.family: Theme.fontUi }
 
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 8
 
                 Text {
+                    font.family: Theme.fontUi
                     visible: WidgetManager.instanceModel.count === 0
                     Layout.fillWidth: true
-                    text: "Ще немає доданих віджетів"
+                    text: I18n.t("settings.widgetspage.no_widgets_added_yet")
                     color: Theme.textMuted
                     horizontalAlignment: Text.AlignHCenter
                     padding: 20
@@ -222,7 +235,7 @@ Item {
                         implicitHeight: 64
                         radius: Theme.radiusMd
                         color: WidgetManager.selectedInstanceId === instanceId ? Theme.glassCardActive : Theme.glassCard
-                        border.color: WidgetManager.selectedInstanceId === instanceId ? Theme.glassBorderFocus : Theme.glassBorder
+                        border.color: WidgetManager.selectedInstanceId === instanceId ? Theme.glassBorderFocus : Theme.softBorder
 
                             RowLayout {
                                 anchors.fill: parent
@@ -230,8 +243,8 @@ Item {
                                 Text { text: instanceCard.definition ? instanceCard.definition.icon : "?"; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 20 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    Text { text: instanceCard.definition ? instanceCard.definition.name : instanceCard.widgetId; color: Theme.text; font.bold: true }
-                                    Text { text: instanceCard.screenName + " · " + instanceCard.instanceId + (instanceCard.definition ? "" : "  (неизвестный тип)"); color: Theme.textMuted; font.pixelSize: 9; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                                    Text { text: instanceCard.definition ? instanceCard.definition.name : instanceCard.widgetId; color: Theme.text; font.bold: true ; font.family: Theme.fontUi }
+                                    Text { text: instanceCard.screenName + " · " + instanceCard.instanceId + (instanceCard.definition ? "" : I18n.t("settings.widgetspage.unknown_type")); color: Theme.textMuted; font.pixelSize: 9; elide: Text.ElideMiddle; Layout.fillWidth: true ; font.family: Theme.fontUi }
                                 }
                             WidgetComboBox {
                                 model: root.screenNames
@@ -247,12 +260,12 @@ Item {
                                 onToggled: WidgetManager.setEnabled(instanceCard.instanceId, checked)
                             }
                             WidgetButton {
-                                text: "Налаштувати"
+                                text: I18n.t("settings.widgetspage.configure")
                                 visible: instanceCard.definition !== null
                                 onClicked: WidgetManager.selectedInstanceId = instanceCard.instanceId
                             }
                             WidgetButton {
-                                text: "Видалити"
+                                text: I18n.t("clipboard.clipboardmanager.delete")
                                 tone: "danger"
                                 onClicked: WidgetManager.removeWidget(instanceCard.instanceId)
                             }

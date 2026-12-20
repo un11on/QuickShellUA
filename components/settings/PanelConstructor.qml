@@ -11,7 +11,7 @@ Rectangle {
     Layout.preferredHeight: implicitHeight
     radius: Theme.radiusMd
     color: Theme.glassCard
-    border.color: Theme.glassBorder
+    border.color: Theme.softBorder
     border.width: 1
 
     // Текущая раскладка из Config
@@ -29,20 +29,33 @@ Rectangle {
 
     // Метаданные модулей
     readonly property var moduleMeta: ({
-        "workspaces":    { name: "Робочі столи",    icon: "󰮯", desc: "Перемикач робочих столів Hyprland" },
-        "activewindow":  { name: "Активне вікно",   icon: "󰖲", desc: "Заголовок поточного активного вікна" },
-        "clock":         { name: "Годинник та дата", icon: "󰥔", desc: "Час, календар та кнопка меню" },
-        "wifi":          { name: "Wi-Fi",           icon: "󰤨", desc: "Статус мережі та список точок" },
-        "bluetooth":     { name: "Bluetooth",       icon: "󰂯", desc: "Статус Bluetooth та пристрої" },
-        "volume":        { name: "Гучність",        icon: "󰕾", desc: "Рівень звуку та перемикач" },
-        "notifications": { name: "Сповіщення",      icon: "󰂚", desc: "Колокольчик та лічильник непрочитаних" },
-        "tray":          { name: "Системний трей",  icon: "󱊖", desc: "Іконки додатків (SNI)" },
-        "ai":            { name: "AI-кнопка",       icon: "󰚩", desc: "Швидкий виклик AI-помічника" },
-        "mediaplayer":   { name: "Медіаплеєр",      icon: "󰎆", desc: "MPRIS: обкладинка, трек і керування" }
+        "workspaces":    { name: I18n.t("settings.panelconstructor.workspaces"),    icon: "󰮯", desc: I18n.t("settings.panelconstructor.hyprland_workspace_switcher") },
+        "activewindow":  { name: I18n.t("settings.panelconstructor.active_window"),   icon: "󰖲", desc: I18n.t("settings.panelconstructor.title_of_the_currently_active_window") },
+        "clock":         { name: I18n.t("settings.panelconstructor.clock_date"), icon: "󰥔", desc: I18n.t("settings.panelconstructor.time_calendar_and_menu_button") },
+        "wifi":          { name: "Wi-Fi",           icon: "󰤨", desc: I18n.t("settings.panelconstructor.network_status_and_list_of_access_points") },
+        "bluetooth":     { name: "Bluetooth",       icon: "󰂯", desc: I18n.t("settings.panelconstructor.bluetooth_status_and_devices") },
+        "volume":        { name: I18n.t("audiocontrolpopup.volume"),        icon: "󰕾", desc: I18n.t("settings.panelconstructor.volume_level_and_switch") },
+        "notifications": { name: I18n.t("notificationtoastcard.notifications"),      icon: "󰂚", desc: I18n.t("settings.panelconstructor.bell_and_unread_counter") },
+        "tray":          { name: I18n.t("settings.panelconstructor.system_tray"),  icon: "󱊖", desc: I18n.t("settings.panelconstructor.application_icons_sni") },
+        "ai":            { name: I18n.t("settings.panelconstructor.ai_button"),       icon: "󰚩", desc: I18n.t("settings.panelconstructor.quick_ai_assistant_access") },
+        "mediaplayer":   { name: I18n.t("settingssidebar.media_player"),      icon: "󰎆", desc: I18n.t("settings.panelconstructor.mpris_cover_art_track_and_controls") },
+        "keyboardlayout": { name: I18n.t("settings.panelconstructor.language_layout"), icon: "󰌌", desc: I18n.t("settings.panelconstructor.current_keyboard_layout_indicator") }
     })
 
     function getMeta(id) {
         return moduleMeta[id] || { name: id, icon: "󰏤", desc: "" }
+    }
+
+    function presetLabel(preset) {
+        if (preset === "Minimal")
+            return I18n.t("settings.panelconstructor.preset_minimal")
+        if (preset === "Classic")
+            return I18n.t("settings.panelconstructor.preset_classic")
+        if (preset === "Cyber")
+            return I18n.t("settings.panelconstructor.preset_cyber")
+        if (preset === "Full Control")
+            return I18n.t("settings.panelconstructor.preset_full_control")
+        return String(preset || "")
     }
 
     // Операции с раскладкой
@@ -169,7 +182,7 @@ Rectangle {
             }
 
             Text {
-                text: "КОНСТРУКТОР ПАНЕЛІ (LEGO)"
+                text: I18n.t("settings.panelconstructor.panel_constructor_lego")
                 color: Theme.text
                 font.pixelSize: 13
                 font.bold: true
@@ -179,7 +192,8 @@ Rectangle {
             Item { Layout.fillWidth: true }
 
             Text {
-                text: "Перетягуйте модулі або використовуйте кнопки керування"
+                font.family: Theme.fontUi
+                text: I18n.t("settings.panelconstructor.drag_modules_or_use_the_control_buttons")
                 color: Theme.textMuted
                 font.pixelSize: 10
             }
@@ -192,7 +206,7 @@ Rectangle {
             Layout.preferredHeight: implicitHeight
             radius: Theme.radiusSm
             color: Theme.glassCardHover
-            border.color: Theme.glassBorder
+            border.color: Theme.softBorder
             border.width: 1
 
             ColumnLayout {
@@ -207,7 +221,7 @@ Rectangle {
                     Layout.fillWidth: true
 
                     Text {
-                        text: "ГОТОВІ ПРЕСЕТИ"
+                        text: I18n.t("settings.panelconstructor.ready_presets")
                         color: Theme.textMuted
                         font.pixelSize: 10
                         font.bold: true
@@ -217,7 +231,9 @@ Rectangle {
                     Item { Layout.fillWidth: true }
 
                     Text {
-                        text: "Активний: " + Config.panelPreset
+                        text: I18n.t("settings.panelconstructor.active_value", {
+                            preset: constructorRoot.presetLabel(Config.panelPreset)
+                        })
                         color: Theme.accent
                         font.pixelSize: 10
                         font.family: Theme.fontMono
@@ -230,10 +246,10 @@ Rectangle {
 
                     Repeater {
                         model: [
-                            { key: "Minimal",      label: "Minimal",      icon: "󰒲", hint: "Лише базове" },
-                            { key: "Classic",      label: "Classic",      icon: "󰕰", hint: "Класична розкладка" },
-                            { key: "Cyber",        label: "Cyber",        icon: "󰚩", hint: "Розширений кібер-стиль" },
-                            { key: "Full Control",  label: "Full Control", icon: "󱐋", hint: "Усі модулі" }
+                            { key: "Minimal",      labelKey: "settings.panelconstructor.preset_minimal",      icon: "󰒲", hint: I18n.t("settings.panelconstructor.basic_only") },
+                            { key: "Classic",      labelKey: "settings.panelconstructor.preset_classic",      icon: "󰕰", hint: I18n.t("settings.panelconstructor.classic_layout") },
+                            { key: "Cyber",        labelKey: "settings.panelconstructor.preset_cyber",        icon: "󰚩", hint: I18n.t("settings.panelconstructor.expanded_cyber_style") },
+                            { key: "Full Control",  labelKey: "settings.panelconstructor.preset_full_control", icon: "󱐋", hint: I18n.t("settings.panelconstructor.all_modules") }
                         ]
 
                         delegate: Rectangle {
@@ -248,7 +264,7 @@ Rectangle {
                             radius: Theme.radiusSm
                             color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                                  : (pMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                            border.color: active ? Theme.accent : (pMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+                            border.color: active ? Theme.accent : (pMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
                             border.width: active ? 1.5 : 1
 
                             scale: pMa.pressed ? 0.96 : 1.0
@@ -265,7 +281,8 @@ Rectangle {
                                     font.pixelSize: 12
                                 }
                                 Text {
-                                    text: pBtn.modelData.label
+                                    text: (pBtn.modelData && pBtn.modelData.labelKey)
+                                          ? I18n.t(pBtn.modelData.labelKey) : ""
                                     color: pBtn.active ? Theme.text : Theme.textSub
                                     font.pixelSize: 11
                                     font.bold: pBtn.active
@@ -297,7 +314,7 @@ Rectangle {
                 implicitHeight: 46
                 radius: Theme.radiusSm
                 color: Theme.glassCardHover
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 RowLayout {
@@ -306,12 +323,13 @@ Rectangle {
                     spacing: 10
 
                     Text {
-                        text: "Відступ між блоками:"
+                        font.family: Theme.fontUi
+                        text: I18n.t("settings.panelconstructor.spacing_between_blocks")
                         color: Theme.textSub
                         font.pixelSize: 11
                     }
 
-                    Slider {
+                    StyledSlider {
                         Layout.fillWidth: true
                         from: 0; to: 32; stepSize: 1
                         value: Config.panelBlockSpacing
@@ -335,7 +353,7 @@ Rectangle {
                 implicitHeight: 46
                 radius: Theme.radiusSm
                 color: Theme.glassCardHover
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 RowLayout {
@@ -344,12 +362,13 @@ Rectangle {
                     spacing: 10
 
                     Text {
-                        text: "Відступ усередині острівця:"
+                        font.family: Theme.fontUi
+                        text: I18n.t("settings.panelconstructor.padding_inside_the_island")
                         color: Theme.textSub
                         font.pixelSize: 11
                     }
 
-                    Slider {
+                    StyledSlider {
                         Layout.fillWidth: true
                         from: 0; to: 24; stepSize: 1
                         value: Config.panelIslandSpacing
@@ -380,7 +399,7 @@ Rectangle {
             ZoneContainer {
                 id: leftZoneBox
                 zoneName: "left"
-                zoneTitle: "LEFT ZONE"
+                zoneTitle: I18n.t("settings.panelconstructor.left_zone")
                 zoneIcon: "󰁍"
                 modules: constructorRoot.layout.left
                 Layout.fillWidth: true
@@ -391,7 +410,7 @@ Rectangle {
             ZoneContainer {
                 id: centerZoneBox
                 zoneName: "center"
-                zoneTitle: "CENTER ZONE"
+                zoneTitle: I18n.t("settings.panelconstructor.center_zone")
                 zoneIcon: "󰁊"
                 modules: constructorRoot.layout.center
                 Layout.fillWidth: true
@@ -402,7 +421,7 @@ Rectangle {
             ZoneContainer {
                 id: rightZoneBox
                 zoneName: "right"
-                zoneTitle: "RIGHT ZONE"
+                zoneTitle: I18n.t("settings.panelconstructor.right_zone")
                 zoneIcon: "󰁔"
                 modules: constructorRoot.layout.right
                 Layout.fillWidth: true
@@ -421,7 +440,7 @@ Rectangle {
                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08)
                 : Theme.glassCardHover
             border.color: constructorRoot.isDragging && constructorRoot.dragTargetZone === "disabled"
-                ? Theme.accent : Theme.glassBorder
+                ? Theme.accent : Theme.softBorder
             border.width: constructorRoot.isDragging && constructorRoot.dragTargetZone === "disabled" ? 2 : 1
 
             ColumnLayout {
@@ -444,7 +463,9 @@ Rectangle {
                     }
 
                     Text {
-                        text: "ВИМКНЕНІ / ДОСТУПНІ МОДУЛІ (" + constructorRoot.layout.disabled.length + ")"
+                        text: I18n.t("settings.panelconstructor.disabled_modules_count", {
+                            count: constructorRoot.layout.disabled.length
+                        })
                         color: Theme.textMuted
                         font.pixelSize: 11
                         font.bold: true
@@ -454,7 +475,8 @@ Rectangle {
                     Item { Layout.fillWidth: true }
 
                     Text {
-                        text: "Натисніть «+», щоб додати модуль на панель"
+                        font.family: Theme.fontUi
+                        text: I18n.t("settings.panelconstructor.press_to_add_a_module_to_the_panel")
                         color: Theme.textMuted
                         font.pixelSize: 10
                     }
@@ -479,7 +501,7 @@ Rectangle {
                             height: 36
                             radius: Theme.radiusSm
                             color: disMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                            border.color: disMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
+                            border.color: disMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
                             border.width: 1
 
                             RowLayout {
@@ -513,6 +535,7 @@ Rectangle {
                                     z: 10
 
                                     Text {
+                                        font.family: Theme.fontUi
                                         anchors.centerIn: parent
                                         text: "+"
                                         color: addMa.containsMouse ? Theme.textDark : Theme.accent
@@ -549,8 +572,9 @@ Rectangle {
                 }
 
                 Text {
+                    font.family: Theme.fontUi
                     visible: constructorRoot.layout.disabled.length === 0
-                    text: "Усі модулі активні на панелі"
+                    text: I18n.t("settings.panelconstructor.all_modules_are_active_on_the_panel")
                     color: Theme.textMuted
                     font.pixelSize: 10
                     font.italic: true
@@ -566,7 +590,7 @@ Rectangle {
         id: zoneBox
 
         property string zoneName: "left"
-        property string zoneTitle: "ZONE"
+        property string zoneTitle: I18n.t("settings.panelconstructor.zone")
         property string zoneIcon: ""
         property var modules: []
 
@@ -579,7 +603,7 @@ Rectangle {
         Layout.preferredHeight: implicitHeight
         radius: Theme.radiusSm
         color: isDropTarget ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08) : Theme.glassCardHover
-        border.color: isDropTarget ? Theme.accent : Theme.glassBorder
+        border.color: isDropTarget ? Theme.accent : Theme.softBorder
         border.width: isDropTarget ? 2 : 1
 
         ColumnLayout {
@@ -617,7 +641,7 @@ Rectangle {
                     height: 16
                     radius: 8
                     color: Theme.glassCard
-                    border.color: Theme.glassBorder
+                    border.color: Theme.softBorder
                     border.width: 1
 
                     Text {
@@ -636,7 +660,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 height: 1
-                color: Theme.glassBorder
+                color: Theme.softBorder
             }
 
             // Список карточек модулей в этой зоне
@@ -699,12 +723,13 @@ Rectangle {
                     implicitHeight: 60
                     radius: Theme.radiusSm
                     color: "transparent"
-                    border.color: Theme.glassBorder
+                    border.color: Theme.softBorder
                     border.width: 1
 
                     Text {
+                        font.family: Theme.fontUi
                         anchors.centerIn: parent
-                        text: "Порожня зона\n(перетягніть сюди модуль)"
+                        text: I18n.t("settings.panelconstructor.empty_area_drag_a_module_here")
                         color: Theme.textMuted
                         font.pixelSize: 9
                         font.italic: true
@@ -758,7 +783,7 @@ Rectangle {
 
         radius: Theme.radiusSm
         color: cardMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-        border.color: isBeingDragged ? Theme.accent : (cardMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder)
+        border.color: isBeingDragged ? Theme.accent : (cardMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
         border.width: isBeingDragged ? 2 : 1
         opacity: isBeingDragged ? 0.35 : 1.0
 
@@ -880,7 +905,7 @@ Rectangle {
                             height: 18
                             radius: 3
                             color: active ? Theme.accent : (szMa.containsMouse ? Theme.glassCardActive : Theme.glassCard)
-                            border.color: active ? Theme.accent : Theme.glassBorder
+                            border.color: active ? Theme.accent : Theme.softBorder
                             border.width: 1
 
                             Text {
@@ -926,7 +951,7 @@ Rectangle {
                             height: 18
                             radius: 3
                             color: active ? Theme.accent : (dispMa.containsMouse ? Theme.glassCardActive : Theme.glassCard)
-                            border.color: active ? Theme.accent : Theme.glassBorder
+                            border.color: active ? Theme.accent : Theme.softBorder
                             border.width: 1
 
                             Text {
@@ -964,7 +989,7 @@ Rectangle {
                 visible: cardRoot.modData.id === "mediaplayer"
 
                 Text {
-                    text: "МЕДІА"
+                    text: I18n.t("settings.panelconstructor.media")
                     color: Theme.textMuted
                     font.pixelSize: 8
                     font.bold: true
@@ -981,12 +1006,12 @@ Rectangle {
                     Layout.preferredHeight: 18
                     Layout.alignment: Qt.AlignVCenter
                     color: artMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                    border.color: active ? Theme.accent : Theme.glassBorder
+                    border.color: active ? Theme.accent : Theme.softBorder
                     border.width: 1
 
                     Text {
                         anchors.centerIn: parent
-                        text: "Обкл."
+                        text: I18n.t("settings.panelconstructor.cover")
                         color: parent.active ? Theme.accent : Theme.textMuted
                         font.pixelSize: 8
                         font.family: Theme.fontMono
@@ -1010,12 +1035,12 @@ Rectangle {
                     Layout.preferredHeight: 18
                     Layout.alignment: Qt.AlignVCenter
                     color: artistMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                    border.color: active ? Theme.accent : Theme.glassBorder
+                    border.color: active ? Theme.accent : Theme.softBorder
                     border.width: 1
 
                     Text {
                         anchors.centerIn: parent
-                        text: "Вик."
+                        text: I18n.t("settings.panelconstructor.disp")
                         color: parent.active ? Theme.accent : Theme.textMuted
                         font.pixelSize: 8
                         font.family: Theme.fontMono
@@ -1042,7 +1067,7 @@ Rectangle {
                 visible: cardRoot.modData.id === "mediaplayer"
 
                 Text {
-                    text: "Назва:"
+                    text: I18n.t("settings.panelconstructor.title")
                     color: Theme.textMuted
                     font.pixelSize: 8
                     font.family: Theme.fontMono
@@ -1075,7 +1100,7 @@ Rectangle {
                             Layout.alignment: Qt.AlignVCenter
                             radius: 3
                             color: active ? Theme.accent : (lenMa.containsMouse ? Theme.glassCardActive : Theme.glassCard)
-                            border.color: active ? Theme.accent : Theme.glassBorder
+                            border.color: active ? Theme.accent : Theme.softBorder
                             border.width: 1
 
                             Text {
@@ -1115,7 +1140,7 @@ Rectangle {
                         visible: cardRoot.zone !== "left"
                         width: 20; height: 18; radius: 3
                         color: toLeftMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.glassBorder; border.width: 1
+                        border.color: Theme.softBorder; border.width: 1
 
                         Text { anchors.centerIn: parent; text: "◀"; color: Theme.accent; font.pixelSize: 8 }
                         MouseArea {
@@ -1129,7 +1154,7 @@ Rectangle {
                         visible: cardRoot.zone !== "center"
                         width: 20; height: 18; radius: 3
                         color: toCenterMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.glassBorder; border.width: 1
+                        border.color: Theme.softBorder; border.width: 1
 
                         Text { anchors.centerIn: parent; text: "●"; color: Theme.accent; font.pixelSize: 8 }
                         MouseArea {
@@ -1143,7 +1168,7 @@ Rectangle {
                         visible: cardRoot.zone !== "right"
                         width: 20; height: 18; radius: 3
                         color: toRightMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.glassBorder; border.width: 1
+                        border.color: Theme.softBorder; border.width: 1
 
                         Text { anchors.centerIn: parent; text: "▶"; color: Theme.accent; font.pixelSize: 8 }
                         MouseArea {
@@ -1163,7 +1188,7 @@ Rectangle {
                     Rectangle {
                         width: 20; height: 18; radius: 3
                         color: upMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.glassBorder; border.width: 1
+                        border.color: Theme.softBorder; border.width: 1
                         opacity: cardRoot.itemIndex > 0 ? 1.0 : 0.4
 
                         Text { anchors.centerIn: parent; text: "▲"; color: Theme.textSub; font.pixelSize: 8 }
@@ -1179,7 +1204,7 @@ Rectangle {
                         readonly property int maxIdx: (constructorRoot.layout[cardRoot.zone] ? constructorRoot.layout[cardRoot.zone].length : 0) - 1
                         width: 20; height: 18; radius: 3
                         color: downMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.glassBorder; border.width: 1
+                        border.color: Theme.softBorder; border.width: 1
                         opacity: cardRoot.itemIndex < maxIdx ? 1.0 : 0.4
 
                         Text { anchors.centerIn: parent; text: "▼"; color: Theme.textSub; font.pixelSize: 8 }

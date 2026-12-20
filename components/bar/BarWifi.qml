@@ -13,23 +13,29 @@ Item {
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
-    readonly property var menu: barWindow && barWindow.wifiMenu ? barWindow.wifiMenu : null
-
-    readonly property bool popupOpen: menu ? menu.visible : false
-    readonly property bool wifiOn: menu ? menu.wifiOn : false
-    readonly property bool hasAdapter: menu ? menu.hasAdapter : false
-    readonly property bool isConnected: menu ? menu.connected : false
+    readonly property bool popupOpen: barWindow ? barWindow.activePopup === "wifi" : false
+    readonly property bool wifiOn: WifiService.wifiOn
+    readonly property bool hasAdapter: WifiService.hasAdapter
+    readonly property bool isConnected: WifiService.connected
     readonly property bool radioReady: root.wifiOn && root.hasAdapter
-    readonly property string barIcon: menu ? menu.barIcon : "󰤮"
+    readonly property string barIcon: {
+        if (!root.wifiOn || !root.hasAdapter)
+            return "󰤮"
+        if (root.isConnected)
+            return WifiService.connectedSignal >= 75 ? "󰤨" :
+                   (WifiService.connectedSignal >= 50 ? "󰤥" :
+                   (WifiService.connectedSignal >= 25 ? "󰤢" : "󰤟"))
+        return "󰖩"
+    }
 
     readonly property string label: {
         if (root.isConnected) {
-            var ssid = menu ? menu.connectedSsid : ""
+            var ssid = WifiService.connectedSsid
             return ssid.length > 0 ? ssid : "Wi-Fi"
         }
         if (!root.hasAdapter)
-            return "No Wi-Fi"
-        return root.wifiOn ? "Wi-Fi" : "Offline"
+            return I18n.t("bar.barwifi.no_wi_fi")
+        return root.wifiOn ? "Wi-Fi" : I18n.t("bar.barwifi.offline")
     }
 
     implicitHeight: h
@@ -53,11 +59,6 @@ Item {
                 return
             if (root.barWindow.toggleWifiMenu)
                 root.barWindow.toggleWifiMenu()
-            else if (root.barWindow.wifiMenu) {
-                if (root.barWindow.bluetoothMenu)
-                    root.barWindow.bluetoothMenu.visible = false
-                root.barWindow.wifiMenu.visible = !root.barWindow.wifiMenu.visible
-            }
         }
     }
 

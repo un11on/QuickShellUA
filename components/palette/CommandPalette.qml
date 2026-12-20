@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import Quickshell.Io
 import ".."
 import "."
 import "../widgets"
@@ -45,7 +46,12 @@ PanelWindow {
     property string activeCategory: "all"
     property var rows: []
     property int selectedRow: -1
-    property string statusMessage: ""
+    property string statusKey: ""
+    property var statusParams: ({})
+    property string statusRaw: ""
+    readonly property string statusMessage: paletteRoot.statusKey.length > 0
+        ? I18n.t(paletteRoot.statusKey, paletteRoot.statusParams)
+        : paletteRoot.statusRaw
     property bool statusIsError: false
     property var confirmItem: null
 
@@ -54,7 +60,12 @@ PanelWindow {
     property var _apps: []
     property var _appMap: ({})
     property bool _appsReady: false
-    property bool _indexing: false
+    property bool _appsLoading: false
+    property bool _appsHelperChecked: false
+    property bool _appsHelperAvailable: false
+    property string _appsSignature: ""
+    readonly property string appsHelperPath: Quickshell.shellDir
+        + "/components/palette/desktop_apps.py"
     property var _actionsList: []
     property var _actionMap: ({})
     property var _settingsList: []
@@ -94,21 +105,22 @@ PanelWindow {
     property int categoryTick: 0
 
     readonly property string activeLabel: {
+        var _lang = I18n.language
         for (var i = 0; i < PaletteData.CATEGORIES.length; ++i) {
             if (PaletteData.CATEGORIES[i].key === activeCategory)
                 return PaletteData.CATEGORIES[i].label
         }
-        return "Усі"
+        return I18n.t("clipboard.clipboardmanager.all")
     }
 
     readonly property string footerHint: {
         if (helpVisible)
-            return "Esc — повернутися до пошуку"
+            return I18n.t("palette.commandpalette.esc_return_to_search")
         if (commandMode)
-            return "Enter — виконати · ↑↓ — вибір · Esc — закрити"
+            return I18n.t("palette.commandpalette.enter_execute_selection_esc_close")
         if (hasConfirm)
-            return "Enter — підтвердити · Esc — скасувати"
-        return "↑↓ вибір · Enter дія · Tab категорії · > команди · ? довідка · Esc закрити"
+            return I18n.t("clipboard.clipboardmanager.enter_confirm_esc_cancel")
+        return I18n.t("palette.commandpalette.selection_enter_action_tab_categories_comman")
     }
 
     // ---------------- Window ----------------
@@ -161,8 +173,7 @@ PanelWindow {
         paletteRoot.closing = false
         paletteRoot.confirmItem = null
         paletteRoot.helpVisible = false
-        paletteRoot.statusMessage = ""
-        paletteRoot.statusIsError = false
+        paletteRoot.clearStatus()
         paletteRoot.activeCategory = "all"
         paletteRoot.query = ""
         paletteRoot.selectedRow = -1
@@ -174,18 +185,18 @@ PanelWindow {
             paletteRoot.topBar.closeAllPopups()
         // One-shot discovery for the existing brightness slider. The palette
         // does not own brightness state; it only asks DashboardMenu to read it.
-        if (paletteRoot.topBar && paletteRoot.topBar.systemMenu
-                && typeof paletteRoot.topBar.systemMenu.refreshBrightness === "function")
-            paletteRoot.topBar.systemMenu.refreshBrightness()
+        BrightnessService.refresh()
         paletteRoot.shown = true
-        paletteRoot.rows = [{
-            kind: "hint",
-            id: "hint:loading",
-            title: "Індексація застосунків…",
-            subtitle: "Підготовка списку встановлених програм"
-        }]
+        if (paletteRoot._apps.length === 0) {
+            paletteRoot.rows = [{
+                kind: "hint",
+                id: "hint:loading",
+                title: I18n.t("palette.commandpalette.indexing_applications"),
+                subtitle: I18n.t("palette.commandpalette.preparing_the_list_of_installed_applications")
+            }]
+        }
         Qt.callLater(function() {
-            paletteRoot.ensureApps()
+            paletteRoot.ensureApps(true)
             paletteRoot.refreshSnapshots()
             paletteRoot.rebuild(false)
             if (searchField) {
@@ -278,26 +289,53 @@ PanelWindow {
         id: statusTimer
         interval: 2400
         repeat: false
-        onTriggered: {
-            paletteRoot.statusMessage = ""
-            paletteRoot.statusIsError = false
-        }
+        onTriggered: paletteRoot.clearStatus()
     }
 
     Timer {
-        id: appsRetryTimer
-        interval: 450
+        id: appsWatchTimer
+        interval: 2000
         repeat: true
+        running: paletteRoot.shown
         onTriggered: {
-            if (!paletteRoot.shown) {
-                appsRetryTimer.stop()
+            if (!paletteRoot.shown)
+                return
+            // The helper returns a cheap cached result unless a desktop file,
+            // locale or desktop-environment setting changed.
+            paletteRoot.ensureApps(true)
+        }
+    }
+
+    Process {
+        id: appsCheckProc
+        command: ["sh", "-c", "command -v python3 >/dev/null 2>&1"]
+        onExited: function(code) {
+            paletteRoot._appsHelperChecked = true
+            paletteRoot._appsHelperAvailable = code === 0
+            if (code !== 0) {
+                paletteRoot._appsLoading = false
+                if (paletteRoot.shown)
+                    paletteRoot.showStatus("palette.commandpalette.applications_unavailable", true)
                 return
             }
-            paletteRoot.ensureApps()
-            if (paletteRoot._appsReady) {
-                appsRetryTimer.stop()
-                paletteRoot.rebuild(true)
-            }
+            paletteRoot.requestAppsScan()
+        }
+    }
+
+    Process {
+        id: appsScanProc
+        running: false
+        command: ["python3", paletteRoot.appsHelperPath, "scan"]
+        stdout: StdioCollector {
+            id: appsScanOut
+            waitForEnd: true
+        }
+        stderr: StdioCollector {
+            id: appsScanErr
+            waitForEnd: true
+        }
+        onExited: function(exitCode, exitStatus) {
+            paletteRoot.onAppsScanFinished(exitCode)
         }
     }
 
@@ -315,8 +353,23 @@ PanelWindow {
         return out.join(" ")
     }
 
-    function showStatus(message, isError) {
-        paletteRoot.statusMessage = String(message || "")
+    function clearStatus() {
+        paletteRoot.statusKey = ""
+        paletteRoot.statusParams = ({})
+        paletteRoot.statusRaw = ""
+        paletteRoot.statusIsError = false
+    }
+
+    // showStatus(key, params, isError). The two-argument form
+    // showStatus(key, isError) is also supported.
+    function showStatus(key, params, isError) {
+        if (typeof params === "boolean") {
+            isError = params
+            params = ({})
+        }
+        paletteRoot.statusKey = String(key || "")
+        paletteRoot.statusParams = (params && typeof params === "object") ? params : ({})
+        paletteRoot.statusRaw = ""
         paletteRoot.statusIsError = isError === true
         statusTimer.restart()
     }
@@ -443,11 +496,13 @@ PanelWindow {
             kind: "item",
             category: "widgets",
             id: "widget-add:" + definition.id,
-            title: "Додати: " + String(definition.name || definition.id),
-            subtitle: description !== "" ? description : String(definition.category || "Віджет"),
+            title: I18n.t("palette.commandpalette.add_widget_value", {
+                name: String(definition.name || definition.id)
+            }),
+            subtitle: description !== "" ? description : String(definition.category || I18n.t("palette.commandpalette.widget")),
             glyph: String(definition.icon || "󰕮"),
             iconSource: "",
-            hay: PaletteData.fold("widget віджет додати add "
+            hay: PaletteData.fold(I18n.t("palette.commandpalette.add_add_add_widget")
                 + String(definition.name || "") + " " + description + " "
                 + String(definition.category || "") + " " + String(definition.id || "")),
             foldTitle: PaletteData.fold(String(definition.name || definition.id)),
@@ -478,17 +533,22 @@ PanelWindow {
                 kind: "item",
                 category: "widgets",
                 id: "widget-toggle:" + instance.instanceId,
-                title: (instance.enabled ? "Вимкнути віджет: " : "Увімкнути віджет: ")
-                    + instance.name,
+                title: instance.enabled
+                    ? I18n.t("palette.commandpalette.disable_widget_value", { name: instance.name })
+                    : I18n.t("palette.commandpalette.enable_widget_value", { name: instance.name }),
                 subtitle: instance.screen !== ""
-                    ? ("Екран: " + instance.screen + " · "
-                        + (instance.enabled ? "увімкнено" : "вимкнено"))
-                    : (instance.enabled ? "Увімкнено" : "Вимкнено"),
+                    ? I18n.t("palette.commandpalette.screen_state_subtitle", {
+                        screen: instance.screen,
+                        state: instance.enabled
+                            ? I18n.t("palette.commandpalette.enabled")
+                            : I18n.t("palette.commandpalette.disabled")
+                    })
+                    : (instance.enabled ? I18n.t("dashboardmenu.enabled") : I18n.t("dashboardmenu.disabled")),
                 glyph: instance.enabled ? "󰐲" : "󰐳",
                 iconSource: "",
-                hay: PaletteData.fold("widget віджет "
+                hay: PaletteData.fold(I18n.t("palette.commandpalette.widget_widget")
                     + instance.name + " " + instance.screen + " "
-                    + (instance.enabled ? "увімкнено вимкнути" : "вимкнено увімкнути")),
+                    + (instance.enabled ? I18n.t("palette.commandpalette.on_off") : I18n.t("palette.commandpalette.off_enable"))),
                 foldTitle: PaletteData.fold(instance.name),
                 handler: "toggleWidget",
                 payload: instance.instanceId,
@@ -502,12 +562,15 @@ PanelWindow {
                 kind: "item",
                 category: "widgets",
                 id: "widget-remove:" + instance.instanceId,
-                title: "Видалити віджет: " + instance.name,
-                subtitle: "Потрібне підтвердження · "
-                    + (instance.screen !== "" ? instance.screen : "поточний екран"),
+                title: I18n.t("palette.commandpalette.remove_widget_value", { name: instance.name }),
+                subtitle: I18n.t("palette.commandpalette.confirmation_required_screen", {
+                    screen: instance.screen !== ""
+                        ? instance.screen
+                        : I18n.t("palette.commandpalette.current_screen")
+                }),
                 glyph: "󰩹",
                 iconSource: "",
-                hay: PaletteData.fold("widget віджет видалити remove delete "
+                hay: PaletteData.fold(I18n.t("palette.commandpalette.widget_remove_remove_delete")
                     + instance.name + " " + instance.screen),
                 foldTitle: PaletteData.fold(instance.name),
                 handler: "removeWidget",
@@ -522,100 +585,131 @@ PanelWindow {
     }
 
     // ========================================================================
-    // Application index (built once, cached)
+    // Application index (XDG desktop entries via desktop_apps.py)
     // ========================================================================
+    function requestAppsScan() {
+        if (appsScanProc.running || !paletteRoot._appsHelperAvailable)
+            return
+        paletteRoot._appsLoading = true
+        appsScanProc.command = ["python3", paletteRoot.appsHelperPath, "scan"]
+        appsScanProc.running = true
+    }
+
     function ensureApps(force) {
-        if (paletteRoot._indexing)
+        if (appsScanProc.running || appsCheckProc.running)
             return
         if (paletteRoot._appsReady && force !== true)
             return
-        paletteRoot._indexing = true
+        if (!paletteRoot._appsHelperChecked) {
+            appsCheckProc.running = true
+            return
+        }
+        if (!paletteRoot._appsHelperAvailable)
+            return
+        paletteRoot.requestAppsScan()
+    }
 
-        var values = DesktopEntries.applications
-            ? DesktopEntries.applications.values : []
+    function makeAppItem(entry) {
+        if (!entry)
+            return null
+        var id = String(entry.id || "")
+        if (id === "")
+            return null
+        var title = String(entry.name || id)
+        var nameDefault = String(entry.nameDefault || "")
+        var generic = String(entry.genericName || "")
+        var genericDefault = String(entry.genericNameDefault || "")
+        var comment = String(entry.comment || "")
+        var keywords = paletteRoot.joinList(entry.keywords)
+        var categories = paletteRoot.joinList(entry.categories)
+        var categoryWords = PaletteData.searchWords(categories)
+        var categoryAliases = PaletteData.categoryAliases(entry.categories)
+        var exec = String(entry.exec || "")
+        var execName = String(entry.execName || "")
+        var aliases = PaletteData.appAliases(id, title + " " + nameDefault)
+        var subtitle = generic !== ""
+            ? generic
+            : (comment !== "" ? comment : categories)
+        var icon = String(entry.icon || "")
+
+        return {
+            kind: "item",
+            category: "apps",
+            id: "app:" + id,
+            desktopId: id,
+            title: title,
+            subtitle: subtitle,
+            glyph: "󰀻",
+            iconSource: icon !== "" ? Quickshell.iconPath(icon, true) : "",
+            hay: PaletteData.fold(title + " " + nameDefault + " " + generic + " "
+                + genericDefault + " " + comment + " " + keywords + " "
+                + categories + " " + categoryWords + " " + categoryAliases + " "
+                + aliases + " " + id + " " + exec + " " + execName),
+            foldTitle: PaletteData.fold(title),
+            handler: "launchApp",
+            payload: id,
+            favoriteId: "app:" + id,
+            recordable: true,
+            danger: false
+        }
+    }
+
+    function applyAppsScan(payload) {
+        if (!payload || !Array.isArray(payload.apps))
+            return false
+        var signature = String(payload.signature || "")
+        if (paletteRoot._appsReady && signature !== ""
+                && signature === paletteRoot._appsSignature)
+            return false
+
         var out = []
         var map = ({})
         var seen = ({})
-
-        for (var i = 0; i < values.length; ++i) {
-            var entry = values[i]
+        for (var i = 0; i < payload.apps.length; ++i) {
+            var entry = payload.apps[i]
             if (!entry)
                 continue
-            if (entry.noDisplay === true)
-                continue
-            // A terminal application cannot be started reliably through
-            // DesktopEntry.execute() without a terminal wrapper. Do not launch
-            // it blindly; it simply stays out of the palette index.
-            if (entry.runInTerminal === true)
-                continue
-
             var id = String(entry.id || "")
             if (id === "" || seen[id] === true)
                 continue
+            var item = paletteRoot.makeAppItem(entry)
+            if (!item)
+                continue
             seen[id] = true
-
-            var title = String(entry.name || id)
-            var generic = String(entry.genericName || "")
-            var comment = String(entry.comment || "")
-            var keywords = paletteRoot.joinList(entry.keywords)
-            var categories = paletteRoot.joinList(entry.categories)
-            var aliases = PaletteData.appAliases(id, title)
-            var subtitle = generic !== ""
-                ? generic
-                : (comment !== "" ? comment : categories)
-            var icon = String(entry.icon || "")
-
-            var item = {
-                kind: "item",
-                category: "apps",
-                id: "app:" + id,
-                desktopId: id,
-                title: title,
-                subtitle: subtitle,
-                glyph: "󰀻",
-                iconSource: icon !== "" ? Quickshell.iconPath(icon, true) : "",
-                hay: PaletteData.fold(title + " " + generic + " " + comment + " "
-                    + keywords + " " + categories + " " + aliases + " " + id),
-                foldTitle: PaletteData.fold(title),
-                handler: "launchApp",
-                payload: id,
-                favoriteId: "app:" + id,
-                recordable: true,
-                danger: false
-            }
             out.push(item)
             map[id] = item
         }
-
         out.sort(function(a, b) {
             return String(a.title).localeCompare(String(b.title))
         })
 
-        paletteRoot._indexing = false
-        if (out.length > 0) {
-            paletteRoot._apps = out
-            paletteRoot._appMap = map
-            paletteRoot._appsReady = true
-            appsRetryTimer.stop()
-        } else {
-            // DesktopEntries may still be loading; retry while the palette is
-            // open instead of scanning on every keystroke.
-            paletteRoot._apps = []
-            paletteRoot._appMap = ({})
-            paletteRoot._appsReady = false
-            if (paletteRoot.shown)
-                appsRetryTimer.start()
-        }
+        paletteRoot._apps = out
+        paletteRoot._appMap = map
+        paletteRoot._appsReady = true
+        paletteRoot._appsSignature = signature
+        if (paletteRoot.shown)
+            paletteRoot.rebuild(true)
+        return true
     }
 
-    Connections {
-        target: DesktopEntries
-        function onApplicationsChanged() {
-            paletteRoot._appsReady = false
-            if (paletteRoot.shown) {
-                paletteRoot.ensureApps()
-                paletteRoot.rebuild(true)
-            }
+    function onAppsScanFinished(exitCode) {
+        paletteRoot._appsLoading = false
+        if (exitCode !== 0) {
+            console.warn("Palette: application scan failed:",
+                String(appsScanErr.text || "").trim())
+            if (paletteRoot.shown)
+                paletteRoot.showStatus("palette.commandpalette.applications_unavailable", true)
+            return
+        }
+        var raw = String(appsScanOut.text || "").trim()
+        if (raw === "") {
+            console.warn("Palette: application scan returned no data")
+            return
+        }
+        try {
+            paletteRoot.applyAppsScan(JSON.parse(raw))
+        } catch (error) {
+            console.warn("Palette: cannot parse application scan:", String(error))
         }
     }
 
@@ -650,7 +744,9 @@ PanelWindow {
             if (app !== "" && app !== title)
                 subtitle.push(app)
             if (workspace !== "")
-                subtitle.push("стіл " + workspace)
+                subtitle.push(I18n.t("palette.commandpalette.workspace_value", {
+                    workspace: workspace
+                }))
             if (monitor !== "")
                 subtitle.push(monitor)
 
@@ -695,26 +791,26 @@ PanelWindow {
             if (meta.name === "")
                 continue
             var key = paletteRoot.workspaceKey(workspace)
-            var subtitle = meta.special ? "Спеціальний робочий стіл" : "Робочий стіл"
+            var subtitle = meta.special ? I18n.t("palette.commandpalette.special_workspace") : I18n.t("palette.commandpalette.workspace_2")
             var monitor = workspace.monitor
                 ? String(workspace.monitor.name || "") : ""
             if (monitor !== "")
                 subtitle += " · " + monitor
             if (workspace.focused === true)
-                subtitle += " · активний"
+                subtitle += I18n.t("palette.commandpalette.active")
 
             out.push({
                 kind: "item",
                 category: "workspaces",
                 id: "workspace:" + key,
                 payload: key,
-                title: meta.special ? ("Special · " + meta.name) : meta.name,
+                title: meta.special ? I18n.t("palette.commandpalette.special_prefix", { name: meta.name }) : meta.name,
                 subtitle: subtitle,
                 hint: meta.special ? "special" : (workspace.focused === true ? "active" : ""),
                 glyph: meta.special ? "󰈉" : "󰍹",
                 iconSource: "",
                 hay: PaletteData.fold(meta.name + " " + meta.rawName + " " + key + " "
-                    + subtitle + " " + monitor + " workspace стіл робочий"),
+                    + subtitle + " " + monitor + I18n.t("palette.commandpalette.workspace_desk")),
                 foldTitle: PaletteData.fold(meta.name),
                 handler: "activateWorkspace",
                 favoriteId: "",
@@ -747,7 +843,7 @@ PanelWindow {
             out.push({
                 instanceId: String(record.instanceId || ""),
                 widgetId: String(record.widgetId || ""),
-                name: String(definition.name || record.widgetId || "Віджет"),
+                name: String(definition.name || record.widgetId || I18n.t("palette.commandpalette.widget")),
                 enabled: record.instanceEnabled === true,
                 screen: String(record.screenName || "")
             })
@@ -858,15 +954,15 @@ PanelWindow {
     function idleRows() {
         if (activeCategory === "apps") {
             return [paletteRoot.hintRow("hint:apps",
-                "Почніть вводити назву застосунку",
-                "Пошук працює за назвою, описом, ключовими словами та категоріями",
+                I18n.t("palette.commandpalette.start_typing_an_application_name"),
+                I18n.t("palette.commandpalette.search_by_name_description_keywords_categori"),
                 "󰀻")]
         }
 
         if (activeCategory === "widgets" && !WidgetStorage.writable) {
             return [paletteRoot.hintRow("hint:widgets-readonly",
-                "Запис віджетів недоступний",
-                "WidgetStorage не може змінювати widgets.json. Перегляд і керування віджетами приховано.",
+                I18n.t("palette.commandpalette.widget_storage_unavailable"),
+                I18n.t("palette.commandpalette.widgetstorage_cannot_modify_widgets_json_vie"),
                 "󰩹")]
         }
 
@@ -876,14 +972,14 @@ PanelWindow {
                 return String(a.title).localeCompare(String(b.title))
             })
             if (items.length === 0) {
-                var title = "Немає елементів"
-                var subtitle = "У цій категорії поки нічого немає"
+                var title = I18n.t("palette.commandpalette.no_items")
+                var subtitle = I18n.t("palette.commandpalette.nothing_in_this_category_yet")
                 if (activeCategory === "windows") {
-                    title = "Немає відкритих вікон"
-                    subtitle = "Hyprland не повернув жодного вікна"
+                    title = I18n.t("palette.commandpalette.no_open_windows")
+                    subtitle = I18n.t("palette.commandpalette.hyprland_returned_no_windows")
                 } else if (activeCategory === "workspaces") {
-                    title = "Немає робочих столів"
-                    subtitle = "Hyprland не повернув жодного столу"
+                    title = I18n.t("workspaceoverview.no_workspaces")
+                    subtitle = I18n.t("palette.commandpalette.hyprland_returned_no_workspaces")
                 }
                 return [paletteRoot.hintRow("hint:empty-" + activeCategory, title, subtitle)]
             }
@@ -895,29 +991,29 @@ PanelWindow {
 
         var favorites = paletteRoot.resolveMany(store.favorites, 12, used)
         if (favorites.length > 0) {
-            rows.push(paletteRoot.headerRow("Обране", favorites.length))
+            rows.push(paletteRoot.headerRow(I18n.t("palette.commandpalette.favorites"), favorites.length))
             for (var i = 0; i < favorites.length; ++i)
                 rows.push(favorites[i])
         }
 
         var recent = paletteRoot.resolveMany(store.history, 10, used)
         if (recent.length > 0) {
-            rows.push(paletteRoot.headerRow("Нещодавні", recent.length))
+            rows.push(paletteRoot.headerRow(I18n.t("palette.commandpalette.recent"), recent.length))
             for (var j = 0; j < recent.length; ++j)
                 rows.push(recent[j])
         }
 
         var quick = paletteRoot.resolveMany(PaletteData.QUICK_IDS, 20, used)
         if (quick.length > 0) {
-            rows.push(paletteRoot.headerRow("Швидкі дії", quick.length))
+            rows.push(paletteRoot.headerRow(I18n.t("palette.commandpalette.quick_actions"), quick.length))
             for (var k = 0; k < quick.length; ++k)
                 rows.push(quick[k])
         }
 
         if (rows.length === 0) {
             return [paletteRoot.hintRow("hint:start",
-                "Почніть вводити запит",
-                "Застосунки, дії оболонки, налаштування, вікна, столи та віджети",
+                I18n.t("palette.commandpalette.start_typing_a_query"),
+                I18n.t("palette.commandpalette.applications_shell_actions_settings_windows"),
                 "󰍉")]
         }
         return rows
@@ -965,17 +1061,17 @@ PanelWindow {
         if (rows.length === 0) {
             var q = paletteRoot.query.trim()
             return [paletteRoot.hintRow("hint:no-results",
-                "Нічого не знайдено",
+                I18n.t("wallpaperpicker.nothing_found"),
                 q !== ""
-                    ? ("За запитом «" + q + "» немає результатів. Спробуйте іншу категорію або команду >")
-                    : "Спробуйте інший запит",
+                    ? I18n.t("palette.commandpalette.no_results_for_query", { query: q })
+                    : I18n.t("palette.commandpalette.try_a_different_query"),
                 "󰍉")]
         }
         return rows
     }
 
     function helpRows() {
-        var rows = [paletteRoot.headerRow("Клавіатурні скорочення", PaletteData.SHORTCUTS.length)]
+        var rows = [paletteRoot.headerRow(I18n.t("palette.commandpalette.keyboard_shortcuts"), PaletteData.SHORTCUTS.length)]
         for (var i = 0; i < PaletteData.SHORTCUTS.length; ++i) {
             var shortcut = PaletteData.SHORTCUTS[i]
             rows.push({
@@ -986,8 +1082,8 @@ PanelWindow {
             })
         }
         rows.push(paletteRoot.hintRow("hint:help-close",
-            "Esc — повернутися до пошуку",
-            "Палітра залишається відкритою; повторний Esc закриє її",
+            I18n.t("palette.commandpalette.esc_return_to_search"),
+            I18n.t("palette.commandpalette.palette_stays_open_press_esc_again_to_close"),
             "󰌌"))
         return rows
     }
@@ -1003,8 +1099,10 @@ PanelWindow {
                 rows.push({
                     kind: "item",
                     id: "cmd:execute",
-                    title: "Виконати: > " + raw.trim(),
-                    subtitle: "Enter — виконати команду",
+                    title: I18n.t("palette.commandpalette.run_value", {
+                        command: raw.trim()
+                    }),
+                    subtitle: I18n.t("palette.commandpalette.enter_run_command"),
                     glyph: "󰘳",
                     iconSource: "",
                     hay: "",
@@ -1015,13 +1113,14 @@ PanelWindow {
                     recordable: false,
                     danger: false
                 })
-            } else if (parsed.error !== "") {
-                rows.push(paletteRoot.hintRow("hint:cmd-error", parsed.error,
-                    "Продовжте введення або виберіть підказку нижче", "󰅚"))
+            } else if (parsed.errorKey && parsed.errorKey.length > 0) {
+                rows.push(paletteRoot.hintRow("hint:cmd-error",
+                    I18n.t(parsed.errorKey, parsed.errorParams),
+                    I18n.t("palette.commandpalette.keep_typing_or_choose_a_suggestion_below"), "󰅚"))
             }
         }
 
-        rows.push(paletteRoot.headerRow("Команди", suggestions.length))
+        rows.push(paletteRoot.headerRow(I18n.t("palette.commandpalette.commands"), suggestions.length))
         for (var i = 0; i < suggestions.length; ++i) {
             var suggestion = suggestions[i]
             rows.push({
@@ -1045,8 +1144,8 @@ PanelWindow {
 
         if (rows.length === 0) {
             return [paletteRoot.hintRow("hint:cmd",
-                "Режим команд",
-                "Введіть > і назву команди. Наприклад: > wifi on",
+                I18n.t("palette.commandpalette.command_mode"),
+                I18n.t("palette.commandpalette.type_and_a_command_name_for_example_wifi_on"),
                 "󰆍")]
         }
         return rows
@@ -1199,8 +1298,10 @@ PanelWindow {
             var current = paletteRoot.selectedItem()
             if (current && current.handler === "insertCommand")
                 paletteRoot.runItem(current)
+            else if (parsed.errorKey && parsed.errorKey.length > 0)
+                paletteRoot.showStatus(parsed.errorKey, parsed.errorParams, true)
             else
-                paletteRoot.showStatus(parsed.error || "Неповна команда", true)
+                paletteRoot.showStatus("palette.commandpalette.incomplete_command", true)
             return
         }
         var item = paletteRoot.selectedItem()
@@ -1224,11 +1325,11 @@ PanelWindow {
     function toggleFavorite() {
         var item = paletteRoot.selectedItem()
         if (!item || !item.favoriteId) {
-            paletteRoot.showStatus("Цей елемент не можна додати до обраного", false)
+            paletteRoot.showStatus("palette.commandpalette.this_item_cannot_be_added_to_favorites", false)
             return
         }
         var added = store.toggleFavorite(item.favoriteId)
-        paletteRoot.showStatus(added ? "Додано до обраного" : "Прибрано з обраного", false)
+        paletteRoot.showStatus(added ? "palette.commandpalette.added_to_favorites" : "palette.commandpalette.removed_from_favorites", false)
         if (paletteRoot.query.trim() === "" && paletteRoot.activeCategory === "all")
             paletteRoot.rebuild(true)
     }
@@ -1264,11 +1365,11 @@ PanelWindow {
 
         if (item.handler === "toggleWidget") {
             if (!WidgetStorage.writable) {
-                paletteRoot.showStatus("Запис widgets.json недоступний", true)
+                paletteRoot.showStatus("palette.commandpalette.widgets_json_storage_unavailable", true)
                 return
             }
             WidgetManager.setEnabled(item.instanceId, !item.enabledNow)
-            paletteRoot.showStatus("Стан віджета змінено")
+            paletteRoot.showStatus("palette.commandpalette.widget_state_changed")
             paletteRoot._instances = paletteRoot.buildInstances()
             paletteRoot.rebuild(true)
             return
@@ -1285,9 +1386,9 @@ PanelWindow {
         }
 
         if (item.handler === "launchApp") {
-            var entry = DesktopEntries.byId(String(item.payload || ""))
-            if (!entry) {
-                paletteRoot.showStatus("Застосунок більше недоступний", true)
+            var appId = String(item.payload || "")
+            if (!appId || !paletteRoot._appMap[appId]) {
+                paletteRoot.showStatus("palette.commandpalette.application_is_no_longer_available", true)
                 return
             }
         }
@@ -1295,29 +1396,28 @@ PanelWindow {
         if (item.handler === "focusWindow") {
             var address = paletteRoot._normAddress(String(item.payload || ""))
             if (address === "") {
-                paletteRoot.showStatus("Вікно вже закрите", true)
+                paletteRoot.showStatus("palette.commandpalette.window_already_closed", true)
                 return
             }
         }
 
         if (item.handler === "activateWorkspace") {
             if (!paletteRoot.findWorkspaceByKey(String(item.payload || ""))) {
-                paletteRoot.showStatus("Робочий стіл не знайдено", true)
+                paletteRoot.showStatus("palette.commandpalette.workspace_not_found", true)
                 return
             }
         }
 
         if (item.handler === "brightnessUp" || item.handler === "brightnessDown"
                 || item.handler === "brightnessSet") {
-            if (!paletteRoot.topBar || !paletteRoot.topBar.systemMenu
-                    || !paletteRoot.topBar.systemMenu.briAvailable) {
-                paletteRoot.showStatus("Яскравість недоступна на цьому дисплеї", true)
+            if (!BrightnessService.available) {
+                paletteRoot.showStatus("palette.commandpalette.brightness_is_unavailable_on_this_display", true)
                 return
             }
         }
 
         if (item.handler === "widgetEdit" && !WidgetStorage.writable) {
-            paletteRoot.showStatus("Запис widgets.json недоступний", true)
+            paletteRoot.showStatus("palette.commandpalette.widgets_json_storage_unavailable", true)
             return
         }
 
@@ -1331,8 +1431,10 @@ PanelWindow {
 
     function executeParsed(parsed) {
         if (!parsed || !parsed.ok) {
-            paletteRoot.showStatus(parsed && parsed.error
-                ? parsed.error : "Неповна команда", true)
+            if (parsed && parsed.errorKey && parsed.errorKey.length > 0)
+                paletteRoot.showStatus(parsed.errorKey, parsed.errorParams, true)
+            else
+                paletteRoot.showStatus("palette.commandpalette.incomplete_command", true)
             return
         }
 
@@ -1345,7 +1447,9 @@ PanelWindow {
 
         if (parsed.action === "activateWorkspace") {
             if (!paletteRoot.findWorkspaceByKey(String(parsed.key || ""))) {
-                paletteRoot.showStatus("Робочий стіл не знайдено: " + parsed.key, true)
+                paletteRoot.showStatus("palette.commandpalette.workspace_not_found_value", {
+                    workspace: parsed.key
+                }, true)
                 return
             }
         }
@@ -1357,9 +1461,8 @@ PanelWindow {
 
         if (parsed.action === "brightnessUp" || parsed.action === "brightnessDown"
                 || parsed.action === "brightnessSet") {
-            if (!paletteRoot.topBar || !paletteRoot.topBar.systemMenu
-                    || !paletteRoot.topBar.systemMenu.briAvailable) {
-                paletteRoot.showStatus("Яскравість недоступна на цьому дисплеї", true)
+            if (!BrightnessService.available) {
+                paletteRoot.showStatus("palette.commandpalette.brightness_is_unavailable_on_this_display", true)
                 return
             }
         }
@@ -1369,17 +1472,22 @@ PanelWindow {
         })
     }
 
+    function launchApp(appId) {
+        var id = String(appId || "")
+        if (id === "")
+            return false
+        Quickshell.execDetached(["python3", paletteRoot.appsHelperPath,
+            "launch", id])
+        return true
+    }
+
     function perform(item) {
         if (!item)
             return
         var handler = String(item.handler || "")
 
         if (handler === "launchApp") {
-            var entry = DesktopEntries.byId(String(item.payload || ""))
-            if (entry)
-                entry.execute()
-            else
-                console.warn("Palette: desktop entry is no longer available")
+            paletteRoot.launchApp(String(item.payload || ""))
         } else if (handler === "openDashboard") {
             if (paletteRoot.topBar) paletteRoot.topBar.openPopup("dashboard")
         } else if (handler === "openControlCenter") {
@@ -1396,27 +1504,21 @@ PanelWindow {
         } else if (handler === "wifiMenu") {
             if (paletteRoot.topBar) paletteRoot.topBar.openPopup("wifi")
         } else if (handler === "wifiOn" || handler === "wifiOff") {
-            if (paletteRoot.topBar && paletteRoot.topBar.wifiMenu)
-                paletteRoot.topBar.wifiMenu.setWifi(handler === "wifiOn")
+            WifiService.setWifi(handler === "wifiOn")
         } else if (handler === "btMenu") {
             if (paletteRoot.topBar) paletteRoot.topBar.openPopup("bluetooth")
         } else if (handler === "btOn" || handler === "btOff") {
-            if (paletteRoot.topBar && paletteRoot.topBar.bluetoothMenu)
-                paletteRoot.topBar.bluetoothMenu.setAdapter(handler === "btOn")
+            if (paletteRoot.topBar)
+                paletteRoot.topBar.setBluetoothEnabled(handler === "btOn")
         } else if (handler === "audioMenu") {
             if (paletteRoot.topBar) paletteRoot.topBar.openPopup("audio")
         } else if (handler === "audioOut" || handler === "audioIn") {
-            if (paletteRoot.topBar && paletteRoot.topBar.audioMenu) {
-                paletteRoot.topBar.audioMenu.currentTab =
-                    handler === "audioOut" ? "output" : "input"
-                paletteRoot.topBar.openPopup("audio")
-            }
+            AudioService.lastTab = handler === "audioOut" ? "output" : "input"
+            if (paletteRoot.topBar) paletteRoot.topBar.openPopup("audio")
         } else if (handler === "muteOutput" || handler === "unmuteOutput") {
-            if (paletteRoot.topBar && paletteRoot.topBar.audioMenu)
-                paletteRoot.topBar.audioMenu.setOutputMuted(handler === "muteOutput")
+            AudioService.setOutputMuted(handler === "muteOutput")
         } else if (handler === "muteInput" || handler === "unmuteInput") {
-            if (paletteRoot.topBar && paletteRoot.topBar.audioMenu)
-                paletteRoot.topBar.audioMenu.setInputMuted(handler === "muteInput")
+            AudioService.setInputMuted(handler === "muteInput")
         } else if (handler === "dndOn") {
             Config.setProp("Notifications.dnd", true)
         } else if (handler === "dndOff") {
@@ -1428,14 +1530,11 @@ PanelWindow {
         } else if (handler === "mediaPanel") {
             if (paletteRoot.topBar) paletteRoot.topBar.openPopup("media")
         } else if (handler === "powerPanel") {
-            if (paletteRoot.topBar && paletteRoot.topBar.systemMenu)
-                paletteRoot.topBar.systemMenu.openPowerPanel()
+            if (paletteRoot.topBar) paletteRoot.topBar.openPowerPanel()
         } else if (handler === "brightnessUp" || handler === "brightnessDown") {
-            if (paletteRoot.topBar && paletteRoot.topBar.systemMenu)
-                paletteRoot.topBar.systemMenu.adjustBrightness(handler === "brightnessUp" ? 0.1 : -0.1)
+            BrightnessService.adjustBrightness(handler === "brightnessUp" ? 0.1 : -0.1)
         } else if (handler === "brightnessSet") {
-            if (paletteRoot.topBar && paletteRoot.topBar.systemMenu)
-                paletteRoot.topBar.systemMenu.setBrightnessPercent(Number(item.value))
+            BrightnessService.setBrightnessPercent(Number(item.value))
         } else if (handler === "widgetManager") {
             if (paletteRoot.controlCenter) {
                 paletteRoot.controlCenter.currentPage = "widgets"
@@ -1458,7 +1557,7 @@ PanelWindow {
                 WidgetManager.removeWidget(item.instanceId)
             paletteRoot._instances = paletteRoot.buildInstances()
             paletteRoot.rebuild(true)
-            paletteRoot.showStatus("Віджет видалено")
+            paletteRoot.showStatus("palette.commandpalette.widget_removed")
         }
     }
 
@@ -1500,23 +1599,27 @@ PanelWindow {
     function addWidgetNow(typeId) {
         var definition = WidgetRegistry.get(String(typeId || ""))
         if (!definition) {
-            paletteRoot.showStatus("Невідомий тип віджета: " + typeId, true)
+            paletteRoot.showStatus("palette.commandpalette.unknown_widget_type_value", {
+                type: typeId
+            }, true)
             return
         }
         if (!WidgetStorage.writable) {
-            paletteRoot.showStatus("Запис widgets.json недоступний", true)
+            paletteRoot.showStatus("palette.commandpalette.widgets_json_storage_unavailable", true)
             return
         }
         var screen = paletteRoot.targetScreen
         if (!screen && Quickshell.screens.length > 0)
             screen = Quickshell.screens[0]
         if (!screen) {
-            paletteRoot.showStatus("Немає доступного екрана", true)
+            paletteRoot.showStatus("palette.commandpalette.no_screen_available", true)
             return
         }
         WidgetManager.addWidget(String(definition.id), screen)
         paletteRoot._instances = paletteRoot.buildInstances()
-        paletteRoot.showStatus("Додано віджет: " + String(definition.name || definition.id))
+        paletteRoot.showStatus("palette.commandpalette.widget_added_value", {
+            name: String(definition.name || definition.id)
+        })
         paletteRoot.rebuild(true)
     }
 
@@ -1724,10 +1827,10 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: searchField.text.length === 0
                     text: paletteRoot.commandMode
-                        ? "Введіть команду після > …"
+                        ? I18n.t("palette.commandpalette.enter_a_command_after")
                         : (paletteRoot.helpVisible
-                            ? "Довідка — натисніть Esc, щоб повернутися"
-                            : "Пошук застосунків, дій, налаштувань…")
+                            ? I18n.t("palette.commandpalette.help_press_esc_to_go_back")
+                            : I18n.t("palette.commandpalette.search_applications_actions_settings"))
                     color: Theme.textMuted
                     font.pixelSize: 15
                     elide: Text.ElideRight
@@ -1800,7 +1903,10 @@ PanelWindow {
                 }
 
                 Repeater {
-                    model: PaletteData.CATEGORIES
+                    model: {
+                        var _lang = I18n.language
+                        return PaletteData.CATEGORIES
+                    }
 
                     Rectangle {
                         required property var modelData
@@ -2215,8 +2321,8 @@ PanelWindow {
                                     return
                                 var added = store.toggleFavorite(row.modelData.favoriteId)
                                 paletteRoot.showStatus(added
-                                    ? "Додано до обраного"
-                                    : "Прибрано з обраного", false)
+                                    ? "palette.commandpalette.added_to_favorites"
+                                    : "palette.commandpalette.removed_from_favorites", false)
                                 // The idle "all" view starts with a Favorites
                                 // section, so refresh it when it is on screen.
                                 if (paletteRoot.query.trim() === ""
@@ -2254,7 +2360,7 @@ PanelWindow {
                         text: paletteRoot.statusMessage !== ""
                             ? paletteRoot.statusMessage
                             : (!store.available
-                                ? "palette.json недоступний — історія та обране не зберігаються"
+                                ? I18n.t("palette.commandpalette.palette_json_is_unavailable_history_and_favo")
                                 : paletteRoot.footerHint)
                         color: (paletteRoot.statusIsError || !store.available)
                             ? Theme.accentRed
@@ -2307,7 +2413,7 @@ PanelWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: paletteRoot.confirmItem ? String(paletteRoot.confirmItem.title || "Підтвердити дію") : ""
+                        text: paletteRoot.confirmItem ? String(paletteRoot.confirmItem.title || I18n.t("palette.commandpalette.confirm_action")) : ""
                         color: Theme.text
                         font.pixelSize: 14
                         font.bold: true
@@ -2317,7 +2423,7 @@ PanelWindow {
                     Text {
                         Layout.fillWidth: true
                         text: paletteRoot.confirmItem
-                            ? String(paletteRoot.confirmItem.subtitle || "Цю дію не можна скасувати.")
+                            ? String(paletteRoot.confirmItem.subtitle || I18n.t("palette.commandpalette.this_action_cannot_be_undone"))
                             : ""
                         color: Theme.textMuted
                         font.pixelSize: 10
@@ -2340,7 +2446,7 @@ PanelWindow {
                             Text {
                                 id: cancelText
                                 anchors.centerIn: parent
-                                text: "Скасувати"
+                                text: I18n.t("wifimenu.cancel")
                                 color: Theme.textSub
                                 font.pixelSize: 10
                             }
@@ -2364,7 +2470,7 @@ PanelWindow {
                             Text {
                                 id: confirmText
                                 anchors.centerIn: parent
-                                text: "Підтвердити"
+                                text: I18n.t("palette.commandpalette.confirm")
                                 color: Theme.textDark
                                 font.pixelSize: 10
                                 font.bold: true
@@ -2381,6 +2487,16 @@ PanelWindow {
                     }
                 }
             }
+        }
+    }
+
+    Connections {
+        target: I18n
+        function onLanguageChanged() {
+            PaletteData.refreshTranslations()
+            paletteRoot.buildStaticMaps()
+            if (paletteRoot.shown)
+                paletteRoot.rebuild(true)
         }
     }
 

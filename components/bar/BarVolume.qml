@@ -14,9 +14,7 @@ Item {
     readonly property int h: barWindow ? barWindow.btnSize : 28
     readonly property real vol: barWindow ? barWindow.vol : 0.0
     readonly property bool muted: barWindow ? barWindow.muted : false
-    readonly property var audioMenu: barWindow && barWindow.audioMenu
-        ? barWindow.audioMenu : null
-    readonly property bool popupOpen: audioMenu ? audioMenu.visible : false
+    readonly property bool popupOpen: barWindow ? barWindow.activePopup === "audio" : false
 
     readonly property string volIcon: muted ? "󰖁"
         : (vol > 0.5 ? "󰕾"
@@ -59,7 +57,7 @@ Item {
 
             Text {
                 visible: root.modDisplay !== "icon"
-                text: root.muted ? "Тихо" : (Math.round(root.vol * 100) + "%")
+                text: root.muted ? I18n.t("audiocontrolpopup.muted") : (Math.round(root.vol * 100) + "%")
                 color: root.muted ? Theme.accentRed : Theme.text
                 font.family: Theme.fontMono
                 font.pixelSize: 11
@@ -77,22 +75,15 @@ Item {
 
             onClicked: function(mouse) {
                 if (mouse.button === Qt.MiddleButton) {
-                    if (barWindow && barWindow.sink && barWindow.sink.audio)
-                        barWindow.sink.audio.muted = !barWindow.sink.audio.muted
+                    AudioService.toggleMute(AudioService.sink)
                     return
                 }
                 if (barWindow && barWindow.toggleAudioMenu)
                     barWindow.toggleAudioMenu()
-                else if (barWindow && barWindow.audioMenu)
-                    barWindow.audioMenu.visible = !barWindow.audioMenu.visible
             }
 
             onWheel: function(wheel) {
-                if (barWindow && barWindow.sink && barWindow.sink.audio) {
-                    var delta = wheel.angleDelta.y
-                    var v = root.vol + (delta > 0 ? 0.05 : -0.05)
-                    barWindow.sink.audio.volume = Math.max(0, Math.min(1, v))
-                }
+                AudioService.adjustOutputVolume(wheel.angleDelta.y > 0 ? 0.05 : -0.05)
             }
         }
     }

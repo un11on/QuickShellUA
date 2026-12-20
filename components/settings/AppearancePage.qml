@@ -181,11 +181,31 @@ Item {
     property string presetType: "normal"
     property string presetSearch: ""
     property string presetCategory: "All"
-    readonly property var categoryMarks: ({ "Літо": "☀", "Осінь": "❧", "Весна": "✿", "Зима": "❄", "Космос": "✦" })
+
+    // Внутрішні id категорій із ThemePresets.js лишаються незмінними;
+    // локалізація виконується лише для відображення.
+    readonly property var _categoryMeta: ({
+        "Літо":   { mark: "☀", key: "settings.appearancepage.summer" },
+        "Осінь":  { mark: "❧", key: "settings.appearancepage.autumn" },
+        "Весна":  { mark: "✿", key: "settings.appearancepage.spring" },
+        "Зима":   { mark: "❄", key: "settings.appearancepage.winter" },
+        "Космос": { mark: "✦", key: "settings.appearancepage.space" }
+    })
 
     function categoryLabel(category) {
-        if (category === "All") return presetType === "gradient" ? "Усі стилі" : "Усі теми"
-        return categoryMarks[category] ? categoryMarks[category] + "  " + category : category
+        if (category === "All")
+            return presetType === "gradient"
+                ? I18n.t("settings.appearancepage.all_styles")
+                : I18n.t("settings.appearancepage.all_themes")
+        var meta = appearanceRoot._categoryMeta[category]
+        if (!meta)
+            return String(category || "")
+        return meta.mark + "  " + I18n.t(meta.key)
+    }
+
+    function categoryMark(category) {
+        var meta = appearanceRoot._categoryMeta[category]
+        return meta ? meta.mark : ""
     }
 
     // --- Модель пресетів (базові + новими темами, включаючи світлі та тємні) ---
@@ -416,7 +436,7 @@ Item {
                 Layout.preferredHeight: headerCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -433,7 +453,7 @@ Item {
                             spacing: 2
 
                             Text {
-                                text: "APPEARANCE STUDIO"
+                                text: I18n.t("settings.appearancepage.appearance_studio")
                                 color: Theme.text
                                 font.pixelSize: 20
                                 font.bold: true
@@ -441,7 +461,7 @@ Item {
                             }
 
                             Text {
-                                text: "Керуйте палітрою, градієнтом та власними темами — зміни застосовуються одразу"
+                                text: I18n.t("settings.appearancepage.manage_the_palette_gradient_and_custom_theme")
                                 color: Theme.textSub
                                 font.pixelSize: 11
                                 font.family: Theme.fontMono
@@ -456,7 +476,7 @@ Item {
                             Layout.preferredWidth: resetThemeRow.implicitWidth + 24
                             radius: Theme.radiusSm
                             color: resetThemeMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
-                            border.color: resetThemeMa.containsMouse ? Theme.accentRed : Theme.glassBorder
+                            border.color: resetThemeMa.containsMouse ? Theme.accentRed : Theme.softBorder
                             border.width: 1
 
                             RowLayout {
@@ -465,7 +485,7 @@ Item {
                                 spacing: 6
 
                                 Text { text: "󰜺"; color: Theme.accentRed; font.family: Theme.fontMono; font.pixelSize: 13 }
-                                Text { text: "Скинути"; color: Theme.text; font.pixelSize: 10; font.bold: true; font.family: Theme.fontMono }
+                                Text { text: I18n.t("settings.appearancepage.reset"); color: Theme.text; font.pixelSize: 10; font.bold: true; font.family: Theme.fontMono }
                             }
 
                             MouseArea {
@@ -486,7 +506,7 @@ Item {
                 Layout.preferredHeight: colorsCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -496,7 +516,7 @@ Item {
                     spacing: 12
 
                     Text {
-                        text: "COLOR STUDIO"
+                        text: I18n.t("settings.appearancepage.color_studio")
                         color: Theme.textMuted
                         font.pixelSize: 11
                         font.bold: true
@@ -506,21 +526,21 @@ Item {
                     // Групи кольорів: базова палітра, текст/лінії, статуси
                     Repeater {
                         model: [
-                            { group: "БАЗОВА ПАЛІТРА", items: [
-                                { label: "Background",       prop: "background",      fallback: "#11111b" },
-                                { label: "Surface",          prop: "surface",         fallback: "#313244" },
-                                { label: "Accent",           prop: "accent",          fallback: "#89b4fa" },
-                                { label: "Secondary Accent", prop: "secondaryAccent", fallback: "#cba6f7" }
+                            { group: I18n.t("settings.appearancepage.base_palette"), items: [
+                                { label: I18n.t("settings.appearancepage.color_background"),       prop: "background",      fallback: "#11111b" },
+                                { label: I18n.t("settings.appearancepage.color_surface"),          prop: "surface",         fallback: "#313244" },
+                                { label: I18n.t("settings.appearancepage.color_accent"),           prop: "accent",          fallback: "#89b4fa" },
+                                { label: I18n.t("settings.appearancepage.color_secondary_accent"), prop: "secondaryAccent", fallback: "#cba6f7" }
                             ]},
-                            { group: "ТЕКСТ ТА ЛІНІЇ", items: [
-                                { label: "Text",             prop: "text",            fallback: "#cdd6f4" },
-                                { label: "Secondary Text",   prop: "secondaryText",   fallback: "#a6adc8" },
-                                { label: "Border",           prop: "border",          fallback: "#45475a" }
+                            { group: I18n.t("settings.appearancepage.text_and_lines"), items: [
+                                { label: I18n.t("settings.appearancepage.color_text"),             prop: "text",            fallback: "#cdd6f4" },
+                                { label: I18n.t("settings.appearancepage.color_secondary_text"),   prop: "secondaryText",   fallback: "#a6adc8" },
+                                { label: I18n.t("settings.appearancepage.color_border"),           prop: "border",          fallback: "#45475a" }
                             ]},
-                            { group: "СТАТУСИ", items: [
-                                { label: "Success",          prop: "success",         fallback: "#a6e3a1" },
-                                { label: "Warning",          prop: "warning",         fallback: "#f9e2af" },
-                                { label: "Error",            prop: "error",           fallback: "#f38ba8" }
+                            { group: I18n.t("settings.appearancepage.status_colors"), items: [
+                                { label: I18n.t("settings.appearancepage.color_success"),          prop: "success",         fallback: "#a6e3a1" },
+                                { label: I18n.t("settings.appearancepage.color_warning"),          prop: "warning",         fallback: "#f9e2af" },
+                                { label: I18n.t("settings.appearancepage.color_error"),            prop: "error",           fallback: "#f38ba8" }
                             ]}
                         ]
 
@@ -547,7 +567,7 @@ Item {
                                 Rectangle {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 1
-                                    color: Theme.glassBorder
+                                    color: Theme.softBorder
                                 }
                             }
 
@@ -568,7 +588,7 @@ Item {
                                         Layout.preferredHeight: 40
                                         radius: Theme.radiusSm
                                         color: colorSwatchMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
-                                        border.color: colorSwatchMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
+                                        border.color: colorSwatchMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder
                                         border.width: 1
 
                                         readonly property string value: {
@@ -587,11 +607,12 @@ Item {
                                                 Layout.preferredHeight: 24
                                                 radius: 6
                                                 color: colorCell.value
-                                                border.color: Theme.glassBorder
+                                                border.color: Theme.softBorder
                                                 border.width: 1
                                             }
 
                                             Text {
+                                                font.family: Theme.fontUi
                                                 text: colorCell.modelData.label
                                                 color: Theme.textSub
                                                 font.pixelSize: 10
@@ -629,9 +650,9 @@ Item {
                         Rectangle {
                             width: 26; height: 26; radius: 6
                             color: Qt.rgba(0.5, 0.5, 0.5, Config.themeOpacity)
-                            border.color: Theme.glassBorder; border.width: 1
+                            border.color: Theme.softBorder; border.width: 1
                         }
-                        Text { text: "Opacity"; color: Theme.textSub; font.pixelSize: 11; Layout.preferredWidth: 92 }
+                        Text { text: I18n.t("settings.appearancepage.opacity"); color: Theme.textSub; font.pixelSize: 11; Layout.preferredWidth: 92 ; font.family: Theme.fontUi }
                         Slider {
                             id: opacitySlider
                             Layout.fillWidth: true
@@ -659,6 +680,7 @@ Item {
                             }
                         }
                         Text {
+                            font.family: Theme.fontUi
                             text: Config.themeOpacity.toFixed(2)
                             color: Theme.textSub; font.pixelSize: 11
                             Layout.preferredWidth: 34
@@ -673,7 +695,7 @@ Item {
                     Layout.preferredHeight: gradCol.implicitHeight + 28
                     radius: Theme.radiusMd
                     color: Theme.glassCard
-                    border.color: Theme.glassBorder
+                    border.color: Theme.softBorder
                     border.width: 1
 
                     ColumnLayout {
@@ -683,7 +705,7 @@ Item {
                         spacing: 12
 
                         Text {
-                            text: "GRADIENT STUDIO"
+                            text: I18n.t("settings.appearancepage.gradient_studio")
                             color: Theme.textMuted
                             font.pixelSize: 11
                             font.bold: true
@@ -696,7 +718,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 36
                             radius: Theme.radiusSm
-                            border.color: Theme.glassBorder
+                            border.color: Theme.softBorder
                             border.width: 1
                             clip: true
 
@@ -730,7 +752,7 @@ Item {
                             // Підпис цілей застосування поверх preview
                             Text {
                                 anchors.centerIn: parent
-                                text: (Config.themeGradientApplyBg ? "BG" : "—") + "  ·  " + (Config.themeGradientApplySurf ? "SURF" : "—")
+                                text: (Config.themeGradientApplyBg ? I18n.t("settings.appearancepage.target_bg") : "—") + "  ·  " + (Config.themeGradientApplySurf ? I18n.t("settings.appearancepage.target_surf") : "—")
                                       + "  ·  ×" + Config.themeGradientIntensity.toFixed(2)
                                 color: Theme.textDark
                                 font.pixelSize: 10
@@ -744,7 +766,7 @@ Item {
                             spacing: 10
                             Layout.fillWidth: true
 
-                            Text { text: "Увімкнути градієнт"; color: Theme.textSub; font.pixelSize: 12; Layout.preferredWidth: 140 }
+                            Text { text: I18n.t("settings.appearancepage.enable_gradient"); color: Theme.textSub; font.pixelSize: 12; Layout.preferredWidth: 140 ; font.family: Theme.fontUi }
 
                             // Ice-Cyber switch: плавний track-градус + ковзаючий knob
                             Rectangle {
@@ -753,7 +775,7 @@ Item {
                                 color: Config.themeGradientEnabled
                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.85)
                                        : Theme.bgSurface
-                                border.color: Config.themeGradientEnabled ? Theme.glassBorderFocus : Theme.glassBorder
+                                border.color: Config.themeGradientEnabled ? Theme.glassBorderFocus : Theme.softBorder
                                 border.width: Config.themeGradientEnabled ? 2 : 1
 
                                 Behavior on color {
@@ -783,7 +805,7 @@ Item {
                                     x: Config.themeGradientEnabled ? parent.width - width - 4 : 4
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: Config.themeGradientEnabled ? Theme.text : Theme.textMuted
-                                    border.color: Config.themeGradientEnabled ? Theme.textDark : Theme.glassBorder
+                                    border.color: Config.themeGradientEnabled ? Theme.textDark : Theme.softBorder
                                     border.width: 1
 
                                     Behavior on x {
@@ -806,7 +828,7 @@ Item {
                             }
                             Item { Layout.fillWidth: true }
                             Text {
-                                text: Config.themeGradientEnabled ? "УВІМКНЕНО" : "ВИМКНЕНО"
+                                text: Config.themeGradientEnabled ? I18n.t("settings.animationspage.enabled") : I18n.t("settings.animationspage.disabled")
                                 color: Config.themeGradientEnabled ? Theme.accent : Theme.textMuted
                                 font.pixelSize: 10
                                 font.bold: true
@@ -822,16 +844,16 @@ Item {
                             // Color 1
                             ColumnLayout {
                                 spacing: 6
-                                Text { text: "Колір 1"; color: Theme.textSub; font.pixelSize: 11 }
+                                Text { text: I18n.t("settings.appearancepage.color_1"); color: Theme.textSub; font.pixelSize: 11 ; font.family: Theme.fontUi }
                                 RowLayout {
                                     spacing: 8
                                      Rectangle {
                                          width: 24; height: 24; radius: 6
                                          color: Config.themeGradientColor1
-                                         border.color: Theme.glassBorder; border.width: 1
+                                         border.color: Theme.softBorder; border.width: 1
                                          MouseArea {
                                              anchors.fill: parent
-                                             onClicked: colorPicker.openFor("Theme.gradientColor1", "Градієнт Колір 1", Config.themeGradientColor1)
+                                             onClicked: colorPicker.openFor("Theme.gradientColor1", I18n.t("settings.appearancepage.gradient_color_1"), Config.themeGradientColor1)
                                          }
                                     }
                                     TextField {
@@ -843,7 +865,7 @@ Item {
                                         background: Rectangle {
                                             radius: 6
                                             color: Theme.bgSurface
-                                            border.color: Theme.glassBorder
+                                            border.color: Theme.softBorder
                                             border.width: 1
                                         }
                                     }
@@ -853,16 +875,16 @@ Item {
                             // Color 2
                             ColumnLayout {
                                 spacing: 6
-                                Text { text: "Колір 2"; color: Theme.textSub; font.pixelSize: 11 }
+                                Text { text: I18n.t("settings.appearancepage.color_2"); color: Theme.textSub; font.pixelSize: 11 ; font.family: Theme.fontUi }
                                 RowLayout {
                                     spacing: 8
                                      Rectangle {
                                          width: 24; height: 24; radius: 6
                                          color: Config.themeGradientColor2
-                                         border.color: Theme.glassBorder; border.width: 1
+                                         border.color: Theme.softBorder; border.width: 1
                                          MouseArea {
                                              anchors.fill: parent
-                                             onClicked: colorPicker.openFor("Theme.gradientColor2", "Градієнт Колір 2", Config.themeGradientColor2)
+                                             onClicked: colorPicker.openFor("Theme.gradientColor2", I18n.t("settings.appearancepage.gradient_color_2"), Config.themeGradientColor2)
                                          }
                                     }
                                     TextField {
@@ -874,7 +896,7 @@ Item {
                                         background: Rectangle {
                                             radius: 6
                                             color: Theme.bgSurface
-                                            border.color: Theme.glassBorder
+                                            border.color: Theme.softBorder
                                             border.width: 1
                                         }
                                     }
@@ -884,17 +906,17 @@ Item {
                             // Color 3 (optional)
                             ColumnLayout {
                                 spacing: 6
-                                Text { text: "Колір 3 (опц.)"; color: Theme.textSub; font.pixelSize: 11 }
+                                Text { text: I18n.t("settings.appearancepage.color_3_optional"); color: Theme.textSub; font.pixelSize: 11 ; font.family: Theme.fontUi }
                                 RowLayout {
                                     spacing: 8
                                      Rectangle {
                                          width: 24; height: 24; radius: 6
                                          color: Config.themeGradientColor3 !== "" ? Config.themeGradientColor3 : "transparent"
-                                         border.color: Config.themeGradientColor3 !== "" ? Theme.glassBorder : Theme.textMuted
+                                         border.color: Config.themeGradientColor3 !== "" ? Theme.softBorder : Theme.textMuted
                                          border.width: 1
                                          MouseArea {
                                              anchors.fill: parent
-                                             onClicked: colorPicker.openFor("Theme.gradientColor3", "Градієнт Колір 3", Config.themeGradientColor3)
+                                             onClicked: colorPicker.openFor("Theme.gradientColor3", I18n.t("settings.appearancepage.gradient_color_3"), Config.themeGradientColor3)
                                          }
                                     }
                                     TextField {
@@ -902,12 +924,12 @@ Item {
                                         text: Config.themeGradientColor3
                                         font.pixelSize: 11
                                         font.family: Theme.fontMono
-                                        placeholderText: "例えば #ff0000"
+                                        placeholderText: I18n.t("settings.appearancepage.color_placeholder")
                                         onAccepted: Config.setProp("Theme.gradientColor3", text)
                                         background: Rectangle {
                                             radius: 6
                                             color: Theme.bgSurface
-                                            border.color: Theme.glassBorder
+                                            border.color: Theme.softBorder
                                             border.width: 1
                                         }
                                     }
@@ -921,7 +943,7 @@ Item {
                             spacing: 10
                             Layout.fillWidth: true
 
-                            Text { text: "Інтенсивність"; color: Theme.textSub; font.pixelSize: 12; Layout.preferredWidth: 100 }
+                            Text { text: I18n.t("settings.appearancepage.intensity"); color: Theme.textSub; font.pixelSize: 12; Layout.preferredWidth: 100 ; font.family: Theme.fontUi }
                             Slider {
                                 id: slider
                                 Layout.fillWidth: true
@@ -948,6 +970,7 @@ Item {
                                 }
                             }
                             Text {
+                                font.family: Theme.fontUi
                                 text: Config.themeGradientIntensity.toFixed(2)
                                 color: Theme.textSub; font.pixelSize: 11
                                 Layout.preferredWidth: 34
@@ -960,13 +983,14 @@ Item {
                             spacing: 10
                             Layout.fillWidth: true
 
-                            Text { text: "Застосувати до"; color: Theme.textSub; font.pixelSize: 12; Layout.preferredWidth: 100 }
+                            Text { text: I18n.t("settings.appearancepage.apply_to"); color: Theme.textSub; font.pixelSize: 12; Layout.preferredWidth: 100 ; font.family: Theme.fontUi }
 
                             Rectangle {
                                 width: 32; height: 32; radius: 8
                                 color: Config.themeGradientEnabled ? (Config.themeGradientApplyBg ? Theme.accent : Theme.glassCard) : Theme.glassCard
-                                border.color: Theme.glassBorder; border.width: 1
+                                border.color: Theme.softBorder; border.width: 1
                                 Text {
+                                    font.family: Theme.fontUi
                                     anchors.centerIn: parent
                                     text: "B"
                                     color: Config.themeGradientApplyBg ? Theme.textDark : Theme.textSub
@@ -978,13 +1002,14 @@ Item {
                                     onClicked: { Config.setProp("Theme.gradientApplyBg", !Config.themeGradientApplyBg) }
                                 }
                             }
-                            Text { text: "Background"; color: Theme.textSub; font.pixelSize: 11 }
+                            Text { text: I18n.t("settings.appearancepage.color_background"); color: Theme.textSub; font.pixelSize: 11 ; font.family: Theme.fontUi }
 
                             Rectangle {
                                 width: 32; height: 32; radius: 8
                                 color: Config.themeGradientEnabled ? (Config.themeGradientApplySurf ? Theme.accent : Theme.glassCard) : Theme.glassCard
-                                border.color: Theme.glassBorder; border.width: 1
+                                border.color: Theme.softBorder; border.width: 1
                                 Text {
+                                    font.family: Theme.fontUi
                                     anchors.centerIn: parent
                                     text: "S"
                                     color: Config.themeGradientApplySurf ? Theme.textDark : Theme.textSub
@@ -996,7 +1021,7 @@ Item {
                                     onClicked: { Config.setProp("Theme.gradientApplySurf", !Config.themeGradientApplySurf) }
                                 }
                             }
-                            Text { text: "Surface"; color: Theme.textSub; font.pixelSize: 11 }
+                            Text { text: I18n.t("settings.appearancepage.color_surface"); color: Theme.textSub; font.pixelSize: 11 ; font.family: Theme.fontUi }
 
                             Item { Layout.fillWidth: true }
                         }
@@ -1009,7 +1034,7 @@ Item {
                 Layout.preferredHeight: effectsCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -1033,16 +1058,21 @@ Item {
                             spacing: 2
 
                             Text {
-                                text: "Візуальні ефекти тем"
+                                font.family: Theme.fontUi
+                                text: I18n.t("settings.appearancepage.theme_visual_effects")
                                 color: Theme.text
                                 font.pixelSize: 13
                                 font.bold: true
                             }
 
                             Text {
+                                font.family: Theme.fontUi
                                 text: Theme.effectsEnabled
-                                    ? ("Активний профіль: " + Theme.effectTitle + " (" + Theme.activeThemeName + ")")
-                                    : "Ефекти вимкнено"
+                                    ? I18n.t("settings.appearancepage.active_profile_value", {
+                                        effect: Theme.effectTitle,
+                                        theme: Theme.activeThemeDisplayName
+                                    })
+                                    : I18n.t("settings.appearancepage.effects_disabled")
                                 color: Theme.effectsEnabled ? Theme.accent : Theme.textSub
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
@@ -1071,7 +1101,8 @@ Item {
                             RowLayout {
                                 spacing: 8
                                 Text {
-                                    text: "Режим Auto (прив'язка до теми)"
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.appearancepage.auto_mode_bound_to_theme")
                                     color: Theme.text
                                     font.pixelSize: 11
                                 }
@@ -1087,7 +1118,8 @@ Item {
                             RowLayout {
                                 spacing: 8
                                 Text {
-                                    text: "Режим низької нагрузки"
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.appearancepage.low_performance_mode")
                                     color: Theme.text
                                     font.pixelSize: 11
                                 }
@@ -1110,7 +1142,8 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Text {
-                                    text: "Інтенсивність"
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.appearancepage.intensity")
                                     color: Theme.textSub
                                     font.pixelSize: 11
                                     Layout.preferredWidth: 90
@@ -1139,7 +1172,8 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Text {
-                                    text: "Швидкість"
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.appearancepage.speed")
                                     color: Theme.textSub
                                     font.pixelSize: 11
                                     Layout.preferredWidth: 80
@@ -1168,7 +1202,8 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Text {
-                                    text: "Кількість частинок"
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.appearancepage.particle_count")
                                     color: Theme.textSub
                                     font.pixelSize: 11
                                     Layout.preferredWidth: 90
@@ -1183,7 +1218,9 @@ Item {
                                     onMoved: Config.setProp("Theme.effectsParticleCount", Math.round(value))
                                 }
                                 Text {
-                                    text: Theme.effectActiveParticleCount + " шт"
+                                    text: I18n.t("settings.appearancepage.particles_count", {
+                                        count: Theme.effectActiveParticleCount
+                                    })
                                     color: Theme.text
                                     font.pixelSize: 11
                                     font.family: Theme.fontMono
@@ -1205,9 +1242,12 @@ Item {
                                     border.color: Theme.glassBorderFocus
                                     border.width: 1
                                     Text {
+                                        font.family: Theme.fontUi
                                         id: typeBadgeText
                                         anchors.centerIn: parent
-                                        text: "Тип: " + Theme.effectParticleType
+                                        text: I18n.t("settings.appearancepage.type_value", {
+                                            value: Theme.effectParticleType
+                                        })
                                         color: Theme.accent
                                         font.pixelSize: 10
                                     }
@@ -1221,9 +1261,12 @@ Item {
                                     border.color: Theme.cfgSecondaryAccent
                                     border.width: 1
                                     Text {
+                                        font.family: Theme.fontUi
                                         id: borderBadgeText
                                         anchors.centerIn: parent
-                                        text: "Обводка: " + Theme.effectBorderStyle
+                                        text: I18n.t("settings.appearancepage.outline_value", {
+                                            value: Theme.effectBorderStyle
+                                        })
                                         color: Theme.cfgSecondaryAccent
                                         font.pixelSize: 10
                                     }
@@ -1237,9 +1280,12 @@ Item {
                                     border.color: Theme.effectGlowColor
                                     border.width: 1
                                     Text {
+                                        font.family: Theme.fontUi
                                         id: glowBadgeText
                                         anchors.centerIn: parent
-                                        text: "Світіння: " + Theme.effectGlowType
+                                        text: I18n.t("settings.appearancepage.glow_value", {
+                                            value: Theme.effectGlowType
+                                        })
                                         color: Theme.effectGlowColor
                                         font.pixelSize: 10
                                     }
@@ -1256,7 +1302,7 @@ Item {
                 Layout.preferredHeight: customCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -1269,7 +1315,7 @@ Item {
                         Layout.fillWidth: true
 
                         Text {
-                            text: "CUSTOM THEMES"
+                            text: I18n.t("settings.appearancepage.custom_themes")
                             color: Theme.textMuted
                             font.pixelSize: 11
                             font.bold: true
@@ -1279,7 +1325,8 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: Object.keys(Config.themeCustomThemes).length + " збережених"
+                            text: I18n.plural("settings.appearancepage.saved_themes_count",
+                                              Object.keys(Config.themeCustomThemes).length)
                             color: Theme.textSub
                             font.pixelSize: 10
                             font.family: Theme.fontMono
@@ -1295,7 +1342,7 @@ Item {
                             id: newThemeName
                             Layout.fillWidth: true
                             Layout.preferredHeight: 34
-                            placeholderText: "Назва теми…"
+                            placeholderText: I18n.t("settings.appearancepage.theme_name")
                             color: Theme.text
                             placeholderTextColor: Theme.textMuted
                             selectionColor: Theme.accent
@@ -1306,7 +1353,7 @@ Item {
                             background: Rectangle {
                                 radius: Theme.radiusSm
                                 color: newThemeName.activeFocus ? Theme.glassCardActive : Theme.bgSurface
-                                border.color: newThemeName.activeFocus ? Theme.glassBorderFocus : Theme.glassBorder
+                                border.color: newThemeName.activeFocus ? Theme.glassBorderFocus : Theme.softBorder
                                 border.width: newThemeName.activeFocus ? 2 : 1
                             }
                             onAccepted: appearanceRoot._saveCustomTheme()
@@ -1317,7 +1364,7 @@ Item {
                             Layout.preferredWidth: createThemeRow.implicitWidth + 24
                             radius: Theme.radiusSm
                             color: createThemeMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                            border.color: createThemeMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
+                            border.color: createThemeMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder
                             border.width: 1
 
                             RowLayout {
@@ -1326,7 +1373,7 @@ Item {
                                 spacing: 6
 
                                 Text { text: "+"; color: Theme.accent; font.pixelSize: 13; font.bold: true; font.family: Theme.fontMono }
-                                Text { text: "Створити з поточної"; color: Theme.text; font.pixelSize: 10; font.bold: true; font.family: Theme.fontMono }
+                                Text { text: I18n.t("settings.appearancepage.create_from_current"); color: Theme.text; font.pixelSize: 10; font.bold: true; font.family: Theme.fontMono }
                             }
 
                             MouseArea {
@@ -1363,7 +1410,7 @@ Item {
                                 implicitHeight: customCardCol.implicitHeight + 16
                                 radius: Theme.radiusMd
                                 color: Theme.glassCard
-                                border.color: customCardMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
+                                border.color: customCardMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
                                 border.width: 1
 
                                 // Card-level hover — ВНИЗУ содержимого: объявлен ДО ColumnLayout,
@@ -1397,7 +1444,7 @@ Item {
                                         Layout.preferredHeight: 34
                                         radius: 6
                                         color: customCard.themeData.background || "#11111b"
-                                        border.color: Theme.glassBorder
+                                        border.color: Theme.softBorder
                                         border.width: 1
                                         clip: true
 
@@ -1439,11 +1486,11 @@ Item {
                                             Layout.preferredHeight: 24
                                             radius: 6
                                             color: Theme.accent
-                                            border.color: Theme.glassBorder; border.width: 1
+                                            border.color: Theme.softBorder; border.width: 1
 
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "APPLY"
+                                                text: I18n.t("settings.appearancepage.apply")
                                                 color: Theme.textDark
                                                 font.pixelSize: 9
                                                 font.bold: true
@@ -1460,7 +1507,7 @@ Item {
                                         Rectangle {
                                             Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
                                             color: editBtnMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                                            border.color: Theme.glassBorder; border.width: 1
+                                            border.color: Theme.softBorder; border.width: 1
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: "✎"
@@ -1480,8 +1527,9 @@ Item {
                                         Rectangle {
                                             Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
                                             color: dupBtnMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                                            border.color: Theme.glassBorder; border.width: 1
+                                            border.color: Theme.softBorder; border.width: 1
                                             Text {
+                                                font.family: Theme.fontUi
                                                 anchors.centerIn: parent
                                                 text: "⧉"
                                                 color: Theme.textSub
@@ -1500,7 +1548,7 @@ Item {
                                         Rectangle {
                                             Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
                                             color: delBtnMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
-                                            border.color: delBtnMa.containsMouse ? Theme.accentRed : Theme.glassBorder
+                                            border.color: delBtnMa.containsMouse ? Theme.accentRed : Theme.softBorder
                                             border.width: 1
                                             Text {
                                                 anchors.centerIn: parent
@@ -1530,12 +1578,12 @@ Item {
                         Layout.preferredHeight: 56
                         radius: Theme.radiusSm
                         color: Theme.bgSurface
-                        border.color: Theme.glassBorder
+                        border.color: Theme.softBorder
                         border.width: 1
 
                         Text {
                             anchors.centerIn: parent
-                            text: "Немає збережених тем — створіть першу з поточної палітри"
+                            text: I18n.t("settings.appearancepage.no_saved_themes_create_the_first_one_from_th")
                             color: Theme.textMuted
                             font.pixelSize: 10
                             font.family: Theme.fontMono
@@ -1552,7 +1600,7 @@ Item {
                 Layout.preferredHeight: presetCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
@@ -1565,7 +1613,7 @@ Item {
                         Layout.fillWidth: true
 
                         Text {
-                            text: "БІБЛІОТЕКА ТЕМ"
+                            text: I18n.t("settings.appearancepage.theme_library")
                             color: Theme.textMuted
                             font.pixelSize: 11
                             font.bold: true
@@ -1576,8 +1624,11 @@ Item {
 
                         // Поточна тема: ім'я збігненого пресету або "Custom"
                         Text {
-                            text: appearanceRoot.currentPresetName()
-                            color: text === "Custom" ? Theme.accentYellow : Theme.accent
+                            text: appearanceRoot.currentPresetName() === "Custom"
+                                  ? I18n.t("settings.appearancepage.custom_theme_name")
+                                  : appearanceRoot.currentPresetName()
+                            color: appearanceRoot.currentPresetName() === "Custom"
+                                   ? Theme.accentYellow : Theme.accent
                             font.pixelSize: 10
                             font.bold: true
                             font.family: Theme.fontMono
@@ -1590,9 +1641,9 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "normal", label: "Звичайні", count: appearanceRoot.normalPresetModel.length },
-                                { key: "gradient", label: "Градієнтні", count: appearanceRoot.gradientPresetModel.length },
-                                { key: "thematic", label: "Тематичні", count: appearanceRoot.thematicPresetModel.length }
+                                { key: "normal", label: I18n.t("settings.appearancepage.standard"), count: appearanceRoot.normalPresetModel.length },
+                                { key: "gradient", label: I18n.t("settings.appearancepage.gradient"), count: appearanceRoot.gradientPresetModel.length },
+                                { key: "thematic", label: I18n.t("settings.appearancepage.thematic"), count: appearanceRoot.thematicPresetModel.length }
                             ]
 
                             delegate: Rectangle {
@@ -1605,7 +1656,7 @@ Item {
                                 color: selected
                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                                        : (typeMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                                border.color: selected ? Theme.glassBorderFocus : Theme.glassBorder
+                                border.color: selected ? Theme.glassBorderFocus : Theme.softBorder
                                 border.width: selected ? 2 : 1
 
                                 Text {
@@ -1634,7 +1685,9 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: presetRepeater.count + " показано"
+                            text: I18n.t("settings.appearancepage.shown_count", {
+                                count: presetRepeater.count
+                            })
                             color: Theme.textMuted
                             font.pixelSize: 9
                             font.family: Theme.fontMono
@@ -1649,7 +1702,7 @@ Item {
                             id: presetSearchField
                             Layout.fillWidth: true
                             Layout.preferredHeight: 34
-                            placeholderText: "Пошук за назвою…"
+                            placeholderText: I18n.t("studiosearchfield.search_by_name")
                             color: Theme.text
                             placeholderTextColor: Theme.textMuted
                             selectionColor: Theme.accent
@@ -1660,7 +1713,7 @@ Item {
                             background: Rectangle {
                                 radius: Theme.radiusSm
                                 color: presetSearchField.activeFocus ? Theme.glassCardActive : Theme.bgSurface
-                                border.color: presetSearchField.activeFocus ? Theme.glassBorderFocus : Theme.glassBorder
+                                border.color: presetSearchField.activeFocus ? Theme.glassBorderFocus : Theme.softBorder
                                 border.width: presetSearchField.activeFocus ? 2 : 1
                             }
                         }
@@ -1677,7 +1730,7 @@ Item {
                             contentItem: Text {
                                 leftPadding: 10
                                 rightPadding: 28
-                                text: appearanceRoot.categoryLabel(presetCategoryCombo.displayText)
+                                text: appearanceRoot.categoryLabel(appearanceRoot.presetCategory)
                                 color: Theme.textSub
                                 font.pixelSize: 10
                                 font.family: Theme.fontMono
@@ -1695,7 +1748,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: presetCategoryCombo.popup.visible ? Theme.glassCardActive : Theme.bgSurface
                                 border.color: presetCategoryCombo.popup.visible
-                                              ? Theme.glassBorderFocus : Theme.glassBorder
+                                              ? Theme.glassBorderFocus : Theme.softBorder
                                 border.width: presetCategoryCombo.popup.visible ? 2 : 1
                             }
                             delegate: ItemDelegate {
@@ -1781,7 +1834,7 @@ Item {
                                     : (presetMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
                                 border.color: presetCard.active
                                     ? Theme.glassBorderFocus
-                                    : (presetMa.containsMouse ? (appearanceRoot.presetType !== "gradient" ? presetCard.modelData.acc : Theme.glassBorderHover) : Theme.glassBorder)
+                                    : (presetMa.containsMouse ? (appearanceRoot.presetType !== "gradient" ? presetCard.modelData.acc : Theme.glassBorderHover) : Theme.softBorder)
                                 border.width: presetCard.active ? 2 : 1
 
                                 scale: presetMa.pressed ? 0.97 : 1.0
@@ -1870,8 +1923,9 @@ Item {
 
                                         // Мінімальна бічна панель
                                         Text {
+                                            font.family: Theme.fontUi
                                             anchors.right: parent.right; anchors.rightMargin: 7
-                                            text: appearanceRoot.categoryMarks[presetCard.modelData.category] || ""
+                                            text: appearanceRoot.categoryMark(presetCard.modelData.category)
                                             color: presetCard.modelData.acc; font.pixelSize: 11
                                         }
                                         Rectangle {
@@ -1950,6 +2004,7 @@ Item {
                                         spacing: 4
 
                                         Text {
+                                            font.family: Theme.fontUi
                                             Layout.fillWidth: true
                                             text: presetCard.modelData.name
                                             color: presetCard.active || presetMa.containsMouse ? Theme.text : Theme.textSub

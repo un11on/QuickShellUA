@@ -2,6 +2,11 @@ singleton Theme 1.0 Theme.qml
 singleton Config 1.0 Config.qml
 singleton PanelController 1.0 PanelController.qml
 singleton WallpaperService 1.0 WallpaperService.qml
+singleton NotificationService 1.0 NotificationService.qml
+singleton WifiService 1.0 WifiService.qml
+singleton AudioService 1.0 AudioService.qml
+singleton MediaService 1.0 MediaService.qml
+singleton BrightnessService 1.0 BrightnessService.qml
 GradientBg 1.0 GradientBg.qml
 SolarSwitch 1.0 SolarSwitch.qml
 SolarBackdrop 1.0 SolarBackdrop.qml
@@ -34,6 +39,13 @@ AudioStreamRow 1.0 AudioStreamRow.qml
 AudioSlider 1.0 AudioSlider.qml
 WifiMenu 1.0 WifiMenu.qml
 WallpaperCard 1.0 WallpaperCard.qml
+WallpaperCarouselCard 1.0 WallpaperCarouselCard.qml
+WallpaperPositionRail 1.0 WallpaperPositionRail.qml
+StudioIconButton 1.0 StudioIconButton.qml
+StudioButton 1.0 StudioButton.qml
+StudioBadge 1.0 StudioBadge.qml
+StudioSearchField 1.0 StudioSearchField.qml
+StudioCombo 1.0 StudioCombo.qml
 WallpaperPicker 1.0 WallpaperPicker.qml
 ThemeEffectOverlay 1.0 ThemeEffectOverlay.qml
 ThemeBorderGlow 1.0 ThemeBorderGlow.qml
@@ -41,3 +53,4 @@ WorkspaceOverview 1.0 WorkspaceOverview.qml
 WorkspaceOverviewCard 1.0 WorkspaceOverviewCard.qml
 WorkspaceOverviewThumbnail 1.0 WorkspaceOverviewThumbnail.qml
 CommandPalette 1.0 palette/CommandPalette.qml
+singleton I18n 1.0 translations/I18n.qml

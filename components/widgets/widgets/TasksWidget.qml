@@ -140,7 +140,7 @@ Item {
                 font.pixelSize: 22
             }
             Text {
-                text: "ЗАДАЧІ"
+                text: I18n.t("widgets.widgets.taskswidget.tasks")
                 color: Theme.text
                 font.pixelSize: 14
                 font.bold: true
@@ -203,7 +203,7 @@ Item {
                     anchors.left: parent.left
                     anchors.leftMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Нова задача…"
+                    text: I18n.t("widgets.widgets.taskswidget.new_task")
                     color: Theme.textMuted
                     font.pixelSize: 12
                     font.family: Theme.fontMono
@@ -333,7 +333,7 @@ Item {
                 Text {
                     visible: root.filteredTasks().length === 0
                     Layout.fillWidth: true
-                    text: root.tasks.length === 0 ? "Додайте першу задачу" : "Усі задачі виконано!"
+                    text: root.tasks.length === 0 ? I18n.t("widgets.widgets.taskswidget.add_your_first_task") : I18n.t("widgets.widgets.taskswidget.all_tasks_completed")
                     color: Theme.textMuted
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter

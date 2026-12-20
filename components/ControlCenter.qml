@@ -44,6 +44,8 @@ PanelWindow {
 
     // --- Внутреннее состояние ---
     property string currentPage: "monitors"
+    property bool _openedOnce: false
+    onVisibleChanged: if (visible) _openedOnce = true
 
     // The settings Loader uses URL strings, so these gallery sources are not
     // in QuickShell's startup watch list. Reload the JS library and QML together.
@@ -163,6 +165,7 @@ PanelWindow {
                 Loader {
                     id: pageLoader
                     anchors.fill: parent
+                    active: ccWindow.visible
                     onLoaded: {
                         var pageKey = ccWindow.currentPage
                         if (item && (pageKey === "overview" || pageKey === "monitoring")) {
@@ -173,6 +176,7 @@ PanelWindow {
                     }
 
                     source: {
+                        if (!active) return ""
                         switch (ccWindow.currentPage) {
                             case "overview":   return "settings/OverviewPage.qml"
                             case "monitoring": return "settings/SystemMonitorPage.qml"
@@ -180,10 +184,10 @@ PanelWindow {
                             case "panel":      return "settings/PanelPage.qml"
                             case "media":      return "settings/MediaPlayerPage.qml"
                             case "notifications": return "settings/NotificationsPage.qml"
+                            case "keyboard":   return "settings/KeyboardPage.qml"
                             case "monitors":   return "settings/MonitorsPage.qml"
-                            // Wallpaper management is temporarily disabled in this release.
-                            // WallpaperPage.qml and WallpaperService.qml are intentionally kept.
-                            case "wallpaper":  return "settings/WallpaperDevelopmentPage.qml"
+                            case "language":   return "settings/LanguagePage.qml"
+                            case "wallpaper":  return "settings/WallpaperPage.qml"
                             case "widgets":    return "settings/WidgetsPage.qml"
                             case "animations": return "settings/AnimationsPage.qml"
                             default:           return ""

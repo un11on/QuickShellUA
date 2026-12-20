@@ -53,7 +53,9 @@ ComboBox {
         highlighted: control.highlightedIndex === index
 
         contentItem: Text {
-            text: modelData
+            text: (typeof modelData === "object" && modelData !== null
+                   && modelData.label !== undefined)
+                ? String(modelData.label) : String(modelData === undefined || modelData === null ? "" : modelData)
             color: option.highlighted ? Theme.accent : Theme.textSub
             font.family: Theme.fontMono
             font.pixelSize: 11

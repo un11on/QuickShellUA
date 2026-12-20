@@ -84,7 +84,9 @@ Popup {
 
         // --- Заголовок ---
         Text {
-            text: picker.targetLabel + " — вибір кольору"
+            text: I18n.t("settings.colorpickerpopup.title_with_target", {
+                target: picker.targetLabel
+            })
             color: Theme.text
             font.pixelSize: 13
             font.bold: true
@@ -193,7 +195,7 @@ Popup {
             Rectangle {
                 width: 48; height: 48; radius: 10
                 color: picker.liveHex
-                border.color: Theme.glassBorder; border.width: 1
+                border.color: Theme.softBorder; border.width: 1
             }
 
             TextField {
@@ -207,7 +209,7 @@ Popup {
                 background: Rectangle {
                     radius: 6
                     color: Theme.bgSurface
-                    border.color: hexField.activeFocus ? Theme.borderFocus : Theme.glassBorder
+                    border.color: hexField.activeFocus ? Theme.borderFocus : Theme.softBorder
                     border.width: 1
                 }
                 onAccepted: {
@@ -256,13 +258,13 @@ Popup {
                 height: 32
                 radius: Theme.radiusSm
                 color: cancelMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                border.color: Theme.glassBorder; border.width: 1
+                border.color: Theme.softBorder; border.width: 1
 
                 RowLayout {
                     id: cancelRow
                     anchors.centerIn: parent
                     spacing: 6
-                    Text { text: "Скасувати"; color: Theme.textSub; font.pixelSize: 11; font.bold: true }
+                    Text { text: I18n.t("wifimenu.cancel"); color: Theme.textSub; font.pixelSize: 11; font.bold: true ; font.family: Theme.fontUi }
                 }
 
                 MouseArea {
@@ -279,13 +281,13 @@ Popup {
                 height: 32
                 radius: Theme.radiusSm
                 color: applyMa.containsMouse ? Theme.accentHover : Theme.accent
-                border.color: Theme.glassBorder; border.width: 1
+                border.color: Theme.softBorder; border.width: 1
 
                 RowLayout {
                     id: applyRow
                     anchors.centerIn: parent
                     spacing: 6
-                    Text { text: "Застосувати"; color: Theme.textDark; font.pixelSize: 11; font.bold: true }
+                    Text { text: I18n.t("settings.colorpickerpopup.apply"); color: Theme.textDark; font.pixelSize: 11; font.bold: true ; font.family: Theme.fontUi }
                 }
 
                 MouseArea {

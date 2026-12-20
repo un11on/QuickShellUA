@@ -109,172 +109,47 @@ PopupWindow {
         onActivated: root.closePanel()
     }
 
-    // ---------- Звук ----------
-    property var sink: Pipewire.defaultAudioSink
-    property var source: Pipewire.defaultAudioSource
-    property real vol: sink && sink.audio ? sink.audio.volume : 0.0
-    property bool sinkMuted: sink && sink.audio ? sink.audio.muted : false
-    property bool micMuted: source && source.audio ? source.audio.muted : false
+    // ---------- Звук (AudioService) ----------
+    readonly property var sink: AudioService.sink
+    readonly property var source: AudioService.source
+    readonly property real vol: AudioService.sinkVolume
+    readonly property bool sinkMuted: AudioService.sinkMuted
+    readonly property bool micMuted: AudioService.sourceMuted
 
-    PwObjectTracker { objects: [root.sink, root.source] }
+    // ---------- Яскравість (BrightnessService) ----------
+    readonly property string briDev: BrightnessService.device
+    readonly property bool briAvailable: BrightnessService.available
+    readonly property real briVal: BrightnessService.value
+    readonly property real briMax: BrightnessService.maxValue
+    readonly property real briPending: BrightnessService.pending
 
-    // ---------- Яскравість (вбудований дисплей, /sys/class/backlight) ----------
-    // Вибираємо пристрій з eDP (вбудована панель), щоб не чіпати яскравість зовнішніх моніторів.
-    // Зміна: brightnessctl (вже встановлений), читання: безпосередньо з sysfs.
-    property string briDev: ""
-    property bool briAvailable: briDev.length > 0
-    property real briVal: 0        // 0..1
-    property real briMax: 1
-    property real briPending: -1   // зміна в очікуванні відправки (дебаунс)
+    function applyBrightness() { BrightnessService.applyBrightness() }
+    function refreshBrightness() { BrightnessService.refresh() }
+    function setBrightnessPercent(percent) { return BrightnessService.setBrightnessPercent(percent) }
+    function adjustBrightness(delta) { return BrightnessService.adjustBrightness(delta) }
 
-    Process {
-        id: briFind
-        command: ["sh", "-c",
-                  "d=\"\";" +
-                  "for x in /sys/class/backlight/*; do" +
-                  " readlink -f \"$x\" 2>/dev/null | grep -q \"eDP\" && { d=$(basename \"$x\"); break; };" +
-                  "done;" +
-                  "[ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1);" +
-                  "echo \"$d\""]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var name = text.trim()
-                if (name.length > 0) {
-                    root.briDev = name
-                    briGet.running = true
-                }
-            }
-        }
-    }
-
-    Process {
-        id: briGet
-        command: ["sh", "-c",
-                  "echo \"$(cat /sys/class/backlight/" + root.briDev + "/brightness 2>/dev/null) " +
-                  "$(cat /sys/class/backlight/" + root.briDev + "/max_brightness 2>/dev/null)\""]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var p = text.trim().split(/\s+/)
-                var cur = parseFloat(p[0])
-                var max = parseFloat(p[1])
-                if (!isNaN(max) && max > 0) {
-                    root.briMax = max
-                    if (!isNaN(cur)) {
-                        root.briVal = Math.max(0, Math.min(1, cur / max))
-                        root.briPending = -1
-                    }
-                }
-            }
-        }
-    }
-
-    Process {
-        id: briSet
-        // Перечит sysfs ПІСЛЯ фактичного завершення запису (не одразу):
-        // інакше brightnessctl ще пише, а старe значення «відкидає» повзунок назад.
-        onExited: briGet.running = true
-    }
-
-    function applyBrightness() {
-        if (root.briPending < 0 || root.briDev.length === 0)
-            return
-        var pct = Math.max(1, Math.min(100, Math.round(root.briPending * 100)))
-        briPending = -1
-        briSet.command = ["brightnessctl", "-d", root.briDev, "set", pct + "%"]
-        briSet.running = true
-    }
-
-    // Публічні facade-методи для Command Palette. Використовують уже наявний
-    // пошук пристрою/запис brightnessctl, не дублюючи логіку яскравості.
-    function refreshBrightness() {
-        if (root.briDev.length === 0 && !briFind.running)
-            briFind.running = true
-    }
-
-    function setBrightnessPercent(percent) {
-        var value = Number(percent)
-        if (isNaN(value) || root.briDev.length === 0)
-            return false
-        root.briPending = Math.max(0.01, Math.min(1, value / 100))
-        root.applyBrightness()
-        return true
-    }
-
-    function adjustBrightness(delta) {
-        if (root.briDev.length === 0)
-            return false
-        var base = root.briPending >= 0 ? root.briPending : root.briVal
-        return root.setBrightnessPercent((base + Number(delta)) * 100)
-    }
-
-    // Відкрити існуючу панель живлення разом із Dashboard. Підтвердження
-    // залишається в PowerPanel; палітра не запускає жодних дій сама.
     function openPowerPanel() {
-        if (!root.visible)
-            root.openPanel()
+        if (!root.visible) root.openPanel()
         root.currentPage = "home"
         powerPanel.expanded = true
     }
 
-    // Дебаунс: відправляємо значення лише 150 мс після останнього руху повзунка
-    Timer {
-        id: briCommitTimer
-        interval: 150
-        repeat: true
-        running: root.briPending >= 0
-        onTriggered: root.applyBrightness()
-    }
-
-    // Фонове читання (клавіші зовнішні зміни), раз на 4 с, лише коли видно
     Timer {
         interval: 4000
         running: root.visible && root.briAvailable
         repeat: true
-        triggeredOnStart: false
-        onTriggered: if (!briGet.running && root.briPending < 0) briGet.running = true
+        onTriggered: BrightnessService.refresh()
     }
 
-    // ---------- Wi-Fi (через nmcli) ----------
-    property bool wifiOn: false
-    property string wifiSsid: ""
-
-    Process {
-        id: wifiGet
-        command: ["nmcli", "radio", "wifi"]
-        stdout: StdioCollector {
-            onStreamFinished: root.wifiOn = text.trim() === "enabled"
-        }
-    }
-    Process { id: wifiSet }
-
-    // Назва активної мережі (реальні дані з того ж nmcli)
-    Process {
-        id: wifiInfo
-        command: ["sh", "-c",
-                  "nmcli -t -f NAME,TYPE connection show --active | grep 802-11-wireless | head -n1"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var line = text.trim()
-                if (line.length > 0 && line.indexOf(":802-11-wireless") > 0)
-                    root.wifiSsid = line.slice(0, line.indexOf(":802-11-wireless"))
-                else
-                    root.wifiSsid = ""
-            }
-        }
-    }
-
-    function toggleWifi() {
-        wifiSet.command = ["nmcli", "radio", "wifi", wifiOn ? "off" : "on"]
-        wifiSet.running = true
-        wifiOn = !wifiOn
-        wifiInfo.running = true
-    }
+    // ---------- Wi-Fi (WifiService) ----------
+    readonly property bool wifiOn: WifiService.wifiOn
+    readonly property string wifiSsid: WifiService.connectedSsid
+    function toggleWifi() { WifiService.toggleWifi() }
 
     onVisibleChanged: {
         if (visible) {
-            wifiGet.running = true
-            wifiInfo.running = true
-            briFind.running = true
+            WifiService.refreshSummary()
+            BrightnessService.refresh()
         }
     }
 
@@ -289,132 +164,19 @@ PopupWindow {
     }
 
     // ---------- Сповіщення ----------
-    // Єдиний NotificationServer у застосунку (DBus org.freedesktop.Notifications).
-    // Другий інстанс створювати не можна — інакше ім'я на шині конфліктуватиме.
-    readonly property int maxHistory: 200
-    property var notifTimes: ({})   // id -> час отримання (мс)
-    // Лічильник змін історії для UI (історія реагує на нові сповіщення
-    // навіть якщо notifTimes змінюється без переприсвоєння об'єкта).
-    property int notifRevision: 0
+    // NotificationServer, історія та DND живуть у NotificationService і не
+    // залежать від того, чи створено це вікно.
+    readonly property var notifModel: NotificationService.notifModel
+    readonly property var notifTimes: NotificationService.notifTimes
+    readonly property int notifRevision: NotificationService.notifRevision
+    readonly property int unreadCount: NotificationService.unreadCount
 
-    function pruneNotifTimes() {
-        var vals = notifServer.trackedNotifications.values
-        var live = {}
-        for (var i = 0; i < vals.length; ++i) {
-            if (vals[i])
-                live[String(vals[i].id)] = true
-        }
-        var cleaned = {}
-        for (var key in notifTimes) {
-            if (live[key])
-                cleaned[key] = notifTimes[key]
-        }
-        notifTimes = cleaned
-    }
-
-    function enforceHistoryLimit() {
-        var vals = notifServer.trackedNotifications.values.slice()
-        while (vals.length > maxHistory) {
-            var oldestIndex = 0
-            var oldestTime = Number.MAX_VALUE
-            for (var i = 0; i < vals.length; ++i) {
-                var t = Number(notifTimes[vals[i].id] || 0)
-                if (t < oldestTime) {
-                    oldestTime = t
-                    oldestIndex = i
-                }
-            }
-            var doomed = vals.splice(oldestIndex, 1)[0]
-            if (doomed) {
-                try { doomed.expire() } catch (e) {}
-            }
-        }
-        pruneNotifTimes()
-    }
-
-    Connections {
-        target: notifServer.trackedNotifications
-        function onObjectRemovedPost() { Qt.callLater(root.pruneNotifTimes) }
-    }
-    // Кількість непрочитаних: росте з кожним новим, скидається відкриттям історії
-    property int unreadCount: 0
-    // Доступ для NotificationHistory (окремоє вікно у TopBar): модель історії
-    readonly property var notifModel: notifServer.trackedNotifications
-
-    NotificationServer {
-        id: notifServer
-        keepOnReload: true
-        bodySupported: true
-        // Дії та зображення сповіщень (freedesktop.org Notifications API).
-        // Сервер лишається єдиним; UI лише відображає те, що надав застосунок.
-        actionsSupported: true
-        imageSupported: true
-        onNotification: (n) => {
-            n.tracked = true
-            notifTimes[n.id] = new Date().getTime()
-            root.notifRevision++
-            root.unreadCount++
-            root.pruneNotifTimes()
-            // Тости показуємо лише поза режимом «Не турбувати»;
-            // історія (trackedNotifications) наповнюється в обох режимах.
-            if (!root.dnd)
-                notifToast.push(n)
-            root.enforceHistoryLimit()
-        }
-    }
-
-    function notifTimeText(id) {
-        var t = notifTimes[id]
-        return t ? Qt.formatDateTime(new Date(t), "hh:mm") : ""
-    }
-
-    function notificationTimestamp(id) {
-        var t = root.notifTimes[id]
-        return t ? Number(t) : 0
-    }
-
-    function findNotificationById(id) {
-        var vals = notifServer.trackedNotifications.values
-        var target = Number(id)
-        for (var i = 0; i < vals.length; ++i) {
-            if (vals[i] && Number(vals[i].id) === target)
-                return vals[i]
-        }
-        return null
-    }
-
-    // Безпечні операції за id: делегати історії/тостів не тримають посилань
-    // на живі QObject, тож dismiss/оновлення не спричиняють dangling-звернень.
-    function dismissNotificationById(id) {
-        var n = root.findNotificationById(id)
-        if (n) {
-            n.dismiss()
-            return true
-        }
-        return false
-    }
-
-    function invokeNotificationAction(id, identifier) {
-        var n = root.findNotificationById(id)
-        if (!n)
-            return false
-        var acts = n.actions || []
-        for (var i = 0; i < acts.length; ++i) {
-            var a = acts[i]
-            if (a && String(a.identifier) === String(identifier)) {
-                a.invoke()
-                return true
-            }
-        }
-        return false
-    }
-
-    function clearNotifications() {
-        var list = notifServer.trackedNotifications.values.slice()
-        for (var i = 0; i < list.length; i++)
-            list[i].dismiss()
-        Qt.callLater(root.pruneNotifTimes)
-    }
+    function notifTimeText(id) { return NotificationService.notifTimeText(id) }
+    function notificationTimestamp(id) { return NotificationService.notificationTimestamp(id) }
+    function findNotificationById(id) { return NotificationService.findNotificationById(id) }
+    function dismissNotificationById(id) { return NotificationService.dismissNotificationById(id) }
+    function invokeNotificationAction(id, identifier) { return NotificationService.invokeNotificationAction(id, identifier) }
+    function clearNotifications() { NotificationService.clearNotifications() }
 
     // ================= ІНТЕРФЕЙС =================
     Rectangle {
@@ -476,7 +238,7 @@ PopupWindow {
                 spacing: 6
 
                 Text {
-                    text: "ЦЕНТР КЕРУВАННЯ"
+                    text: I18n.t("dashboardmenu.control_center")
                     color: Theme.textMuted
                     font.pixelSize: 9
                     font.bold: true
@@ -536,15 +298,19 @@ PopupWindow {
                         QuickTile {
                             icon: "󰖩"
                             title: "Wi-Fi"
-                            subtitle: root.wifiOn ? ("Увімкнено" + (root.wifiSsid.length > 0 ? " · " + root.wifiSsid : "")) : "Вимкнено"
+                            subtitle: root.wifiOn
+                                ? (root.wifiSsid.length > 0
+                                    ? I18n.t("dashboardmenu.wifi_enabled_value", { ssid: root.wifiSsid })
+                                    : I18n.t("dashboardmenu.enabled"))
+                                : I18n.t("dashboardmenu.disabled")
                             active: root.wifiOn
                             onClicked: root.toggleWifi()
                         }
                         QuickTile {
                             icon: "󰂯"
                             title: "Bluetooth"
-                            subtitle: !Bluetooth.defaultAdapter ? "Недоступно"
-                                      : (Bluetooth.defaultAdapter.enabled ? "Увімкнено" : "Вимкнено")
+                            subtitle: !Bluetooth.defaultAdapter ? I18n.t("audiocontrolpopup.unavailable")
+                                      : (Bluetooth.defaultAdapter.enabled ? I18n.t("dashboardmenu.enabled") : I18n.t("dashboardmenu.disabled"))
                             active: !!(Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled)
                             onClicked: {
                                 if (Bluetooth.defaultAdapter)
@@ -553,8 +319,8 @@ PopupWindow {
                         }
                         QuickTile {
                             icon: root.micMuted ? "󰍭" : "󰍬"
-                            title: "Мікрофон"
-                            subtitle: root.micMuted ? "Вимкнено" : "Активний"
+                            title: I18n.t("dashboardmenu.microphone")
+                            subtitle: root.micMuted ? I18n.t("dashboardmenu.disabled") : I18n.t("audiocontrolpopup.active")
                             active: !root.micMuted
                             onClicked: {
                                 if (root.source && root.source.audio)
@@ -564,8 +330,8 @@ PopupWindow {
                         // DND — справжній перемикач режиму «Не турбувати»
                         QuickTile {
                             icon: root.dnd ? "󰂛" : "󰂚"
-                            title: "Не турбувати"
-                            subtitle: root.dnd ? "Увімкнено · тости приховані" : "Вимкнено"
+                            title: I18n.t("dashboardmenu.do_not_disturb")
+                            subtitle: root.dnd ? I18n.t("dashboardmenu.enabled_toasts_hidden") : I18n.t("dashboardmenu.disabled")
                             active: root.dnd
                             onClicked: root.toggleDnd()
                         }
@@ -575,8 +341,11 @@ PopupWindow {
                     SettingsBtn {
                         Layout.fillWidth: true
                         onClicked: {
-                            root.closePanel()
+                            // Emit first: closing the popup schedules its lazy
+                            // destruction in TopBar, so the signal must be
+                            // delivered while this Dashboard instance is alive.
                             root.openControlCenter()
+                            root.closePanel()
                         }
                     }
 
@@ -641,7 +410,7 @@ PopupWindow {
                                     }
 
                                     Text {
-                                        text: "Гучність"
+                                        text: I18n.t("audiocontrolpopup.volume")
                                         color: Theme.textSub
                                         font.pixelSize: 10
                                         font.bold: true
@@ -721,7 +490,7 @@ PopupWindow {
                                     }
 
                                     Text {
-                                        text: "Яскравість"
+                                        text: I18n.t("dashboardmenu.brightness")
                                         color: Theme.textSub
                                         font.pixelSize: 10
                                         font.bold: true
@@ -753,7 +522,7 @@ PopupWindow {
                                     trackDim: !root.briAvailable
 
                                     onMoved: {
-                                        root.briPending = value
+                                        BrightnessService.setPending(value)
                                     }
                                 }
                             }
@@ -798,7 +567,7 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: "Центр налаштувань"
+                        text: I18n.t("dashboardmenu.settings_center")
                         color: Theme.text
                         font.pixelSize: 14
                         font.bold: true
@@ -807,7 +576,7 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: "Теми, панель, дисплеї, віджети та анімації"
+                        text: I18n.t("dashboardmenu.themes_panel_displays_widgets_and_animations")
                         color: Theme.textMuted
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
@@ -816,8 +585,11 @@ PopupWindow {
                     SettingsBtn {
                         Layout.fillWidth: true
                         onClicked: {
-                            root.closePanel()
+                            // Emit first: closing the popup schedules its lazy
+                            // destruction in TopBar, so the signal must be
+                            // delivered while this Dashboard instance is alive.
                             root.openControlCenter()
+                            root.closePanel()
                         }
                     }
 
@@ -842,10 +614,10 @@ PopupWindow {
 
                     Repeater {
                         model: [
-                            { key: "home",     icon: "󰋜", label: "Домівка" },
-                            { key: "calendar", icon: "󰃭", label: "Календар" },
-                            { key: "monitor",  icon: "󰐰", label: "Моніторинг" },
-                            { key: "settings", icon: "󰒓", label: "Налаштування" }
+                            { key: "home",     icon: "󰋜", label: I18n.t("dashboardmenu.home") },
+                            { key: "calendar", icon: "󰃭", label: I18n.t("dashboardmenu.calendar") },
+                            { key: "monitor",  icon: "󰐰", label: I18n.t("dashboardmenu.monitoring") },
+                            { key: "settings", icon: "󰒓", label: I18n.t("dashboardmenu.settings") }
                         ]
 
                         delegate: Rectangle {
@@ -933,12 +705,6 @@ PopupWindow {
             }
 
         }
-    }
-
-    // ---------- Спливаючі тости сповіщень (показуються лише поза DND) ----------
-    NotificationPopup {
-        id: notifToast
-        dashboard: root
     }
 
     // ================= ЛОКАЛЬНІ КОМПОНЕНТИ =================
@@ -1100,7 +866,7 @@ PopupWindow {
             }
 
             Text {
-                text: "Налаштування"
+                text: I18n.t("dashboardmenu.settings")
                 color: Theme.text
                 font.pixelSize: 12
                 font.bold: true

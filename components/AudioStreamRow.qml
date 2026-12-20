@@ -140,7 +140,7 @@ Item {
             }
 
             Text {
-                text: root.muted ? "Тихо" : Math.round(root.volume * 100) + "%"
+                text: root.muted ? I18n.t("audiocontrolpopup.muted") : Math.round(root.volume * 100) + "%"
                 color: root.muted ? Theme.accentRed : Theme.textSub
                 font.family: Theme.fontMono
                 font.pixelSize: 10
@@ -179,10 +179,10 @@ Item {
                     width: Math.min(implicitWidth, 264)
                     text: {
                         if (!root.routingAvailable)
-                            return "󰓃 Маршрут недоступний"
+                            return I18n.t("audiostreamrow.the_route_is_not_available")
                         var current = root.labelFor(root.currentSink)
                         if (current.length === 0)
-                            current = "Обрати вивід"
+                            current = I18n.t("audiostreamrow.select_output")
                         return "󰓃 " + current + (root.routeOpen ? " ▴" : " ▾")
                     }
                     color: root.routingAvailable ? Theme.textSub : Theme.textMuted

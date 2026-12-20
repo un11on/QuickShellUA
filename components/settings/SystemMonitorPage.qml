@@ -16,15 +16,22 @@ Item {
     property bool _storageAcquired: false
 
     readonly property var tabs: [
-        { label: "Огляд",    icon: "󰕮" },
-        { label: "Процеси",  icon: "󰒓" },
-        { label: "Диски",    icon: "󰋊" },
-        { label: "Мережа",   icon: "󰤨" }
+        { label: I18n.t("settings.systemmonitorpage.packages"),   icon: "󰏖" },
+        { label: I18n.t("settingssidebar.overview"),    icon: "󰕮" },
+        { label: I18n.t("settings.systemmonitorpage.processes"),  icon: "󰒓" },
+        { label: I18n.t("settings.systemmonitorpage.disks"),    icon: "󰋊" },
+        { key: "cpu", label: I18n.t("settings.overviewpage.processor"), icon: "󰻠" },
+        { key: "gpu", label: I18n.t("settings.overviewpage.graphics"), icon: "󰢮" },
+        { label: I18n.t("settings.systemmonitorpage.network"),   icon: "󰤨" },
+        { key: "battery", label: I18n.t("settings.systemmonitorpage.battery"), icon: "󰁹" }
     ]
 
     function syncConsumers() {
         SystemMonitor.setConsumer("cc-monitoring", root.active)
-        var needStorage = root.active && root.tab === 2
+        BatteryMonitor.setConsumer("cc-battery", root.active && root.tab === 7)
+        SystemMonitor.setManagerActive("cpu", root.active && root.tab === 4)
+        SystemMonitor.setManagerActive("gpu", root.active && root.tab === 5)
+        var needStorage = root.active && root.tab === 3
         if (needStorage && !root._storageAcquired) {
             StorageService.acquire()
             root._storageAcquired = true
@@ -36,9 +43,15 @@ Item {
 
     onActiveChanged: syncConsumers()
     onTabChanged: syncConsumers()
-    Component.onCompleted: syncConsumers()
+    Component.onCompleted: {
+        BatteryMonitor.ensureDetected()
+        syncConsumers()
+    }
     Component.onDestruction: {
+        SystemMonitor.setManagerActive("cpu", false)
+        SystemMonitor.setManagerActive("gpu", false)
         SystemMonitor.release("cc-monitoring")
+        BatteryMonitor.setConsumer("cc-battery", false)
         if (root._storageAcquired) {
             StorageService.release()
             root._storageAcquired = false
@@ -63,10 +76,10 @@ Item {
 
     function topProcessText() {
         if (!SystemMonitor.processesReady)
-            return "Збір даних…"
+            return I18n.t("settings.systemmonitorpage.collecting_data")
         var list = SystemMonitor.processes || []
         if (list.length === 0)
-            return "Немає даних"
+            return I18n.t("settings.systemmonitorpage.no_data")
         var p = list[0]
         return p.name + " · " + (p.cpu >= 10 ? Math.round(p.cpu) : p.cpu.toFixed(1)) + "%"
     }
@@ -75,14 +88,14 @@ Item {
         if (type === "wifi") return "Wi-Fi"
         if (type === "ethernet") return "Ethernet"
         if (type === "vpn") return "VPN"
-        if (type === "disconnected") return "Немає з'єднання"
-        return "Інше"
+        if (type === "disconnected") return I18n.t("settings.systemmonitorpage.no_connection")
+        return I18n.t("settings.systemmonitorpage.other")
     }
 
     function auxKindLabel(kind) {
         if (kind === "zram") return "zram"
-        if (kind === "virtual") return "віртуальний"
-        return String(kind || "інше")
+        if (kind === "virtual") return I18n.t("settings.systemmonitorpage.virtual")
+        return String(kind || I18n.t("settings.systemmonitorpage.other_2"))
     }
 
     function gpuSubtitle() {
@@ -93,13 +106,17 @@ Item {
             if (SystemMonitor.gpuDriver)
                 parts.push(SystemMonitor.gpuDriver)
             if (SystemMonitor.gpuFrequencyMhz !== null && SystemMonitor.gpuFrequencyMhz !== undefined)
-                parts.push(Math.round(SystemMonitor.gpuFrequencyMhz) + " МГц")
+                parts.push(I18n.t("monitorpage.freq_mhz_value", {
+                    value: Math.round(SystemMonitor.gpuFrequencyMhz)
+                }))
             if (parts.length === 0)
                 parts.push("GPU")
         } else {
-            parts.push(SystemMonitor.gpuError || "Дані відсутні")
+            parts.push(SystemMonitor.gpuError || I18n.t("settings.systemmonitorpage.no_data_2"))
             if (SystemMonitor.gpuFrequencyMhz !== null && SystemMonitor.gpuFrequencyMhz !== undefined)
-                parts.push(Math.round(SystemMonitor.gpuFrequencyMhz) + " МГц")
+                parts.push(I18n.t("monitorpage.freq_mhz_value", {
+                    value: Math.round(SystemMonitor.gpuFrequencyMhz)
+                }))
         }
         return parts.join(" · ")
     }
@@ -117,36 +134,46 @@ Item {
         property bool available: true
 
         color: Theme.glassCard
-        radius: Theme.radiusMd
-        border.color: Theme.glassBorder
+        radius: Theme.radiusLg
+        border.color: Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.25)
         border.width: 1
-        implicitHeight: 116
+        implicitHeight: 120
+
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: tile.radius
+            anchors.rightMargin: tile.radius
+            height: 1
+            color: Qt.rgba(1, 1, 1, Theme.isLightTheme ? 0.35 : 0.07)
+        }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            anchors.topMargin: 8
-            anchors.bottomMargin: 8
-            spacing: 2
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            anchors.topMargin: 11
+            anchors.bottomMargin: 10
+            spacing: 4
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
-                Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: tile.accent; opacity: tile.available ? 1 : 0.35 }
+                spacing: 8
+                Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: tile.accent; opacity: tile.available ? 1 : 0.35 }
                 Text {
                     text: tile.title
-                    color: Theme.textSub
-                    font.family: Theme.fontMono
-                    font.pixelSize: 10
-                    font.bold: true
-                    font.letterSpacing: 0.6
+                    color: Theme.text
+                    font.family: Theme.fontUi
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
                 }
                 Text {
                     visible: tile.note.length > 0
                     text: tile.note
                     color: Theme.textMuted
-                    font.pixelSize: 9
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -154,9 +181,9 @@ Item {
                 Text {
                     text: tile.valueText
                     color: tile.available ? Theme.text : Theme.textMuted
-                    font.family: Theme.fontMono
-                    font.pixelSize: 11
-                    font.bold: true
+                    font.family: Theme.fontUi
+                    font.pixelSize: 13
+                    font.weight: Font.Bold
                 }
             }
 
@@ -170,7 +197,7 @@ Item {
                 lineColor: tile.accent
                 fillColor: Qt.rgba(tile.accent.r, tile.accent.g, tile.accent.b, 0.14)
                 available: tile.available
-                emptyText: "Недоступно"
+                emptyText: I18n.t("audiocontrolpopup.unavailable")
             }
         }
     }
@@ -183,55 +210,75 @@ Item {
         property color accent: Theme.accent
         signal clicked()
 
-        implicitHeight: 84
-        radius: Theme.radiusMd
+        implicitHeight: 88
+        radius: Theme.radiusLg
         color: summaryMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-        border.color: Theme.glassBorder
+        border.color: summaryMa.containsMouse
+            ? Qt.rgba(tile.accent.r, tile.accent.g, tile.accent.b, 0.45)
+            : Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.25)
         border.width: 1
 
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: tile.radius
+            anchors.rightMargin: tile.radius
+            height: 1
+            color: Qt.rgba(1, 1, 1, Theme.isLightTheme ? 0.35 : 0.07)
+        }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            anchors.topMargin: 9
-            anchors.bottomMargin: 9
-            spacing: 3
+            anchors.leftMargin: 16
+            anchors.rightMargin: 14
+            anchors.topMargin: 11
+            anchors.bottomMargin: 11
+            spacing: 4
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
-                Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: tile.accent }
+                spacing: 7
+                Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: tile.accent }
                 Text {
                     text: tile.title
-                    color: Theme.textMuted
-                    font.family: Theme.fontMono
-                    font.pixelSize: 9
-                    font.bold: true
-                    font.letterSpacing: 0.8
+                    color: Theme.textSub
+                    font.family: Theme.fontUi
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
                 }
                 Item { Layout.fillWidth: true }
                 Text {
                     text: "›"
-                    color: Theme.textMuted
-                    font.pixelSize: 13
+                    color: summaryMa.containsMouse ? tile.accent : Theme.textMuted
+                    font.family: Theme.fontUi
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    transform: Translate {
+                        x: summaryMa.containsMouse ? 2 : 0
+                        Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+                    }
+                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
                 }
             }
             Text {
                 Layout.fillWidth: true
                 text: tile.valueText
                 color: Theme.text
-                font.family: Theme.fontMono
-                font.pixelSize: 13
-                font.bold: true
+                font.family: Theme.fontUi
+                font.pixelSize: 15
+                font.weight: Font.Bold
                 elide: Text.ElideRight
             }
             Text {
                 Layout.fillWidth: true
                 text: tile.subtitle
-                color: Theme.textSub
-                font.pixelSize: 10
+                color: Theme.textMuted
+                font.family: Theme.fontUi
+                font.pixelSize: 11
                 elide: Text.ElideRight
             }
         }
@@ -256,74 +303,130 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 28
-            spacing: 10
+            Layout.preferredHeight: 32
+            spacing: 12
 
             Text {
-                text: "Моніторинг"
+                text: I18n.t("settingssidebar.system")
                 color: Theme.text
-                font.pixelSize: 20
-                font.bold: true
-                font.family: Theme.fontMono
+                font.family: Theme.fontUi
+                font.pixelSize: 22
+                font.weight: Font.Bold
             }
             Text {
                 Layout.fillWidth: true
-                text: (SystemMonitor.cpuModel || "Система") + " · аптайм " + P.formatUptime(SystemMonitor.uptimeSeconds)
+                text: {
+                    var _lang = I18n.language
+                    return I18n.t("settings.systemmonitorpage.uptime_value", {
+                        name: SystemMonitor.cpuModel || I18n.t("settingssidebar.system"),
+                        uptime: P.formatUptime(SystemMonitor.uptimeSeconds)
+                    })
+                }
                 color: Theme.textSub
-                font.pixelSize: 11
+                font.family: Theme.fontUi
+                font.pixelSize: 12
                 elide: Text.ElideRight
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 28
-            spacing: 6
+            Layout.preferredHeight: 36
+            spacing: 8
 
-            Repeater {
-                model: root.tabs
-                delegate: Rectangle {
-                    id: tabBtn
-                    required property var modelData
-                    required property int index
-                    readonly property bool selected: root.tab === index
+            // Сегментный переключатель; на узкой ширине прокручивается по горизонтали
+            Flickable {
+                id: tabBarFlick
+                Layout.preferredWidth: Math.min(tabBarContainer.implicitWidth, Math.max(200, root.width - 180))
+                Layout.preferredHeight: 36
+                contentWidth: tabBarContainer.implicitWidth
+                contentHeight: 36
+                clip: true
+                interactive: contentWidth > width
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                    implicitWidth: tabRow.implicitWidth + 22
-                    implicitHeight: 28
-                    radius: Theme.radiusSm
-                    color: selected
-                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16 * Theme.glassOpacity)
-                        : (tabMa.containsMouse ? Theme.glassCardHover : "transparent")
-                    border.color: selected ? Theme.glassBorderFocus : "transparent"
+                // Сегментный переключатель с плавно скользящей пилюлей
+                Rectangle {
+                    id: tabBarContainer
+                    implicitWidth: tabBarRow.implicitWidth + 8
+                    implicitHeight: 36
+                    radius: Theme.radiusMd
+                    color: Theme.glassBg
+                    border.color: Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.25)
                     border.width: 1
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                    // Скользящий индикатор активной вкладки
+                    Rectangle {
+                        id: tabPill
+                        readonly property Item activeItem: tabRepeater.count > root.tab ? tabRepeater.itemAt(root.tab) : null
+                        x: activeItem ? (tabBarRow.x + activeItem.x) : 4
+                        y: 4
+                        width: activeItem ? activeItem.width : 0
+                        height: tabBarContainer.height - 8
+                        radius: Theme.radiusSm
+                        color: Theme.glassCardActive
+                        border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                        border.width: 1
 
-                    RowLayout {
-                        id: tabRow
-                        anchors.centerIn: parent
-                        spacing: 5
-                        Text {
-                            text: tabBtn.modelData.icon
-                            color: tabBtn.selected ? Theme.accent : Theme.textSub
-                            font.family: Theme.fontMono
-                            font.pixelSize: 12
-                        }
-                        Text {
-                            text: tabBtn.modelData.label
-                            color: tabBtn.selected ? Theme.text : Theme.textSub
-                            font.pixelSize: 11
-                            font.bold: tabBtn.selected
-                        }
+                        Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+                        Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
                     }
 
-                    MouseArea {
-                        id: tabMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.tab = tabBtn.index
+                    Row {
+                        id: tabBarRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Repeater {
+                            id: tabRepeater
+                            model: root.tabs
+                            delegate: Item {
+                                id: tabBtn
+                                required property var modelData
+                                required property int index
+                                readonly property bool selected: root.tab === index
+
+                                implicitWidth: tabRow.implicitWidth + 24
+                                implicitHeight: 28
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.radiusSm
+                                    color: (!tabBtn.selected && tabMa.containsMouse) ? Theme.glassBgHover : "transparent"
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                }
+
+                                RowLayout {
+                                    id: tabRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    Text {
+                                        text: tabBtn.modelData.icon
+                                        color: tabBtn.selected ? Theme.accent : Theme.textSub
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 13
+                                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    }
+                                    Text {
+                                        text: tabBtn.modelData.label
+                                        color: tabBtn.selected ? Theme.text : Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 12
+                                        font.weight: tabBtn.selected ? Font.DemiBold : Font.Normal
+                                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: tabMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.tab = tabBtn.index
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -331,10 +434,10 @@ Item {
             Item { Layout.fillWidth: true }
 
             Text {
-                text: "1 Гц · оновлення лише коли сторінка активна"
+                text: I18n.t("settings.systemmonitorpage.1_hz_refresh")
                 color: Theme.textMuted
-                font.family: Theme.fontMono
-                font.pixelSize: 9
+                font.family: Theme.fontUi
+                font.pixelSize: 11
             }
         }
 
@@ -343,9 +446,13 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            sourceComponent: root.tab === 0 ? overviewComp
-                           : (root.tab === 1 ? processesComp
-                           : (root.tab === 2 ? disksComp : networkComp))
+            sourceComponent: root.tab === 0 ? packagesComp
+                           : (root.tab === 1 ? overviewComp
+                           : (root.tab === 2 ? processesComp
+                           : (root.tab === 3 ? disksComp
+                           : (root.tab === 4 ? cpuComp
+                           : (root.tab === 5 ? gpuComp
+                           : (root.tab === 6 ? networkComp : batteryComp))))))
         }
     }
 
@@ -375,7 +482,10 @@ Item {
                         Layout.fillWidth: true
                         title: "CPU"
                         valueText: Math.round(SystemMonitor.cpuUsage * 100) + "%"
-                        subtitle: SystemMonitor.cpuCount + " ядер · load " + SystemMonitor.load1.toFixed(2)
+                        subtitle: I18n.t("settings.systemmonitorpage.cores_load_value", {
+                            cores: SystemMonitor.cpuCount,
+                            load: SystemMonitor.load1.toFixed(2)
+                        })
                         accent: Theme.accent
                         fraction: SystemMonitor.cpuUsage
                         available: true
@@ -392,7 +502,7 @@ Item {
                     MetricCard {
                         Layout.fillWidth: true
                         title: "GPU"
-                        valueText: SystemMonitor.gpuAvailable ? Math.round(SystemMonitor.gpuUsage * 100) + "%" : "Недоступно"
+                        valueText: SystemMonitor.gpuAvailable ? Math.round(SystemMonitor.gpuUsage * 100) + "%" : I18n.t("audiocontrolpopup.unavailable")
                         subtitle: root.gpuSubtitle()
                         accent: Theme.accentTeal
                         fraction: SystemMonitor.gpuAvailable ? SystemMonitor.gpuUsage : -1
@@ -403,10 +513,10 @@ Item {
                         title: "VRAM"
                         valueText: SystemMonitor.gpuHasVram
                                    ? Math.round(SystemMonitor.gpuVramUsage * 100) + "%"
-                                   : (SystemMonitor.gpuVramShared ? "Спільна" : "Недоступно")
+                                   : (SystemMonitor.gpuVramShared ? I18n.t("settings.systemmonitorpage.shared") : I18n.t("audiocontrolpopup.unavailable"))
                         subtitle: SystemMonitor.gpuHasVram
                                   ? (SystemMonitor.gpuVramUsedMiB / 1024).toFixed(1) + " / " + (SystemMonitor.gpuVramTotalMiB / 1024).toFixed(1) + " GiB"
-                                  : (SystemMonitor.gpuVramShared ? "пам'ять спільна з RAM" : "дані відсутні")
+                                  : (SystemMonitor.gpuVramShared ? I18n.t("settings.systemmonitorpage.memory_is_shared_with_ram") : I18n.t("settings.systemmonitorpage.no_data_3"))
                         accent: Theme.accentSecondary
                         fraction: SystemMonitor.gpuHasVram ? SystemMonitor.gpuVramUsage : -1
                         available: SystemMonitor.gpuHasVram || SystemMonitor.gpuVramShared
@@ -423,7 +533,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 116
                         title: "CPU"
-                        note: "60 с"
+                        note: I18n.t("settings.systemmonitorpage.60_p")
                         valueText: Math.round(SystemMonitor.cpuUsage * 100) + "%"
                         accent: Theme.accent
                         values: SystemMonitor.cpuHistory
@@ -434,7 +544,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 116
                         title: "RAM"
-                        note: "60 с"
+                        note: I18n.t("settings.systemmonitorpage.60_p")
                         valueText: SystemMonitor.ramUsedGiB.toFixed(1) + " / " + SystemMonitor.ramTotalGiB.toFixed(1) + " GiB"
                         accent: Theme.accentSapphire
                         values: SystemMonitor.ramHistory
@@ -447,8 +557,8 @@ Item {
                         title: "GPU"
                         note: SystemMonitor.gpuVendor
                               ? SystemMonitor.gpuVendor.toUpperCase() + (SystemMonitor.gpuDriver ? " · " + SystemMonitor.gpuDriver : "")
-                              : "60 с"
-                        valueText: SystemMonitor.gpuAvailable ? Math.round(SystemMonitor.gpuUsage * 100) + "%" : "Недоступно"
+                              : I18n.t("settings.systemmonitorpage.60_p")
+                        valueText: SystemMonitor.gpuAvailable ? Math.round(SystemMonitor.gpuUsage * 100) + "%" : I18n.t("audiocontrolpopup.unavailable")
                         accent: Theme.accentTeal
                         values: SystemMonitor.gpuHistory
                         maxValue: 1.0
@@ -456,10 +566,13 @@ Item {
                     }
                     ChartTile {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 116
-                        title: "ТЕМПЕРАТУРА"
+                        Layout.preferredHeight: 120
+                        title: I18n.t("settings.systemmonitorpage.temperature")
                         note: SystemMonitor.tempPrimaryLabel
-                        valueText: P.formatTemp(SystemMonitor.tempPrimaryC)
+                        valueText: {
+                            var _lang = I18n.language
+                            return P.formatTemp(SystemMonitor.tempPrimaryC)
+                        }
                         accent: Theme.accentPeach
                         values: SystemMonitor.tempHistory
                         maxValue: 1.0
@@ -473,27 +586,34 @@ Item {
 
                     SummaryTile {
                         Layout.fillWidth: true
-                        title: "ПРОЦЕСИ"
-                        valueText: SystemMonitor.processCount > 0 ? (SystemMonitor.processCount + " процесів") : "Немає даних"
+                        title: I18n.t("settings.systemmonitorpage.processes")
+                        valueText: SystemMonitor.processCount > 0
+                            ? I18n.plural("settings.systemmonitorpage.processes_count",
+                                          SystemMonitor.processCount)
+                            : I18n.t("settings.systemmonitorpage.no_data")
                         subtitle: root.topProcessText()
                         accent: Theme.accentYellow
-                        onClicked: root.tab = 1
-                    }
-                    SummaryTile {
-                        Layout.fillWidth: true
-                        title: "НАКОПИЧУВАЧІ"
-                        valueText: (SystemMonitor.disks ? SystemMonitor.disks.length : 0) + " фіз. носіїв"
-                        subtitle: "Чит. " + P.formatSpeed(root.diskTotalRead()) + " · Зап. " + P.formatSpeed(root.diskTotalWrite())
-                        accent: Theme.accentGreen
                         onClicked: root.tab = 2
                     }
                     SummaryTile {
                         Layout.fillWidth: true
-                        title: "МЕРЕЖА"
-                        valueText: SystemMonitor.activeInterface || "Немає маршруту"
+                        title: I18n.t("settings.systemmonitorpage.drives")
+                        valueText: I18n.plural("settings.systemmonitorpage.physical_carriers_count",
+                                               SystemMonitor.disks ? SystemMonitor.disks.length : 0)
+                        subtitle: I18n.t("settings.systemmonitorpage.disk_io", {
+                            read: P.formatSpeed(root.diskTotalRead()),
+                            write: P.formatSpeed(root.diskTotalWrite())
+                        })
+                        accent: Theme.accentGreen
+                        onClicked: root.tab = 3
+                    }
+                    SummaryTile {
+                        Layout.fillWidth: true
+                        title: I18n.t("settings.systemmonitorpage.network")
+                        valueText: SystemMonitor.activeInterface || I18n.t("settings.systemmonitorpage.no_route")
                         subtitle: "↓ " + P.formatSpeed(SystemMonitor.downloadSpeed) + " · ↑ " + P.formatSpeed(SystemMonitor.uploadSpeed)
                         accent: Theme.accentSapphire
-                        onClicked: root.tab = 3
+                        onClicked: root.tab = 6
                     }
                 }
             }
@@ -510,390 +630,26 @@ Item {
     }
 
     // ------------------------------------------------------------------ Disks tab
-    function diskKind(d) {
-        if (!d)
-            return "Диск"
-        if (String(d.name).indexOf("nvme") === 0)
-            return "NVMe"
-        return d.rotational ? "HDD" : "SSD"
-    }
-
-    function mountColor(pct) {
-        if (pct >= 90) return Theme.accentRed
-        if (pct >= 75) return Theme.accentYellow
-        return Theme.accentGreen
-    }
-
     Component {
         id: disksComp
+        DiskManagerTab {
+            active: root.active && root.tab === 3
+        }
+    }
 
-        Flickable {
-            id: disksFlick
-            clip: true
-            contentWidth: width
-            contentHeight: disksCol.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+    // ------------------------------------------------------------------ CPU Manager tab
+    Component {
+        id: cpuComp
+        CpuManagerTab {
+            active: root.active && root.tab === 4
+        }
+    }
 
-            ColumnLayout {
-                id: disksCol
-                width: Math.max(0, disksFlick.width - (disksFlick.contentHeight > disksFlick.height ? 10 : 0))
-                spacing: 8
-
-                Text {
-                    text: "ФІЗИЧНІ НАКОПИЧУВАЧІ"
-                    color: Theme.textMuted
-                    font.family: Theme.fontMono
-                    font.pixelSize: 9
-                    font.bold: true
-                    font.letterSpacing: 1.0
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 48
-                    visible: !SystemMonitor.disks || SystemMonitor.disks.length === 0
-                    radius: Theme.radiusMd
-                    color: Theme.glassCard
-                    border.color: Theme.glassBorder
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: "Фізичні накопичувачі не виявлено"
-                        color: Theme.textMuted
-                        font.pixelSize: 11
-                    }
-                }
-
-                Repeater {
-                    model: SystemMonitor.disks
-                    delegate: Rectangle {
-                        id: diskCard
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 70
-                        radius: Theme.radiusMd
-                        color: Theme.glassCard
-                        border.color: Theme.glassBorder
-                        border.width: 1
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            anchors.topMargin: 9
-                            anchors.bottomMargin: 9
-                            spacing: 5
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Text {
-                                    text: diskCard.modelData.name
-                                    color: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                }
-                                Rectangle {
-                                    implicitWidth: kindText.implicitWidth + 10
-                                    implicitHeight: 16
-                                    radius: 5
-                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
-                                    Text {
-                                        id: kindText
-                                        anchors.centerIn: parent
-                                        text: root.diskKind(diskCard.modelData)
-                                        color: Theme.accent
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 8
-                                        font.bold: true
-                                    }
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: String(diskCard.modelData.model || "").trim()
-                                    color: Theme.textSub
-                                    font.pixelSize: 10
-                                    elide: Text.ElideRight
-                                }
-                                Text {
-                                    text: P.formatBytes(diskCard.modelData.bytes)
-                                    color: Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                }
-                                Text {
-                                    text: diskCard.modelData.temperatureC !== null && diskCard.modelData.temperatureC !== undefined
-                                          ? P.formatTemp(diskCard.modelData.temperatureC)
-                                          : "Темп. недоступна"
-                                    color: diskCard.modelData.temperatureC > 70 ? Theme.accentRed : Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 12
-
-                                Text {
-                                    text: "Чит. " + P.formatSpeed(diskCard.modelData.readBps)
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                }
-                                Text {
-                                    text: "Зап. " + P.formatSpeed(diskCard.modelData.writeBps)
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                }
-                                Text {
-                                    text: "IOPS " + Math.round(diskCard.modelData.readIops) + "/" + Math.round(diskCard.modelData.writeIops)
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                }
-                                Item { Layout.fillWidth: true }
-                                Text {
-                                    text: "Завантаження " + Math.round(diskCard.modelData.busyPct) + "%"
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                }
-                                Rectangle {
-                                    Layout.preferredWidth: 90
-                                    Layout.preferredHeight: 5
-                                    radius: 2
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
-                                    Rectangle {
-                                        width: parent.width * Math.max(0, Math.min(1, diskCard.modelData.busyPct / 100))
-                                        height: parent.height
-                                        radius: parent.radius
-                                        color: diskCard.modelData.busyPct > 85 ? Theme.accentRed : Theme.accentGreen
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    visible: SystemMonitor.partitions.length > 0
-                    Layout.topMargin: 4
-                    text: "РОЗДІЛИ"
-                    color: Theme.textMuted
-                    font.family: Theme.fontMono
-                    font.pixelSize: 9
-                    font.bold: true
-                    font.letterSpacing: 1.0
-                }
-
-                Repeater {
-                    model: SystemMonitor.partitions
-                    delegate: Rectangle {
-                        id: partCard
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 28
-                        radius: Theme.radiusSm
-                        color: Theme.glassCard
-                        border.color: Theme.glassBorder
-                        border.width: 1
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
-
-                            Text {
-                                text: partCard.modelData.name
-                                color: Theme.text
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                            }
-                            Text {
-                                text: "розділ " + partCard.modelData.parent
-                                color: Theme.textMuted
-                                font.pixelSize: 9
-                            }
-                            Item { Layout.fillWidth: true }
-                            Text {
-                                text: P.formatBytes(partCard.modelData.bytes)
-                                color: Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    visible: SystemMonitor.auxDisks.length > 0
-                    Layout.topMargin: 4
-                    text: "ZRAM / ВІРТУАЛЬНІ ПРИСТРОЇ"
-                    color: Theme.textMuted
-                    font.family: Theme.fontMono
-                    font.pixelSize: 9
-                    font.bold: true
-                    font.letterSpacing: 1.0
-                }
-
-                Repeater {
-                    model: SystemMonitor.auxDisks
-                    delegate: Rectangle {
-                        id: auxCard
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 30
-                        radius: Theme.radiusSm
-                        color: Theme.glassCard
-                        border.color: Theme.glassBorder
-                        border.width: 1
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
-
-                            Text {
-                                text: auxCard.modelData.name
-                                color: Theme.text
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                            }
-                            Rectangle {
-                                implicitWidth: auxKindTxt.implicitWidth + 10
-                                implicitHeight: 16
-                                radius: 5
-                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
-                                Text {
-                                    id: auxKindTxt
-                                    anchors.centerIn: parent
-                                    text: root.auxKindLabel(auxCard.modelData.kind)
-                                    color: Theme.accent
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                    font.bold: true
-                                }
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: auxCard.modelData.model || ""
-                                color: Theme.textMuted
-                                font.pixelSize: 9
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                text: P.formatBytes(auxCard.modelData.bytes)
-                                color: Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                            }
-                            Text {
-                                text: "↓ " + P.formatSpeed(auxCard.modelData.readBps) + " · ↑ " + P.formatSpeed(auxCard.modelData.writeBps)
-                                color: Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 9
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    Layout.topMargin: 4
-                    text: "ФАЙЛОВІ СИСТЕМИ"
-                    color: Theme.textMuted
-                    font.family: Theme.fontMono
-                    font.pixelSize: 9
-                    font.bold: true
-                    font.letterSpacing: 1.0
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 44
-                    visible: !StorageService.ready || !StorageService.mounts || StorageService.mounts.length === 0
-                    radius: Theme.radiusMd
-                    color: Theme.glassCard
-                    border.color: Theme.glassBorder
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: StorageService.ready ? "Файлові системи не виявлено" : "Завантаження файлових систем…"
-                        color: Theme.textMuted
-                        font.pixelSize: 11
-                    }
-                }
-
-                Repeater {
-                    model: StorageService.mounts
-                    delegate: Rectangle {
-                        id: fsCard
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 38
-                        radius: Theme.radiusSm
-                        color: Theme.glassCard
-                        border.color: Theme.glassBorder
-                        border.width: 1
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 10
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: fsCard.modelData.mountPoint
-                                color: Theme.text
-                                font.family: Theme.fontMono
-                                font.pixelSize: 11
-                                elide: Text.ElideMiddle
-                            }
-                            Text {
-                                text: P.formatBytes(fsCard.modelData.usedBytes) + " / " + P.formatBytes(fsCard.modelData.totalBytes)
-                                color: Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                            }
-                            Text {
-                                text: "вільно " + P.formatBytes(fsCard.modelData.availBytes)
-                                color: Theme.textMuted
-                                font.family: Theme.fontMono
-                                font.pixelSize: 9
-                            }
-                            Rectangle {
-                                Layout.preferredWidth: 84
-                                Layout.preferredHeight: 5
-                                radius: 2
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
-                                Rectangle {
-                                    width: parent.width * Math.max(0, Math.min(1, (fsCard.modelData.usedPercent || 0) / 100))
-                                    height: parent.height
-                                    radius: parent.radius
-                                    color: root.mountColor(fsCard.modelData.usedPercent || 0)
-                                }
-                            }
-                            Text {
-                                Layout.preferredWidth: 34
-                                horizontalAlignment: Text.AlignRight
-                                text: (fsCard.modelData.usedPercent || 0) + "%"
-                                color: root.mountColor(fsCard.modelData.usedPercent || 0)
-                                font.family: Theme.fontMono
-                                font.pixelSize: 10
-                                font.bold: true
-                            }
-                        }
-                    }
-                }
-            }
+    // ------------------------------------------------------------------ GPU Manager tab
+    Component {
+        id: gpuComp
+        GpuManagerTab {
+            active: root.active && root.tab === 5
         }
     }
 
@@ -936,7 +692,7 @@ Item {
                             spacing: 8
 
                             Text {
-                                text: SystemMonitor.activeInterface || "Немає активного інтерфейсу"
+                                text: SystemMonitor.activeInterface || I18n.t("settings.systemmonitorpage.no_active_interface")
                                 color: SystemMonitor.activeInterface ? Theme.text : Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 14
@@ -1003,7 +759,7 @@ Item {
                                     font.bold: true
                                 }
                                 Text {
-                                    text: "Download"
+                                    text: I18n.t("settings.systemmonitorpage.download")
                                     color: Theme.textMuted
                                     font.pixelSize: 10
                                 }
@@ -1024,7 +780,7 @@ Item {
                                     font.bold: true
                                 }
                                 Text {
-                                    text: "Upload"
+                                    text: I18n.t("settings.systemmonitorpage.upload")
                                     color: Theme.textMuted
                                     font.pixelSize: 10
                                 }
@@ -1041,8 +797,8 @@ Item {
                     ChartTile {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 116
-                        title: "DOWNLOAD"
-                        note: "60 с"
+                        title: I18n.t("settings.systemmonitorpage.download_upper")
+                        note: I18n.t("settings.systemmonitorpage.60_p")
                         valueText: P.formatSpeed(SystemMonitor.downloadSpeed)
                         accent: Theme.accentGreen
                         values: SystemMonitor.netDownHistory
@@ -1052,8 +808,8 @@ Item {
                     ChartTile {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 116
-                        title: "UPLOAD"
-                        note: "60 с"
+                        title: I18n.t("settings.systemmonitorpage.upload_upper")
+                        note: I18n.t("settings.systemmonitorpage.60_p")
                         valueText: P.formatSpeed(SystemMonitor.uploadSpeed)
                         accent: Theme.accentPeach
                         values: SystemMonitor.netUpHistory
@@ -1064,7 +820,7 @@ Item {
 
                 Text {
                     Layout.topMargin: 4
-                    text: "ІНТЕРФЕЙСИ (без підсумовування трафіку)"
+                    text: I18n.t("settings.systemmonitorpage.interfaces_traffic_not_summed")
                     color: Theme.textMuted
                     font.family: Theme.fontMono
                     font.pixelSize: 9
@@ -1082,7 +838,7 @@ Item {
                     border.width: 1
                     Text {
                         anchors.centerIn: parent
-                        text: "Мережеві інтерфейси не виявлено"
+                        text: I18n.t("settings.systemmonitorpage.no_network_interfaces_detected")
                         color: Theme.textMuted
                         font.pixelSize: 11
                     }
@@ -1124,7 +880,7 @@ Item {
                                 Text {
                                     id: activeTxt
                                     anchors.centerIn: parent
-                                    text: "активний"
+                                    text: I18n.t("settings.systemmonitorpage.active")
                                     color: Theme.accentGreen
                                     font.family: Theme.fontMono
                                     font.pixelSize: 8
@@ -1133,7 +889,7 @@ Item {
                             }
                             Text {
                                 text: root.connectionLabel(ifaceCard.modelData.connectionType)
-                                    + (ifaceCard.modelData.isVirtual ? " · віртуальний" : "")
+                                    + (ifaceCard.modelData.isVirtual ? I18n.t("settings.systemmonitorpage.virtual_2") : "")
                                 color: Theme.textMuted
                                 font.pixelSize: 10
                             }
@@ -1155,5 +911,19 @@ Item {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ Packages tab
+    Component {
+        id: packagesComp
+        PackageManagerTab {
+            active: root.active && root.tab === 0
+        }
+    }
+
+    // ------------------------------------------------------------------ Battery tab
+    Component {
+        id: batteryComp
+        BatteryTab {}
     }
 }

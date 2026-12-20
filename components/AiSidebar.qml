@@ -101,7 +101,7 @@ PanelWindow {
                 spacing: 8
 
                 Text {
-                    text: "❄ Local AI (" + sidebarWindow.modelName + ")"
+                    text: I18n.t("aisidebar.local_ai_title", { model: sidebarWindow.modelName })
                     color: Theme.text
                     font.family: Theme.fontMono
                     font.pixelSize: 13
@@ -126,7 +126,7 @@ PanelWindow {
                     Text {
                         id: clearLabel
                         anchors.centerIn: parent
-                        text: "Очистити"
+                        text: I18n.t("aisidebar.clear")
                         color: clearMa.containsMouse ? Theme.text : Theme.textSub
                         font.pixelSize: 11
                         font.bold: true
@@ -248,8 +248,8 @@ PanelWindow {
 
                 Text {
                     text: sidebarWindow.isLoading
-                        ? "Gemma думає..."
-                        : "LM Studio Local"
+                        ? I18n.t("aisidebar.gemma_thinks")
+                        : I18n.t("aisidebar.lm_studio_local")
                     color: sidebarWindow.isLoading ? Theme.accentYellow : Theme.accentGreen
                     font.pixelSize: 11
                     font.bold: true
@@ -265,7 +265,7 @@ PanelWindow {
                     id: inputField
                     Layout.fillWidth: true
                     implicitHeight: 40
-                    placeholderText: "Напишіть запит..."
+                    placeholderText: I18n.t("aisidebar.write_a_request")
                     placeholderTextColor: Theme.textMuted
                     color: Theme.text
                     font.pixelSize: 13
@@ -300,7 +300,7 @@ PanelWindow {
 
                     Text {
                         anchors.centerIn: parent
-                        text: "Надіслати"
+                        text: I18n.t("aisidebar.send")
                         color: sendBtn.canSend ? Theme.textDark : Theme.textMuted
                         font.bold: true
                         font.pixelSize: 12
@@ -382,7 +382,9 @@ PanelWindow {
             sidebarWindow.isLoading = false
             chatModel.append({
                 role: "assistant",
-                content: "LM Studio не відповів за " + Math.round(sidebarWindow.requestTimeoutMs / 1000) + " с. Перевірте endpoint і модель у settings.json (LocalAI)."
+                content: I18n.t("aisidebar.timeout_value", {
+                    seconds: Math.round(sidebarWindow.requestTimeoutMs / 1000)
+                })
             })
             chatView.positionViewAtEnd()
         }
@@ -393,6 +395,7 @@ PanelWindow {
             if (sidebarWindow._activeRequest !== http)
                 return
             sidebarWindow._activeRequest = null
+
             sidebarWindow.isLoading = false
 
             if (http.status >= 200 && http.status < 300) {
@@ -407,13 +410,15 @@ PanelWindow {
                 } catch (e) {
                     chatModel.append({
                         role: "assistant",
-                        content: "Помилка обробки відповіді: " + e
+                        content: I18n.t("aisidebar.response_processing_error_value", { error: String(e) })
                     })
                 }
             } else {
                 chatModel.append({
                     role: "assistant",
-                    content: "Помилка LM Studio [" + http.status + "]: " + http.responseText
+                    content: I18n.t("aisidebar.lm_studio_error_value", {
+                        status: http.status, response: http.responseText
+                    })
                 })
             }
 

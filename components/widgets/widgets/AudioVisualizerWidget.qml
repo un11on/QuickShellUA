@@ -110,7 +110,7 @@ Item {
                 font.pixelSize: 22
             }
             Text {
-                text: "АУДІО"
+                text: I18n.t("widgets.widgets.audiovisualizerwidget.audio")
                 color: Theme.text
                 font.pixelSize: 14
                 font.bold: true
@@ -125,7 +125,7 @@ Item {
                 Text {
                     id: noLabel
                     anchors.centerIn: parent
-                    text: "cava ?"
+                    text: I18n.t("widgets.widgets.audiovisualizerwidget.cava_unavailable")
                     color: Theme.accentRed
                     font.pixelSize: 9
                     font.bold: true
@@ -189,13 +189,13 @@ Item {
                 spacing: 8
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: "cava не знайдено"
+                    text: I18n.t("widgets.widgets.audiovisualizerwidget.cava_not_found")
                     color: Theme.textMuted
                     font.pixelSize: 12
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: "Встановіть cava для аудіовізуалізації"
+                    text: I18n.t("widgets.widgets.audiovisualizerwidget.install_cava_for_audio_visualization")
                     color: Theme.textMuted
                     font.pixelSize: 10
                 }
@@ -205,7 +205,7 @@ Item {
             Text {
                 visible: !root.animEnabled && root.cavaAvailable
                 anchors.centerIn: parent
-                text: "⏸ Призупинено"
+                text: I18n.t("widgets.widgets.audiovisualizerwidget.paused")
                 color: Theme.textMuted
                 font.pixelSize: 12
             }

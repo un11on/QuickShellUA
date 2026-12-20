@@ -16,11 +16,11 @@ PopupWindow {
     color: "transparent"
 
     // --- Гучність ---
-    property var audioNode: Pipewire.defaultAudioSink
+    property var audioNode: AudioService.sink
     property real currentVolume: audioNode && audioNode.audio ? audioNode.audio.volume : 0.0
     property bool isMuted: audioNode && audioNode.audio ? audioNode.audio.muted : false
 
-    PwObjectTracker { objects: [Pipewire.defaultAudioSink] }
+    
 
     // --- Навантаження (єдине джерело: SystemMonitor) ---
     readonly property real cpuUsage: SystemMonitor.cpuUsage
@@ -77,7 +77,7 @@ PopupWindow {
                     Behavior on color { ColorAnimation { duration: Theme.animFast } }
                 }
                 Text {
-                    text: "System Volume"
+                    text: I18n.t("systemmenu.system_volume")
                     color: Theme.text
                     font.bold: true
                     font.pixelSize: 14
@@ -186,7 +186,7 @@ PopupWindow {
 
             // ---------- Навантаження ----------
             Text {
-                text: "SYSTEM LOAD"
+                text: I18n.t("systemmenu.system_load")
                 color: Theme.textSub
                 font.pixelSize: 11
                 font.bold: true

@@ -10,3 +10,4 @@ BarNotifications 1.0 BarNotifications.qml
 BarTray 1.0 BarTray.qml
 BarAi 1.0 BarAi.qml
 BarMediaPlayer 1.0 BarMediaPlayer.qml
+BarKeyboardLayout 1.0 BarKeyboardLayout.qml

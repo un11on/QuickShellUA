@@ -7,9 +7,19 @@ import Quickshell.Services.SystemTray
 import "./components"
 import "./components/widgets"
 import "./components/clipboard"
+import "./components/keyboard"
 
 ShellRoot {
     id: root
+
+    // Мова інтерфейсу: єдине джерело істини — settings.json (Config).
+    // Зміна в LanguagePage оновлює Config, а Binding миттєво перемикає I18n
+    // без перезапуску оболонки.
+    Binding {
+        target: I18n
+        property: "language"
+        value: Config.interfaceLanguage
+    }
 
     // Єдиний host-screen для shell. Довготривало зберігається лише ім'я:
     // ShellScreen після відключення стає dangling і не оживає при reconnect.
@@ -241,6 +251,11 @@ ShellRoot {
         WallpaperService.initialize()
     }
 
+    // Background notification server must exist even without any window open.
+    property var _notificationServiceBootstrap: NotificationService
+    property var _audioServiceBootstrap: AudioService
+    property var _mediaServiceBootstrap: MediaService
+
     // Desktop Widget Engine. It creates no fullscreen surfaces until at least
     // one enabled widget exists on a live screen or edit mode is requested.
     WidgetEngine {
@@ -312,33 +327,16 @@ ShellRoot {
         // Тест: показать popup без grab-фокуса (grab-попап нельзя открыть без
         // ввода на баре; геометрия позиционера при этом идентична).
         function popup(name: string) {
-            var wins = topBar.popupWindows
-            for (var k in wins) {
-                if (k !== name && wins[k].visible) {
-                    if (k === "dashboard" || k === "media")
-                        wins[k].closePanel()
-                    else
-                        wins[k].visible = false
-                }
-            }
-            var w = wins[name]
-            if (!w)
-                return
-            w.grabFocus = false
-            if (name === "dashboard" || name === "media")
-                w.openPanel()
-            else
-                w.visible = true
+            var key = name === "history" ? "notifications" : name
+            topBar._testNoGrab = true
+            if (topBar.openPopup) topBar.openPopup(key)
+            topBar._testNoGrab = false
         }
 
         function close(name: string) {
-            var w = topBar.popupWindows[name]
-            if (!w)
-                return
-            if (name === "dashboard" || name === "media")
-                w.closePanel()
-            else
-                w.visible = false
+            var key = name === "history" ? "notifications" : name
+            if (topBar.activePopup === key)
+                topBar.closeAllPopups()
         }
 
         // Тест: переключить положение панели (top|bottom|left|right).
@@ -385,7 +383,7 @@ ShellRoot {
             return JSON.stringify({
                 layoutZone: moduleZone,
                 modulePresent: anchor !== null,
-                popupVisible: popup.visible,
+                popupVisible: popup ? popup.visible : false,
                 hasPlayer: p !== null && p !== undefined,
                 title: p ? String(p.trackTitle || "") : "",
                 artist: p ? String(p.trackArtist || "") : "",
@@ -402,13 +400,33 @@ ShellRoot {
                     w: anchor ? anchor.width : 0,
                     h: anchor ? anchor.height : 0
                 },
-                popup: {
+                popup: popup ? {
                     w: popup.implicitWidth,
                     h: popup.implicitHeight,
                     rectX: popup.anchor.rect.x,
                     rectY: popup.anchor.rect.y
-                },
+                } : null,
                 screen: scr ? { x: scr.x, y: scr.y, w: scr.width, h: scr.height } : null
+            })
+        }
+
+        function cc(action: string, page: string): string {
+            if (page && page.length > 0) controlCenter.currentPage = page
+            if (action === "open") controlCenter.open()
+            else if (action === "close") controlCenter.close()
+            else controlCenter.toggle()
+            return JSON.stringify({ visible: controlCenter.visible, page: controlCenter.currentPage })
+        }
+
+        function notif(): string {
+            var n = 0
+            for (var k in NotificationService.notifTimes) n++
+            return JSON.stringify({
+                count: NotificationService.notifModel.values.length,
+                unread: NotificationService.unreadCount,
+                timestamps: n,
+                dnd: NotificationService.dnd,
+                revision: NotificationService.notifRevision
             })
         }
 
@@ -417,6 +435,7 @@ ShellRoot {
             var wins = topBar.popupWindows
             for (var key in wins) {
                 var w = wins[key]
+                if (!w) continue
                 var bw = w._backingWindow
                 popups[key] = {
                     visible: w.visible,
@@ -471,29 +490,219 @@ ShellRoot {
         id: controlCenter
     }
 
-    // Wallpaper Picker — окреме вікно (Super + A → IPC wallpaper toggle)
-    WallpaperPicker {
+    // ============================================================
+    // Ленивые окна: WallpaperPicker (Wallpaper Studio), WorkspaceOverview, CommandPalette
+    // ============================================================
+    Component {
+        id: wallpaperPickerComponent
+        WallpaperPicker {
+            onSettingsRequested: {
+                controlCenter.currentPage = "wallpaper"
+                controlCenter.open()
+            }
+        }
+    }
+    Loader {
+        id: wallpaperPickerLoader
+        active: false
+        sourceComponent: wallpaperPickerComponent
+        onLoaded: {
+            item.shownChanged.connect(wallpaperPicker._sync)
+            item.closingChanged.connect(wallpaperPicker._sync)
+            wallpaperPicker._apply()
+        }
+    }
+    QtObject {
         id: wallpaperPicker
-        onSettingsRequested: {
-            controlCenter.currentPage = "wallpaper"
-            controlCenter.open()
+        property bool _wantOpen: false
+        readonly property bool shown: wallpaperPickerLoader.item ? wallpaperPickerLoader.item.shown : false
+        readonly property bool closing: wallpaperPickerLoader.item ? wallpaperPickerLoader.item.closing : false
+        function _apply() {
+            if (!wallpaperPickerLoader.item) return
+            if (_wantOpen) wallpaperPickerLoader.item.open()
+            else wallpaperPickerLoader.item.close()
+        }
+        function _sync() {
+            if (!wallpaperPickerLoader.item) return
+            // Закриття зсередини самої студії (Escape, хрестик, вибір фону)
+            // теж скидає _wantOpen, щоб Loader вивантажив вікно й звільнив
+            // ресурси (декодовані зображення, модель каруселі).
+            if (!wallpaperPickerLoader.item.shown && !wallpaperPickerLoader.item.closing) {
+                _wantOpen = false
+                unloadTimer.restart()
+            }
+        }
+        function open() {
+            unloadTimer.stop()
+            _wantOpen = true
+            wallpaperPickerLoader.active = true
+            _apply()
+        }
+        function close() {
+            _wantOpen = false
+            if (wallpaperPickerLoader.item) wallpaperPickerLoader.item.close()
+        }
+        function toggle() {
+            if (shown && !closing) close(); else open()
+        }
+        property Timer unloadTimer: Timer {
+            interval: 100
+            repeat: false
+            onTriggered: {
+                if (wallpaperPickerLoader.item && !wallpaperPickerLoader.item.shown
+                        && !wallpaperPickerLoader.item.closing && !wallpaperPicker._wantOpen)
+                    wallpaperPickerLoader.active = false
+            }
+        }
+    }
+    Connections {
+        target: WallpaperService
+        function onOpenPickerRequested() { wallpaperPicker.open() }
+    }
+
+    Component {
+        id: workspaceOverviewComponent
+        WorkspaceOverview {}
+    }
+    Loader {
+        id: workspaceOverviewLoader
+        active: false
+        sourceComponent: workspaceOverviewComponent
+        onLoaded: {
+            item.shownChanged.connect(workspaceOverview._sync)
+            item.closingChanged.connect(workspaceOverview._sync)
+            workspaceOverview._apply()
+        }
+    }
+    QtObject {
+        id: workspaceOverview
+        property bool _wantOpen: false
+        readonly property bool shown: workspaceOverviewLoader.item ? workspaceOverviewLoader.item.shown : false
+        readonly property bool visible: workspaceOverviewLoader.item ? workspaceOverviewLoader.item.visible : false
+        readonly property bool closing: workspaceOverviewLoader.item ? workspaceOverviewLoader.item.closing : false
+        function _apply() {
+            if (!workspaceOverviewLoader.item) return
+            if (_wantOpen) workspaceOverviewLoader.item.open()
+            else workspaceOverviewLoader.item.close()
+        }
+        function _sync() {
+            if (!workspaceOverviewLoader.item) return
+            if (!workspaceOverviewLoader.item.shown && !workspaceOverviewLoader.item.closing && !_wantOpen)
+                unloadTimer.restart()
+        }
+        function open() {
+            unloadTimer.stop(); _wantOpen = true; workspaceOverviewLoader.active = true; _apply()
+        }
+        function close() {
+            _wantOpen = false
+            if (workspaceOverviewLoader.item) workspaceOverviewLoader.item.close()
+        }
+        function toggle() {
+            if (shown && !closing) close(); else open()
+        }
+        property Timer unloadTimer: Timer {
+            interval: 250
+            repeat: false
+            onTriggered: {
+                if (workspaceOverviewLoader.item && !workspaceOverviewLoader.item.shown
+                        && !workspaceOverviewLoader.item.closing && !workspaceOverview._wantOpen)
+                    workspaceOverviewLoader.active = false
+            }
         }
     }
 
-    // Workspace Overview — полноэкранный обзор рабочих столов (Super + Tab).
-    WorkspaceOverview {
-        id: workspaceOverview
+    Component {
+        id: commandPaletteComponent
+        CommandPalette {
+            topBar: topBar
+            controlCenter: controlCenter
+            wallpaperPicker: wallpaperPicker
+            workspaceOverview: workspaceOverview
+        }
+    }
+    Loader {
+        id: commandPaletteLoader
+        active: false
+        sourceComponent: commandPaletteComponent
+        onLoaded: {
+            item.shownChanged.connect(commandPalette._sync)
+            item.closingChanged.connect(commandPalette._sync)
+            commandPalette._apply()
+        }
+    }
+    QtObject {
+        id: commandPalette
+        property bool _wantOpen: false
+        readonly property bool shown: commandPaletteLoader.item ? commandPaletteLoader.item.shown : false
+        readonly property bool closing: commandPaletteLoader.item ? commandPaletteLoader.item.closing : false
+        function _apply() {
+            if (!commandPaletteLoader.item) return
+            if (_wantOpen) commandPaletteLoader.item.open()
+            else commandPaletteLoader.item.close()
+        }
+        function _sync() {
+            if (!commandPaletteLoader.item) return
+            if (!commandPaletteLoader.item.shown && !commandPaletteLoader.item.closing && !_wantOpen)
+                unloadTimer.restart()
+        }
+        function open() {
+            unloadTimer.stop(); _wantOpen = true; commandPaletteLoader.active = true; _apply()
+        }
+        function close() {
+            _wantOpen = false
+            if (commandPaletteLoader.item) commandPaletteLoader.item.close()
+        }
+        function toggle() {
+            if (shown && !closing) close(); else open()
+        }
+        property Timer unloadTimer: Timer {
+            interval: 260
+            repeat: false
+            onTriggered: {
+                if (commandPaletteLoader.item && !commandPaletteLoader.item.shown
+                        && !commandPaletteLoader.item.closing && !commandPalette._wantOpen)
+                    commandPaletteLoader.active = false
+            }
+        }
     }
 
-    // Command Palette — единое окно поиска (Super + Space).
-    // Все системні дії делегуються наявним власникам стану; палітра не має
-    // власних контролерів Wi-Fi/Bluetooth/PipeWire/DND/живлення.
-    CommandPalette {
-        id: commandPalette
-        topBar: topBar
-        controlCenter: controlCenter
-        wallpaperPicker: wallpaperPicker
-        workspaceOverview: workspaceOverview
+    // Wallpaper IPC stays in root so commands work even when the picker is unloaded.
+    // Wallpaper Studio використовує той самий контракт: toggle/open/close/refresh/apply/state.
+    IpcHandler {
+        target: "wallpaper"
+        function toggle(): void { wallpaperPicker.toggle() }
+        function open(): void { wallpaperPicker.open() }
+        function close(): void { wallpaperPicker.close() }
+        function refresh(): string { WallpaperService.refresh(); return "started" }
+        function setFolder(path: string): string { WallpaperService.setFolder(path); return "started" }
+        function apply(path: string, monitor: string, mode: string): string {
+            WallpaperService.applyWallpaper(path, monitor, mode, false); return "started"
+        }
+        function settings(): void { controlCenter.currentPage = "wallpaper"; controlCenter.open() }
+        function state(): string {
+            return JSON.stringify({
+                shown: wallpaperPicker.shown,
+                closing: wallpaperPicker.closing,
+                folder: WallpaperService.folder,
+                resolvedFolder: WallpaperService.resolvedFolder,
+                total: WallpaperService.totalCount,
+                filtered: wallpaperPickerLoader.item ? wallpaperPickerLoader.item.filtered.length : 0,
+                current: WallpaperService.currentPath,
+                preview: WallpaperService.lastPreviewPath,
+                selected: wallpaperPickerLoader.item ? wallpaperPickerLoader.item.selectedPath : "",
+                index: wallpaperPickerLoader.item ? wallpaperPickerLoader.item.selectedIndex : -1,
+                monitor: Config.wallpaperMonitor,
+                mode: Config.wallpaperFillMode,
+                loading: WallpaperService.loading,
+                error: WallpaperService.error,
+                errorIsWarning: WallpaperService.errorIsWarning,
+                backendReady: WallpaperService.backendReady,
+                backendError: WallpaperService.backendError,
+                applying: WallpaperService.applying,
+                applyStatus: WallpaperService.applyStatus,
+                applyError: WallpaperService.applyError
+            })
+        }
     }
 
     // Clipboard Manager — історія буфера обміну на базі cliphist (Super + C).
@@ -590,6 +799,26 @@ ShellRoot {
             if (!w)
                 return "unavailable"
             return w.iconsVisible ? "visible" : "hidden"
+        }
+    }
+
+    // IPC для власного динамічного бинда сторінки «Клавіатура»:
+    // quickshell ipc call keyboardlayout next|refresh|state
+    IpcHandler {
+        target: "keyboardlayout"
+
+        function next(): string {
+            KeyboardLayout.nextLayout()
+            return KeyboardLayout.stateJson()
+        }
+
+        function refresh(): string {
+            KeyboardLayout.refreshNow()
+            return KeyboardLayout.stateJson()
+        }
+
+        function state(): string {
+            return KeyboardLayout.stateJson()
         }
     }
 }

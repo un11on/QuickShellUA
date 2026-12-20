@@ -10,6 +10,11 @@ QtObject {
 
     // ----- Default configuration structure -----
     property var defaults: ({
+        "Interface": {
+            // Мова інтерфейсу QuickShellUA ("uk" | "en").
+            // Не впливає на розкладки клавіатури (секція Keyboard).
+            "language": "uk"
+        },
         "Panel": {
             "height": 40,
             "margin": 6,
@@ -51,6 +56,7 @@ QtObject {
                     { "id": "wifi", "size": "normal", "display": "icon" },
                     { "id": "bluetooth", "size": "normal", "display": "icon" },
                     { "id": "volume", "size": "normal", "display": "icon" },
+                    { "id": "keyboardlayout", "size": "normal", "display": "both" },
                     { "id": "notifications", "size": "normal", "display": "icon" },
                     { "id": "tray", "size": "normal", "display": "icon" },
                     { "id": "ai", "size": "normal", "display": "icon" }
@@ -125,6 +131,16 @@ QtObject {
             // Відступ тостів від країв екрана (з урахуванням геометрії панелі), px
             "margin": 12
         },
+        "Keyboard": {
+            // Активні XKB-розкладки в порядку перемикання; перша — основна.
+            "layouts": ["us", "ua"],
+            // Пресет: alt_shift | super_space | ctrl_shift | caps_lock | custom
+            "hotkey": "alt_shift",
+            // Канонічна комбінація для hotkey === "custom" (напр. "SUPER + ALT + K")
+            "customShortcut": "",
+            // Глобальний перемикач індикатора мови на панелі
+            "indicatorEnabled": true
+        },
         "Widgets": {
             "workspaces": true,
             "clock": true,
@@ -165,13 +181,15 @@ QtObject {
             "closeOnEscape": true
         },
         "LocalAI": {
+            // Локальний OpenAI-сумісний endpoint (наприклад, LM Studio).
             "endpoint": "http://127.0.0.1:1234/v1/chat/completions",
             "model": "local-model",
             "timeoutMs": 30000
         },
         "Wallpaper": {
-            // Папка колекції (лише вона сканується, maxdepth 1)
-            "folder": "~/Pictures/Wallpapers",
+            // Папка колекції (лише вона сканується, maxdepth 1).
+            // Порожнє значення = папку обирає користувач через системний діалог.
+            "folder": "",
             // "All" або ім'я конкретного виходу Hyprland
             "monitor": "All",
             // fill | fit | stretch | center
@@ -323,6 +341,40 @@ QtObject {
                 }
             }
         }
+        // Індикатор мови: для старих файлів без модуля keyboardlayout додаємо
+        // його в активну зону (поруч із годинником), не чіпаючи інші модулі.
+        // Якщо модуль уже є (навіть у disabled) — користувацький вибір зберігається.
+        if (parsed && parsed.Panel && parsed.Panel.layout) {
+            var kbLayout = parsed.Panel.layout
+            var kbZones = ["left", "center", "right", "disabled"]
+            var hasKbModule = false
+            for (var kbz = 0; kbz < kbZones.length; ++kbz) {
+                var kbList = kbLayout[kbZones[kbz]]
+                if (Array.isArray(kbList)) {
+                    for (var kbi = 0; kbi < kbList.length; ++kbi) {
+                        if (kbList[kbi] && kbList[kbi].id === "keyboardlayout")
+                            hasKbModule = true
+                    }
+                }
+            }
+            if (!hasKbModule) {
+                var kbMod = { "id": "keyboardlayout", "size": "normal", "display": "both", "enabled": true }
+                var kbTargetZone = "right"
+                var kbInsertIdx = Array.isArray(kbLayout.right) ? kbLayout.right.length : 0
+                if (Array.isArray(kbLayout.center)) {
+                    for (var kbc = 0; kbc < kbLayout.center.length; ++kbc) {
+                        if (kbLayout.center[kbc] && kbLayout.center[kbc].id === "clock") {
+                            kbTargetZone = "center"
+                            kbInsertIdx = kbc + 1
+                            break
+                        }
+                    }
+                }
+                if (!Array.isArray(kbLayout[kbTargetZone]))
+                    kbLayout[kbTargetZone] = []
+                kbLayout[kbTargetZone].splice(kbInsertIdx, 0, kbMod)
+            }
+        }
         return parsed
     }
 
@@ -337,6 +389,7 @@ QtObject {
                     { "id": "clock", "size": "compact", "display": "text", "enabled": true }
                 ],
                 "right": [
+                    { "id": "keyboardlayout", "size": "compact", "display": "text", "enabled": true },
                     { "id": "volume", "size": "compact", "display": "icon", "enabled": true },
                     { "id": "notifications", "size": "compact", "display": "icon", "enabled": true },
                     { "id": "tray", "size": "compact", "display": "icon", "enabled": true }
@@ -359,6 +412,7 @@ QtObject {
                 ],
                 "right": [
                     { "id": "wifi", "size": "normal", "display": "both", "enabled": true },
+                    { "id": "keyboardlayout", "size": "normal", "display": "both", "enabled": true },
                     { "id": "volume", "size": "normal", "display": "both", "enabled": true },
                     { "id": "bluetooth", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "notifications", "size": "normal", "display": "icon", "enabled": true },
@@ -381,6 +435,7 @@ QtObject {
                     { "id": "wifi", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "bluetooth", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "volume", "size": "normal", "display": "both", "enabled": true },
+                    { "id": "keyboardlayout", "size": "normal", "display": "both", "enabled": true },
                     { "id": "tray", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "ai", "size": "normal", "display": "icon", "enabled": true }
                 ],
@@ -398,6 +453,7 @@ QtObject {
                     { "id": "wifi", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "bluetooth", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "volume", "size": "normal", "display": "icon", "enabled": true },
+                    { "id": "keyboardlayout", "size": "normal", "display": "both", "enabled": true },
                     { "id": "notifications", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "tray", "size": "normal", "display": "icon", "enabled": true },
                     { "id": "ai", "size": "normal", "display": "icon", "enabled": true }
@@ -410,7 +466,7 @@ QtObject {
     }
 
     function normalizeLayout(layout) {
-        var allIds = ["workspaces", "activewindow", "clock", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer"]
+        var allIds = ["workspaces", "activewindow", "clock", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer", "keyboardlayout"]
         var res = {
             left: (layout && Array.isArray(layout.left)) ? JSON.parse(JSON.stringify(layout.left)) : [],
             center: (layout && Array.isArray(layout.center)) ? JSON.parse(JSON.stringify(layout.center)) : [],
@@ -581,6 +637,19 @@ QtObject {
     }
 
     // ----- Safe generic setter -----
+    // Мова інтерфейсу зберігається окремо від налаштувань клавіатури.
+    property string interfaceLanguage: (settings && settings.Interface
+            && String(settings.Interface.language || "").toLowerCase() === "en")
+        ? "en" : "uk"
+
+    function setInterfaceLanguage(lang) {
+        var normalized = String(lang === undefined || lang === null ? "" : lang)
+            .trim().toLowerCase()
+        if (normalized !== "en")
+            normalized = "uk"
+        setProp("Interface.language", normalized)
+    }
+
     function setProp(path, value) {
         if (typeof path !== "string" || path.length === 0) {
             console.warn("Config: setProp called with empty path")
@@ -617,6 +686,22 @@ QtObject {
             obj = obj[parts[i]]
         }
         obj[parts[parts.length - 1]] = value
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
+
+    // ----- Keyboard layout settings -----
+    // Атомарне оновлення секції Keyboard (одне присвоєння settings + один saveTimer).
+    function setKeyboardSettings(layouts, hotkey, customShortcut, indicatorEnabled) {
+        var updated = JSON.parse(JSON.stringify(settings))
+        if (!updated.Keyboard || typeof updated.Keyboard !== "object")
+            updated.Keyboard = JSON.parse(JSON.stringify(defaults.Keyboard))
+        updated.Keyboard.layouts = Array.isArray(layouts)
+            ? layouts.slice() : defaults.Keyboard.layouts.slice()
+        updated.Keyboard.hotkey = String(hotkey || defaults.Keyboard.hotkey)
+        updated.Keyboard.customShortcut = String(customShortcut || "")
+        updated.Keyboard.indicatorEnabled = indicatorEnabled !== false
         _dirty = true
         settings = updated
         saveTimer.restart()
@@ -705,6 +790,18 @@ QtObject {
     property int    notificationsGap: settings.Notifications.gap
     property int    notificationsMaxVisible: settings.Notifications.maxVisible
     property int    notificationsMargin: settings.Notifications.margin
+    // Keyboard
+    property var    keyboardLayouts: (settings && settings.Keyboard
+            && Array.isArray(settings.Keyboard.layouts))
+        ? settings.Keyboard.layouts : defaults.Keyboard.layouts
+    property string keyboardHotkey: (settings && settings.Keyboard && settings.Keyboard.hotkey)
+        ? String(settings.Keyboard.hotkey) : defaults.Keyboard.hotkey
+    property string keyboardCustomShortcut: (settings && settings.Keyboard
+            && settings.Keyboard.customShortcut !== undefined)
+        ? String(settings.Keyboard.customShortcut) : defaults.Keyboard.customShortcut
+    property bool   keyboardIndicatorEnabled: (settings && settings.Keyboard
+            && settings.Keyboard.indicatorEnabled !== undefined)
+        ? settings.Keyboard.indicatorEnabled !== false : true
     // Widgets
     property bool   widgetWorkspaces: settings.Widgets.workspaces
     property bool   widgetClock: settings.Widgets.clock
@@ -730,9 +827,12 @@ QtObject {
     property bool   mediaPlayerOpenOnClick: settings.MediaPlayer.openOnClick
     property bool   mediaPlayerCloseOnEscape: settings.MediaPlayer.closeOnEscape
     // Local AI (LM Studio, OpenAI-compatible endpoint)
-    property string aiEndpoint: settings.LocalAI.endpoint
-    property string aiModel: settings.LocalAI.model
-    property int    aiTimeoutMs: settings.LocalAI.timeoutMs
+    property string aiEndpoint: (settings.LocalAI && settings.LocalAI.endpoint)
+        ? String(settings.LocalAI.endpoint) : defaults.LocalAI.endpoint
+    property string aiModel: (settings.LocalAI && settings.LocalAI.model)
+        ? String(settings.LocalAI.model) : defaults.LocalAI.model
+    property int    aiTimeoutMs: (settings.LocalAI && settings.LocalAI.timeoutMs !== undefined)
+        ? Number(settings.LocalAI.timeoutMs) : defaults.LocalAI.timeoutMs
     // Wallpaper Studio
     property string wallpaperFolder: settings.Wallpaper.folder
     property string wallpaperMonitor: settings.Wallpaper.monitor

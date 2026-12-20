@@ -46,13 +46,13 @@ Item {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
-                    text: "МЕРЕЖА"
+                    text: I18n.t("monitorpage.network")
                     color: Theme.text
                     font.pixelSize: 14
                     font.bold: true
                 }
                 Text {
-                    text: NetworkService.activeInterface || "немає"
+                    text: NetworkService.activeInterface || I18n.t("widgets.widgets.networkmonitorwidget.none")
                     color: Theme.textMuted
                     font.pixelSize: 10
                 }
@@ -96,7 +96,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
-                    text: "Завантаження"
+                    text: I18n.t("system.cpumanagertab.download")
                     color: Theme.textMuted
                     font.pixelSize: 10
                 }
@@ -126,7 +126,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
-                    text: "Відвантаження"
+                    text: I18n.t("widgets.widgets.networkmonitorwidget.upload")
                     color: Theme.textMuted
                     font.pixelSize: 10
                 }

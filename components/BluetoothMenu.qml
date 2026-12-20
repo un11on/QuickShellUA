@@ -33,7 +33,13 @@ PopupWindow {
     // ---------- View state ----------
     property string viewMode: "orbit" // "orbit" | "list"
     property string selectedAddress: ""
-    property string errorText: ""
+    // Semantic error state; errorText is derived so it follows live language changes.
+    property string errorKey: ""
+    property var errorParams: ({})
+    property string errorRaw: ""
+    readonly property string errorText: root.errorKey.length > 0
+        ? I18n.t(root.errorKey, root.errorParams)
+        : root.errorRaw
 
     // ---------- Operation state (one transaction at a time) ----------
     property string operationAddress: ""
@@ -62,20 +68,23 @@ PopupWindow {
         if (root.errorText.length > 0)
             return root.errorText
         if (!root.hasAdapter)
-            return "Bluetooth-адаптер не знайдено"
+            return I18n.t("bluetoothmenu.no_bluetooth_adapter_found")
         if (root.isAdapterBlocked)
-            return "Bluetooth заблоковано (rfkill)"
+            return I18n.t("bluetoothmenu.bluetooth_blocked_rfkill")
         if (!root.isBtOn)
-            return "Bluetooth вимкнено"
+            return I18n.t("bluetoothmenu.bluetooth_is_off")
         if (root.connectedCount > 0 && !root.isDiscovering)
-            return root.connectedCount + " підключено · клікніть на планету для керування"
+            return I18n.plural("bluetoothmenu.status_connected_count",
+                               root.connectedCount)
         if (root.deviceList.length === 0)
-            return root.isDiscovering ? "Пошук нових пристроїв…" : "Планет не знайдено — увімкніть сканування"
+            return root.isDiscovering ? I18n.t("bluetoothmenu.searching_for_new_devices") : I18n.t("bluetoothmenu.no_networks_found_enable_scanning")
         if (root.deviceList.length > Theme.solarMaxOrbitItems)
-            return "Показано " + Theme.solarMaxOrbitItems + " із " + root.deviceList.length + " — решта у списку"
+            return I18n.t("bluetoothmenu.showing_limited", {
+                shown: Theme.solarMaxOrbitItems, total: root.deviceList.length
+            })
         if (root.isDiscovering)
-            return "Пошук нових пристроїв…"
-        return "Клікніть на планету для керування"
+            return I18n.t("bluetoothmenu.searching_for_new_devices")
+        return I18n.t("bluetoothmenu.click_on_the_planet_to_control")
     }
 
     readonly property int popupAnim: Theme.animDurFor("popup", Theme.animNormal)
@@ -83,6 +92,18 @@ PopupWindow {
     // =========================================================================
     // Helpers
     // =========================================================================
+    function clearError() {
+        root.errorKey = ""
+        root.errorParams = ({})
+        root.errorRaw = ""
+    }
+
+    function setError(key, params) {
+        root.errorKey = String(key || "")
+        root.errorParams = params || ({})
+        root.errorRaw = ""
+    }
+
     function deviceAddress(dev) {
         if (!dev)
             return ""
@@ -97,8 +118,8 @@ PopupWindow {
             return name
         var addr = root.deviceAddress(dev)
         if (addr.length >= 5)
-            return "Пристрій " + addr.slice(-5)
-        return "Bluetooth-пристрій"
+            return I18n.t("bluetoothmenu.device_fallback", { suffix: addr.slice(-5) })
+        return I18n.t("bluetoothmenu.bluetooth_device")
     }
 
     function deviceByAddress(address) {
@@ -170,17 +191,17 @@ PopupWindow {
                 || name.includes("freebuds") || name.includes("live") || name.includes("charge")
                 || name.includes("speaker") || name.includes("jbl")
                 || icon.includes("audio") || icon.includes("headset"))
-            return "Аудіо"
+            return I18n.t("audiocontrolpopup.audio")
         if (name.includes("key") || icon.includes("keyboard"))
-            return "Клавіатура"
+            return I18n.t("bluetoothmenu.keyboard")
         if (name.includes("mouse") || name.includes("superlight") || icon.includes("mouse"))
-            return "Миша"
+            return I18n.t("bluetoothmenu.mouse")
         if (name.includes("xbox") || name.includes("dual") || name.includes("controller")
                 || name.includes("gamepad"))
-            return "Геймпад"
+            return I18n.t("bluetoothmenu.gamepad")
         if (icon.includes("phone"))
-            return "Телефон"
-        return "Пристрій"
+            return I18n.t("bluetoothmenu.phone")
+        return I18n.t("bluetoothmenu.device_2")
     }
 
     function isDeviceConnecting(dev) {
@@ -199,25 +220,25 @@ PopupWindow {
 
     function deviceStatus(dev) {
         if (!dev)
-            return "Пристрій недоступний"
+            return I18n.t("audiocontrolpopup.device_unavailable")
         if (root.isDeviceBusy(dev)) {
             if (root.operationKind === "pair")
-                return "Спарування…"
+                return I18n.t("bluetoothmenu.pairing")
             if (root.operationKind === "disconnect")
-                return "Відключення…"
-            return "Підключення…"
+                return I18n.t("bluetoothmenu.disconnecting")
+            return I18n.t("bluetoothmenu.connecting")
         }
         if (dev.pairing)
-            return "Спарування…"
+            return I18n.t("bluetoothmenu.pairing")
         if (dev.connected)
-            return "Підключено"
+            return I18n.t("bluetoothmenu.connected")
         if (root.isDeviceConnecting(dev))
-            return "Підключення…"
+            return I18n.t("bluetoothmenu.connecting")
         if (root.isDeviceDisconnecting(dev))
-            return "Відключення…"
+            return I18n.t("bluetoothmenu.disconnecting")
         if (dev.paired || dev.bonded)
-            return "Збережений · доступний"
-        return "Доступний"
+            return I18n.t("bluetoothmenu.saved_available")
+        return I18n.t("audiocontrolpopup.available")
     }
 
     function deviceSubtitle(dev) {
@@ -240,18 +261,18 @@ PopupWindow {
             return false
         var addr = root.deviceAddress(dev)
         if (addr.length === 0) {
-            root.errorText = "Пристрій без Bluetooth-адреси"
+            root.setError("bluetoothmenu.the_device_does_not_have_a_bluetooth_address")
             return false
         }
         if (root.operationKind.length > 0) {
             if (root.operationAddress !== addr)
-                root.errorText = "Дочекайтеся завершення поточної операції"
+                root.setError("bluetoothmenu.wait_for_the_current_operation_to_complete")
             return false
         }
         root.operationAddress = addr
         root.operationKind = kind
         root.operationSawProgress = false
-        root.errorText = ""
+        root.clearError()
         operationTimer.restart()
         return true
     }
@@ -264,8 +285,8 @@ PopupWindow {
         root.operationAddress = ""
     }
 
-    function failOperation(message) {
-        root.errorText = message
+    function failOperation(key, params) {
+        root.setError(key, params)
         root.finishOperation()
     }
 
@@ -273,11 +294,11 @@ PopupWindow {
         if (!dev || dev.connected)
             return
         if (!root.isBtOn) {
-            root.errorText = "Спочатку увімкніть Bluetooth"
+            root.setError("bluetoothmenu.first_turn_on_bluetooth")
             return
         }
         if (dev.blocked) {
-            root.errorText = "Пристрій заблоковано в системі"
+            root.setError("bluetoothmenu.the_device_is_locked_in_the_system")
             return
         }
 
@@ -297,7 +318,7 @@ PopupWindow {
                 dev.connect()
             }
         } catch (e) {
-            root.failOperation("Помилка Bluetooth: " + e)
+            root.failOperation("bluetoothmenu.bluetooth_error_detail", { error: String(e) })
         }
     }
 
@@ -311,7 +332,7 @@ PopupWindow {
             if (!root.isDeviceDisconnecting(dev))
                 dev.disconnect()
         } catch (e) {
-            root.failOperation("Помилка Bluetooth: " + e)
+            root.failOperation("bluetoothmenu.bluetooth_error_detail", { error: String(e) })
         }
     }
 
@@ -344,7 +365,7 @@ PopupWindow {
             if (!root.isDeviceConnecting(dev))
                 dev.connect()
         } catch (e) {
-            root.failOperation("Помилка підключення: " + e)
+            root.failOperation("bluetoothmenu.connection_error_detail", { error: String(e) })
         }
     }
 
@@ -362,14 +383,18 @@ PopupWindow {
                 return
             }
             if (root.operationSawProgress && !root.isDeviceConnecting(dev) && !dev.pairing)
-                root.failOperation("Не вдалося підключити «" + root.deviceName(dev) + "»")
+                root.failOperation("bluetoothmenu.could_not_connect_to_device", {
+                    device: root.deviceName(dev)
+                })
         } else if (root.operationKind === "disconnect") {
             if (!dev.connected) {
                 root.finishOperation()
                 return
             }
             if (root.operationSawProgress && !root.isDeviceDisconnecting(dev))
-                root.failOperation("Не вдалося відключити «" + root.deviceName(dev) + "»")
+                root.failOperation("bluetoothmenu.could_not_disconnect_device", {
+                    device: root.deviceName(dev)
+                })
         } else if (root.operationKind === "pair") {
             if (!dev.pairing)
                 root.handlePairingFinished()
@@ -386,17 +411,17 @@ PopupWindow {
         if (!root.adapter)
             return
         if (enabled && !root.adapter.enabled && root.isAdapterBlocked) {
-            root.errorText = "Bluetooth заблоковано (rfkill) — розблокуйте адаптер у системі"
+            root.setError("bluetoothmenu.bluetooth_is_locked_rfkill_unlock_the_adapte")
             return
         }
-        root.errorText = ""
+        root.clearError()
         root.adapter.enabled = enabled === true
     }
 
     function toggleScan() {
         if (!root.adapter || !root.isBtOn)
             return
-        root.errorText = ""
+        root.clearError()
         root.adapter.discovering = !root.adapter.discovering
     }
 
@@ -404,7 +429,7 @@ PopupWindow {
         var addr = root.deviceAddress(dev)
         if (addr.length === 0)
             return
-        root.errorText = ""
+        root.clearError()
         root.selectedAddress = addr
     }
 
@@ -429,14 +454,16 @@ PopupWindow {
                 return
             var dev = root.operationDevice
             if (!dev) {
-                root.failOperation("Пристрій зник під час спарування")
+                root.failOperation("bluetoothmenu.the_device_disappeared_during_pairing")
                 return
             }
             if (dev.paired || dev.bonded) {
                 root.startConnectAfterPair(dev)
                 return
             }
-            root.failOperation("Не вдалося спарувати «" + root.deviceName(dev) + "»")
+            root.failOperation("bluetoothmenu.could_not_pair_device", {
+                device: root.deviceName(dev)
+            })
         }
     }
 
@@ -460,9 +487,10 @@ PopupWindow {
                 root.handlePairingFinished()
                 return
             }
-            var name = dev ? root.deviceName(dev) : "пристроєм"
-            root.failOperation("Не вдалося завершити операцію з «" + name
-                + "». Можливо, потрібне підтвердження на пристрої.")
+            var name = dev ? root.deviceName(dev) : I18n.t("bluetoothmenu.device_3")
+            root.failOperation("bluetoothmenu.could_not_complete_operation_device", {
+                device: name
+            })
         }
     }
 
@@ -508,13 +536,13 @@ PopupWindow {
     // =========================================================================
     onVisibleChanged: {
         if (root.visible) {
-            root.errorText = ""
+            root.clearError()
             return
         }
         if (root.adapter && root.adapter.discovering)
             root.adapter.discovering = false
         root.selectedAddress = ""
-        root.errorText = ""
+        root.clearError()
         // Закриття вікна не скасовує вже запущене підключення BlueZ,
         // але перестає тримати його в UI-стані.
         operationTimer.stop()
@@ -529,7 +557,7 @@ PopupWindow {
             if (root.adapter && root.adapter.discovering)
                 root.adapter.discovering = false
             root.selectedAddress = ""
-            root.errorText = ""
+            root.clearError()
             operationTimer.stop()
             pairConfirmTimer.stop()
             root.operationKind = ""
@@ -606,7 +634,7 @@ PopupWindow {
                 }
 
                 Text {
-                    text: "Bluetooth Solar System"
+                    text: I18n.t("bluetoothmenu.title")
                     color: Theme.solarText
                     font.family: Theme.fontMono
                     font.pixelSize: 14
@@ -637,7 +665,7 @@ PopupWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "Орбіти"
+                                text: I18n.t("bluetoothmenu.orbits")
                                 color: root.viewMode === "orbit"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
@@ -647,7 +675,7 @@ PopupWindow {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.errorText = ""
+                                    root.clearError()
                                     root.viewMode = "orbit"
                                 }
                             }
@@ -662,7 +690,7 @@ PopupWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "Список"
+                                text: I18n.t("bluetoothmenu.list")
                                 color: root.viewMode === "list"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
@@ -672,7 +700,7 @@ PopupWindow {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.errorText = ""
+                                    root.clearError()
                                     root.viewMode = "list"
                                 }
                             }
@@ -784,7 +812,7 @@ PopupWindow {
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "ПК"
+                                text: I18n.t("bluetoothmenu.pc")
                                 color: Theme.contrastText(Theme.cfgAccent)
                                 font.bold: true
                                 font.pixelSize: 10
@@ -793,7 +821,7 @@ PopupWindow {
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: root.connectedCount > 0
-                                    ? root.connectedCount + " ONLINE" : "STANDBY"
+                                    ? root.connectedCount + " " + I18n.t("bluetoothmenu.online") : I18n.t("bluetoothmenu.standby")
                                 color: root.connectedCount > 0
                                     ? Theme.solarConnected : Theme.contrastText(Theme.cfgAccent)
                                 font.bold: true
@@ -982,10 +1010,10 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         text: !root.hasAdapter
-                            ? "Bluetooth-адаптер не знайдено"
+                            ? I18n.t("bluetoothmenu.no_bluetooth_adapter_found")
                             : (root.isAdapterBlocked
-                                ? "Bluetooth заблоковано (rfkill)"
-                                : (!root.isBtOn ? "Bluetooth вимкнено" : "Планет не знайдено"))
+                                ? I18n.t("bluetoothmenu.bluetooth_blocked_rfkill")
+                                : (!root.isBtOn ? I18n.t("bluetoothmenu.bluetooth_is_off") : I18n.t("bluetoothmenu.no_planets_found")))
                         color: Theme.solarTextSub
                         font.family: Theme.fontMono
                         font.pixelSize: 12
@@ -996,7 +1024,7 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         visible: root.isBtOn && root.orbitDevices.length === 0
-                        text: "Увімкніть сканування внизу вікна"
+                        text: I18n.t("bluetoothmenu.enable_scanning_at_the_bottom_of_the_window")
                         color: Theme.solarTextMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -1019,7 +1047,8 @@ PopupWindow {
                     spacing: 10
 
                     Text {
-                        text: "Підключені пристрої · " + root.connectedCount
+                        text: I18n.plural("bluetoothmenu.connected_devices_count",
+                                          root.connectedCount)
                         color: Theme.solarText
                         font.bold: true
                         font.pixelSize: 12
@@ -1027,7 +1056,7 @@ PopupWindow {
 
                     Text {
                         visible: root.connectedDevices.length === 0
-                        text: "Немає підключених пристроїв"
+                        text: I18n.t("bluetoothmenu.there_are_no_connected_devices")
                         color: Theme.solarTextMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -1125,7 +1154,7 @@ PopupWindow {
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: root.isDeviceBusy(connectedRow.modelData)
-                                                    ? "Відключення…" : "Відключити"
+                                                    ? I18n.t("bluetoothmenu.disconnecting") : I18n.t("bluetoothmenu.disconnect")
                                                 color: Theme.solarError
                                                 font.bold: true
                                                 font.pixelSize: 10
@@ -1154,7 +1183,8 @@ PopupWindow {
                     }
 
                     Text {
-                        text: "Доступні пристрої · " + root.availableDevices.length
+                        text: I18n.plural("bluetoothmenu.available_devices_count",
+                                          root.availableDevices.length)
                         color: Theme.solarText
                         font.bold: true
                         font.pixelSize: 12
@@ -1164,7 +1194,7 @@ PopupWindow {
                     Text {
                         visible: root.availableDevices.length === 0
                         text: root.isDiscovering
-                            ? "Сканування…" : "Немає доступних пристроїв"
+                            ? I18n.t("bluetoothmenu.scanning") : I18n.t("bluetoothmenu.no_devices_available")
                         color: Theme.solarTextMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 10
@@ -1261,8 +1291,8 @@ PopupWindow {
                                                 anchors.centerIn: parent
                                                 text: root.isDeviceBusy(availableRow.modelData)
                                                     ? (root.operationKind === "pair"
-                                                        ? "Спарування…" : "Підключення…")
-                                                    : "Підключити"
+                                                        ? I18n.t("bluetoothmenu.pairing") : I18n.t("bluetoothmenu.connecting"))
+                                                    : I18n.t("bluetoothmenu.connect")
                                                 color: Theme.solarText
                                                 font.bold: true
                                                 font.pixelSize: 10
@@ -1316,10 +1346,10 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         text: !root.hasAdapter
-                            ? "Bluetooth-адаптер не знайдено"
+                            ? I18n.t("bluetoothmenu.no_bluetooth_adapter_found")
                             : (root.isAdapterBlocked
-                                ? "Bluetooth заблоковано (rfkill)"
-                                : "Bluetooth вимкнено")
+                                ? I18n.t("bluetoothmenu.bluetooth_blocked_rfkill")
+                                : I18n.t("bluetoothmenu.bluetooth_is_off"))
                         color: Theme.solarTextSub
                         font.family: Theme.fontMono
                         font.pixelSize: 12
@@ -1377,7 +1407,7 @@ PopupWindow {
                         Text {
                             Layout.fillWidth: true
                             text: root.selectedDevice
-                                ? root.deviceName(root.selectedDevice) : "Пристрій недоступний"
+                                ? root.deviceName(root.selectedDevice) : I18n.t("audiocontrolpopup.device_unavailable")
                             color: root.selectedAvailable ? Theme.solarText : Theme.solarTextMuted
                             font.bold: true
                             font.pixelSize: 12
@@ -1389,7 +1419,7 @@ PopupWindow {
                                 ? root.errorText
                                 : (root.selectedAvailable
                                     ? root.deviceSubtitle(root.selectedDevice)
-                                    : "Можливо, пристрій зник або Bluetooth вимкнено")
+                                    : I18n.t("bluetoothmenu.the_device_may_have_disappeared_or_bluetooth"))
                             color: root.errorText.length > 0
                                 ? Theme.solarError
                                 : (root.selectedAvailable && root.selectedDevice
@@ -1420,11 +1450,11 @@ PopupWindow {
                             anchors.centerIn: parent
                             text: root.isDeviceBusy(root.selectedDevice)
                                 ? (root.operationKind === "pair"
-                                    ? "Спарування…"
+                                    ? I18n.t("bluetoothmenu.pairing")
                                     : (root.selectedDevice && root.selectedDevice.connected
-                                        ? "Відключення…" : "Підключення…"))
+                                        ? I18n.t("bluetoothmenu.disconnecting") : I18n.t("bluetoothmenu.connecting")))
                                 : (root.selectedDevice && root.selectedDevice.connected
-                                    ? "Відключити" : "Підключити")
+                                    ? I18n.t("bluetoothmenu.disconnect") : I18n.t("bluetoothmenu.connect"))
                             color: root.selectedDevice && root.selectedDevice.connected
                                 ? Theme.solarError : Theme.solarText
                             font.bold: true
@@ -1503,7 +1533,7 @@ PopupWindow {
                                 }
                             }
                             Text {
-                                text: root.isDiscovering ? "Сканування…" : "Сканувати"
+                                text: root.isDiscovering ? I18n.t("bluetoothmenu.scanning") : I18n.t("bluetoothmenu.scan")
                                 color: Theme.solarText
                                 font.bold: true
                                 font.pixelSize: 10
@@ -1534,7 +1564,7 @@ PopupWindow {
                     RowLayout {
                         spacing: 6
                         Text {
-                            text: "Виявлення"
+                            text: I18n.t("bluetoothmenu.detection")
                             color: Theme.solarTextMuted
                             font.pixelSize: 10
                         }
