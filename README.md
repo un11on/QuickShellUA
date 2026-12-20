@@ -8,7 +8,7 @@
 ![License](https://img.shields.io/badge/license-not%20specified-6b7280?style=flat-square)
 
 <p align="center">
-  <img src="assets/screenshots/control-center-home.jpg" alt="QuickShellUA Control Center home screen on Hyprland" width="86%">
+  <img src="assets/screenshots/control-center-home.png" alt="QuickShellUA Control Center home screen on Hyprland" width="86%">
 </p>
 
 ## Screenshots
