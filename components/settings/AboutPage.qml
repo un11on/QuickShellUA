@@ -1,0 +1,446 @@
+import QtQuick 2.15
+import QtQuick.Controls 2.15
+import QtQuick.Layouts 1.15
+import ".."
+import "../VersionUtil.js" as VersionUtil
+
+// AboutPage — QuickShellUA version information and update checking.
+// Only the QuickShellUA GitHub repository is queried; the shell never
+// downloads or installs updates automatically.
+Item {
+    id: root
+
+    readonly property string apiUrl: "https://api.github.com/repos/un11on/QuickShellUA/releases?per_page=30"
+    readonly property double autoCheckIntervalMs: 24 * 60 * 60 * 1000 // 24 hours
+
+    property string state: "idle" // idle | checking | up_to_date | update_available | error
+    property string latestVersion: ""
+    property string releaseUrl: ""
+    property double lastCheck: 0
+    property string errorDetail: ""
+    property bool checking: false
+
+    property var _request: null
+
+    readonly property string currentVersionText: AppVersion.displayVersion
+    readonly property string latestVersionText: root.latestVersion !== "" ? root.latestVersion : "—"
+    readonly property string lastCheckText: root.lastCheck > 0
+        ? Qt.formatDateTime(new Date(root.lastCheck), "yyyy-MM-dd HH:mm")
+        : "—"
+    readonly property bool hasUpdate: root.state === "update_available" && root.releaseUrl !== ""
+
+    readonly property string statusText: {
+        switch (root.state) {
+        case "checking": return I18n.t("settings.aboutpage.status_checking")
+        case "up_to_date": return I18n.t("settings.aboutpage.status_up_to_date")
+        case "update_available": return I18n.t("settings.aboutpage.status_update_available")
+        case "error": return I18n.t("settings.aboutpage.status_error")
+        default: return "—"
+        }
+    }
+
+    readonly property color statusColor: {
+        switch (root.state) {
+        case "checking": return Theme.accentYellow
+        case "up_to_date": return Theme.accentGreen
+        case "update_available": return Theme.accent
+        case "error": return Theme.accentRed
+        default: return Theme.textMuted
+        }
+    }
+
+    function _setStoredResult(result) {
+        Config.setProp("Updates.lastCheck", result.lastCheck)
+        Config.setProp("Updates.latestVersion", result.latestVersion)
+        Config.setProp("Updates.releaseUrl", result.releaseUrl)
+        Config.setProp("Updates.lastStatus", result.lastStatus)
+    }
+
+    function _restoreStoredResult() {
+        var storedCheck = Number(Config.updatesLastCheck) || 0
+        root.lastCheck = storedCheck
+        root.latestVersion = String(Config.updatesLatestVersion || "")
+        root.releaseUrl = String(Config.updatesReleaseUrl || "")
+        var storedStatus = String(Config.updatesLastStatus || "")
+        if (storedStatus === "error") {
+            root.state = "error"
+            root.errorDetail = ""
+            return
+        }
+        if (root.latestVersion === "") {
+            root.checkForUpdates(false)
+            return
+        }
+        root.state = VersionUtil.isNewer(root.latestVersion, AppVersion.version)
+            ? "update_available" : "up_to_date"
+    }
+
+    function _maybeAutoCheck() {
+        if (!AppVersion.loaded || root.checking)
+            return
+        if (AppVersion.version === "") {
+            root.state = "error"
+            root.errorDetail = I18n.t("settings.aboutpage.error_version")
+            return
+        }
+        var now = Date.now()
+        var storedCheck = Number(Config.updatesLastCheck) || 0
+        if (storedCheck > 0 && storedCheck <= now + 60000
+                && now - storedCheck < root.autoCheckIntervalMs) {
+            root._restoreStoredResult()
+            return
+        }
+        root.checkForUpdates(false)
+    }
+
+    function _finishError(detail) {
+        root.checking = false
+        root.state = "error"
+        root.errorDetail = detail
+        var now = Date.now()
+        root.lastCheck = now
+        Config.setProp("Updates.lastCheck", now)
+        Config.setProp("Updates.lastStatus", "error")
+    }
+
+    function _finishSuccess(latest) {
+        root.checking = false
+        root.errorDetail = ""
+        root.latestVersion = latest.version
+        root.releaseUrl = latest.url
+        var nextState = VersionUtil.isNewer(latest.version, AppVersion.version)
+            ? "update_available" : "up_to_date"
+        root.state = nextState
+        var now = Date.now()
+        root.lastCheck = now
+        root._setStoredResult({
+            lastCheck: now,
+            latestVersion: latest.version,
+            releaseUrl: latest.url,
+            lastStatus: nextState
+        })
+    }
+
+    function _releaseRequest() {
+        if (!root._request)
+            return null
+        var xhr = root._request
+        root._request = null
+        try {
+            xhr.onreadystatechange = null
+            xhr.ontimeout = null
+            xhr.onerror = null
+        } catch (e) {}
+        return xhr
+    }
+
+    function checkForUpdates(manual) {
+        if (root.checking)
+            return
+        if (AppVersion.version === "") {
+            root.state = "error"
+            root.errorDetail = I18n.t("settings.aboutpage.error_version")
+            return
+        }
+        root.checking = true
+        root.state = "checking"
+        root.errorDetail = ""
+        var xhr = new XMLHttpRequest()
+        root._request = xhr
+        xhr.open("GET", root.apiUrl, true)
+        xhr.timeout = 15000
+        try {
+            xhr.setRequestHeader("Accept", "application/vnd.github+json")
+            xhr.setRequestHeader("X-GitHub-Api-Version", "2022-11-28")
+        } catch (e) {}
+        xhr.ontimeout = function() {
+            if (root._request !== xhr)
+                return
+            root._releaseRequest()
+            root._finishError(I18n.t("settings.aboutpage.error_timeout"))
+        }
+        xhr.onerror = function() {
+            if (root._request !== xhr)
+                return
+            root._releaseRequest()
+            root._finishError(I18n.t("settings.aboutpage.error_network"))
+        }
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE || root._request !== xhr)
+                return
+            root._releaseRequest()
+            if (xhr.status !== 200) {
+                root._finishError(I18n.t("settings.aboutpage.error_http", {
+                    status: xhr.status > 0 ? String(xhr.status) : "?"
+                }))
+                return
+            }
+            var releases = null
+            try {
+                releases = JSON.parse(String(xhr.responseText || ""))
+            } catch (e) {
+                releases = null
+            }
+            if (!Array.isArray(releases)) {
+                root._finishError(I18n.t("settings.aboutpage.error_invalid_response"))
+                return
+            }
+            var latest = VersionUtil.selectLatestStableRelease(releases)
+            if (!latest) {
+                root._finishError(I18n.t("settings.aboutpage.error_no_stable_release"))
+                return
+            }
+            root._finishSuccess(latest)
+        }
+        xhr.send()
+    }
+
+    Component.onCompleted: root._maybeAutoCheck()
+
+    Connections {
+        target: AppVersion
+        function onLoadedChanged() {
+            if (AppVersion.loaded && root.state === "idle")
+                root._maybeAutoCheck()
+        }
+        function onVersionChanged() {
+            if (AppVersion.loaded && root.state === "idle")
+                root._maybeAutoCheck()
+        }
+    }
+
+    Component.onDestruction: {
+        var xhr = root._releaseRequest()
+        if (xhr) {
+            try { xhr.abort() } catch (e) {}
+        }
+        root.checking = false
+    }
+
+    component SectionTitle: Text {
+        color: Theme.textMuted
+        font.family: Theme.fontMono
+        font.pixelSize: 10
+        font.bold: true
+        font.letterSpacing: 0.5
+    }
+
+    component InfoCard: Rectangle {
+        id: card
+        default property alias content: cardColumn.data
+        property string title: ""
+
+        Layout.fillWidth: true
+        implicitHeight: cardColumn.implicitHeight + 30
+        radius: Theme.radiusLg
+        color: Theme.glassCard
+        border.color: Theme.softBorder
+        border.width: 1
+
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: parent.radius
+            anchors.rightMargin: parent.radius
+            height: 1
+            color: Theme.topHighlight
+        }
+
+        ColumnLayout {
+            id: cardColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 15
+            spacing: 11
+
+            SectionTitle {
+                visible: card.title !== ""
+                text: card.title
+            }
+        }
+    }
+
+    component InfoRow: RowLayout {
+        id: row
+        property string label: ""
+        property string value: ""
+        property color valueColor: Theme.text
+
+        Layout.fillWidth: true
+        spacing: 12
+
+        Text {
+            text: row.label
+            color: Theme.textSub
+            font.family: Theme.fontUi
+            font.pixelSize: 12
+            Layout.preferredWidth: 190
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
+        Text {
+            text: row.value
+            color: row.valueColor
+            font.family: Theme.fontMono
+            font.pixelSize: 12
+            Layout.fillWidth: true
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
+    }
+
+    Flickable {
+        id: pageScroll
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: contentCol.implicitHeight + 40
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+            contentItem: Rectangle {
+                implicitWidth: 4
+                radius: 2
+                color: Theme.textMuted
+                opacity: 0.4
+            }
+        }
+
+        ColumnLayout {
+            id: contentCol
+            x: 20
+            y: 20
+            width: pageScroll.width - 40
+            spacing: 16
+
+            Text {
+                text: I18n.t("settingssidebar.about")
+                color: Theme.text
+                font.pixelSize: 22
+                font.bold: true
+                font.family: Theme.fontMono
+            }
+            Text {
+                Layout.fillWidth: true
+                text: I18n.t("settings.aboutpage.description")
+                color: Theme.textSub
+                font.pixelSize: 12
+                font.family: Theme.fontUi
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            }
+
+            InfoCard {
+                title: I18n.t("settings.aboutpage.updates_title")
+
+                InfoRow {
+                    label: I18n.t("settings.aboutpage.current_version")
+                    value: root.currentVersionText
+                }
+                InfoRow {
+                    label: I18n.t("settings.aboutpage.latest_version")
+                    value: root.latestVersionText
+                }
+                InfoRow {
+                    label: I18n.t("settings.aboutpage.status")
+                    value: root.statusText
+                    valueColor: root.statusColor
+                }
+                InfoRow {
+                    label: I18n.t("settings.aboutpage.last_check")
+                    value: root.lastCheckText
+                }
+                Text {
+                    visible: root.errorDetail !== ""
+                    Layout.fillWidth: true
+                    text: root.errorDetail
+                    color: Theme.accentRed
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: I18n.t("settings.aboutpage.auto_check_note")
+                    color: Theme.textMuted
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Rectangle {
+                        id: checkButton
+                        Layout.preferredHeight: 32
+                        Layout.preferredWidth: checkButtonText.implicitWidth + 28
+                        radius: Theme.radiusMd
+                        color: root.checking || AppVersion.version === ""
+                            ? Theme.bgSurface
+                            : (checkMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
+                        border.color: root.checking || AppVersion.version === ""
+                            ? Theme.glassBorder
+                            : (checkMa.containsMouse ? Theme.accent : Theme.glassBorderHover)
+                        border.width: 1
+                        opacity: root.checking || AppVersion.version === "" ? 0.6 : 1
+
+                        Text {
+                            id: checkButtonText
+                            anchors.centerIn: parent
+                            text: I18n.t("settings.aboutpage.check_button")
+                            color: root.checking || AppVersion.version === ""
+                                ? Theme.textMuted : Theme.text
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            font.bold: true
+                        }
+
+                        MouseArea {
+                            id: checkMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: !root.checking && AppVersion.version !== ""
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.checkForUpdates(true)
+                        }
+                    }
+
+                    Rectangle {
+                        id: releaseButton
+                        visible: root.hasUpdate
+                        Layout.preferredHeight: 32
+                        Layout.preferredWidth: releaseButtonText.implicitWidth + 28
+                        radius: Theme.radiusMd
+                        color: releaseMa.containsMouse
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                            : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                        border.color: Theme.accent
+                        border.width: 1
+
+                        Text {
+                            id: releaseButtonText
+                            anchors.centerIn: parent
+                            text: I18n.t("settings.aboutpage.open_release")
+                            color: Theme.accent
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            font.bold: true
+                        }
+
+                        MouseArea {
+                            id: releaseMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Qt.openUrlExternally(root.releaseUrl)
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+            }
+        }
+    }
+}

@@ -5,7 +5,7 @@ Rectangle {
     id: sidebar
 
     signal pageRequested(string pageName)
-    property string currentPage: "overview"
+    property string currentPage: "monitors"
 
     Layout.preferredWidth: 200
     Layout.fillHeight: true
@@ -17,12 +17,12 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 12
-        spacing: 4
+        spacing: 2
 
         // --- Логотип ---
         RowLayout {
             Layout.fillWidth: true
-            Layout.bottomMargin: 12
+            Layout.bottomMargin: 6
             spacing: 8
 
             Text {
@@ -43,7 +43,7 @@ Rectangle {
         // --- Навігація ---
         Repeater {
             model: [
-                { key: "overview",    icon: "󰋜", label: I18n.t("settingssidebar.overview") },
+                { key: "dashboard",   icon: "󰕮", label: I18n.t("settingssidebar.dashboard") },
                 { key: "monitoring",  icon: "󰐰", label: I18n.t("settingssidebar.system") },
                 { key: "appearance",  icon: "󰏘", label: I18n.t("settingssidebar.appearance") },
                 { key: "panel",       icon: "󰠳", label: I18n.t("settingssidebar.panel") },
@@ -51,6 +51,7 @@ Rectangle {
                 { key: "notifications", icon: "󰂚", label: I18n.t("notificationtoastcard.notifications") },
                 { key: "keyboard",    icon: "󰌌", label: I18n.t("bluetoothmenu.keyboard") },
                 { key: "monitors",    icon: "󰍹", label: I18n.t("settingssidebar.displays") },
+                { key: "cursor",      icon: "󰍽", label: I18n.t("settingssidebar.cursor") },
                 { key: "wallpaper",   icon: "󰸉", label: I18n.t("settingssidebar.wallpapers") },
                 { key: "widgets",     icon: "󰘦", label: I18n.t("settingssidebar.widgets") },
                 { key: "animations",  icon: "󰑮", label: I18n.t("settingssidebar.animations") },
@@ -61,7 +62,8 @@ Rectangle {
             delegate: Rectangle {
                 required property var modelData
                 Layout.fillWidth: true
-                height: 36
+                Layout.preferredHeight: 30
+                height: 30
                 radius: Theme.radiusMd
                 color: sidebar.currentPage === modelData.key
                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
@@ -124,7 +126,7 @@ Rectangle {
 
         // --- Версія ---
         Text {
-            text: "Quickshell v0.3.2"
+            text: "QuickShellUA v" + AppVersion.displayVersion
             color: Theme.textMuted
             font.family: Theme.fontUi
             font.pixelSize: 10

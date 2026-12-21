@@ -27,7 +27,6 @@ CATEGORIES = [
 var SETTINGS_PAGES = []
 function _resetSettingsPages() {
 SETTINGS_PAGES = [
-    { page: "overview",   title: I18nCore.t("settingssidebar.overview"),           subtitle: I18nCore.t("palette.palettedata.overall_shell_status"),                 icon: "󰕮", keywords: "overview огляд головна main" },
     { page: "monitoring", title: I18nCore.t("dashboardmenu.monitoring"),      subtitle: I18nCore.t("palette.palettedata.cpu_ram_gpu_processes_disks_and_network"), icon: "󰐰", keywords: "monitoring моніторинг система system monitor cpu ram gpu процеси диски мережа температура" },
     { page: "appearance", title: I18nCore.t("palette.palettedata.appearance_theme"),   subtitle: I18nCore.t("palette.palettedata.colors_gradients_and_effects"),            icon: "󰸌", keywords: "appearance theme тема вигляд кольори colors" },
     { page: "panel",      title: I18nCore.t("settingssidebar.panel"),          subtitle: I18nCore.t("palette.palettedata.layout_position_and_auto_hide"), icon: "󰍜", keywords: "panel панель бар bar layout" },

@@ -168,7 +168,7 @@ PanelWindow {
                     active: ccWindow.visible
                     onLoaded: {
                         var pageKey = ccWindow.currentPage
-                        if (item && (pageKey === "overview" || pageKey === "monitoring")) {
+                        if (item && pageKey === "monitoring") {
                             item.active = Qt.binding(function() {
                                 return ccWindow.visible && ccWindow.currentPage === pageKey
                             })
@@ -178,7 +178,7 @@ PanelWindow {
                     source: {
                         if (!active) return ""
                         switch (ccWindow.currentPage) {
-                            case "overview":   return "settings/OverviewPage.qml"
+                            case "dashboard":  return "settings/DashboardPage.qml"
                             case "monitoring": return "settings/SystemMonitorPage.qml"
                             case "appearance": return "settings/AppearancePage.qml"
                             case "panel":      return "settings/PanelPage.qml"
@@ -186,10 +186,12 @@ PanelWindow {
                             case "notifications": return "settings/NotificationsPage.qml"
                             case "keyboard":   return "settings/KeyboardPage.qml"
                             case "monitors":   return "settings/MonitorsPage.qml"
+                            case "cursor":     return "settings/CursorPage.qml"
                             case "language":   return "settings/LanguagePage.qml"
                             case "wallpaper":  return "settings/WallpaperPage.qml"
                             case "widgets":    return "settings/WidgetsPage.qml"
                             case "animations": return "settings/AnimationsPage.qml"
+                            case "about":      return "settings/AboutPage.qml"
                             default:           return ""
                         }
                     }

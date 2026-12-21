@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick 2.15
 import Quickshell
 import Quickshell.Io
+import "./dashboard/DashboardLayout.js" as DashboardLayout
 
 QtObject {
     id: root
@@ -130,6 +131,33 @@ QtObject {
             "maxVisible": 3,
             // Відступ тостів від країв екрана (з урахуванням геометрії панелі), px
             "margin": 12
+        },
+        "Updates": {
+            // Останній стан перевірки оновлень QuickShellUA (лише метадані,
+            // не налаштування користувача; використовується для інтервалу перевірок).
+            "lastCheck": 0,
+            "latestVersion": "",
+            "releaseUrl": "",
+            "lastStatus": ""
+        },
+        "Dashboard": {
+            // Окремий головний Dashboard (не Control Center і не DashboardMenu).
+            "enabled": true,
+            // Порожній рядок = гарячу клавішу вимкнено.
+            "hotkey": "CTRL + SHIFT + D",
+            // Порядок карток, розмір і видимість. Невідомі id відкидаються
+            // normalizeDashboardItems, відсутні картки можна додати знову.
+            "items": DashboardLayout.defaultItems(),
+            // Користувацькі задачі картки Tasks.
+            "tasks": [],
+            // Налаштування картки Weather (існуючий WeatherService).
+            "weatherCity": "",
+            "weatherUnit": "celsius"
+        },
+        "Cursor": {
+            // Остання застосована тема/розмір. Порожній theme = ще не застосовували.
+            "theme": "",
+            "size": 24
         },
         "Keyboard": {
             // Активні XKB-розкладки в порядку перемикання; перша — основна.
@@ -707,6 +735,157 @@ QtObject {
         saveTimer.restart()
     }
 
+    // ----- Main Dashboard layout / data -----
+    function normalizeDashboardItems(items) {
+        return DashboardLayout.normalizeItems(items)
+    }
+
+    function sanitizeDashboardTasks(tasks) {
+        var out = []
+        if (!Array.isArray(tasks))
+            return out
+        for (var i = 0; i < tasks.length && out.length < 100; ++i) {
+            var item = tasks[i]
+            if (!item || typeof item !== "object")
+                continue
+            var text = String(item.text || "").trim()
+            if (text.length === 0)
+                continue
+            out.push({
+                id: String(item.id || ("task-" + i)),
+                text: text.slice(0, 280),
+                done: item.done === true,
+                createdAt: String(item.createdAt || "")
+            })
+        }
+        return out
+    }
+
+    function _dashboardDocument() {
+        var updated = JSON.parse(JSON.stringify(settings))
+        if (!updated.Dashboard || typeof updated.Dashboard !== "object")
+            updated.Dashboard = JSON.parse(JSON.stringify(defaults.Dashboard))
+        return updated
+    }
+
+    function _commitDashboard(updated) {
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
+
+    function setDashboardLayout(items) {
+        var updated = root._dashboardDocument()
+        updated.Dashboard.items = root.normalizeDashboardItems(items)
+        root._commitDashboard(updated)
+    }
+
+    function setDashboardItemSize(id, size) {
+        if (!DashboardLayout.isValidSize(size))
+            return
+        var items = root.dashboardItems.slice()
+        var found = false
+        for (var i = 0; i < items.length; ++i) {
+            if (items[i] && items[i].id === id) {
+                items[i] = { id: items[i].id, size: String(size), enabled: items[i].enabled }
+                found = true
+                break
+            }
+        }
+        if (found)
+            root.setDashboardLayout(items)
+    }
+
+    function setDashboardItemEnabled(id, enabled) {
+        var items = root.dashboardItems.slice()
+        var found = false
+        for (var i = 0; i < items.length; ++i) {
+            if (items[i] && items[i].id === id) {
+                items[i] = { id: items[i].id, size: items[i].size, enabled: enabled === true }
+                found = true
+                break
+            }
+        }
+        if (found)
+            root.setDashboardLayout(items)
+    }
+
+    function addDashboardItem(id) {
+        if (!DashboardLayout.isValidCardId(id))
+            return
+        var items = root.dashboardItems.slice()
+        var found = false
+        for (var i = 0; i < items.length; ++i) {
+            if (items[i] && items[i].id === id) {
+                items[i] = { id: items[i].id, size: items[i].size, enabled: true }
+                found = true
+                break
+            }
+        }
+        if (!found) {
+            items.push({
+                id: String(id),
+                size: DashboardLayout.defaultSizeFor(id),
+                enabled: true
+            })
+        }
+        root.setDashboardLayout(items)
+    }
+
+    function removeDashboardItem(id) {
+        var items = root.dashboardItems
+        var next = []
+        var found = false
+        for (var i = 0; i < items.length; ++i) {
+            if (items[i] && items[i].id === id) {
+                found = true
+                continue
+            }
+            if (items[i])
+                next.push(items[i])
+        }
+        if (found)
+            root.setDashboardLayout(next)
+    }
+
+    function moveDashboardItem(id, delta) {
+        if (!Number(delta))
+            return
+        root.setDashboardLayout(DashboardLayout.moveBy(root.dashboardItems, id, delta))
+    }
+
+    function resetDashboardLayout() {
+        var updated = root._dashboardDocument()
+        updated.Dashboard.items = DashboardLayout.defaultItems()
+        root._commitDashboard(updated)
+    }
+
+    function setDashboardTasks(tasks) {
+        var updated = root._dashboardDocument()
+        updated.Dashboard.tasks = root.sanitizeDashboardTasks(tasks)
+        root._commitDashboard(updated)
+    }
+
+    function setDashboardWeather(city, unit) {
+        var updated = root._dashboardDocument()
+        updated.Dashboard.weatherCity = String(city === undefined || city === null ? "" : city).trim().slice(0, 80)
+        updated.Dashboard.weatherUnit = String(unit) === "fahrenheit" ? "fahrenheit" : "celsius"
+        root._commitDashboard(updated)
+    }
+
+    // ----- Cursor theme / size (applied via CursorManager) -----
+    function setCursorSettings(theme, size) {
+        var updated = JSON.parse(JSON.stringify(settings))
+        if (!updated.Cursor || typeof updated.Cursor !== "object")
+            updated.Cursor = JSON.parse(JSON.stringify(defaults.Cursor))
+        updated.Cursor.theme = String(theme === undefined || theme === null ? "" : theme).trim().slice(0, 120)
+        var n = Number(size)
+        updated.Cursor.size = ([24, 32, 40, 48, 64].indexOf(n) >= 0) ? n : 24
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
+
     // ----- Expose leaf properties for direct binding -----
     // Panel
     property int panelHeight: settings.Panel.height
@@ -790,6 +969,53 @@ QtObject {
     property int    notificationsGap: settings.Notifications.gap
     property int    notificationsMaxVisible: settings.Notifications.maxVisible
     property int    notificationsMargin: settings.Notifications.margin
+    // Update checker state (QuickShellUA only)
+    property double updatesLastCheck: (settings && settings.Updates
+            && settings.Updates.lastCheck !== undefined)
+        ? Number(settings.Updates.lastCheck) : 0
+    property string updatesLatestVersion: (settings && settings.Updates
+            && settings.Updates.latestVersion !== undefined)
+        ? String(settings.Updates.latestVersion) : ""
+    property string updatesReleaseUrl: (settings && settings.Updates
+            && settings.Updates.releaseUrl !== undefined)
+        ? String(settings.Updates.releaseUrl) : ""
+    property string updatesLastStatus: (settings && settings.Updates
+            && settings.Updates.lastStatus !== undefined)
+        ? String(settings.Updates.lastStatus) : ""
+    // Main Dashboard (separate from Control Center / DashboardMenu)
+    property bool   dashboardEnabled: (settings && settings.Dashboard
+            && settings.Dashboard.enabled !== undefined)
+        ? settings.Dashboard.enabled !== false : true
+    property string dashboardHotkey: (settings && settings.Dashboard
+            && settings.Dashboard.hotkey !== undefined)
+        ? String(settings.Dashboard.hotkey) : defaults.Dashboard.hotkey
+    property var    dashboardItems: normalizeDashboardItems(defaults.Dashboard.items)
+    property var    dashboardTasks: sanitizeDashboardTasks(
+            settings && settings.Dashboard ? settings.Dashboard.tasks : null)
+    // Keep the layout array identity stable while unrelated settings change
+    // (tasks, weather, hotkey). Rebuilding the whole Dashboard because a task
+    // checkbox changed would reload every card and steal input focus.
+    onSettingsChanged: root._syncDashboardItemsCache()
+    function _syncDashboardItemsCache() {
+        var next = root.normalizeDashboardItems(
+                settings && settings.Dashboard ? settings.Dashboard.items : null)
+        var prev = root.dashboardItems
+        if (!prev || JSON.stringify(prev) !== JSON.stringify(next))
+            root.dashboardItems = next
+    }
+    property string dashboardWeatherCity: (settings && settings.Dashboard
+            && settings.Dashboard.weatherCity !== undefined)
+        ? String(settings.Dashboard.weatherCity) : defaults.Dashboard.weatherCity
+    property string dashboardWeatherUnit: (settings && settings.Dashboard
+            && settings.Dashboard.weatherUnit === "fahrenheit") ? "fahrenheit" : "celsius"
+    // Cursor theme (applied through hyprctl / GTK settings; see CursorManager)
+    property string cursorTheme: (settings && settings.Cursor
+            && settings.Cursor.theme !== undefined)
+        ? String(settings.Cursor.theme) : ""
+    property int    cursorSize: {
+        var n = Number(settings && settings.Cursor ? settings.Cursor.size : defaults.Cursor.size)
+        return ([24, 32, 40, 48, 64].indexOf(n) >= 0) ? n : 24
+    }
     // Keyboard
     property var    keyboardLayouts: (settings && settings.Keyboard
             && Array.isArray(settings.Keyboard.layouts))

@@ -42,7 +42,10 @@
 ## Features
 
 - **Customizable Top Bar and Dashboard** — modular bar zones, workspaces, media, network, audio and quick controls.
-- **Control Center and Settings** — overview, system, appearance, panel, media player, notifications, keyboard, displays, wallpapers, widgets and animations.
+- **Main Dashboard** — separate card-based overview with configurable layout, tasks, weather, media, system, network, storage and battery cards.
+- **Control Center and Settings** — dashboard, system monitor, appearance, panel, media player, notifications, keyboard, displays, cursor, wallpapers, widgets, animations, language and an About page with QuickShellUA update checks.
+- **Cursor Manager** — discover, preview, install and apply cursor themes with configurable size.
+- **Update Checker** — checks only QuickShellUA stable releases through the official GitHub API; updates are never downloaded or installed automatically.
 - **Command Palette and QuickLauncher** — fast search for applications, windows and shell actions.
 - **Notification Center** — built-in notification daemon with history, Do Not Disturb, actions and toast styles.
 - **Clipboard Manager** — searchable `cliphist` history with text and image filters.
