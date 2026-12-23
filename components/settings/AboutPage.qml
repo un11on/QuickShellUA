@@ -517,6 +517,127 @@ Item {
                     }
                 }
             }
+
+            InfoCard {
+                title: I18n.t("settings.aboutpage.keybinds_title")
+
+                Repeater {
+                    model: [
+                        { labelKey: "settings.aboutpage.kb_dashboard",  keys: "SUPER + Z" },
+                        { labelKey: "settings.aboutpage.kb_palette",    keys: "SUPER + D" },
+                        { labelKey: "settings.aboutpage.kb_clipboard",  keys: "SUPER + C" },
+                        { labelKey: "settings.aboutpage.kb_wallpaper",  keys: "SUPER + A" },
+                        { labelKey: "settings.aboutpage.kb_overview",   keys: "SUPER + TAB" },
+                        { labelKey: "settings.aboutpage.kb_power",      keys: "SUPER + ESC" },
+                        { labelKey: "settings.aboutpage.kb_ws_icons",   keys: "SUPER + X" },
+                        { labelKey: "settings.aboutpage.kb_osd",        keys: "VOL / BRI / LOCK" }
+                    ]
+
+                    delegate: Item {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 26
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.right: keyPill.left
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.t(modelData.labelKey)
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+
+                        Rectangle {
+                            id: keyPill
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: keyText.implicitWidth + 16
+                            height: 22
+                            radius: 8
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.11)
+                            border.width: 1
+                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.36)
+
+                            Text {
+                                id: keyText
+                                anchors.centerIn: parent
+                                text: modelData.keys
+                                color: Theme.accent
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                font.bold: true
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    Layout.bottomMargin: 2
+                    implicitHeight: 1
+                    color: Theme.softBorder
+                }
+
+                SectionTitle {
+                    text: I18n.t("settings.aboutpage.keybinds_rmb_title")
+                }
+
+                Repeater {
+                    model: [
+                        { labelKey: "settings.aboutpage.kb_rmb_wifi",   keysKey: "settings.aboutpage.kb_rmb_wifi_key" },
+                        { labelKey: "settings.aboutpage.kb_rmb_bt",     keysKey: "settings.aboutpage.kb_rmb_bt_key" },
+                        { labelKey: "settings.aboutpage.kb_rmb_volume", keysKey: "settings.aboutpage.kb_rmb_volume_key" },
+                        { labelKey: "settings.aboutpage.kb_rmb_mic",    keysKey: "settings.aboutpage.kb_rmb_mic_key" },
+                        { labelKey: "settings.aboutpage.kb_rmb_dnd",    keysKey: "settings.aboutpage.kb_rmb_dnd_key" }
+                    ]
+
+                    delegate: Item {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 26
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.right: rmbPill.left
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.t(modelData.labelKey)
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+
+                        Rectangle {
+                            id: rmbPill
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: rmbText.implicitWidth + 16
+                            height: 22
+                            radius: 8
+                            color: Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.55)
+                            border.width: 1
+                            border.color: Theme.softBorder
+
+                            Text {
+                                id: rmbText
+                                anchors.centerIn: parent
+                                text: I18n.t(modelData.keysKey)
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                font.bold: true
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

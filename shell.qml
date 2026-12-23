@@ -673,6 +673,82 @@ ShellRoot {
         }
     }
 
+    // Power Overlay (Super + Esc): ленивый Loader, 0 CPU / 0 RAM в закрытом состоянии.
+    Component {
+        id: powerOverlayComponent
+        PowerOverlay {}
+    }
+    Loader {
+        id: powerOverlayLoader
+        active: false
+        sourceComponent: powerOverlayComponent
+        onLoaded: {
+            item.shownChanged.connect(powerOverlay._sync)
+            item.closingChanged.connect(powerOverlay._sync)
+            powerOverlay._apply()
+        }
+    }
+    QtObject {
+        id: powerOverlay
+        property bool _wantOpen: false
+        readonly property bool shown: powerOverlayLoader.item ? powerOverlayLoader.item.shown : false
+        readonly property bool closing: powerOverlayLoader.item ? powerOverlayLoader.item.closing : false
+        function _apply() {
+            if (!powerOverlayLoader.item) return
+            if (_wantOpen) powerOverlayLoader.item.open()
+            else powerOverlayLoader.item.close()
+        }
+        function _sync() {
+            if (!powerOverlayLoader.item) return
+            if (!powerOverlayLoader.item.shown && !powerOverlayLoader.item.closing) {
+                _wantOpen = false
+                unloadTimer.restart()
+            }
+        }
+        function open() {
+            unloadTimer.stop()
+            _wantOpen = true
+            powerOverlayLoader.active = true
+            _apply()
+        }
+        function close() {
+            _wantOpen = false
+            if (powerOverlayLoader.item) powerOverlayLoader.item.close()
+        }
+        function toggle() {
+            if (shown && !closing) close(); else open()
+        }
+        property Timer unloadTimer: Timer {
+            interval: 240
+            repeat: false
+            onTriggered: {
+                if (powerOverlayLoader.item && !powerOverlayLoader.item.shown
+                        && !powerOverlayLoader.item.closing && !powerOverlay._wantOpen)
+                    powerOverlayLoader.active = false
+            }
+        }
+    }
+
+    // IPC для Power Overlay: qs ipc call power toggle|open|close
+    IpcHandler {
+        target: "power"
+
+        function open(): string {
+            powerOverlay.open()
+            return powerOverlay.shown ? "open" : "closed"
+        }
+
+        function toggle(): string {
+            powerOverlay.toggle()
+            return powerOverlay.shown ? "open" : "closed"
+        }
+
+        function close(): string {
+            powerOverlay.close()
+            return "closed"
+        }
+    }
+
     // Wallpaper IPC stays in root so commands work even when the picker is unloaded.
     // Wallpaper Studio використовує той самий контракт: toggle/open/close/refresh/apply/state.
     IpcHandler {
@@ -809,26 +885,6 @@ ShellRoot {
         }
     }
 
-    // IPC для власного динамічного бинда сторінки «Клавіатура»:
-    // quickshell ipc call keyboardlayout next|refresh|state
-    IpcHandler {
-        target: "keyboardlayout"
-
-        function next(): string {
-            KeyboardLayout.nextLayout()
-            return KeyboardLayout.stateJson()
-        }
-
-        function refresh(): string {
-            KeyboardLayout.refreshNow()
-            return KeyboardLayout.stateJson()
-        }
-
-        function state(): string {
-            return KeyboardLayout.stateJson()
-        }
-    }
-
     // IPC для нативного OSD: quickshell ipc call osd <method>
     IpcHandler {
         target: "osd"
@@ -836,8 +892,6 @@ ShellRoot {
         function showVolume(): string { return OsdService.showVolume() }
         function showMic(): string { return OsdService.showMic() }
         function showBrightness(): string { return OsdService.showBrightness() }
-        function brightnessUp(): string { return OsdService.brightnessUp() }
-        function brightnessDown(): string { return OsdService.brightnessDown() }
         function showCapsLock(): string { return OsdService.showCapsLock() }
         function showNumLock(): string { return OsdService.showNumLock() }
         function showPowerProfile(): string { return OsdService.showPowerProfile() }

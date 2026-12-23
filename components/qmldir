@@ -18,6 +18,7 @@ Card 1.0 Card.qml
 ControlCenter 1.0 ControlCenter.qml
 DashboardMenu 1.0 DashboardMenu.qml
 PowerPanel 1.0 PowerPanel.qml
+PowerOverlay 1.0 PowerOverlay.qml
 NotificationPopup 1.0 NotificationPopup.qml
 NotificationHistory 1.0 NotificationHistory.qml
 NotificationToastCard 1.0 NotificationToastCard.qml

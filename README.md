@@ -41,9 +41,10 @@
 
 ## Features
 
-- **Customizable Top Bar and Dashboard Popup** — modular bar zones, workspaces with automatic `DesktopEntries` app icon resolution, media, network, audio and quick controls.
+- **Customizable Top Bar and Dashboard Popup** — modular bar zones with **Islands** and **Solid** bar styles, workspaces with automatic `DesktopEntries` app icon resolution, media, network, audio, right-click quick popups from Control Center and quick controls.
+- **Power Overlay (`Super + Esc`)** — lazy-loaded, blur-free power menu with keyboard navigation (`←/→`, `1–5`, `Enter`, `Esc`), live system uptime, instant Lock, and a 5-second cancellable countdown for Suspend, Reboot, Shutdown and Logout.
 - **Native On-Screen Display (OSD)** — click-through Wayland layer-shell overlay on the focused Hyprland monitor for output volume (including >100% overdrive and mute), microphone, screen brightness (auto-detecting laptop `eDP`/`LVDS`/`DSI`/`raw` backlights), keyboard layout changes, CapsLock/NumLock, and power profiles (`power-saver`, `balanced`, `performance`).
-- **Control Center and Settings** — scrollable sidebar navigation covering system monitor, appearance, panel, media player, notifications & OSD, keyboard, displays, cursor, wallpapers, widgets, animations, language and an About page with QuickShellUA update checks.
+- **Control Center and Settings** — scrollable sidebar navigation covering system monitor, appearance, panel, media player, notifications & OSD, keyboard, displays, cursor, wallpapers, widgets, animations, language and an **About** page with QuickShellUA update checks, **Screenshot Mode** (keep windows and popups open during `slurp`/`hyprshot`), and a built-in **Keybinds** reference.
 - **Cursor Manager** — discover, preview, install and apply cursor themes with configurable size.
 - **Update Checker** — checks only QuickShellUA stable releases through the official GitHub API; updates are never downloaded or installed automatically.
 - **Command Palette and QuickLauncher** — fast search for applications, windows and shell actions.
@@ -52,7 +53,7 @@
 - **Workspace Overview** — full-screen workspace switcher with window previews.
 - **System Monitor** — CPU, GPU, memory, network, battery and storage information, plus a package manager.
 - **Display Manager** — monitor layout, resolution, refresh rate, scaling and orientation with rollback confirmation.
-- **Wallpaper Studio** — browse, preview and apply wallpapers per monitor.
+- **Minimalist Wallpaper Studio** — compact blur-free carousel overlay to browse, preview and apply wallpapers per monitor, with a reliable Wayland folder picker (`zenity` / `kdialog` / `yad`) and editable path input.
 - **Audio, MPRIS and Lyrics** — audio controls, media player popup and Lyrics 2.0 with synced lyrics.
 - **Keyboard Layouts** — XKB layout switching, bar indicator and hotkey management.
 - **Widgets and Customization** — desktop widgets, themes, gradients, visual effects and animations.
@@ -91,7 +92,20 @@ exec-once = quickshell -p ~/.config/quickshell/shell.qml
 
 The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run` and `--force` options. To remove the shell while keeping your data, run `./uninstall.sh`.
 
-## Hyprland Keybinds (Native OSD)
+## Hyprland Keybinds (Shell & Native OSD)
+
+> **Tip:** The full up-to-date list of all QuickShellUA keybinds and Control Center right-click shortcuts is always available directly inside the shell under **Settings → About → Keybinds**.
+
+Example shell overlay bindings for `~/.config/hypr/hyprland.conf`:
+
+```conf
+bind = SUPER, Escape, exec, quickshell ipc call power toggle
+bind = SUPER, Z,      exec, quickshell ipc call dashboard toggle
+bind = SUPER, D,      exec, quickshell ipc call palette toggle
+bind = SUPER, C,      exec, quickshell ipc call clipboard toggle
+bind = SUPER, A,      exec, quickshell ipc call wallpaper toggle
+bind = SUPER, Tab,    exec, quickshell ipc call workspaceoverview toggle
+```
 
 Volume, brightness and keyboard layout changes inside QuickShellUA trigger the native OSD automatically. To connect hardware media, brightness and CapsLock/NumLock keys without background polling, add the snippet from [docs/hyprland-osd-binds.conf](docs/hyprland-osd-binds.conf) to `~/.config/hypr/hyprland.conf`:
 
@@ -111,7 +125,7 @@ bindrln = , Num_Lock,              exec, quickshell ipc call osd showNumLock
 
 ## Localization
 
-QuickShellUA includes **Ukrainian** (default) and **English** interfaces. Change the language in **Settings → Language** — open windows, panels and settings update immediately without restarting the shell. The choice is saved in `settings.json` under `Interface.language`.
+QuickShellUA includes **English** (default) and **Ukrainian** interfaces. Change the language in **Settings → Language** — open windows, panels and settings update immediately without restarting the shell. The choice is saved in `settings.json` under `Interface.language`.
 
 ## Documentation and License
 

@@ -1705,7 +1705,27 @@ var dict = {
             "error_no_stable_release": "Опублікованих стабільних релізів QuickShellUA не знайдено.",
             "screenshot_mode_section": "РЕЖИМ СКРІНШОТІВ",
             "screenshot_mode_title": "Не закривати при скріншотах",
-            "screenshot_mode_desc": "Запобігає автозакриттю вікон і меню при втраті фокусу (наприклад, під час роботи slurp / hyprshot). Закриття по кліку на хрестик або Esc залишається активним."
+            "screenshot_mode_desc": "Запобігає автозакриттю вікон і меню при втраті фокусу (наприклад, під час роботи slurp / hyprshot). Закриття по кліку на хрестик або Esc залишається активним.",
+            "keybinds_title": "ГАРЯЧІ КЛАВІШІ",
+            "kb_dashboard": "Центр керування (Дашборд)",
+            "kb_palette": "Палітра команд",
+            "kb_clipboard": "Менеджер буфера обміну",
+            "kb_wallpaper": "Студія шпалер",
+            "kb_overview": "Огляд робочих столів",
+            "kb_power": "Меню живлення (Power Overlay)",
+            "kb_ws_icons": "Показати/сховати іконки воркспейсів",
+            "kb_osd": "Екранні індикатори (гучність, яскравість, Caps/NumLock)",
+            "keybinds_rmb_title": "ЦЕНТР КЕРУВАННЯ · ШВИДКІ ДІЇ ПКМ",
+            "kb_rmb_wifi": "Сонячна система Wi-Fi",
+            "kb_rmb_wifi_key": "ПКМ · Wi-Fi",
+            "kb_rmb_bt": "Сонячна система Bluetooth",
+            "kb_rmb_bt_key": "ПКМ · Bluetooth",
+            "kb_rmb_volume": "Меню звуку (Вивід)",
+            "kb_rmb_volume_key": "ПКМ · Гучність",
+            "kb_rmb_mic": "Меню звуку (Ввід)",
+            "kb_rmb_mic_key": "ПКМ · Мікрофон",
+            "kb_rmb_dnd": "Історія сповіщень",
+            "kb_rmb_dnd_key": "ПКМ · Не турбувати"
         }
     },
     "system": {
@@ -2750,5 +2770,22 @@ var dict = {
         "profile_power_saver": "Економія",
         "profile_balanced": "Збалансований",
         "profile_performance": "Продуктивність"
+    },
+    "poweroverlay": {
+        "title": "Живлення",
+        "uptime_value": "Аптайм: {value}",
+        "unit_d": "д",
+        "unit_h": "г",
+        "unit_m": "хв",
+        "lock": "Заблокувати",
+        "suspend": "Сон",
+        "reboot": "Перезавантажити",
+        "shutdown": "Вимкнути",
+        "logout": "Вийти",
+        "countdown_message": "{action} через {seconds} с…",
+        "execute_now": "Виконати зараз",
+        "cancel": "Скасувати",
+        "hints": "←/→ вибір · 1–5 швидкий запуск · Enter підтвердити · Esc скасувати",
+        "hints_countdown": "Enter виконати зараз · Esc скасувати"
     }
 }

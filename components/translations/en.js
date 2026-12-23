@@ -1671,7 +1671,27 @@ var dict = {
             "error_no_stable_release": "No published stable QuickShellUA releases were found.",
             "screenshot_mode_section": "SCREENSHOT MODE",
             "screenshot_mode_title": "Keep open during screenshots",
-            "screenshot_mode_desc": "Prevents windows and popups from auto-closing on focus loss (e.g. during slurp / hyprshot). Closing via × or Esc remains active."
+            "screenshot_mode_desc": "Prevents windows and popups from auto-closing on focus loss (e.g. during slurp / hyprshot). Closing via × or Esc remains active.",
+            "keybinds_title": "KEYBINDS",
+            "kb_dashboard": "Control Center (Dashboard)",
+            "kb_palette": "Command Palette",
+            "kb_clipboard": "Clipboard Manager",
+            "kb_wallpaper": "Wallpaper Studio",
+            "kb_overview": "Workspace Overview",
+            "kb_power": "Power Overlay",
+            "kb_ws_icons": "Toggle workspace app icons",
+            "kb_osd": "On-screen display (volume, brightness, Caps/NumLock)",
+            "keybinds_rmb_title": "CONTROL CENTER · RIGHT-CLICK SHORTCUTS",
+            "kb_rmb_wifi": "Wi-Fi Solar System",
+            "kb_rmb_wifi_key": "RMB · Wi-Fi",
+            "kb_rmb_bt": "Bluetooth Solar System",
+            "kb_rmb_bt_key": "RMB · Bluetooth",
+            "kb_rmb_volume": "Audio Menu (Output)",
+            "kb_rmb_volume_key": "RMB · Volume",
+            "kb_rmb_mic": "Audio Menu (Input)",
+            "kb_rmb_mic_key": "RMB · Mic",
+            "kb_rmb_dnd": "Notification History",
+            "kb_rmb_dnd_key": "RMB · DND"
         }
     },
     "system": {
@@ -2702,5 +2722,22 @@ var dict = {
         "profile_power_saver": "Power Saver",
         "profile_balanced": "Balanced",
         "profile_performance": "Performance"
+    },
+    "poweroverlay": {
+        "title": "Power",
+        "uptime_value": "Uptime: {value}",
+        "unit_d": "d",
+        "unit_h": "h",
+        "unit_m": "m",
+        "lock": "Lock",
+        "suspend": "Suspend",
+        "reboot": "Reboot",
+        "shutdown": "Shutdown",
+        "logout": "Logout",
+        "countdown_message": "{action} in {seconds}s…",
+        "execute_now": "Run now",
+        "cancel": "Cancel",
+        "hints": "←/→ select · 1–5 quick pick · Enter confirm · Esc cancel",
+        "hints_countdown": "Enter run now · Esc cancel"
     }
 }
