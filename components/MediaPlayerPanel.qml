@@ -725,6 +725,7 @@ PopupWindow {
             radius: Theme.radiusXl
             maxParticles: 18
             visible: root.visible
+            suspended: !root.visible || openAnim.running
         }
 
         MouseArea { anchors.fill: parent; onClicked: {} }

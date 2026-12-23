@@ -92,7 +92,9 @@ PanelWindow {
         ThemeEffectOverlay {
             radius: ccPanel.radius
             maxParticles: 25
+            showAurora: true
             visible: ccWindow.visible
+            suspended: !ccWindow.visible || ccPanel.opacity < 0.99
         }
 
         // Блокируем клик на самом окне

@@ -16,8 +16,8 @@ Item {
     property bool _storageAcquired: false
 
     readonly property var tabs: [
-        { label: I18n.t("settings.systemmonitorpage.packages"),   icon: "󰏖" },
         { label: I18n.t("settingssidebar.overview"),    icon: "󰕮" },
+        { label: I18n.t("settings.systemmonitorpage.packages"),   icon: "󰏖" },
         { label: I18n.t("settings.systemmonitorpage.processes"),  icon: "󰒓" },
         { label: I18n.t("settings.systemmonitorpage.disks"),    icon: "󰋊" },
         { key: "cpu", label: I18n.t("settings.overviewpage.processor"), icon: "󰻠" },
@@ -29,6 +29,7 @@ Item {
     function syncConsumers() {
         SystemMonitor.setConsumer("cc-monitoring", root.active)
         BatteryMonitor.setConsumer("cc-battery", root.active && root.tab === 7)
+        SystemMonitor.setManagerActive("processes", root.active && root.tab === 2)
         SystemMonitor.setManagerActive("cpu", root.active && root.tab === 4)
         SystemMonitor.setManagerActive("gpu", root.active && root.tab === 5)
         var needStorage = root.active && root.tab === 3
@@ -48,6 +49,7 @@ Item {
         syncConsumers()
     }
     Component.onDestruction: {
+        SystemMonitor.setManagerActive("processes", false)
         SystemMonitor.setManagerActive("cpu", false)
         SystemMonitor.setManagerActive("gpu", false)
         SystemMonitor.release("cc-monitoring")
@@ -303,10 +305,11 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
+            Layout.preferredHeight: 36
             spacing: 12
 
             Text {
+                Layout.alignment: Qt.AlignVCenter
                 text: I18n.t("settingssidebar.system")
                 color: Theme.text
                 font.family: Theme.fontUi
@@ -315,6 +318,7 @@ Item {
             }
             Text {
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
                 text: {
                     var _lang = I18n.language
                     return I18n.t("settings.systemmonitorpage.uptime_value", {
@@ -327,117 +331,111 @@ Item {
                 font.pixelSize: 12
                 elide: Text.ElideRight
             }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            spacing: 8
-
-            // Сегментный переключатель; на узкой ширине прокручивается по горизонтали
-            Flickable {
-                id: tabBarFlick
-                Layout.preferredWidth: Math.min(tabBarContainer.implicitWidth, Math.max(200, root.width - 180))
-                Layout.preferredHeight: 36
-                contentWidth: tabBarContainer.implicitWidth
-                contentHeight: 36
-                clip: true
-                interactive: contentWidth > width
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                // Сегментный переключатель с плавно скользящей пилюлей
-                Rectangle {
-                    id: tabBarContainer
-                    implicitWidth: tabBarRow.implicitWidth + 8
-                    implicitHeight: 36
-                    radius: Theme.radiusMd
-                    color: Theme.glassBg
-                    border.color: Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.25)
-                    border.width: 1
-
-                    // Скользящий индикатор активной вкладки
-                    Rectangle {
-                        id: tabPill
-                        readonly property Item activeItem: tabRepeater.count > root.tab ? tabRepeater.itemAt(root.tab) : null
-                        x: activeItem ? (tabBarRow.x + activeItem.x) : 4
-                        y: 4
-                        width: activeItem ? activeItem.width : 0
-                        height: tabBarContainer.height - 8
-                        radius: Theme.radiusSm
-                        color: Theme.glassCardActive
-                        border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
-                        border.width: 1
-
-                        Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
-                        Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
-                    }
-
-                    Row {
-                        id: tabBarRow
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        Repeater {
-                            id: tabRepeater
-                            model: root.tabs
-                            delegate: Item {
-                                id: tabBtn
-                                required property var modelData
-                                required property int index
-                                readonly property bool selected: root.tab === index
-
-                                implicitWidth: tabRow.implicitWidth + 24
-                                implicitHeight: 28
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Theme.radiusSm
-                                    color: (!tabBtn.selected && tabMa.containsMouse) ? Theme.glassBgHover : "transparent"
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                                }
-
-                                RowLayout {
-                                    id: tabRow
-                                    anchors.centerIn: parent
-                                    spacing: 6
-                                    Text {
-                                        text: tabBtn.modelData.icon
-                                        color: tabBtn.selected ? Theme.accent : Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 13
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                                    }
-                                    Text {
-                                        text: tabBtn.modelData.label
-                                        color: tabBtn.selected ? Theme.text : Theme.textSub
-                                        font.family: Theme.fontUi
-                                        font.pixelSize: 12
-                                        font.weight: tabBtn.selected ? Font.DemiBold : Font.Normal
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: tabMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.tab = tabBtn.index
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Item { Layout.fillWidth: true }
-
             Text {
+                Layout.alignment: Qt.AlignBottom
+                Layout.bottomMargin: 1
                 text: I18n.t("settings.systemmonitorpage.1_hz_refresh")
                 color: Theme.textMuted
                 font.family: Theme.fontUi
                 font.pixelSize: 11
+            }
+        }
+
+        // Сегментний перемикач вкладок на всю ширину контенту (без горизонтального скролу)
+        Rectangle {
+            id: tabBarContainer
+            Layout.fillWidth: true
+            Layout.preferredHeight: 36
+            radius: Theme.radiusMd
+            color: Theme.glassBg
+            border.color: Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.25)
+            border.width: 1
+            clip: true
+
+            readonly property bool compactMode: width < 560
+
+            // Скользящий индикатор активной вкладки
+            Rectangle {
+                id: tabPill
+                readonly property Item activeItem: tabRepeater.count > root.tab ? tabRepeater.itemAt(root.tab) : null
+                x: activeItem ? (tabBarRow.x + activeItem.x) : 4
+                y: 4
+                width: activeItem ? activeItem.width : 0
+                height: tabBarContainer.height - 8
+                radius: Theme.radiusSm
+                color: Theme.glassCardActive
+                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                border.width: 1
+
+                Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+                Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+            }
+
+            RowLayout {
+                id: tabBarRow
+                anchors.fill: parent
+                anchors.margins: 4
+                spacing: 3
+
+                Repeater {
+                    id: tabRepeater
+                    model: root.tabs
+                    delegate: Item {
+                        id: tabBtn
+                        required property var modelData
+                        required property int index
+                        readonly property bool selected: root.tab === index
+                        readonly property bool showLabel: tabBtn.selected || !tabBarContainer.compactMode
+
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: tabRow.implicitWidth + 14
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusSm
+                            color: (!tabBtn.selected && tabMa.containsMouse) ? Theme.glassBgHover : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        }
+
+                        RowLayout {
+                            id: tabRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.min(implicitWidth, parent.width - 10)
+                            spacing: 5
+
+                            Text {
+                                text: tabBtn.modelData.icon
+                                color: tabBtn.selected ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 12
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            }
+                            Text {
+                                visible: tabBtn.showLabel
+                                Layout.fillWidth: true
+                                text: tabBtn.modelData.label
+                                color: tabBtn.selected ? Theme.text : Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                font.weight: tabBtn.selected ? Font.DemiBold : Font.Normal
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            }
+                        }
+
+                        MouseArea {
+                            id: tabMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.tab = tabBtn.index
+                        }
+                    }
+                }
             }
         }
 
@@ -446,8 +444,8 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            sourceComponent: root.tab === 0 ? packagesComp
-                           : (root.tab === 1 ? overviewComp
+            sourceComponent: root.tab === 0 ? overviewComp
+                           : (root.tab === 1 ? packagesComp
                            : (root.tab === 2 ? processesComp
                            : (root.tab === 3 ? disksComp
                            : (root.tab === 4 ? cpuComp
@@ -917,7 +915,7 @@ Item {
     Component {
         id: packagesComp
         PackageManagerTab {
-            active: root.active && root.tab === 0
+            active: root.active && root.tab === 1
         }
     }
 

@@ -430,6 +430,8 @@ Item {
                                         anchors.fill: parent
                                         anchors.margins: 7
                                         source: String(themeCard.modelData.previewUrl || "")
+                                        sourceSize.width: 96
+                                        sourceSize.height: 96
                                         fillMode: Image.PreserveAspectFit
                                         asynchronous: true
                                         cache: true

@@ -169,65 +169,45 @@ var normalPresets = [
 ]
 
 var thematicPresets = [
-    // Summer: salt, citrus, sun-bleached canvas and late-night boardwalks.
-    _normal("Amalfi Awning", "Літо", "#fff5d8", "#efe3b9", "#155ca2", "#916316", "#212f42", "#565344", "#c8b987", 0.95),
-    _normal("Guava Stand", "Літо", "#341625", "#512338", "#ffa59c", "#afd888", "#ffedf0", "#d4b0bc", "#824259", 0.90),
-    _normal("Glassbottom Cay", "Літо", "#082e39", "#104652", "#67ead4", "#ffd195", "#dcfcf6", "#a4cdc7", "#326772", 0.87),
-    _normal("Cicada Hour", "Літо", "#222917", "#39412a", "#dfd36d", "#dea079", "#f4f1da", "#c6c6a6", "#596349", 0.92),
-    _normal("Poolside Polaroid", "Літо", "#e0f1ef", "#c5e3e2", "#a3375d", "#116d75", "#1d3539", "#445e62", "#91b6b6", 0.96),
-    _normal("Midway Afterglow", "Літо", "#201630", "#392342", "#ffb149", "#ea8fc9", "#fff0e5", "#cdb4ca", "#69405d", 0.93),
-    _normal("Terracotta Court", "Літо", "#f6e1cf", "#eac5ae", "#863b29", "#385d4a", "#392923", "#664d42", "#bd9077", 0.96),
-    _normal("Blue Hour Regatta", "Літо", "#111f39", "#203553", "#f57964", "#9fcbe5", "#f2f5fa", "#b0c3d6", "#415874", 0.91),
-    _normal("Melon Picnic", "Літо", "#f5f1df", "#e0e7cc", "#326642", "#a13c4a", "#283829", "#51624b", "#acbb97", 0.94),
-    _normal("Dune Caravan", "Літо", "#30241b", "#493629", "#f3c77f", "#80c7cd", "#faebd5", "#d2b89f", "#725743", 0.90),
+    // Осінь — 1-й ряд: 4 світлі, 2-й ряд: 4 темні (янтар, терракота, охра, мідь, кориця)
+    _normal("Golden Park", "Осінь", "#faf1db", "#eee0bc", "#b46414", "#7a6b24", "#2e2316", "#5c4932", "#cbb688", 0.96),
+    _normal("Maple Parchment", "Осінь", "#f8ece4", "#ecd7c9", "#b83c24", "#c96f24", "#331c17", "#63423a", "#cfa997", 0.96),
+    _normal("Cinnamon Latte", "Осінь", "#f7efe6", "#e8d9c8", "#9c5628", "#755038", "#2f2118", "#5e493b", "#c7b19b", 0.96),
+    _normal("Sunny October", "Осінь", "#f4eed8", "#e4dab8", "#786b18", "#b86c22", "#2c2818", "#595238", "#bfb288", 0.96),
+    _normal("Deep Amber", "Осінь", "#21150f", "#342117", "#f7b74a", "#e08e45", "#fff3df", "#d6bfa5", "#63422e", 0.92),
+    _normal("Crimson Maple", "Осінь", "#291313", "#401e1d", "#ff7d4d", "#f2b95c", "#ffefe8", "#d9b2a7", "#703632", 0.93),
+    _normal("Spiced Espresso", "Осінь", "#1d1512", "#30231e", "#e09662", "#c7a56b", "#f7ece4", "#c9b3a5", "#594136", 0.92),
+    _normal("Autumn Mist", "Осінь", "#1f1d1b", "#312d2a", "#e39a54", "#c9b073", "#f2ede8", "#bfb5ab", "#575049", 0.90),
 
-    // Autumn
-    _normal("Quince Preserve", "Осінь", "#39261c", "#513625", "#fbc364", "#dab18d", "#fff0d4", "#d4bea5", "#79563a", 0.92),
-    _normal("Oxford Marginalia", "Осінь", "#ece5cf", "#dcd2b9", "#563146", "#42634c", "#342e28", "#60584b", "#b0a38b", 0.96),
-    _normal("Rain on Slate", "Осінь", "#232c33", "#34434b", "#9bc9d0", "#e4a479", "#eef4f2", "#b9c7c9", "#546772", 0.88),
-    _normal("Sumac Ridge", "Осінь", "#341a19", "#522c29", "#ff9682", "#e6c18a", "#ffece3", "#dbb7aa", "#81463c", 0.93),
-    _normal("Orchard Crate", "Осінь", "#e6ebd6", "#ced8bc", "#774327", "#44613d", "#30382a", "#515c45", "#a8b18e", 0.95),
-    _normal("Chanterelle Trail", "Осінь", "#21281f", "#364032", "#ffbd67", "#b0cc94", "#f3f1dd", "#bec7b2", "#52634a", 0.91),
-    _normal("Fig at Dusk", "Осінь", "#2b1e32", "#443049", "#dab1e7", "#c8bf7c", "#f7eaf6", "#cdb6cd", "#66496b", 0.89),
-    _normal("Cornhusk Paper", "Осінь", "#faf0cf", "#ecddb4", "#785703", "#995135", "#3b3525", "#635940", "#bcac7f", 0.96),
-    _normal("Copper Kettle", "Осінь", "#182e30", "#294447", "#f1aa82", "#8cc7b1", "#ecf5eb", "#afc7bf", "#456366", 0.91),
-    _normal("Cranberry Press", "Осінь", "#f2e3df", "#e2ccc7", "#822d46", "#5a6153", "#392a30", "#644f55", "#be9c9b", 0.95),
+    // Зима — 1-й ряд: 4 світлі, 2-й ряд: 4 темні (льодовиковий, срібло, сапфір, полярна ніч)
+    _normal("Glacial Ice", "Зима", "#e4f2f8", "#cde4f0", "#156199", "#267e9c", "#142838", "#3f5c70", "#97bed4", 0.95),
+    _normal("Snow Minimal", "Зима", "#f1f4f8", "#dde4ec", "#375c85", "#4d7799", "#1c2633", "#4b5b6e", "#aebccb", 0.97),
+    _normal("Frosty Morning", "Зима", "#e8eff2", "#d3e0e6", "#147582", "#3a6c94", "#192930", "#465d66", "#9fb8c2", 0.95),
+    _normal("Crystal Day", "Зима", "#ececf8", "#dadcf0", "#434ea6", "#2b77a8", "#1e223b", "#4d5473", "#aab0d1", 0.95),
+    _normal("Polar Night", "Зима", "#0d1526", "#182642", "#78dcff", "#9cb8ff", "#eef6ff", "#a8bdd9", "#344d78", 0.92),
+    _normal("Northern Lights", "Зима", "#0a2026", "#13353d", "#5ef2c0", "#78c7ff", "#e8fcf6", "#a0ccc4", "#295b66", 0.89),
+    _normal("Arctic Frost", "Зима", "#131b26", "#212e40", "#70c4ff", "#a8dfff", "#eff6fc", "#adbfd4", "#3e5470", 0.91),
+    _normal("Winter Pine", "Зима", "#102122", "#1b3436", "#86e0ce", "#9bc7e8", "#ebf7f6", "#a7c4c4", "#33595c", 0.91),
 
-    // Spring
-    _normal("Petal Postmark", "Весна", "#f9e9ee", "#efd4df", "#923c62", "#506e57", "#412d39", "#6e5362", "#cba8b8", 0.96),
-    _normal("Rainhouse Fern", "Весна", "#122e24", "#214736", "#9dedab", "#e3ce8a", "#eaf8e8", "#aed2b9", "#406a51", 0.90),
-    _normal("Iris Nursery", "Весна", "#eae7f8", "#dad5ee", "#57408d", "#376f77", "#302d45", "#5b566f", "#aba2c5", 0.95),
-    _normal("Robin Egg Kiln", "Весна", "#dff1e8", "#c7e2d6", "#356b6c", "#975137", "#233c37", "#4c635b", "#99bcae", 0.94),
-    _normal("Magnolia Nocturne", "Весна", "#222533", "#373b4a", "#fac9d2", "#a9c8a2", "#f5f0f1", "#c2bdcb", "#575c70", 0.92),
-    _normal("Crocus Thaw", "Весна", "#34263a", "#49364f", "#f6d464", "#d8a6e9", "#f9ecf6", "#d1b8d3", "#715777", 0.91),
-    _normal("Sorrel Kitchen", "Весна", "#f2f4dc", "#dfe5bc", "#476626", "#94563d", "#313b23", "#556046", "#acb48b", 0.96),
-    _normal("Bluebell Brook", "Весна", "#18283e", "#2a4059", "#a7bcff", "#77d7c1", "#edf4ff", "#b5c8e0", "#47617e", 0.89),
-    _normal("Apricot Espalier", "Весна", "#fff0dc", "#f0d8bc", "#975027", "#426e5f", "#41332b", "#675549", "#c8aa8e", 0.95),
-    _normal("Pond Lantern", "Весна", "#192e32", "#28454b", "#e1ed89", "#96cfed", "#eff8e8", "#b7cccb", "#42656a", 0.90),
+    // Весна — 1-й ряд: 4 світлі, 2-й ряд: 4 темні (сакура, м'ята, бузок, весняний луг)
+    _normal("Sakura Blossom", "Весна", "#fbf0f4", "#f1dce4", "#c23b70", "#4a7d5c", "#361f2b", "#664857", "#d4a9ba", 0.96),
+    _normal("Fresh Mint", "Весна", "#e5f5ee", "#cde8dc", "#1d7d56", "#2b7d75", "#183328", "#426154", "#96c4b0", 0.95),
+    _normal("Lilac Morning", "Весна", "#f0ecf9", "#e0d8f2", "#6946ad", "#994d8c", "#29213d", "#574c70", "#b7aad4", 0.95),
+    _normal("Spring Meadow", "Весна", "#f1f6df", "#e0eac2", "#447524", "#a87c14", "#26331b", "#516142", "#b0bf88", 0.96),
+    _normal("Night Sakura", "Весна", "#211924", "#342738", "#ff9ec2", "#a5d9b1", "#faf0f5", "#c9b5c4", "#5e4666", 0.92),
+    _normal("Spring Rain", "Весна", "#0f241d", "#1b3b30", "#78ebaa", "#9be0d4", "#eafaf2", "#a3ccb8", "#336350", 0.90),
+    _normal("Lilac Twilight", "Весна", "#1d172e", "#2f2647", "#d4a6ff", "#f2a2d4", "#f5efff", "#bfb2d9", "#54457a", 0.91),
+    _normal("Nocturne Garden", "Весна", "#161c30", "#252e4a", "#ffa8b8", "#a6e38f", "#f2f4fc", "#b4bdd6", "#44527a", 0.92),
 
-    // Winter
-    _normal("Rime Observatory", "Зима", "#151e31", "#25324a", "#bdd9fe", "#caaee2", "#f0f5ff", "#b1bfd6", "#45546f", 0.92),
-    _normal("Birch on Snow", "Зима", "#f2f1eb", "#dedfd8", "#484f52", "#7c5040", "#262b2c", "#535b5a", "#b0b3a9", 0.97),
-    _normal("Glacial Flour", "Зима", "#dff1f5", "#c7e1e8", "#1c697e", "#56548c", "#203744", "#49616c", "#94b7c1", 0.95),
-    _normal("Solstice Cabin", "Зима", "#302123", "#483335", "#f7aa79", "#c7d1b3", "#f9eadf", "#d2b8b0", "#6e5051", 0.93),
-    _normal("Polar Radio", "Зима", "#0d292b", "#193f43", "#87f0c3", "#b4a4ff", "#e5faf2", "#aacfc7", "#346467", 0.89),
-    _normal("Juniper Frost", "Зима", "#e2ebe3", "#cddbcf", "#3c5d4e", "#75566e", "#29372e", "#506155", "#a1b5a6", 0.95),
-    _normal("Snowplow Beacon", "Зима", "#252b34", "#39414a", "#ffbe58", "#a1c3d8", "#eff2f5", "#bec6ce", "#596574", 0.92),
-    _normal("Alpenglow Silk", "Зима", "#f3e6eb", "#e1cfda", "#864e6b", "#495c87", "#372f41", "#655766", "#bba4b4", 0.95),
-    _normal("Skater's Ink", "Зима", "#192c46", "#2a4660", "#9bebf2", "#e7b491", "#eff7ff", "#b8cddd", "#476985", 0.90),
-    _normal("Plum Snowfield", "Зима", "#2d2333", "#44384a", "#dcc8f9", "#9bd6ce", "#f6eff7", "#c9bbc9", "#65566d", 0.91),
-
-    // Space
-    _normal("Event Horizon Dial", "Космос", "#08090c", "#202127", "#ffc477", "#c4c9e0", "#f7f5ef", "#b1b0bb", "#404049", 0.98),
-    _normal("Olympus Habitat", "Космос", "#331c18", "#503028", "#fe9f73", "#98c7ce", "#fff0df", "#dab9a7", "#785043", 0.93),
-    _normal("Pulsar Timing", "Космос", "#101b36", "#202f53", "#86acff", "#df97ed", "#edf2ff", "#b3bfe1", "#40527c", 0.92),
-    _normal("Lunar Survey Sheet", "Космос", "#eae7df", "#d6d3ca", "#55526c", "#8a5030", "#302e37", "#5d5961", "#aaa69e", 0.96),
-    _normal("Oort Ice Sample", "Космос", "#102c37", "#1c414e", "#a0f0ed", "#c7bbea", "#e7fafc", "#accbd2", "#3b6273", 0.89),
-    _normal("Magnetar Ribbon", "Космос", "#31162d", "#4c2445", "#ff92cd", "#f2c580", "#ffebf5", "#d6afcb", "#763964", 0.92),
-    _normal("Orbital Hydroponics", "Космос", "#182921", "#2c4036", "#b4ea77", "#8cd1db", "#eff8e6", "#bacdbb", "#49634e", 0.91),
-    _normal("Titan Haze", "Космос", "#f5e7cb", "#e5d1ae", "#925327", "#525775", "#39312c", "#655946", "#bba381", 0.95),
-    _normal("Binary Eclipse", "Космос", "#241f38", "#39314e", "#bca4fc", "#f4d898", "#f5efff", "#c4b8d8", "#594971", 0.92),
-    _normal("Europa Fissure", "Космос", "#deeaef", "#c5d7e0", "#934b41", "#345e82", "#273541", "#4f606b", "#9bafbf", 0.95)
+    // Літо — 1-й ряд: 4 світлі, 2-й ряд: 4 темні (середземномор'я, цитрус, корал, тропіки, захід)
+    _normal("Mediterranean Breeze", "Літо", "#f7f1e1", "#eae0c5", "#0f6ab8", "#19828c", "#1c2b3a", "#4c5b69", "#c7ba99", 0.95),
+    _normal("Citrus Fresh", "Літо", "#fcf5db", "#f0e4b6", "#cc5e0e", "#4c801c", "#302614", "#615236", "#cfbd82", 0.96),
+    _normal("Coral Beach", "Літо", "#fbf3ee", "#f0dfd6", "#cf4638", "#147f85", "#33201d", "#664c47", "#d4b1a3", 0.96),
+    _normal("Sunny Day", "Літо", "#eaf4fc", "#d4e7f7", "#1d66b5", "#b87b0e", "#1a2b3d", "#485e73", "#9ec0de", 0.95),
+    _normal("Tropical Ocean", "Літо", "#07242e", "#0f3b4a", "#52f2dc", "#73d8ff", "#e4fcf9", "#9bccc7", "#256275", 0.89),
+    _normal("Beach Sunset", "Літо", "#241226", "#3b1e3d", "#ff8c42", "#ff6b9d", "#fff0eb", "#d6b2c2", "#6e396b", 0.92),
+    _normal("Firefly Night", "Літо", "#142116", "#223625", "#ede864", "#9be07b", "#f4f7e1", "#b7c7a9", "#426146", 0.91),
+    _normal("Starry August", "Літо", "#0e1830", "#1a2b4f", "#ff8866", "#ffd166", "#f0f4fc", "#aebfd9", "#39507d", 0.91)
 ]
 
 var gradientPresets = [

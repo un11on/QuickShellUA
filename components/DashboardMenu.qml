@@ -18,7 +18,7 @@ PopupWindow {
     signal openControlCenter()
 
     // --- Компактне вікно: ширина фіксована, висота — за вмістом ---
-    implicitWidth: 420
+    implicitWidth: 472
     implicitHeight: contentCol.implicitHeight + 24
 
     grabFocus: true
@@ -98,7 +98,7 @@ PopupWindow {
     readonly property int gap: 8
 
     // ---------- Сторінки ----------
-    // "home" | "calendar" | "monitor" | "settings"
+    // "home" | "calendar" | "monitor" | "power"
     property string currentPage: "home"
     // Фіксована висота контенту: вікно не змінює розмір при перемиканні вкладок
     readonly property int pageHeight: 264
@@ -130,8 +130,7 @@ PopupWindow {
 
     function openPowerPanel() {
         if (!root.visible) root.openPanel()
-        root.currentPage = "home"
-        powerPanel.expanded = true
+        root.currentPage = "power"
     }
 
     Timer {
@@ -199,9 +198,11 @@ PopupWindow {
 
         ThemeEffectOverlay {
             radius: Theme.radiusXl
-            maxParticles: 22
+            maxParticles: 24
+            showWinterCap: true
+            showAurora: true
             visible: root.visible
-            suspended: root.panelAnimating || powerPanel.animating
+            suspended: root.panelAnimating
         }
 
         // Блокуємо клік всередині панелі
@@ -337,18 +338,6 @@ PopupWindow {
                         }
                     }
 
-                    // Кнопка відкриття налаштувань (Control Center)
-                    SettingsBtn {
-                        Layout.fillWidth: true
-                        onClicked: {
-                            // Emit first: closing the popup schedules its lazy
-                            // destruction in TopBar, so the signal must be
-                            // delivered while this Dashboard instance is alive.
-                            root.openControlCenter()
-                            root.closePanel()
-                        }
-                    }
-
                     // ---------- Гучність + Яскравість ----------
                     RowLayout {
                         Layout.fillWidth: true
@@ -357,6 +346,7 @@ PopupWindow {
                         // Гучність: Pipewire; клік по іконці — mute
                         Card {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             Layout.preferredHeight: 74
                             radius: Theme.radiusLg
                             clip: true
@@ -416,6 +406,7 @@ PopupWindow {
                                         font.bold: true
                                         Layout.minimumWidth: 0
                                         Layout.fillWidth: true
+                                        elide: Text.ElideRight
                                     }
 
                                     Text {
@@ -452,6 +443,7 @@ PopupWindow {
                         // Яскравість: sysfs eDP-панель; запис через brightnessctl
                         Card {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             Layout.preferredHeight: 74
                             radius: Theme.radiusLg
                             clip: true
@@ -481,7 +473,7 @@ PopupWindow {
                                         Text {
                                             anchors.centerIn: parent
                                             text: "󰖙"
-                                            color: root.briAvailable ? Theme.accentPeach : Theme.textMuted
+                                            color: root.briAvailable ? Theme.accent : Theme.textMuted
                                             font.family: Theme.fontMono
                                             font.pixelSize: 14
 
@@ -496,6 +488,7 @@ PopupWindow {
                                         font.bold: true
                                         Layout.minimumWidth: 0
                                         Layout.fillWidth: true
+                                        elide: Text.ElideRight
                                     }
 
                                     Text {
@@ -518,7 +511,7 @@ PopupWindow {
                                     Layout.minimumWidth: 0
                                     external: root.briVal
                                     hold: root.briPending < 0
-                                    fill: Theme.accentPeach
+                                    fill: Theme.accent
                                     trackDim: !root.briAvailable
 
                                     onMoved: {
@@ -526,6 +519,18 @@ PopupWindow {
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // Кнопка відкриття налаштувань (Control Center)
+                    SettingsBtn {
+                        Layout.fillWidth: true
+                        onClicked: {
+                            // Emit first: closing the popup schedules its lazy
+                            // destruction in TopBar, so the signal must be
+                            // delivered while this Dashboard instance is alive.
+                            root.openControlCenter()
+                            root.closePanel()
                         }
                     }
                 }
@@ -540,60 +545,9 @@ PopupWindow {
                     active: root.visible && root.currentPage === "monitor"
                 }
 
-                ColumnLayout {
-                    id: settingsPage
-                    spacing: 10
-
-                    Item { Layout.fillHeight: true }
-
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        implicitWidth: 56
-                        implicitHeight: 56
-                        radius: 28
-                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14 * Theme.glassOpacity)
-                        border.color: Theme.glassBorderFocus
-                        border.width: 1
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "󰒓"
-                            color: Theme.accent
-                            font.family: Theme.fontMono
-                            font.pixelSize: 26
-                        }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: I18n.t("dashboardmenu.settings_center")
-                        color: Theme.text
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: I18n.t("dashboardmenu.themes_panel_displays_widgets_and_animations")
-                        color: Theme.textMuted
-                        font.pixelSize: 10
-                        wrapMode: Text.WordWrap
-                    }
-
-                    SettingsBtn {
-                        Layout.fillWidth: true
-                        onClicked: {
-                            // Emit first: closing the popup schedules its lazy
-                            // destruction in TopBar, so the signal must be
-                            // delivered while this Dashboard instance is alive.
-                            root.openControlCenter()
-                            root.closePanel()
-                        }
-                    }
-
-                    Item { Layout.fillHeight: true }
+                PowerPanel {
+                    id: powerPage
+                    active: root.visible && root.currentPage === "power"
                 }
             }
 
@@ -617,7 +571,7 @@ PopupWindow {
                             { key: "home",     icon: "󰋜", label: I18n.t("dashboardmenu.home") },
                             { key: "calendar", icon: "󰃭", label: I18n.t("dashboardmenu.calendar") },
                             { key: "monitor",  icon: "󰐰", label: I18n.t("dashboardmenu.monitoring") },
-                            { key: "settings", icon: "󰒓", label: I18n.t("dashboardmenu.settings") }
+                            { key: "power",    icon: "󰐥", label: I18n.t("dashboardmenu.power") }
                         ]
 
                         delegate: Rectangle {
@@ -675,13 +629,6 @@ PopupWindow {
                 }
             }
 
-            PowerPanel {
-                id: powerPanel
-                Layout.fillWidth: true
-                popupVisible: root.visible
-                upwards: PanelController.popupDirection === "up"
-            }
-
             // Плавна поява нової сторінки: StackLayout уже показав рівно одну,
             // тому це лише легкий fade + зсув (без накладання сторінок).
             ParallelAnimation {
@@ -722,6 +669,7 @@ PopupWindow {
         signal clicked()
 
         Layout.fillWidth: true
+        Layout.preferredWidth: 1
         implicitHeight: 58
         radius: Theme.radiusLg
 

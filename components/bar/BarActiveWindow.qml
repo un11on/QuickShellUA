@@ -88,12 +88,19 @@ Item {
         }
     }
 
+    Timer {
+        id: refreshDebounce
+        interval: 60
+        repeat: false
+        onTriggered: Hyprland.refreshToplevels()
+    }
+
     Connections {
         target: Hyprland
         function onRawEvent(event) {
             var name = event ? event.name : ""
             if (name === "activewindow" || name === "activewindowv2" || name === "windowtitle" || name === "windowtitlev2") {
-                Hyprland.refreshToplevels()
+                refreshDebounce.restart()
             }
         }
     }

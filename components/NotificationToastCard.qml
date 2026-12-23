@@ -372,6 +372,7 @@ Rectangle {
                     anchors.centerIn: parent
                     width: root.m.iconSize
                     height: root.m.iconSize
+                    implicitSize: root.m.iconSize
                     visible: root.appIconSource.length > 0
                     source: root.appIconSource
                     asynchronous: true

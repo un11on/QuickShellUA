@@ -162,7 +162,8 @@ var dict = {
         "calendar": "Календар",
         "monitoring": "Моніторинг",
         "settings": "Налаштування",
-        "wifi_enabled_value": "Увімкнено · {ssid}"
+        "wifi_enabled_value": "Увімкнено · {ssid}",
+        "power": "Живлення"
     },
     "mediaplayerpanel": {
         "video": "Відео",
@@ -285,7 +286,8 @@ var dict = {
         "decrease_value": "Зменшити: {name}",
         "increase_value": "Збільшити: {name}",
         "power_value": "Живлення  {arrow}",
-        "timer_value": "Таймер: {action}"
+        "timer_value": "Таймер: {action}",
+        "instant_actions": "Швидкі дії"
     },
     "settingssidebar": {
         "overview": "Огляд",
@@ -1173,7 +1175,11 @@ var dict = {
             "target_bg": "ФОН",
             "target_surf": "ПОВ.",
             "custom_theme_name": "Власна",
-            "color_placeholder": "напр. #ff0000"
+            "color_placeholder": "напр. #ff0000",
+            "tab_library": "Бібліотека",
+            "tab_colors": "Кольори",
+            "tab_gradients": "Градієнти",
+            "tab_effects": "Ефекти"
         },
         "colorpickerpopup": {
             "color_picker": " — вибір кольору",

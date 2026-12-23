@@ -477,6 +477,8 @@ PanelWindow {
         ThemeEffectOverlay {
             radius: parent.radius
             maxParticles: 12
+            showParticles: false
+            allowPulse: false
         }
 
         Behavior on radius {

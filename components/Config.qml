@@ -777,8 +777,22 @@ QtObject {
     // Визуальные дополнения пресета
     property bool panelShadow: settings.Panel.shadow
     property bool panelBlur: settings.Panel.blur
-    // Конструктор панели (раскладка зон и модулей)
-    property var panelLayout: (settings && settings.Panel && settings.Panel.layout) ? settings.Panel.layout : defaults.Panel.layout
+    // Конструктор панели (раскладка зон и модулей) — изолированное свойство,
+    // чтобы изменение других настроек (слайдеры, цвета, эффекты) не перестраивало TopBar/BarZone.
+    property var panelLayout: defaults.Panel.layout
+    property string _panelLayoutSig: JSON.stringify(defaults.Panel.layout)
+
+    function _syncPanelLayout() {
+        var next = (settings && settings.Panel && settings.Panel.layout)
+            ? settings.Panel.layout : defaults.Panel.layout
+        var sig = JSON.stringify(next)
+        if (sig !== _panelLayoutSig) {
+            _panelLayoutSig = sig
+            panelLayout = next
+        }
+    }
+
+    onSettingsChanged: _syncPanelLayout()
     // Theme
     property string themeBackground: settings.Theme.background
     property string themeSurface: settings.Theme.surface

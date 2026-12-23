@@ -6,8 +6,283 @@
 // for 200 regular themes and 50 gradient themes.
 // =========================================================================
 
-// --- 50 THEMATIC PRESETS WITH FULL INDIVIDUAL EFFECT PROFILES ---
+// --- THEMATIC PRESETS WITH FULL INDIVIDUAL EFFECT PROFILES ---
 var thematicEffects = {
+    // -------------------------------------------------------------
+    // AUTUMN (Осінь): 4 light + 4 dark (leaves, warm motes, mist)
+    // -------------------------------------------------------------
+    "Golden Park": {
+        category: "autumn", title: "Sunlit Golden Park Leaves",
+        particleType: "leaf", particleCount: 16, particleSpeed: 0.85, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#b46414", "#d9922b", "#7a6b24", "#c97a22"],
+        glowType: "sun", glowColor: "#d9922b", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#b46414", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#d9922b", ambientGlowOpacity: 0.08, shimmer: false, wind: 0.3, gravity: 0.45
+    },
+    "Maple Parchment": {
+        category: "autumn", title: "Crimson Maple Drift",
+        particleType: "leaf", particleCount: 18, particleSpeed: 0.95, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#b83c24", "#c96f24", "#d95638", "#e08e45"],
+        glowType: "warm", glowColor: "#c96f24", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#b83c24", borderPulse: false, borderSpeed: 0.75,
+        ambientGlowColor: "#c96f24", ambientGlowOpacity: 0.08, shimmer: false, wind: 0.4, gravity: 0.48
+    },
+    "Cinnamon Latte": {
+        category: "autumn", title: "Warm Cinnamon Motes",
+        particleType: "warm_mote", particleCount: 15, particleSpeed: 0.65, sizeMin: 2.0, sizeMax: 4.5,
+        particleColors: ["#9c5628", "#c78b56", "#755038", "#d9a97c"],
+        glowType: "warm", glowColor: "#c78b56", glowIntensity: 0.30, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#9c5628", borderPulse: false, borderSpeed: 0.65,
+        ambientGlowColor: "#c78b56", ambientGlowOpacity: 0.07, shimmer: true, wind: 0.15, gravity: -0.3
+    },
+    "Sunny October": {
+        category: "autumn", title: "October Golden Breeze",
+        particleType: "leaf", particleCount: 16, particleSpeed: 0.8, sizeMin: 2.5, sizeMax: 5.2,
+        particleColors: ["#786b18", "#b86c22", "#a89228", "#cc8833"],
+        glowType: "sun", glowColor: "#b86c22", glowIntensity: 0.30, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#786b18", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#b86c22", ambientGlowOpacity: 0.07, shimmer: false, wind: 0.35, gravity: 0.42
+    },
+    "Deep Amber": {
+        category: "autumn", title: "Golden Amber Falling Leaves",
+        particleType: "leaf", particleCount: 20, particleSpeed: 0.9, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#f7b74a", "#e08e45", "#d97736", "#ffd89b"],
+        glowType: "warm", glowColor: "#f7b74a", glowIntensity: 0.46, glowRadius: 16,
+        borderStyle: "warm", borderColor: "#f7b74a", borderPulse: true, borderSpeed: 0.8,
+        ambientGlowColor: "#f7b74a", ambientGlowOpacity: 0.12, shimmer: false, wind: 0.35, gravity: 0.45
+    },
+    "Crimson Maple": {
+        category: "autumn", title: "Crimson Maple Wind",
+        particleType: "leaf", particleCount: 22, particleSpeed: 1.15, sizeMin: 2.5, sizeMax: 6.0,
+        particleColors: ["#ff7d4d", "#e04832", "#f2b95c", "#ff9b66"],
+        glowType: "warm", glowColor: "#ff7d4d", glowIntensity: 0.5, glowRadius: 16,
+        borderStyle: "warm", borderColor: "#ff7d4d", borderPulse: true, borderSpeed: 1.0,
+        ambientGlowColor: "#ff7d4d", ambientGlowOpacity: 0.12, shimmer: false, wind: 0.55, gravity: 0.5
+    },
+    "Spiced Espresso": {
+        category: "autumn", title: "Rising Copper Spice Motes",
+        particleType: "warm_mote", particleCount: 16, particleSpeed: 0.7, sizeMin: 2.0, sizeMax: 4.5,
+        particleColors: ["#e09662", "#f2cfa8", "#c7a56b", "#fff0d6"],
+        glowType: "warm", glowColor: "#e09662", glowIntensity: 0.44, glowRadius: 16,
+        borderStyle: "warm", borderColor: "#e09662", borderPulse: true, borderSpeed: 0.75,
+        ambientGlowColor: "#e09662", ambientGlowOpacity: 0.10, shimmer: true, wind: 0.15, gravity: -0.35
+    },
+    "Autumn Mist": {
+        category: "autumn", title: "Warm Ochre Autumn Fog",
+        particleType: "mist", particleCount: 14, particleSpeed: 0.55, sizeMin: 4.0, sizeMax: 7.5,
+        particleColors: ["#e39a54", "#c9b073", "#bfb5ab", "#f2d6b3"],
+        glowType: "soft", glowColor: "#e39a54", glowIntensity: 0.40, glowRadius: 18,
+        borderStyle: "warm", borderColor: "#e39a54", borderPulse: true, borderSpeed: 0.65,
+        ambientGlowColor: "#e39a54", ambientGlowOpacity: 0.10, shimmer: false, wind: 0.35, gravity: 0.05
+    },
+
+    // -------------------------------------------------------------
+    // WINTER (Зима): 4 light + 4 dark (snowflakes, aurora stars, ice glare)
+    // -------------------------------------------------------------
+    "Glacial Ice": {
+        category: "winter", title: "Glacial Ice Snowflakes",
+        particleType: "snowflake", particleCount: 18, particleSpeed: 0.75, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#156199", "#267e9c", "#4d9ec7", "#7ac0e0"],
+        glowType: "icy", glowColor: "#267e9c", glowIntensity: 0.34, glowRadius: 14,
+        borderStyle: "icy", borderColor: "#156199", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#4d9ec7", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.2, gravity: 0.35
+    },
+    "Snow Minimal": {
+        category: "winter", title: "Quiet Minimal Snowfall",
+        particleType: "snowflake", particleCount: 16, particleSpeed: 0.6, sizeMin: 2.5, sizeMax: 5.0,
+        particleColors: ["#375c85", "#4d7799", "#7c9bb8", "#9cb4cc"],
+        glowType: "soft", glowColor: "#4d7799", glowIntensity: 0.28, glowRadius: 12,
+        borderStyle: "icy", borderColor: "#375c85", borderPulse: false, borderSpeed: 0.6,
+        ambientGlowColor: "#7c9bb8", ambientGlowOpacity: 0.06, shimmer: false, wind: 0.1, gravity: 0.3
+    },
+    "Frosty Morning": {
+        category: "winter", title: "Turquoise Rime Crystals",
+        particleType: "snowflake", particleCount: 18, particleSpeed: 0.8, sizeMin: 2.5, sizeMax: 5.2,
+        particleColors: ["#147582", "#3a6c94", "#5aa8b5", "#8cc7d1"],
+        glowType: "icy", glowColor: "#147582", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "icy", borderColor: "#147582", borderPulse: false, borderSpeed: 0.75,
+        ambientGlowColor: "#5aa8b5", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.25, gravity: 0.38
+    },
+    "Crystal Day": {
+        category: "winter", title: "Sparkling Ice Crystal Glint",
+        particleType: "glare", particleCount: 16, particleSpeed: 0.65, sizeMin: 2.0, sizeMax: 4.8,
+        particleColors: ["#434ea6", "#2b77a8", "#7985d9", "#8ec5e8"],
+        glowType: "icy", glowColor: "#434ea6", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "icy", borderColor: "#434ea6", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#7985d9", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.15, gravity: 0.15
+    },
+    "Polar Night": {
+        category: "winter", title: "Polar Cyan Starlight",
+        particleType: "star", particleCount: 22, particleSpeed: 0.55, sizeMin: 2.0, sizeMax: 4.8,
+        particleColors: ["#78dcff", "#9cb8ff", "#ffffff", "#b8e8ff"],
+        glowType: "icy", glowColor: "#78dcff", glowIntensity: 0.48, glowRadius: 18,
+        borderStyle: "icy", borderColor: "#78dcff", borderPulse: true, borderSpeed: 0.75,
+        ambientGlowColor: "#78dcff", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.1, gravity: 0.05
+    },
+    "Northern Lights": {
+        category: "winter", title: "Arctic Aurora Shimmer",
+        particleType: "star", particleCount: 20, particleSpeed: 0.65, sizeMin: 2.0, sizeMax: 5.0,
+        particleColors: ["#5ef2c0", "#78c7ff", "#a6ffdf", "#d4f5ff"],
+        glowType: "neon", glowColor: "#5ef2c0", glowIntensity: 0.54, glowRadius: 20,
+        borderStyle: "neon", borderColor: "#5ef2c0", borderPulse: true, borderSpeed: 1.0,
+        ambientGlowColor: "#5ef2c0", ambientGlowOpacity: 0.14, shimmer: true, wind: 0.15, gravity: -0.15
+    },
+    "Arctic Frost": {
+        category: "winter", title: "Arctic Blizzard Gust",
+        particleType: "snowflake", particleCount: 24, particleSpeed: 1.25, sizeMin: 2.0, sizeMax: 5.2,
+        particleColors: ["#70c4ff", "#a8dfff", "#ffffff", "#c9ebff"],
+        glowType: "icy", glowColor: "#70c4ff", glowIntensity: 0.48, glowRadius: 16,
+        borderStyle: "icy", borderColor: "#70c4ff", borderPulse: true, borderSpeed: 1.05,
+        ambientGlowColor: "#70c4ff", ambientGlowOpacity: 0.11, shimmer: true, wind: 0.7, gravity: 0.5
+    },
+    "Winter Pine": {
+        category: "winter", title: "Silver Pine Snowfall",
+        particleType: "snowflake", particleCount: 18, particleSpeed: 0.7, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#86e0ce", "#9bc7e8", "#ffffff", "#d4f2ed"],
+        glowType: "icy", glowColor: "#86e0ce", glowIntensity: 0.42, glowRadius: 16,
+        borderStyle: "icy", borderColor: "#86e0ce", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#86e0ce", ambientGlowOpacity: 0.10, shimmer: false, wind: 0.2, gravity: 0.38
+    },
+
+    // -------------------------------------------------------------
+    // SPRING (Весна): 4 light + 4 dark (petals, pollen, rain, fireflies)
+    // -------------------------------------------------------------
+    "Sakura Blossom": {
+        category: "spring", title: "Drifting Sakura Petals",
+        particleType: "petal", particleCount: 20, particleSpeed: 0.9, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#f29bb8", "#c23b70", "#ffd1e0", "#e6739f"],
+        glowType: "soft", glowColor: "#f29bb8", glowIntensity: 0.34, glowRadius: 14,
+        borderStyle: "soft", borderColor: "#c23b70", borderPulse: false, borderSpeed: 0.8,
+        ambientGlowColor: "#f29bb8", ambientGlowOpacity: 0.08, shimmer: false, wind: 0.45, gravity: 0.35
+    },
+    "Fresh Mint": {
+        category: "spring", title: "Fresh Mint Spring Breeze",
+        particleType: "pollen", particleCount: 18, particleSpeed: 0.8, sizeMin: 2.0, sizeMax: 4.5,
+        particleColors: ["#1d7d56", "#4db88a", "#2b7d75", "#8cd9b8"],
+        glowType: "soft", glowColor: "#4db88a", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "soft", borderColor: "#1d7d56", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#4db88a", ambientGlowOpacity: 0.07, shimmer: true, wind: 0.4, gravity: -0.1
+    },
+    "Lilac Morning": {
+        category: "spring", title: "Morning Lilac Petals",
+        particleType: "petal", particleCount: 18, particleSpeed: 0.8, sizeMin: 2.5, sizeMax: 5.2,
+        particleColors: ["#6946ad", "#994d8c", "#a382e0", "#c799d4"],
+        glowType: "soft", glowColor: "#a382e0", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "soft", borderColor: "#6946ad", borderPulse: false, borderSpeed: 0.75,
+        ambientGlowColor: "#a382e0", ambientGlowOpacity: 0.08, shimmer: false, wind: 0.35, gravity: 0.32
+    },
+    "Spring Meadow": {
+        category: "spring", title: "Sunlit Meadow Pollen",
+        particleType: "pollen", particleCount: 18, particleSpeed: 0.85, sizeMin: 2.0, sizeMax: 4.5,
+        particleColors: ["#447524", "#7ea84c", "#a87c14", "#b8cc66"],
+        glowType: "sun", glowColor: "#7ea84c", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#447524", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#7ea84c", ambientGlowOpacity: 0.07, shimmer: true, wind: 0.45, gravity: -0.05
+    },
+    "Night Sakura": {
+        category: "spring", title: "Nocturne Sakura Petals",
+        particleType: "petal", particleCount: 20, particleSpeed: 0.85, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#ff9ec2", "#ffd6e6", "#a5d9b1", "#ffffff"],
+        glowType: "soft", glowColor: "#ff9ec2", glowIntensity: 0.46, glowRadius: 16,
+        borderStyle: "soft", borderColor: "#ff9ec2", borderPulse: true, borderSpeed: 0.8,
+        ambientGlowColor: "#ff9ec2", ambientGlowOpacity: 0.11, shimmer: false, wind: 0.35, gravity: 0.35
+    },
+    "Spring Rain": {
+        category: "spring", title: "Fresh Emerald Shower",
+        particleType: "raindrop", particleCount: 22, particleSpeed: 1.5, sizeMin: 2.0, sizeMax: 4.5,
+        particleColors: ["#78ebaa", "#c2f7d8", "#9be0d4", "#54c788"],
+        glowType: "soft", glowColor: "#78ebaa", glowIntensity: 0.44, glowRadius: 16,
+        borderStyle: "soft", borderColor: "#78ebaa", borderPulse: true, borderSpeed: 0.9,
+        ambientGlowColor: "#78ebaa", ambientGlowOpacity: 0.10, shimmer: false, wind: 0.2, gravity: 1.15
+    },
+    "Lilac Twilight": {
+        category: "spring", title: "Twilight Lilac Petals",
+        particleType: "petal", particleCount: 18, particleSpeed: 0.8, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#d4a6ff", "#f2a2d4", "#e8d1ff", "#b88cf0"],
+        glowType: "soft", glowColor: "#d4a6ff", glowIntensity: 0.48, glowRadius: 18,
+        borderStyle: "soft", borderColor: "#d4a6ff", borderPulse: true, borderSpeed: 0.8,
+        ambientGlowColor: "#d4a6ff", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.35, gravity: 0.3
+    },
+    "Nocturne Garden": {
+        category: "spring", title: "Garden Night Fireflies",
+        particleType: "firefly", particleCount: 18, particleSpeed: 0.7, sizeMin: 2.2, sizeMax: 4.8,
+        particleColors: ["#ffa8b8", "#a6e38f", "#ffd6de", "#d4f7c2"],
+        glowType: "warm", glowColor: "#ffa8b8", glowIntensity: 0.46, glowRadius: 18,
+        borderStyle: "soft", borderColor: "#ffa8b8", borderPulse: true, borderSpeed: 0.8,
+        ambientGlowColor: "#ffa8b8", ambientGlowOpacity: 0.11, shimmer: true, wind: 0.18, gravity: -0.12
+    },
+
+    // -------------------------------------------------------------
+    // SUMMER (Літо): 4 light + 4 dark (glares, sunbeams, fireflies, stars)
+    // -------------------------------------------------------------
+    "Mediterranean Breeze": {
+        category: "summer", title: "Azure Coastal Shimmer",
+        particleType: "glare", particleCount: 16, particleSpeed: 0.75, sizeMin: 2.0, sizeMax: 5.0,
+        particleColors: ["#0f6ab8", "#19828c", "#4da3e8", "#75c9d1"],
+        glowType: "sun", glowColor: "#4da3e8", glowIntensity: 0.34, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#0f6ab8", borderPulse: false, borderSpeed: 0.75,
+        ambientGlowColor: "#4da3e8", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.2, gravity: -0.05
+    },
+    "Citrus Fresh": {
+        category: "summer", title: "Sunny Citrus Rays",
+        particleType: "sunbeam", particleCount: 16, particleSpeed: 0.85, sizeMin: 2.0, sizeMax: 5.0,
+        particleColors: ["#cc5e0e", "#f09b2b", "#4c801c", "#f5c542"],
+        glowType: "sun", glowColor: "#f09b2b", glowIntensity: 0.34, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#cc5e0e", borderPulse: false, borderSpeed: 0.8,
+        ambientGlowColor: "#f09b2b", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.25, gravity: -0.1
+    },
+    "Coral Beach": {
+        category: "summer", title: "Coral Reef Sunlight",
+        particleType: "glare", particleCount: 16, particleSpeed: 0.8, sizeMin: 2.0, sizeMax: 4.8,
+        particleColors: ["#cf4638", "#147f85", "#f07c6e", "#5ec4c9"],
+        glowType: "warm", glowColor: "#f07c6e", glowIntensity: 0.34, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#cf4638", borderPulse: false, borderSpeed: 0.8,
+        ambientGlowColor: "#f07c6e", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.25, gravity: -0.05
+    },
+    "Sunny Day": {
+        category: "summer", title: "Golden Sky Sunbeams",
+        particleType: "sunbeam", particleCount: 16, particleSpeed: 0.75, sizeMin: 2.2, sizeMax: 5.0,
+        particleColors: ["#1d66b5", "#b87b0e", "#5ca3e6", "#e8b43c"],
+        glowType: "sun", glowColor: "#5ca3e6", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "warm", borderColor: "#1d66b5", borderPulse: false, borderSpeed: 0.75,
+        ambientGlowColor: "#5ca3e6", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.2, gravity: 0.1
+    },
+    "Tropical Ocean": {
+        category: "summer", title: "Aquamarine Water Glares",
+        particleType: "glare", particleCount: 18, particleSpeed: 0.8, sizeMin: 2.0, sizeMax: 5.0,
+        particleColors: ["#52f2dc", "#73d8ff", "#a8fff2", "#ffffff"],
+        glowType: "sun", glowColor: "#52f2dc", glowIntensity: 0.5, glowRadius: 18,
+        borderStyle: "icy", borderColor: "#52f2dc", borderPulse: true, borderSpeed: 0.85,
+        ambientGlowColor: "#52f2dc", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.3, gravity: -0.05
+    },
+    "Beach Sunset": {
+        category: "summer", title: "Neon Mango Sunset Sparks",
+        particleType: "warm_mote", particleCount: 20, particleSpeed: 0.9, sizeMin: 2.0, sizeMax: 5.0,
+        particleColors: ["#ff8c42", "#ff6b9d", "#ffd166", "#ffb085"],
+        glowType: "warm", glowColor: "#ff8c42", glowIntensity: 0.54, glowRadius: 18,
+        borderStyle: "warm", borderColor: "#ff8c42", borderPulse: true, borderSpeed: 0.95,
+        ambientGlowColor: "#ff8c42", ambientGlowOpacity: 0.13, shimmer: true, wind: 0.25, gravity: -0.25
+    },
+    "Firefly Night": {
+        category: "summer", title: "Summer Forest Fireflies",
+        particleType: "firefly", particleCount: 20, particleSpeed: 0.7, sizeMin: 2.2, sizeMax: 5.0,
+        particleColors: ["#ede864", "#fff9a6", "#9be07b", "#d9f26b"],
+        glowType: "warm", glowColor: "#ede864", glowIntensity: 0.52, glowRadius: 18,
+        borderStyle: "warm", borderColor: "#ede864", borderPulse: true, borderSpeed: 0.8,
+        ambientGlowColor: "#ede864", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.15, gravity: -0.15
+    },
+    "Starry August": {
+        category: "summer", title: "Perseid August Starlight",
+        particleType: "star", particleCount: 22, particleSpeed: 0.65, sizeMin: 2.0, sizeMax: 4.8,
+        particleColors: ["#ff8866", "#ffd166", "#ffffff", "#9bc7eb"],
+        glowType: "neon", glowColor: "#ffd166", glowIntensity: 0.48, glowRadius: 18,
+        borderStyle: "warm", borderColor: "#ff8866", borderPulse: true, borderSpeed: 0.85,
+        ambientGlowColor: "#ff8866", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.2, gravity: 0.15
+    },
+
+    // -------------------------------------------------------------
+    // LEGACY PROFILES (kept for backwards compatibility)
+    // -------------------------------------------------------------
     // -------------------------------------------------------------
     // SUMMER (Літо): Sun glares, warm particles, light shifts/shimmers
     // -------------------------------------------------------------

@@ -17,18 +17,24 @@ Item {
 
     implicitHeight: 64
 
-    onValuesChanged: canvas.requestPaint()
-    onMaxValueChanged: canvas.requestPaint()
-    onLineColorChanged: canvas.requestPaint()
-    onFillColorChanged: canvas.requestPaint()
-    onAvailableChanged: canvas.requestPaint()
+    function _schedulePaint() {
+        if (root.visible && canvas.visible)
+            canvas.requestPaint()
+    }
+
+    onVisibleChanged: if (visible) canvas.requestPaint()
+    onValuesChanged: _schedulePaint()
+    onMaxValueChanged: _schedulePaint()
+    onLineColorChanged: _schedulePaint()
+    onFillColorChanged: _schedulePaint()
+    onAvailableChanged: _schedulePaint()
 
     Canvas {
         id: canvas
         anchors.fill: parent
         antialiasing: true
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
+        onWidthChanged: if (root.visible) requestPaint()
+        onHeightChanged: if (root.visible) requestPaint()
 
         onPaint: {
             var ctx = getContext("2d")

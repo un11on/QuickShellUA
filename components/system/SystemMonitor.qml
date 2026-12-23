@@ -65,6 +65,7 @@ QtObject {
     // ------------------------------------------------------------------ CPU Manager (detailed)
     property bool cpuManagerActive: false
     property bool gpuManagerActive: false
+    property bool processesActive: false
     property var cpuInfo: ({
         model: "", vendor: "", vendorId: "", architecture: "",
         family: "", modelId: "", stepping: "", microcode: "",
@@ -291,6 +292,13 @@ QtObject {
                 root._requestNvidia()
                 root._requestNvidiaInfo()
                 root._requestGpuProcesses()
+            }
+        } else if (kind === "processes") {
+            if (root.processesActive === state)
+                return
+            root.processesActive = state
+            if (state && root.active && root.discoveryReady) {
+                root._triggerProcesses()
             }
         }
     }
@@ -1976,10 +1984,60 @@ QtObject {
         return Math.min(300000, 15000 * Math.pow(2, k))
     }
 
+    property bool _nvidiaStatusCheckPending: false
+    property bool _nvidiaDgpuSleeping: false
+
+    function _findNvidiaBusId() {
+        for (var i = 0; i < root._gpuList.length; ++i) {
+            var g = root._gpuList[i]
+            if (g && g.vendor === "nvidia" && g.busId && String(g.busId).length > 0)
+                return String(g.busId)
+        }
+        return ""
+    }
+
+    function _startNvidiaProc() {
+        if (!root.active || !root.discoveryReady || !root._nvidiaPossible)
+            return
+        if (root._nvidiaUnavailable || root._nvidiaInFlight || root.nvidiaProc.running)
+            return
+        root._nvidiaPending = false
+        root._nvidiaInFlight = true
+        root._nvidiaRunGen = root._nvidiaGen
+        root.nvidiaProc.running = true
+    }
+
+    function _onNvidiaRuntimeStatusLoaded(raw) {
+        if (!root._nvidiaStatusCheckPending)
+            return
+        root._nvidiaStatusCheckPending = false
+        var st = String(raw || "").trim().toLowerCase()
+        var sleeping = (st === "suspended")
+        for (var i = 0; i < root._gpuList.length; ++i) {
+            var g = root._gpuList[i]
+            if (g && g.vendor === "nvidia") {
+                if (st.length > 0)
+                    g.runtimeStatus = st
+                if (sleeping && !root.gpuManagerActive) {
+                    g.powerState = "D3cold"
+                    g.telemetryError = "D3cold (suspended)"
+                } else if (g.telemetryError === "D3cold (suspended)") {
+                    g.telemetryError = ""
+                }
+            }
+        }
+        root._nvidiaDgpuSleeping = sleeping
+        if (sleeping && !root.gpuManagerActive) {
+            root._publishGpus()
+            return
+        }
+        root._startNvidiaProc()
+    }
+
     function _requestNvidia() {
         if (!root.active || !root.discoveryReady || !root._nvidiaPossible)
             return
-        if (root._nvidiaUnavailable || root._nvidiaInFlight)
+        if (root._nvidiaUnavailable || root._nvidiaInFlight || root._nvidiaStatusCheckPending)
             return
         if (root.nvidiaProc.running) {
             root._nvidiaPending = true
@@ -1987,10 +2045,21 @@ QtObject {
         }
         if (Date.now() < root._nvidiaNextTry)
             return
-        root._nvidiaPending = false
-        root._nvidiaInFlight = true
-        root._nvidiaRunGen = root._nvidiaGen
-        root.nvidiaProc.running = true
+        // On hybrid laptops, check PCI runtime_status via sysfs before invoking
+        // nvidia-smi so a sleeping dGPU (D3cold) is not woken up when GPU tab is closed.
+        if (root._hybridGpu && !root.gpuManagerActive) {
+            var busId = root._findNvidiaBusId()
+            if (busId.length > 0) {
+                var statusPath = "/sys/bus/pci/devices/" + busId + "/power/runtime_status"
+                root._nvidiaStatusCheckPending = true
+                if (root.nvidiaRuntimeStatusFile.path === statusPath)
+                    root.nvidiaRuntimeStatusFile.reload()
+                else
+                    root.nvidiaRuntimeStatusFile.path = statusPath
+                return
+            }
+        }
+        root._startNvidiaProc()
     }
 
     function _nvidiaEntryGpu(entry, nv, idx) {
@@ -2778,6 +2847,11 @@ QtObject {
         onLoaded: root._onSysReadDone(3, text())
         onLoadFailed: root._onSysReadDone(3, null)
     }
+    property FileView nvidiaRuntimeStatusFile: FileView {
+        path: ""; printErrors: false
+        onLoaded: root._onNvidiaRuntimeStatusLoaded(text())
+        onLoadFailed: root._onNvidiaRuntimeStatusLoaded("")
+    }
 
     // ------------------------------------------------------------------ Aggregated processes
     property Process discoveryProc: Process {
@@ -2929,7 +3003,7 @@ QtObject {
     property Timer processTimer: Timer {
         interval: 3000
         repeat: true
-        running: root.active && root.discoveryReady
+        running: root.active && root.discoveryReady && root.processesActive
         triggeredOnStart: true
         onTriggered: root._triggerProcesses()
     }

@@ -843,6 +843,7 @@ PopupWindow {
                                         anchors.centerIn: parent
                                         width: history.m.histIconSize
                                         height: history.m.histIconSize
+                                        implicitSize: history.m.histIconSize
                                         visible: history.iconSource(entry.appIcon || entry.desktopEntry).length > 0
                                         source: history.iconSource(entry.appIcon || entry.desktopEntry)
                                         asynchronous: true

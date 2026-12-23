@@ -146,6 +146,16 @@ Item {
         return (value !== undefined && value !== null && value !== "") ? value : fallback
     }
 
+    function _isThematicPreset(p) {
+        if (!p) return false
+        var list = appearanceRoot.thematicPresetModel || []
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] === p || (list[i] && list[i].name === p.name))
+                return true
+        }
+        return false
+    }
+
     function _applyPreset(p) {
         if (!p) return
         Config.setProp("Theme.background", p.bg)
@@ -161,6 +171,11 @@ Item {
         Config.setProp("Theme.opacity", p.op)
         Config.setProp("Theme.gradientEnabled", p.gradEnabled === true)
         Config.setProp("Theme.activeTheme", p.name)
+        // Для тематичних тем автоматично вмикаємо візуальні ефекти;
+        // користувач може будь-коли вимкнути їх вручну на вкладці «Ефекти».
+        if (appearanceRoot._isThematicPreset(p)) {
+            Config.setProp("Theme.effectsEnabled", true)
+        }
         // Кольори градієнта змінюємо лише для пресетів із градієнтом, щоб
         // ручні налаштування Gradient Studio не затиралися при перемиканні.
         if (p.gradEnabled === true) {
@@ -331,6 +346,24 @@ Item {
                                         : presetType === "gradient" ? gradientPresetModel : normalPresetModel
     readonly property var presetModel: normalPresetModel.concat(gradientPresetModel, thematicPresetModel)
 
+    // Розширюваний список секцій для вкладки «Тематичні» (легко додати Космос, Кіберпанк тощо)
+    readonly property var thematicSections: [
+        { id: "Осінь", icon: "🍂", labelKey: "settings.appearancepage.autumn" },
+        { id: "Зима",  icon: "❄️", labelKey: "settings.appearancepage.winter" },
+        { id: "Весна", icon: "🌸", labelKey: "settings.appearancepage.spring" },
+        { id: "Літо",  icon: "☀️", labelKey: "settings.appearancepage.summer" }
+    ]
+
+    function thematicPresetsForSection(sectionId) {
+        var source = appearanceRoot.thematicPresetModel
+        var out = []
+        for (var i = 0; i < source.length; ++i) {
+            if (appearanceRoot._presetCategory(source[i]) === sectionId)
+                out.push(source[i])
+        }
+        return out
+    }
+
     function _presetCategory(p) {
         return p && p.category ? p.category : "Classic"
     }
@@ -404,106 +437,258 @@ Item {
         return "Custom"
     }
 
-    // --- Прокрутка: зі збільшеною бібліотекою пресетів сторінка не вміщується ---
-    Flickable {
-        id: pageScroll
+    // --- Вкладки «Студії оформлення» (0: Бібліотека, 1: Кольори, 2: Градієнти, 3: Ефекти) ---
+    property int activeTab: 0
+    readonly property var studioTabs: [
+        { icon: "󰏘", label: I18n.t("settings.appearancepage.tab_library") },
+        { icon: "󰌁", label: I18n.t("settings.appearancepage.tab_colors") },
+        { icon: "󰉦", label: I18n.t("settings.appearancepage.tab_gradients") },
+        { icon: "󰑮", label: I18n.t("settings.appearancepage.tab_effects") }
+    ]
+    onActiveTabChanged: pageScroll.contentY = 0
+
+    ColumnLayout {
         anchors.fill: parent
-        contentHeight: contentCol.implicitHeight + 40
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
+        anchors.leftMargin: 20
+        anchors.rightMargin: 20
+        anchors.topMargin: 14
+        anchors.bottomMargin: 14
+        spacing: 10
 
-        ScrollBar.vertical: ScrollBar {
-            policy: ScrollBar.AsNeeded
-            contentItem: Rectangle {
-                implicitWidth: 4
-                radius: 2
-                color: Theme.textMuted
-                opacity: 0.4
-            }
-        }
+        // --- Компактна шапка (Appearance Studio) ---
+        Rectangle {
+            id: studioHeader
+            Layout.fillWidth: true
+            Layout.preferredHeight: headerCol.implicitHeight + 18
+            radius: Theme.radiusMd
+            color: Theme.glassCard
+            border.color: Theme.softBorder
+            border.width: 1
 
-        ColumnLayout {
-            id: contentCol
-            x: 20
-            y: 20
-            width: pageScroll.width - 40
-            spacing: 16
+            ColumnLayout {
+                id: headerCol
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                anchors.topMargin: 9
+                anchors.bottomMargin: 9
+                spacing: 0
 
-            // --- Header (Appearance Studio) ---
-            Rectangle {
-                id: studioHeader
-                Layout.fillWidth: true
-                Layout.preferredHeight: headerCol.implicitHeight + 28
-                radius: Theme.radiusMd
-                color: Theme.glassCard
-                border.color: Theme.softBorder
-                border.width: 1
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
 
-                ColumnLayout {
-                    id: headerCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 10
-
-                    RowLayout {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 12
+                        spacing: 1
 
-                        ColumnLayout {
-                            spacing: 2
-
-                            Text {
-                                text: I18n.t("settings.appearancepage.appearance_studio")
-                                color: Theme.text
-                                font.pixelSize: 20
-                                font.bold: true
-                                font.family: Theme.fontMono
-                            }
-
-                            Text {
-                                text: I18n.t("settings.appearancepage.manage_the_palette_gradient_and_custom_theme")
-                                color: Theme.textSub
-                                font.pixelSize: 11
-                                font.family: Theme.fontMono
-                            }
+                        Text {
+                            text: I18n.t("settings.appearancepage.appearance_studio")
+                            color: Theme.text
+                            font.pixelSize: 17
+                            font.bold: true
+                            font.family: Theme.fontMono
                         }
 
-                        Item { Layout.fillWidth: true }
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.t("settings.appearancepage.manage_the_palette_gradient_and_custom_theme")
+                            color: Theme.textSub
+                            font.pixelSize: 10
+                            font.family: Theme.fontMono
+                            elide: Text.ElideRight
+                        }
+                    }
 
-                        // Компактна дія: скидання
-                        Rectangle {
-                            Layout.preferredHeight: 34
-                            Layout.preferredWidth: resetThemeRow.implicitWidth + 24
-                            radius: Theme.radiusSm
-                            color: resetThemeMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
-                            border.color: resetThemeMa.containsMouse ? Theme.accentRed : Theme.softBorder
-                            border.width: 1
+                    // Компактна дія: скидання
+                    Rectangle {
+                        Layout.preferredHeight: 30
+                        Layout.preferredWidth: resetThemeRow.implicitWidth + 20
+                        radius: Theme.radiusSm
+                        color: resetThemeMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
+                        border.color: resetThemeMa.containsMouse ? Theme.accentRed : Theme.softBorder
+                        border.width: 1
 
-                            RowLayout {
-                                id: resetThemeRow
-                                anchors.centerIn: parent
-                                spacing: 6
+                        RowLayout {
+                            id: resetThemeRow
+                            anchors.centerIn: parent
+                            spacing: 6
 
-                                Text { text: "󰜺"; color: Theme.accentRed; font.family: Theme.fontMono; font.pixelSize: 13 }
-                                Text { text: I18n.t("settings.appearancepage.reset"); color: Theme.text; font.pixelSize: 10; font.bold: true; font.family: Theme.fontMono }
-                            }
+                            Text { text: "󰜺"; color: Theme.accentRed; font.family: Theme.fontMono; font.pixelSize: 12 }
+                            Text { text: I18n.t("settings.appearancepage.reset"); color: Theme.text; font.pixelSize: 10; font.bold: true; font.family: Theme.fontMono }
+                        }
 
-                            MouseArea {
-                                id: resetThemeMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: Config.reset()
-                            }
+                        MouseArea {
+                            id: resetThemeMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.reset()
                         }
                     }
                 }
             }
+        }
 
-            // --- Кольори ---
+        // --- Компактна pill-панель підвкладок (по ширині вмісту, ліворуч) ---
+        Rectangle {
+            id: tabBarContainer
+            Layout.alignment: Qt.AlignLeft
+            Layout.preferredWidth: studioTabRow.implicitWidth + 8
+            Layout.maximumWidth: parent.width
+            Layout.preferredHeight: 36
+            implicitWidth: studioTabRow.implicitWidth + 8
+            implicitHeight: 36
+            radius: Theme.radiusMd
+            color: Theme.glassBg
+            border.color: Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.25)
+            border.width: 1
+            clip: true
+
             Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: colorsCol.implicitHeight + 28
+                id: tabPill
+                readonly property Item activeItem: studioTabRepeater.count > appearanceRoot.activeTab
+                    ? studioTabRepeater.itemAt(appearanceRoot.activeTab) : null
+                x: activeItem ? (studioTabRow.x + activeItem.x) : 4
+                y: 4
+                width: activeItem ? activeItem.width : 0
+                height: tabBarContainer.height - 8
+                radius: Theme.radiusSm
+                color: Theme.glassCardActive
+                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                border.width: 1
+
+                Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+                Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+            }
+
+            Row {
+                id: studioTabRow
+                anchors.centerIn: parent
+                spacing: 4
+
+                Repeater {
+                    id: studioTabRepeater
+                    model: appearanceRoot.studioTabs
+                    delegate: Item {
+                        id: studioTabBtn
+                        required property var modelData
+                        required property int index
+                        readonly property bool selected: appearanceRoot.activeTab === index
+
+                        implicitWidth: studioTabInner.implicitWidth + 24
+                        implicitHeight: 28
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusSm
+                            color: (!studioTabBtn.selected && studioTabMa.containsMouse) ? Theme.glassBgHover : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        }
+
+                        RowLayout {
+                            id: studioTabInner
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Text {
+                                text: studioTabBtn.modelData.icon
+                                color: studioTabBtn.selected ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 13
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            }
+                            Text {
+                                text: studioTabBtn.modelData.label
+                                color: studioTabBtn.selected ? Theme.text : Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
+                                font.weight: studioTabBtn.selected ? Font.DemiBold : Font.Normal
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            }
+                        }
+
+                        MouseArea {
+                            id: studioTabMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: appearanceRoot.activeTab = studioTabBtn.index
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- Вкладка 0: Бібліотека (ліниве завантаження + віртуалізований GridView) ---
+        Loader {
+            id: libraryTabLoader
+            active: appearanceRoot.activeTab === 0
+            visible: active
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            sourceComponent: libraryTabComp
+        }
+
+        // --- Прокрутка вмісту вкладок 1..3 (Кольори, Градієнт, Ефекти) ---
+        Flickable {
+            id: pageScroll
+            visible: appearanceRoot.activeTab !== 0
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentHeight: contentCol.implicitHeight + 8
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+                contentItem: Rectangle {
+                    implicitWidth: 4
+                    radius: 2
+                    color: Theme.textMuted
+                    opacity: 0.4
+                }
+            }
+
+            ColumnLayout {
+                id: contentCol
+                width: pageScroll.width
+                spacing: 12
+
+                Loader {
+                    active: appearanceRoot.activeTab === 1
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: item ? item.implicitHeight : 0
+                    sourceComponent: colorsTabComp
+                }
+
+                Loader {
+                    active: appearanceRoot.activeTab === 2
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: item ? item.implicitHeight : 0
+                    sourceComponent: gradientTabComp
+                }
+
+                Loader {
+                    active: appearanceRoot.activeTab === 3
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: item ? item.implicitHeight : 0
+                    sourceComponent: effectsTabComp
+                }
+
+                Item { Layout.fillHeight: true }
+            }
+        }
+    }
+
+    // --- Кольори (вкладка 1) ---
+    Component {
+        id: colorsTabComp
+            Rectangle {
+                implicitHeight: colorsCol.implicitHeight + 22
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Theme.softBorder
@@ -512,8 +697,8 @@ Item {
                 ColumnLayout {
                     id: colorsCol
                     anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
+                    anchors.margins: 11
+                    spacing: 9
 
                     Text {
                         text: I18n.t("settings.appearancepage.color_studio")
@@ -523,21 +708,21 @@ Item {
                         font.family: Theme.fontMono
                     }
 
-                    // Групи кольорів: базова палітра, текст/лінії, статуси
+                    // Групи кольорів: базова палітра (2×2), текст/лінії (3), статуси (3)
                     Repeater {
                         model: [
-                            { group: I18n.t("settings.appearancepage.base_palette"), items: [
+                            { group: I18n.t("settings.appearancepage.base_palette"), cols: 2, items: [
                                 { label: I18n.t("settings.appearancepage.color_background"),       prop: "background",      fallback: "#11111b" },
                                 { label: I18n.t("settings.appearancepage.color_surface"),          prop: "surface",         fallback: "#313244" },
                                 { label: I18n.t("settings.appearancepage.color_accent"),           prop: "accent",          fallback: "#89b4fa" },
                                 { label: I18n.t("settings.appearancepage.color_secondary_accent"), prop: "secondaryAccent", fallback: "#cba6f7" }
                             ]},
-                            { group: I18n.t("settings.appearancepage.text_and_lines"), items: [
+                            { group: I18n.t("settings.appearancepage.text_and_lines"), cols: 3, items: [
                                 { label: I18n.t("settings.appearancepage.color_text"),             prop: "text",            fallback: "#cdd6f4" },
                                 { label: I18n.t("settings.appearancepage.color_secondary_text"),   prop: "secondaryText",   fallback: "#a6adc8" },
                                 { label: I18n.t("settings.appearancepage.color_border"),           prop: "border",          fallback: "#45475a" }
                             ]},
-                            { group: I18n.t("settings.appearancepage.status_colors"), items: [
+                            { group: I18n.t("settings.appearancepage.status_colors"), cols: 3, items: [
                                 { label: I18n.t("settings.appearancepage.color_success"),          prop: "success",         fallback: "#a6e3a1" },
                                 { label: I18n.t("settings.appearancepage.color_warning"),          prop: "warning",         fallback: "#f9e2af" },
                                 { label: I18n.t("settings.appearancepage.color_error"),            prop: "error",           fallback: "#f38ba8" }
@@ -548,7 +733,7 @@ Item {
                             id: colorGroup
                             required property var modelData
                             Layout.fillWidth: true
-                            spacing: 8
+                            spacing: 6
 
                             // Розділювач + назва групи
                             RowLayout {
@@ -571,12 +756,12 @@ Item {
                                 }
                             }
 
-                            // Адаптивна сітка всередині групи
+                            // Щільна сітка без висячих порожніх комірок
                             GridLayout {
                                 Layout.fillWidth: true
-                                columns: width >= 560 ? 2 : 1
-                                columnSpacing: 10
-                                rowSpacing: 8
+                                columns: width >= 540 ? colorGroup.modelData.cols : (width >= 340 ? 2 : 1)
+                                columnSpacing: 8
+                                rowSpacing: 6
 
                                 Repeater {
                                     model: colorGroup.modelData.items
@@ -585,7 +770,9 @@ Item {
                                         id: colorCell
                                         required property var modelData
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: 40
+                                        Layout.preferredWidth: 0
+                                        Layout.minimumWidth: 0
+                                        Layout.preferredHeight: 36
                                         radius: Theme.radiusSm
                                         color: colorSwatchMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
                                         border.color: colorSwatchMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder
@@ -600,12 +787,12 @@ Item {
                                             anchors.fill: parent
                                             anchors.leftMargin: 8
                                             anchors.rightMargin: 8
-                                            spacing: 8
+                                            spacing: 7
 
                                             Rectangle {
-                                                Layout.preferredWidth: 24
-                                                Layout.preferredHeight: 24
-                                                radius: 6
+                                                Layout.preferredWidth: 20
+                                                Layout.preferredHeight: 20
+                                                radius: 5
                                                 color: colorCell.value
                                                 border.color: Theme.softBorder
                                                 border.width: 1
@@ -616,11 +803,10 @@ Item {
                                                 text: colorCell.modelData.label
                                                 color: Theme.textSub
                                                 font.pixelSize: 10
-                                                Layout.preferredWidth: 92
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
                                                 elide: Text.ElideRight
                                             }
-
-                                            Item { Layout.fillWidth: true }
 
                                             Text {
                                                 text: colorCell.value.toUpperCase()
@@ -688,11 +874,13 @@ Item {
                     }
                 }
             }
+    }
 
-            // --- Gradient Studio (Theme Studio 2.0) ---
+    // --- Gradient Studio (Theme Studio 2.0, вкладка 2) ---
+    Component {
+        id: gradientTabComp
                 Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: gradCol.implicitHeight + 28
+                    implicitHeight: gradCol.implicitHeight + 28
                     radius: Theme.radiusMd
                     color: Theme.glassCard
                     border.color: Theme.softBorder
@@ -1027,11 +1215,13 @@ Item {
                         }
                     }
                 }
+    }
 
-            // --- Візуальні ефекти тем (Theme Effects Studio) ---
+    // --- Візуальні ефекти тем (Theme Effects Studio, вкладка 3) ---
+    Component {
+        id: effectsTabComp
             Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: effectsCol.implicitHeight + 28
+                implicitHeight: effectsCol.implicitHeight + 28
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Theme.softBorder
@@ -1295,11 +1485,19 @@ Item {
                     }
                 }
             }
+    }
+
+    // --- Вкладка 0: Бібліотека (Власні теми + Пресети з GridView) ---
+    Component {
+        id: libraryTabComp
+        ColumnLayout {
+            spacing: 12
 
             // --- Кастомні теми (Theme Studio 2.0) ---
+            // --- Власні теми (вкладка 0: Бібліотека) ---
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: customCol.implicitHeight + 28
+                Layout.preferredHeight: customCol.implicitHeight + 20
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Theme.softBorder
@@ -1308,8 +1506,8 @@ Item {
                 ColumnLayout {
                     id: customCol
                     anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
+                    anchors.margins: 10
+                    spacing: 8
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -1386,15 +1584,17 @@ Item {
                         }
                     }
 
-                    // Сітка збережених кастомних тем з мініатюрою палітри
-                    GridLayout {
+                    // Сітка збережених кастомних тем (навіть 1 тема — компактна картка, як у бібліотеці)
+                    Flow {
+                        id: customThemesFlow
                         visible: Object.keys(Config.themeCustomThemes).length > 0
                         Layout.fillWidth: true
-                        columns: pageScroll.width > 0
-                            ? Math.max(1, Math.floor((pageScroll.width + columnSpacing) / (170 + columnSpacing)))
-                            : 4
-                        columnSpacing: 10
-                        rowSpacing: 10
+                        spacing: 10
+
+                        readonly property int cols: width >= 540 ? 4 : (width >= 360 ? 3 : 2)
+                        readonly property int cardWidth: width > 0
+                            ? Math.floor((width - spacing * (cols - 1)) / cols)
+                            : 170
 
                         Repeater {
                             model: Object.keys(Config.themeCustomThemes)
@@ -1403,119 +1603,229 @@ Item {
                                 id: customCard
                                 required property var modelData
 
-                                readonly property var themeData: Config.themeCustomThemes[modelData]
+                                readonly property var themeData: Config.themeCustomThemes[modelData] || ({})
+                                readonly property color bgCol: themeData.background || "#11111b"
+                                readonly property color surfCol: themeData.surface || "#313244"
+                                readonly property color accCol: themeData.accent || "#89b4fa"
+                                readonly property color acc2Col: themeData.secondaryAccent || "#cba6f7"
+                                readonly property color textCol: themeData.text || "#cdd6f4"
+                                readonly property color textSubCol: themeData.secondaryText || "#a6adc8"
+                                readonly property color borderCol: themeData.border || "#45475a"
+                                readonly property color successCol: themeData.success || "#a6e3a1"
+                                readonly property color warningCol: themeData.warning || "#f9e2af"
+                                readonly property color errorCol: themeData.error || "#f38ba8"
+                                readonly property bool active: Config.themeBackground === bgCol
+                                    && Config.themeSurface === surfCol
+                                    && Config.themeAccent === accCol
+                                    && Config.themeSecondaryAccent === acc2Col
 
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 170
-                                implicitHeight: customCardCol.implicitHeight + 16
+                                width: customThemesFlow.cardWidth
+                                height: customCardCol.implicitHeight + 14
                                 radius: Theme.radiusMd
-                                color: Theme.glassCard
-                                border.color: customCardMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
+                                color: customCard.active
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+                                    : (customCardMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
+                                border.color: customCard.active
+                                    ? Theme.glassBorderFocus
+                                    : (customCardMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
                                 border.width: 1
 
-                                // Card-level hover — ВНИЗУ содержимого: объявлен ДО ColumnLayout,
-                                // иначе он накрывает кнопки и перехватывает их клики.
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                                // Клік по картці застосовує тему (кнопки дій поверх цього MouseArea)
                                 MouseArea {
                                     id: customCardMa
                                     anchors.fill: parent
                                     hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: appearanceRoot._applyCustomTheme(customCard.modelData)
                                 }
 
                                 ColumnLayout {
                                     id: customCardCol
                                     anchors.fill: parent
-                                    anchors.margins: 8
-                                    spacing: 8
+                                    anchors.margins: 7
+                                    spacing: 6
 
-                                    // Назва теми
-                                    Text {
-                                        text: customCard.modelData
-                                        color: Theme.text
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                        font.family: Theme.fontMono
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-
-                                    // Мініатюра палітри: смуга основних кольорів + рядок акцентів
+                                    // Міні-вікно превью теми (у єдиному стилі з «Бібліотекою тем»)
                                     Rectangle {
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: 34
-                                        radius: 6
-                                        color: customCard.themeData.background || "#11111b"
-                                        border.color: Theme.softBorder
+                                        Layout.preferredHeight: 58
+                                        radius: Theme.radiusSm
+                                        color: customCard.bgCol
+                                        border.color: customCard.borderCol
                                         border.width: 1
                                         clip: true
 
-                                        // Градієнтна мініатюра
+                                        // Градієнтний фон, якщо тема з градієнтом
                                         Rectangle {
                                             visible: customCard.themeData.gradientEnabled === true
                                             anchors.fill: parent
                                             gradient: Gradient {
                                                 orientation: Gradient.Horizontal
-                                                GradientStop { position: 0.0; color: customCard.themeData.gradientColor1 || customCard.themeData.background || "#11111b" }
-                                                GradientStop { position: 1.0; color: customCard.themeData.gradientColor2 || customCard.themeData.surface || "#313244" }
+                                                GradientStop { position: 0.0; color: customCard.themeData.gradientColor1 || customCard.bgCol }
+                                                GradientStop { position: 1.0; color: customCard.themeData.gradientColor2 || customCard.surfCol }
                                             }
                                         }
 
+                                        // Верхня панель міні-вікна
+                                        Rectangle {
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            height: 14
+                                            color: customCard.surfCol
+                                        }
+
+                                        // Кнопки «вікна»: success / warning / error
                                         Row {
                                             anchors.left: parent.left
-                                            anchors.bottom: parent.bottom
-                                            anchors.margins: 4
+                                            anchors.top: parent.top
+                                            anchors.leftMargin: 6
+                                            anchors.topMargin: 4
                                             spacing: 3
 
-                                            Rectangle { width: 10; height: 10; radius: 2; color: customCard.themeData.surface || "#313244" }
-                                            Rectangle { width: 10; height: 10; radius: 2; color: customCard.themeData.accent || "#89b4fa" }
-                                            Rectangle { width: 10; height: 10; radius: 2; color: customCard.themeData.secondaryAccent || "#cba6f7" }
-                                            Rectangle { width: 10; height: 10; radius: 2; color: customCard.themeData.text || "#cdd6f4" }
-                                            Rectangle { width: 10; height: 10; radius: 2; color: customCard.themeData.success || "#a6e3a1" }
-                                            Rectangle { width: 10; height: 10; radius: 2; color: customCard.themeData.warning || "#f9e2af" }
-                                            Rectangle { width: 10; height: 10; radius: 2; color: customCard.themeData.error || "#f38ba8" }
+                                            Rectangle { width: 5; height: 5; radius: 2.5; color: customCard.successCol }
+                                            Rectangle { width: 5; height: 5; radius: 2.5; color: customCard.warningCol }
+                                            Rectangle { width: 5; height: 5; radius: 2.5; color: customCard.errorCol }
+                                        }
+
+                                        // Міні-сайдбар
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.top: parent.top
+                                            anchors.leftMargin: 6
+                                            anchors.topMargin: 20
+                                            width: 16
+                                            height: parent.height - 26
+                                            radius: 3
+                                            color: customCard.surfCol
+                                        }
+
+                                        // Акцентні й текстові лінії контенту
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.top: parent.top
+                                            anchors.leftMargin: 27
+                                            anchors.topMargin: 20
+                                            width: Math.max(16, parent.width - 34)
+                                            height: 5
+                                            radius: 2.5
+                                            color: customCard.accCol
+                                        }
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.top: parent.top
+                                            anchors.leftMargin: 27
+                                            anchors.topMargin: 29
+                                            width: Math.max(12, parent.width - 46)
+                                            height: 4
+                                            radius: 2
+                                            color: customCard.acc2Col
+                                            opacity: 0.9
+                                        }
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.top: parent.top
+                                            anchors.leftMargin: 27
+                                            anchors.topMargin: 37
+                                            width: Math.max(10, parent.width - 58)
+                                            height: 4
+                                            radius: 2
+                                            color: customCard.textCol
+                                            opacity: 0.85
+                                        }
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.top: parent.top
+                                            anchors.leftMargin: 27
+                                            anchors.topMargin: 45
+                                            width: Math.max(8, parent.width - 72)
+                                            height: 3.5
+                                            radius: 1.75
+                                            color: customCard.textSubCol
+                                            opacity: 0.7
+                                        }
+
+                                        // Акцентний чип у правому нижньому куті
+                                        Rectangle {
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            anchors.rightMargin: 6
+                                            anchors.bottomMargin: 5
+                                            width: 12
+                                            height: 4
+                                            radius: 2
+                                            color: customCard.accCol
+                                            opacity: 0.9
                                         }
                                     }
 
-                                    // Дії: Apply / Edit / Duplicate / Delete
+                                    // Назва теми + індикатор активності
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        spacing: 6
+                                        spacing: 4
 
-                                        // Apply
-                                        Rectangle {
+                                        Text {
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 24
-                                            radius: 6
-                                            color: Theme.accent
-                                            border.color: Theme.softBorder; border.width: 1
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: I18n.t("settings.appearancepage.apply")
-                                                color: Theme.textDark
-                                                font.pixelSize: 9
-                                                font.bold: true
-                                                font.family: Theme.fontMono
-                                            }
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: appearanceRoot._applyCustomTheme(customCard.modelData)
-                                            }
+                                            text: customCard.modelData
+                                            color: customCard.active || customCardMa.containsMouse ? Theme.text : Theme.textSub
+                                            font.pixelSize: 10
+                                            font.bold: true
+                                            font.family: Theme.fontUi
+                                            elide: Text.ElideRight
+                                            maximumLineCount: 1
                                         }
 
-                                        // Edit (завантажити в студію для редагування)
                                         Rectangle {
-                                            Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
-                                            color: editBtnMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                                            border.color: Theme.softBorder; border.width: 1
+                                            visible: customCard.active
+                                            implicitWidth: 14
+                                            implicitHeight: 14
+                                            radius: 7
+                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                            border.color: Theme.glassBorderFocus
+                                            border.width: 1
+
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "✎"
-                                                color: Theme.textSub
-                                                font.pixelSize: 11
+                                                text: "✓"
+                                                color: Theme.accent
+                                                font.pixelSize: 9
+                                                font.bold: true
                                             }
+                                        }
+                                    }
+
+                                    // Компактний рядок дій: Застосувати + іконки (Редагувати / Дублювати / Видалити)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Rectangle {
+                                            Layout.preferredWidth: applyLbl.implicitWidth + 14
+                                            Layout.preferredHeight: 22
+                                            radius: 6
+                                            color: applyBtnMa.containsMouse
+                                                ? Theme.accentHover
+                                                : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                            border.color: Theme.glassBorderFocus
+                                            border.width: 1
+
+                                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                                            Text {
+                                                id: applyLbl
+                                                anchors.centerIn: parent
+                                                text: I18n.t("settings.appearancepage.apply")
+                                                color: applyBtnMa.containsMouse ? Theme.textDark : Theme.accent
+                                                font.pixelSize: 9
+                                                font.bold: true
+                                                font.family: Theme.fontUi
+                                            }
+
                                             MouseArea {
-                                                id: editBtnMa
+                                                id: applyBtnMa
                                                 anchors.fill: parent
                                                 hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
@@ -1523,17 +1833,46 @@ Item {
                                             }
                                         }
 
+                                        Item { Layout.fillWidth: true }
+
+                                        // Edit (завантажити в студію для редагування)
+                                        Rectangle {
+                                            Layout.preferredWidth: 22; Layout.preferredHeight: 22; radius: 6
+                                            color: editBtnMa.containsMouse ? Theme.glassCardHover : "transparent"
+                                            border.color: editBtnMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
+                                            border.width: 1
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "✎"
+                                                color: editBtnMa.containsMouse ? Theme.text : Theme.textSub
+                                                font.pixelSize: 10
+                                            }
+                                            MouseArea {
+                                                id: editBtnMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    appearanceRoot._applyCustomTheme(customCard.modelData)
+                                                    appearanceRoot.activeTab = 1
+                                                }
+                                            }
+                                        }
+
                                         // Duplicate
                                         Rectangle {
-                                            Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
-                                            color: dupBtnMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                                            border.color: Theme.softBorder; border.width: 1
+                                            Layout.preferredWidth: 22; Layout.preferredHeight: 22; radius: 6
+                                            color: dupBtnMa.containsMouse ? Theme.glassCardHover : "transparent"
+                                            border.color: dupBtnMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
+                                            border.width: 1
+
                                             Text {
                                                 font.family: Theme.fontUi
                                                 anchors.centerIn: parent
                                                 text: "⧉"
-                                                color: Theme.textSub
-                                                font.pixelSize: 11
+                                                color: dupBtnMa.containsMouse ? Theme.text : Theme.textSub
+                                                font.pixelSize: 10
                                             }
                                             MouseArea {
                                                 id: dupBtnMa
@@ -1546,15 +1885,16 @@ Item {
 
                                         // Delete
                                         Rectangle {
-                                            Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
-                                            color: delBtnMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
+                                            Layout.preferredWidth: 22; Layout.preferredHeight: 22; radius: 6
+                                            color: delBtnMa.containsMouse ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.2) : "transparent"
                                             border.color: delBtnMa.containsMouse ? Theme.accentRed : Theme.softBorder
                                             border.width: 1
+
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: "✕"
                                                 color: Theme.accentRed
-                                                font.pixelSize: 10
+                                                font.pixelSize: 9
                                                 font.bold: true
                                             }
                                             MouseArea {
@@ -1572,32 +1912,13 @@ Item {
                     }
 
                     // Порожній стан
-                    Rectangle {
-                        visible: Object.keys(Config.themeCustomThemes).length === 0
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 56
-                        radius: Theme.radiusSm
-                        color: Theme.bgSurface
-                        border.color: Theme.softBorder
-                        border.width: 1
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: I18n.t("settings.appearancepage.no_saved_themes_create_the_first_one_from_th")
-                            color: Theme.textMuted
-                            font.pixelSize: 10
-                            font.family: Theme.fontMono
-                        }
-                    }
-
-                    Item { Layout.fillHeight: true }
                 }
             }
 
-            // --- Пресети ---
+            // --- Пресети (вкладка 0: Бібліотека) ---
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: presetCol.implicitHeight + 28
+                Layout.fillHeight: true
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Theme.softBorder
@@ -1686,7 +2007,9 @@ Item {
 
                         Text {
                             text: I18n.t("settings.appearancepage.shown_count", {
-                                count: presetRepeater.count
+                                count: appearanceRoot.presetType === "thematic"
+                                    ? appearanceRoot.thematicPresetModel.length
+                                    : presetGridView.count
                             })
                             color: Theme.textMuted
                             font.pixelSize: 9
@@ -1695,6 +2018,7 @@ Item {
                     }
 
                     RowLayout {
+                        visible: appearanceRoot.presetType !== "thematic"
                         Layout.fillWidth: true
                         spacing: 8
 
@@ -1789,267 +2113,383 @@ Item {
                         }
                     }
 
-                    GridLayout {
-                        id: presetGrid
+                    Item {
                         Layout.fillWidth: true
-                        // Адаптивна сітка: кількість колонок залежить від доступної ширини
-                        columns: pageScroll.width > 0
-                            ? Math.max(1, Math.floor((pageScroll.width + columnSpacing) / (appearanceRoot._presetMinWidth + columnSpacing)))
-                            : 4
-                        columnSpacing: 10
-                        rowSpacing: 10
+                        Layout.fillHeight: true
+                        clip: true
 
-                        Repeater {
-                            id: presetRepeater
-                            model: appearanceRoot.filteredPresetModel()
+                        // Віртуалізована сітка пресетів (створює лише видимі картки)
+                        GridView {
+                            id: presetGridView
+                            anchors.fill: parent
+                            visible: appearanceRoot.presetType !== "thematic"
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            cacheBuffer: 240
 
-                                delegate: Rectangle {
-                                    id: presetCard
-                                    required property var modelData
+                            readonly property int columns: width > 0
+                                ? Math.max(1, Math.floor((width + 10) / (appearanceRoot._presetMinWidth + 10)))
+                                : 4
+                            cellWidth: Math.floor((width + 10) / columns)
+                            cellHeight: 114
 
-                                    readonly property bool active: appearanceRoot._presetActive(modelData)
+                            model: appearanceRoot.presetType !== "thematic" ? appearanceRoot.filteredPresetModel() : []
+                            delegate: presetCardDelegate
 
-                                readonly property string accent2:
-                                    appearanceRoot._presetColor(modelData.acc2, "#cba6f7")
-                                readonly property string textCol:
-                                    appearanceRoot._presetColor(modelData.text, "#cdd6f4")
-                                readonly property string textSubCol:
-                                    appearanceRoot._presetColor(modelData.textSub, "#a6adc8")
-                                readonly property string borderCol:
-                                    appearanceRoot._presetColor(modelData.border, "#45475a")
-                                readonly property string successCol:
-                                    appearanceRoot._presetColor(modelData.success, "#a6e3a1")
-                                readonly property string warningCol:
-                                    appearanceRoot._presetColor(modelData.warning, "#f9e2af")
-                                readonly property string errorCol:
-                                    appearanceRoot._presetColor(modelData.error, "#f38ba8")
-
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: appearanceRoot._presetMinWidth
-                                implicitHeight: 104
-
-                                radius: Theme.radiusMd
-                                color: presetCard.active
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
-                                    : (presetMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                                border.color: presetCard.active
-                                    ? Theme.glassBorderFocus
-                                    : (presetMa.containsMouse ? (appearanceRoot.presetType !== "gradient" ? presetCard.modelData.acc : Theme.glassBorderHover) : Theme.softBorder)
-                                border.width: presetCard.active ? 2 : 1
-
-                                scale: presetMa.pressed ? 0.97 : 1.0
-
-                                Rectangle {
-                                    anchors.fill: parent; anchors.margins: -2
-                                    radius: presetCard.radius + 2
-                                    color: "transparent"; border.width: 2; border.color: presetCard.modelData.acc
-                                    opacity: presetMa.containsMouse && appearanceRoot.presetType !== "gradient" ? 0.22 : 0
-                                    visible: opacity > 0
-                                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                            ScrollBar.vertical: ScrollBar {
+                                policy: ScrollBar.AsNeeded
+                                contentItem: Rectangle {
+                                    implicitWidth: 4
+                                    radius: 2
+                                    color: Theme.textMuted
+                                    opacity: 0.4
                                 }
+                            }
+                        }
 
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
-                                }
-                                Behavior on border.color {
-                                    ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
-                                }
-                                Behavior on scale {
-                                    NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingSpring; easing.overshoot: 1.1 }
+                        // Секційне відображення «Тематичних» тем за сезонами (4 секції × 8 тем = 32)
+                        Loader {
+                            anchors.fill: parent
+                            active: appearanceRoot.presetType === "thematic"
+                            visible: active
+                            sourceComponent: Flickable {
+                                id: thematicFlick
+                                clip: true
+                                contentWidth: width
+                                contentHeight: thematicSectionsCol.implicitHeight + 8
+                                boundsBehavior: Flickable.StopAtBounds
+
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: ScrollBar.AsNeeded
+                                    contentItem: Rectangle {
+                                        implicitWidth: 4
+                                        radius: 2
+                                        color: Theme.textMuted
+                                        opacity: 0.4
+                                    }
                                 }
 
                                 ColumnLayout {
-                                    id: presetCardCol
-                                    anchors.fill: parent
-                                    anchors.margins: 8
-                                    spacing: 6
+                                    id: thematicSectionsCol
+                                    width: thematicFlick.width
+                                    spacing: 14
 
-                                    // --- Мініпрев'ю: фон, поверхня, акцент і допоміжний колір ---
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: 64
-                                        radius: 7
-                                        color: presetCard.modelData.bg
-                                        border.color: Qt.rgba(Qt.color(presetCard.borderCol).r,
-                                                              Qt.color(presetCard.borderCol).g,
-                                                              Qt.color(presetCard.borderCol).b, 0.8)
-                                         border.width: 1
-                                         clip: true
+                                    Repeater {
+                                        model: appearanceRoot.thematicSections
 
-                                         Rectangle {
-                                             anchors.fill: parent
-                                             visible: presetCard.modelData.presetType === "gradient"
-                                                      && !presetCard.modelData.gradC3
-                                             gradient: Gradient {
-                                                 orientation: Gradient.Horizontal
-                                                 GradientStop { position: 0.0; color: presetCard.modelData.gradC1 || presetCard.modelData.bg }
-                                                 GradientStop { position: 1.0; color: presetCard.modelData.gradC2 || presetCard.modelData.surf }
-                                             }
-                                         }
+                                        delegate: ColumnLayout {
+                                            id: seasonSection
+                                            required property var modelData
+                                            readonly property var items: appearanceRoot.thematicPresetsForSection(modelData.id)
 
-                                         Rectangle {
-                                             anchors.fill: parent
-                                             visible: presetCard.modelData.presetType === "gradient"
-                                                      && !!presetCard.modelData.gradC3
-                                             gradient: Gradient {
-                                                 orientation: Gradient.Horizontal
-                                                 GradientStop { position: 0.0; color: presetCard.modelData.gradC1 || presetCard.modelData.bg }
-                                                 GradientStop { position: 0.5; color: presetCard.modelData.gradC3 || presetCard.modelData.acc }
-                                                 GradientStop { position: 1.0; color: presetCard.modelData.gradC2 || presetCard.modelData.surf }
-                                             }
-                                         }
-
-                                         // Верхня панель (surface)
-                                        Rectangle {
-                                            anchors.top: parent.top
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            height: 15
-                                            color: presetCard.modelData.surf
-                                        }
-
-                                        // Кнопки «вікна»: success / warning / error з палітри
-                                        Row {
-                                            anchors.left: parent.left
-                                            anchors.top: parent.top
-                                            anchors.leftMargin: 7
-                                            anchors.topMargin: 5
-                                            spacing: 4
-
-                                            Rectangle { width: 5; height: 5; radius: 2.5; color: presetCard.successCol }
-                                            Rectangle { width: 5; height: 5; radius: 2.5; color: presetCard.warningCol }
-                                            Rectangle { width: 5; height: 5; radius: 2.5; color: presetCard.errorCol }
-                                        }
-
-                                        // Мінімальна бічна панель
-                                        Text {
-                                            font.family: Theme.fontUi
-                                            anchors.right: parent.right; anchors.rightMargin: 7
-                                            text: appearanceRoot.categoryMark(presetCard.modelData.category)
-                                            color: presetCard.modelData.acc; font.pixelSize: 11
-                                        }
-                                        Rectangle {
-                                            anchors.left: parent.left
-                                            anchors.top: parent.top
-                                            anchors.leftMargin: 7
-                                            anchors.topMargin: 22
-                                            width: 17
-                                            height: parent.height - 29
-                                            radius: 4
-                                            color: presetCard.modelData.surf
-                                        }
-
-                                        // Акцентний рядок і рядки контенту
-                                        Rectangle {
-                                            anchors.left: parent.left
-                                            anchors.top: parent.top
-                                            anchors.leftMargin: 30
-                                            anchors.topMargin: 22
-                                            width: parent.width - 38
-                                            height: 5
-                                            radius: 2.5
-                                            color: presetCard.modelData.acc
-                                        }
-                                        Rectangle {
-                                            anchors.left: parent.left
-                                            anchors.top: parent.top
-                                            anchors.leftMargin: 30
-                                            anchors.topMargin: 31
-                                            width: parent.width - 50
-                                            height: 4
-                                            radius: 2
-                                            color: presetCard.accent2
-                                            opacity: 0.9
-                                        }
-                                        Rectangle {
-                                            anchors.left: parent.left
-                                            anchors.top: parent.top
-                                            anchors.leftMargin: 30
-                                            anchors.topMargin: 39
-                                            width: parent.width - 62
-                                            height: 4
-                                            radius: 2
-                                            color: presetCard.textCol
-                                            opacity: 0.85
-                                        }
-                                        Rectangle {
-                                            anchors.left: parent.left
-                                            anchors.top: parent.top
-                                            anchors.leftMargin: 30
-                                            anchors.topMargin: 47
-                                            width: parent.width - 78
-                                            height: 4
-                                            radius: 2
-                                            color: presetCard.textSubCol
-                                            opacity: 0.7
-                                        }
-
-                                        // Акцентний «чип» у правому нижньому куті
-                                        Rectangle {
-                                            anchors.right: parent.right
-                                            anchors.bottom: parent.bottom
-                                            anchors.rightMargin: 7
-                                            anchors.bottomMargin: 5
-                                            width: 14
-                                            height: 5
-                                            radius: 2.5
-                                            color: presetCard.modelData.acc
-                                            opacity: 0.9
-                                        }
-                                    }
-
-                                    // --- Назва + позначка активної теми ---
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 4
-
-                                        Text {
-                                            font.family: Theme.fontUi
+                                            visible: items.length > 0
                                             Layout.fillWidth: true
-                                            text: presetCard.modelData.name
-                                            color: presetCard.active || presetMa.containsMouse ? Theme.text : Theme.textSub
-                                            font.pixelSize: 10
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            maximumLineCount: 1
+                                            spacing: 10
 
-                                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                                        }
+                                            // Розділювач секції: ───── 🍂 Осінь ─────
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 10
 
-                                        Rectangle {
-                                            visible: presetCard.active
-                                            implicitWidth: 14
-                                            implicitHeight: 14
-                                            radius: 7
-                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                                            border.color: Theme.glassBorderFocus
-                                            border.width: 1
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 1
+                                                    color: Theme.softBorder
+                                                }
 
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: "✓"
-                                                color: Theme.accent
-                                                font.pixelSize: 9
-                                                font.bold: true
+                                                RowLayout {
+                                                    spacing: 6
+
+                                                    Text {
+                                                        text: seasonSection.modelData.icon
+                                                        font.pixelSize: 13
+                                                    }
+                                                    Text {
+                                                        text: I18n.t(seasonSection.modelData.labelKey)
+                                                        color: Theme.text
+                                                        font.family: Theme.fontUi
+                                                        font.pixelSize: 12
+                                                        font.weight: Font.DemiBold
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 1
+                                                    color: Theme.softBorder
+                                                }
+                                            }
+
+                                            // 2 ряди по 4 картки (адаптивно 3 або 2 на вузькому вікні)
+                                            GridLayout {
+                                                Layout.fillWidth: true
+                                                columns: thematicFlick.width >= 540 ? 4 : (thematicFlick.width >= 360 ? 3 : 2)
+                                                columnSpacing: 10
+                                                rowSpacing: 10
+
+                                                Repeater {
+                                                    model: seasonSection.items
+                                                    delegate: presetCardDelegate
+                                                }
                                             }
                                         }
                                     }
                                 }
-
-                                MouseArea {
-                                    id: presetMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: appearanceRoot._applyPreset(presetCard.modelData)
-                                }
                             }
                         }
                     }
+                }
             }
+        }
+    }
+
+    // Спільний делегат картки пресету (для Звичайних, Градієнтних та сезонних Тематичних секцій)
+    Component {
+        id: presetCardDelegate
+
+        Rectangle {
+            id: presetCard
+            required property var modelData
+
+            readonly property bool active: appearanceRoot._presetActive(modelData)
+
+            readonly property string accent2:
+                appearanceRoot._presetColor(modelData.acc2, "#cba6f7")
+            readonly property string textCol:
+                appearanceRoot._presetColor(modelData.text, "#cdd6f4")
+            readonly property string textSubCol:
+                appearanceRoot._presetColor(modelData.textSub, "#a6adc8")
+            readonly property string borderCol:
+                appearanceRoot._presetColor(modelData.border, "#45475a")
+            readonly property string successCol:
+                appearanceRoot._presetColor(modelData.success, "#a6e3a1")
+            readonly property string warningCol:
+                appearanceRoot._presetColor(modelData.warning, "#f9e2af")
+            readonly property string errorCol:
+                appearanceRoot._presetColor(modelData.error, "#f38ba8")
+
+            width: GridView.view ? Math.max(0, GridView.view.cellWidth - 10) : implicitWidth
+            height: 104
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
+            implicitHeight: 104
+
+            radius: Theme.radiusMd
+            color: presetCard.active
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+                : (presetMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
+            border.color: presetCard.active
+                ? Theme.glassBorderFocus
+                : (presetMa.containsMouse ? (appearanceRoot.presetType !== "gradient" ? presetCard.modelData.acc : Theme.glassBorderHover) : Theme.softBorder)
+            border.width: presetCard.active ? 2 : 1
+
+            scale: presetMa.pressed ? 0.97 : 1.0
+
+            Rectangle {
+                anchors.fill: parent; anchors.margins: -2
+                radius: presetCard.radius + 2
+                color: "transparent"; border.width: 2; border.color: presetCard.modelData.acc
+                opacity: presetMa.containsMouse && appearanceRoot.presetType !== "gradient" ? 0.22 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
             }
 
-            Item { Layout.fillHeight: true }
+            Behavior on color {
+                ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
+            }
+            Behavior on border.color {
+                ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
+            }
+            Behavior on scale {
+                NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingSpring; easing.overshoot: 1.1 }
+            }
+
+            ColumnLayout {
+                id: presetCardCol
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 6
+
+                // --- Мініпрев'ю: фон, поверхня, акцент і допоміжний колір ---
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 64
+                    radius: 7
+                    color: presetCard.modelData.bg
+                    border.color: Qt.rgba(Qt.color(presetCard.borderCol).r,
+                                          Qt.color(presetCard.borderCol).g,
+                                          Qt.color(presetCard.borderCol).b, 0.8)
+                    border.width: 1
+                    clip: true
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: presetCard.modelData.presetType === "gradient"
+                                 && !presetCard.modelData.gradC3
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: presetCard.modelData.gradC1 || presetCard.modelData.bg }
+                            GradientStop { position: 1.0; color: presetCard.modelData.gradC2 || presetCard.modelData.surf }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: presetCard.modelData.presetType === "gradient"
+                                 && !!presetCard.modelData.gradC3
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: presetCard.modelData.gradC1 || presetCard.modelData.bg }
+                            GradientStop { position: 0.5; color: presetCard.modelData.gradC3 || presetCard.modelData.acc }
+                            GradientStop { position: 1.0; color: presetCard.modelData.gradC2 || presetCard.modelData.surf }
+                        }
+                    }
+
+                    // Верхня панель (surface)
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 15
+                        color: presetCard.modelData.surf
+                    }
+
+                    // Кнопки «вікна»: success / warning / error з палітри
+                    Row {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.leftMargin: 7
+                        anchors.topMargin: 5
+                        spacing: 4
+
+                        Rectangle { width: 5; height: 5; radius: 2.5; color: presetCard.successCol }
+                        Rectangle { width: 5; height: 5; radius: 2.5; color: presetCard.warningCol }
+                        Rectangle { width: 5; height: 5; radius: 2.5; color: presetCard.errorCol }
+                    }
+
+                    // Мінімальна бічна панель
+                    Text {
+                        font.family: Theme.fontUi
+                        anchors.right: parent.right; anchors.rightMargin: 7
+                        text: appearanceRoot.categoryMark(presetCard.modelData.category)
+                        color: presetCard.modelData.acc; font.pixelSize: 11
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.leftMargin: 7
+                        anchors.topMargin: 22
+                        width: 17
+                        height: parent.height - 29
+                        radius: 4
+                        color: presetCard.modelData.surf
+                    }
+
+                    // Акцентний рядок і рядки контенту
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.leftMargin: 30
+                        anchors.topMargin: 22
+                        width: parent.width - 38
+                        height: 5
+                        radius: 2.5
+                        color: presetCard.modelData.acc
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.leftMargin: 30
+                        anchors.topMargin: 31
+                        width: parent.width - 50
+                        height: 4
+                        radius: 2
+                        color: presetCard.accent2
+                        opacity: 0.9
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.leftMargin: 30
+                        anchors.topMargin: 39
+                        width: parent.width - 62
+                        height: 4
+                        radius: 2
+                        color: presetCard.textCol
+                        opacity: 0.85
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.leftMargin: 30
+                        anchors.topMargin: 47
+                        width: parent.width - 78
+                        height: 4
+                        radius: 2
+                        color: presetCard.textSubCol
+                        opacity: 0.7
+                    }
+
+                    // Акцентний «чип» у правому нижньому куті
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.rightMargin: 7
+                        anchors.bottomMargin: 5
+                        width: 14
+                        height: 5
+                        radius: 2.5
+                        color: presetCard.modelData.acc
+                        opacity: 0.9
+                    }
+                }
+
+                // --- Назва + позначка активної теми ---
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Text {
+                        font.family: Theme.fontUi
+                        Layout.fillWidth: true
+                        text: presetCard.modelData.name
+                        color: presetCard.active || presetMa.containsMouse ? Theme.text : Theme.textSub
+                        font.pixelSize: 10
+                        font.bold: true
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    }
+
+                    Rectangle {
+                        visible: presetCard.active
+                        implicitWidth: 14
+                        implicitHeight: 14
+                        radius: 7
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                        border.color: Theme.glassBorderFocus
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "✓"
+                            color: Theme.accent
+                            font.pixelSize: 9
+                            font.bold: true
+                        }
+                    }
+                }
+            }
+
+            MouseArea {
+                id: presetMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: appearanceRoot._applyPreset(presetCard.modelData)
+            }
         }
     }
 

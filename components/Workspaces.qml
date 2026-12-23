@@ -444,6 +444,17 @@ Item {
 
         // Версія списку вікон — оновлюється при IPC-подіях
 
+        Timer {
+            id: hyprRefreshDebounce
+            interval: 60
+            repeat: false
+            onTriggered: {
+                Hyprland.refreshToplevels();
+                Hyprland.refreshWorkspaces();
+                root.windowsRevision++;
+            }
+        }
+
         Connections {
             target: Hyprland
 
@@ -458,9 +469,7 @@ Item {
                     || name === "windowtitle"
                     || name === "windowtitlev2"
                 ) {
-                    Hyprland.refreshToplevels();
-                    Hyprland.refreshWorkspaces();
-                    root.windowsRevision++;
+                    hyprRefreshDebounce.restart();
                 }
             }
         }
@@ -615,6 +624,9 @@ Item {
                                 id: iconImage
                                 anchors.fill: parent
                                 source: appIcon.iconSource
+                                sourceSize.width: 24
+                                sourceSize.height: 24
+                                asynchronous: true
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 mipmap: true

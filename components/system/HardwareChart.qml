@@ -186,8 +186,8 @@ Rectangle {
                 id: canvas
                 anchors.fill: parent
                 antialiasing: true
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
+                onWidthChanged: if (root.visible) requestPaint()
+                onHeightChanged: if (root.visible) requestPaint()
 
                 onPaint: {
                     var ctx = getContext("2d")
@@ -427,17 +427,23 @@ Rectangle {
         }
     }
 
-    onSeriesChanged: canvas.requestPaint()
+    function _schedulePaint() {
+        if (root.visible && canvas.visible)
+            canvas.requestPaint()
+    }
+
+    onVisibleChanged: if (visible) canvas.requestPaint()
+    onSeriesChanged: _schedulePaint()
     onPeriodChanged: {
         hoverIndex = -1
         hoverX = -1
-        canvas.requestPaint()
+        _schedulePaint()
     }
-    onMaxValueChanged: canvas.requestPaint()
-    onMinMaxChanged: canvas.requestPaint()
-    onAutoScaleChanged: canvas.requestPaint()
-    onThresholdValueChanged: canvas.requestPaint()
-    onAvailableChanged: canvas.requestPaint()
-    onFormatterChanged: canvas.requestPaint()
-    onHoverIndexChanged: canvas.requestPaint()
+    onMaxValueChanged: _schedulePaint()
+    onMinMaxChanged: _schedulePaint()
+    onAutoScaleChanged: _schedulePaint()
+    onThresholdValueChanged: _schedulePaint()
+    onAvailableChanged: _schedulePaint()
+    onFormatterChanged: _schedulePaint()
+    onHoverIndexChanged: _schedulePaint()
 }

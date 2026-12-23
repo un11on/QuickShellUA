@@ -156,7 +156,8 @@ var dict = {
         "calendar": "Calendar",
         "monitoring": "Monitoring",
         "settings": "Settings",
-        "wifi_enabled_value": "Enabled · {ssid}"
+        "wifi_enabled_value": "Enabled · {ssid}",
+        "power": "Power"
     },
     "mediaplayerpanel": {
         "video": "Video",
@@ -279,7 +280,8 @@ var dict = {
         "decrease_value": "Decrease: {name}",
         "increase_value": "Increase: {name}",
         "power_value": "Power  {arrow}",
-        "timer_value": "Timer: {action}"
+        "timer_value": "Timer: {action}",
+        "instant_actions": "Quick actions"
     },
     "settingssidebar": {
         "overview": "Overview",
@@ -1147,7 +1149,11 @@ var dict = {
             "target_bg": "BG",
             "target_surf": "SURF",
             "custom_theme_name": "Custom",
-            "color_placeholder": "e.g. #ff0000"
+            "color_placeholder": "e.g. #ff0000",
+            "tab_library": "Library",
+            "tab_colors": "Colors",
+            "tab_gradients": "Gradients",
+            "tab_effects": "Effects"
         },
         "colorpickerpopup": {
             "color_picker": " — color picker",

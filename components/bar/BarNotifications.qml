@@ -15,6 +15,14 @@ Item {
     readonly property int unread: NotificationService.unreadCount
     readonly property bool hasUnread: unread > 0
 
+    property int _prevUnread: 0
+    onUnreadChanged: {
+        if (unread > _prevUnread && Theme.animEnabled) {
+            pulseAnim.restart()
+        }
+        _prevUnread = unread
+    }
+
     implicitHeight: h
     implicitWidth: modDisplay === "icon" ? h : (notifRow.implicitWidth + 14)
 
@@ -39,20 +47,24 @@ Item {
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
         Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
-        // Pulsing ring when unread > 0
+        // Brief 3-pulse ring on new notification, then rests statically (no idle 60 FPS loop)
         Rectangle {
+            id: pulseRing
             visible: root.hasUnread
             anchors.fill: parent
             radius: width / 2
             color: "transparent"
             border.color: Theme.accentTeal
             border.width: 2
+            opacity: 0.35
 
             SequentialAnimation on opacity {
-                running: root.hasUnread
-                loops: Animation.Infinite
-                NumberAnimation { to: 0.12; duration: 1500; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 0.55; duration: 1500; easing.type: Easing.InOutSine }
+                id: pulseAnim
+                running: false
+                loops: 3
+                NumberAnimation { to: 0.12; duration: 750; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 0.60; duration: 750; easing.type: Easing.InOutSine }
+                onFinished: pulseRing.opacity = 0.35
             }
         }
 

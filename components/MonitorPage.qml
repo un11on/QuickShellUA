@@ -197,19 +197,19 @@ Item {
             + root.formatLoad(SystemMonitor.load5) + " "
             + root.formatLoad(SystemMonitor.load15))
 
-    // RAM tile + memory details
+    // RAM tile + memory details (єдині одиниці GB без змішування з GiB)
     readonly property string ramValueText: root.ramReady ? root.pctText(root.ramUsage) : "…"
     readonly property string ramSubText: root.ramReady
         ? (SystemMonitor.ramUsedGiB.toFixed(1) + " / " + SystemMonitor.ramTotalGiB.toFixed(1) + " GB")
         : "…"
     readonly property string swapText: !root.ramReady ? "…"
         : (SystemMonitor.swapTotalGiB > 0
-            ? (SystemMonitor.swapUsedGiB.toFixed(1) + " / " + SystemMonitor.swapTotalGiB.toFixed(1) + " GiB")
+            ? (SystemMonitor.swapUsedGiB.toFixed(1) + " / " + SystemMonitor.swapTotalGiB.toFixed(1) + " GB")
             : I18n.t("audiocontrolpopup.none"))
     readonly property string cacheText: root.ramReady
-        ? (SystemMonitor.memory.cacheGiB.toFixed(1) + " GiB") : "…"
+        ? (SystemMonitor.memory.cacheGiB.toFixed(1) + " GB") : "…"
     readonly property string freeText: root.ramReady
-        ? (SystemMonitor.ramAvailableGiB.toFixed(1) + " GiB") : "…"
+        ? (SystemMonitor.ramAvailableGiB.toFixed(1) + " GB") : "…"
 
     // GPU tile + GPU details
     readonly property string gpuValueText: !root.monReady ? "…"
@@ -310,14 +310,14 @@ Item {
     // ------------------------------------------------------------------ Layout
     ColumnLayout {
         anchors.fill: parent
-        spacing: 4
+        spacing: 6
 
-        // Верхня строка: короткі KPI з міні-історією 60 точок.
+        // Верхня строка: 4 строго рівні KPI-картки з міні-графіками.
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
+            Layout.preferredHeight: 52
             Layout.fillHeight: false
-            spacing: 4
+            spacing: 6
 
             // Єдиний Repeater замість inline-компонента: qmlscanner Quickshell
             // не розпізнає inline component як тип під час reload.
@@ -356,6 +356,8 @@ Item {
                         : Theme.textSub
 
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     Layout.fillHeight: true
                     radius: 9
                     color: Theme.glassCard
@@ -364,16 +366,16 @@ Item {
                     clip: true
 
                     Rectangle {
-                        x: 6
-                        y: 6
+                        x: 7
+                        y: 7
                         width: 4
                         height: 4
                         radius: 2
                         color: kpiTile.accent
                     }
                     Text {
-                        x: 13
-                        y: 4
+                        x: 14
+                        y: 5
                         text: kpiTile.label
                         color: Theme.textMuted
                         font.family: Theme.fontMono
@@ -382,13 +384,13 @@ Item {
                         font.letterSpacing: 0.5
                     }
                     Text {
-                        x: 6
-                        y: 13
-                        width: kpiTile.sparkVisible ? Math.max(20, spark.x - x - 4) : (kpiTile.width - 12)
+                        x: 7
+                        y: 15
+                        width: kpiTile.sparkVisible ? Math.max(24, spark.x - x - 4) : (kpiTile.width - 14)
                         text: kpiTile.valueText
                         color: Theme.text
                         font.family: Theme.fontMono
-                        font.pixelSize: 16
+                        font.pixelSize: 15
                         font.bold: true
                         elide: Text.ElideRight
                         maximumLineCount: 1
@@ -397,10 +399,10 @@ Item {
                         id: spark
                         visible: kpiTile.sparkVisible
                         anchors.right: kpiTile.right
-                        anchors.rightMargin: 6
+                        anchors.rightMargin: 7
                         anchors.top: kpiTile.top
-                        anchors.topMargin: 14
-                        width: 34
+                        anchors.topMargin: 15
+                        width: 36
                         height: 18
                         values: kpiTile.history
                         maxValue: 1.0
@@ -410,11 +412,11 @@ Item {
                     }
                     Text {
                         anchors.left: kpiTile.left
-                        anchors.leftMargin: 6
+                        anchors.leftMargin: 7
                         anchors.right: kpiTile.right
-                        anchors.rightMargin: 6
+                        anchors.rightMargin: 7
                         anchors.bottom: kpiTile.bottom
-                        anchors.bottomMargin: 3
+                        anchors.bottomMargin: 4
                         text: kpiTile.subText
                         color: kpiTile.subColor
                         font.family: Theme.fontMono
@@ -426,17 +428,18 @@ Item {
             }
         }
 
-        // Середня частина: деталі CPU ліворуч, пам'ять і GPU праворуч.
+        // Середня частина: деталі CPU + графік ліворуч, пам'ять і GPU праворуч.
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 4
+            spacing: 6
 
-            // CPU: загальна загрузка, температура, частота, load average та історія.
+            // CPU: заголовок, 3 рівні рядки метрик і повноширинний графік знизу.
             Rectangle {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
+                Layout.preferredWidth: 52
                 Layout.minimumWidth: 0
+                Layout.fillHeight: true
                 radius: 9
                 color: Theme.glassCard
                 border.color: Theme.glassBorder
@@ -445,11 +448,8 @@ Item {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
-                    anchors.topMargin: 4
-                    anchors.bottomMargin: 4
-                    spacing: 2
+                    anchors.margins: 7
+                    spacing: 4
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -479,110 +479,96 @@ Item {
                         }
                     }
 
-                    RowLayout {
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: I18n.t("monitorpage.temp")
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 8
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: root.cpuTempText
+                                color: root.cpuTempColor
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: I18n.t("monitorpage.freq")
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 8
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: root.cpuFreqText
+                                color: root.cpuFreqText === "N/A" || root.cpuFreqText === "…"
+                                    ? Theme.textMuted : Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: I18n.t("monitorpage.load_label")
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 8
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: root.loadCompactText
+                                color: root.monReady ? Theme.textSub : Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    Sparkline {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        spacing: 8
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            spacing: 2
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: 4
-
-                                Text {
-                                    text: I18n.t("monitorpage.temp")
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 7
-                                    Layout.preferredWidth: 30
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignRight
-                                    text: root.cpuTempText
-                                    color: root.cpuTempColor
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                    font.bold: true
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: 4
-
-                                Text {
-                                    text: I18n.t("monitorpage.freq")
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 7
-                                    Layout.preferredWidth: 30
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignRight
-                                    text: root.cpuFreqText
-                                    color: root.cpuFreqText === "N/A" || root.cpuFreqText === "…"
-                                        ? Theme.textMuted : Theme.text
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 10
-                                    font.bold: true
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: 4
-
-                                Text {
-                                    text: I18n.t("monitorpage.load_label")
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 7
-                                    Layout.preferredWidth: 30
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignRight
-                                    text: root.loadCompactText
-                                    color: root.monReady ? Theme.textSub : Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                    elide: Text.ElideRight
-                                }
-                            }
-                        }
-
-                        Sparkline {
-                            Layout.preferredWidth: 108
-                            Layout.minimumWidth: 72
-                            Layout.maximumWidth: 108
-                            Layout.fillHeight: true
-                            values: SystemMonitor.cpuHistory
-                            maxValue: 1.0
-                            lineColor: Theme.accent
-                            fillColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                            available: root.monReady
-                        }
+                        Layout.minimumHeight: 36
+                        values: SystemMonitor.cpuHistory
+                        maxValue: 1.0
+                        lineColor: Theme.accent
+                        fillColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                        available: root.monReady
                     }
                 }
             }
 
             ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 48
+                Layout.minimumWidth: 0
                 Layout.fillHeight: true
-                Layout.preferredWidth: 154
-                Layout.minimumWidth: 154
-                Layout.maximumWidth: 154
-                spacing: 4
+                spacing: 6
 
                 // Пам'ять: swap / cache / available.
                 Rectangle {
@@ -592,14 +578,12 @@ Item {
                     color: Theme.glassCard
                     border.color: Theme.glassBorder
                     border.width: 1
+                    clip: true
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        anchors.topMargin: 4
-                        anchors.bottomMargin: 4
-                        spacing: 2
+                        anchors.margins: 7
+                        spacing: 3
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -624,14 +608,13 @@ Item {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 6
 
                             Text {
                                 text: I18n.t("monitorpage.swap_label")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 8
-                                Layout.preferredWidth: 38
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -646,14 +629,13 @@ Item {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 6
 
                             Text {
                                 text: I18n.t("monitorpage.cache")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 8
-                                Layout.preferredWidth: 38
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -668,14 +650,13 @@ Item {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 6
 
                             Text {
                                 text: I18n.t("monitorpage.free")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 8
-                                Layout.preferredWidth: 38
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -687,13 +668,16 @@ Item {
                                 elide: Text.ElideRight
                             }
                         }
+
+                        Item { Layout.fillHeight: true }
                     }
                 }
 
                 // GPU: назва, вендор, частота/драйвер; температура й потужність — у KPI.
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.preferredHeight: 52
+                    Layout.fillHeight: false
                     radius: 9
                     color: Theme.glassCard
                     border.color: Theme.glassBorder
@@ -702,11 +686,8 @@ Item {
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        anchors.topMargin: 4
-                        anchors.bottomMargin: 4
-                        spacing: 3
+                        anchors.margins: 7
+                        spacing: 2
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -743,6 +724,7 @@ Item {
                             color: Theme.text
                             font.family: Theme.fontMono
                             font.pixelSize: 9
+                            font.bold: true
                             elide: Text.ElideRight
                             maximumLineCount: 1
                         }
@@ -761,18 +743,18 @@ Item {
             }
         }
 
-        // Нижня строка: диск, мережа та uptime.
+        // Нижня строка: 3 строго рівні картки (Диск, Мережа, Час роботи).
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 90
+            Layout.preferredHeight: 62
             Layout.fillHeight: false
-            spacing: 4
+            spacing: 6
 
             // Диск: сумарні R/W по фізичних дисках (без virtual/zram).
             Rectangle {
-                Layout.preferredWidth: 130
-                Layout.minimumWidth: 130
-                Layout.maximumWidth: 130
+                Layout.fillWidth: true
+                Layout.preferredWidth: 0
+                Layout.minimumWidth: 0
                 Layout.fillHeight: true
                 radius: 9
                 color: Theme.glassCard
@@ -782,15 +764,12 @@ Item {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 5
-                    anchors.rightMargin: 5
-                    anchors.topMargin: 4
-                    anchors.bottomMargin: 4
-                    spacing: 2
+                    anchors.margins: 7
+                    spacing: 3
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 3
+                        spacing: 4
 
                         Rectangle {
                             implicitWidth: 4
@@ -806,12 +785,12 @@ Item {
                             font.bold: true
                             font.letterSpacing: 0.4
                         }
+                        Item { Layout.fillWidth: true }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 3
+                        spacing: 4
 
                         Text {
                             text: "R"
@@ -819,7 +798,7 @@ Item {
                             font.family: Theme.fontMono
                             font.pixelSize: 8
                             font.bold: true
-                            Layout.preferredWidth: 9
+                            Layout.preferredWidth: 10
                         }
                         Text {
                             Layout.fillWidth: true
@@ -827,15 +806,14 @@ Item {
                             text: root.diskReadText
                             color: root.diskReady ? Theme.text : Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 8
+                            font.pixelSize: 9
                             elide: Text.ElideRight
                         }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 3
+                        spacing: 4
 
                         Text {
                             text: "W"
@@ -843,7 +821,7 @@ Item {
                             font.family: Theme.fontMono
                             font.pixelSize: 8
                             font.bold: true
-                            Layout.preferredWidth: 9
+                            Layout.preferredWidth: 10
                         }
                         Text {
                             Layout.fillWidth: true
@@ -851,18 +829,20 @@ Item {
                             text: root.diskWriteText
                             color: root.diskReady ? Theme.text : Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 8
+                            font.pixelSize: 9
                             elide: Text.ElideRight
                         }
                     }
+
+                    Item { Layout.fillHeight: true }
                 }
             }
 
             // Мережа: активний інтерфейс + швидкості Down/Upload.
             Rectangle {
-                Layout.preferredWidth: 130
-                Layout.minimumWidth: 130
-                Layout.maximumWidth: 130
+                Layout.fillWidth: true
+                Layout.preferredWidth: 0
+                Layout.minimumWidth: 0
                 Layout.fillHeight: true
                 radius: 9
                 color: Theme.glassCard
@@ -872,15 +852,12 @@ Item {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 5
-                    anchors.rightMargin: 5
-                    anchors.topMargin: 4
-                    anchors.bottomMargin: 4
-                    spacing: 2
+                    anchors.margins: 7
+                    spacing: 3
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 3
+                        spacing: 4
 
                         Rectangle {
                             implicitWidth: 4
@@ -892,13 +869,13 @@ Item {
                             text: I18n.t("monitorpage.network")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 7
+                            font.pixelSize: 8
                             font.bold: true
-                            font.letterSpacing: 0.3
+                            font.letterSpacing: 0.4
                         }
                         Item { Layout.fillWidth: true }
                         Text {
-                            Layout.maximumWidth: 28
+                            Layout.maximumWidth: 56
                             text: root.netIfaceText
                             color: Theme.textMuted
                             font.family: Theme.fontMono
@@ -909,8 +886,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 3
+                        spacing: 4
 
                         Text {
                             text: "↓"
@@ -918,7 +894,7 @@ Item {
                             font.family: Theme.fontMono
                             font.pixelSize: 8
                             font.bold: true
-                            Layout.preferredWidth: 9
+                            Layout.preferredWidth: 10
                         }
                         Text {
                             Layout.fillWidth: true
@@ -926,15 +902,14 @@ Item {
                             text: root.netDownText
                             color: root.netReady ? Theme.text : Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 8
+                            font.pixelSize: 9
                             elide: Text.ElideRight
                         }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 3
+                        spacing: 4
 
                         Text {
                             text: "↑"
@@ -942,7 +917,7 @@ Item {
                             font.family: Theme.fontMono
                             font.pixelSize: 8
                             font.bold: true
-                            Layout.preferredWidth: 9
+                            Layout.preferredWidth: 10
                         }
                         Text {
                             Layout.fillWidth: true
@@ -950,18 +925,20 @@ Item {
                             text: root.netUpText
                             color: root.netReady ? Theme.text : Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 8
+                            font.pixelSize: 9
                             elide: Text.ElideRight
                         }
                     }
+
+                    Item { Layout.fillHeight: true }
                 }
             }
 
             // Uptime
             Rectangle {
-                Layout.preferredWidth: 128
-                Layout.minimumWidth: 128
-                Layout.maximumWidth: 128
+                Layout.fillWidth: true
+                Layout.preferredWidth: 0
+                Layout.minimumWidth: 0
                 Layout.fillHeight: true
                 radius: 9
                 color: Theme.glassCard
@@ -971,15 +948,12 @@ Item {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
-                    anchors.topMargin: 4
-                    anchors.bottomMargin: 4
-                    spacing: 2
+                    anchors.margins: 7
+                    spacing: 3
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 3
+                        spacing: 4
 
                         Rectangle {
                             implicitWidth: 4
@@ -991,9 +965,9 @@ Item {
                             text: I18n.t("monitorpage.uptime_label")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 7
+                            font.pixelSize: 8
                             font.bold: true
-                            font.letterSpacing: 0.3
+                            font.letterSpacing: 0.4
                         }
                         Item { Layout.fillWidth: true }
                     }
@@ -1007,7 +981,7 @@ Item {
                         color: root.uptimeText === "N/A" || root.uptimeText === "…"
                             ? Theme.textMuted : Theme.text
                         font.family: Theme.fontMono
-                        font.pixelSize: 12
+                        font.pixelSize: 15
                         font.bold: true
                         elide: Text.ElideRight
                     }

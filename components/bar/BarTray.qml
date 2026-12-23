@@ -114,6 +114,7 @@ Item {
                             anchors.centerIn: parent
                             width: root.iconSize
                             height: root.iconSize
+                            implicitSize: root.iconSize
                             source: iconItem.modelData.icon
                             asynchronous: true
                             mipmap: true
