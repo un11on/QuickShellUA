@@ -15,14 +15,15 @@ Item {
 
     readonly property bool animEnabled: settings.animEnabled !== false
     readonly property int barCount: Number(settings.barCount) || 24
+    readonly property bool useNative: MediaAudioService.active
     property var levels: []
     property bool cavaAvailable: true
 
     readonly property string cavaConfigPath: Quickshell.shellDir + "/widget-cava-" + instanceId + ".conf"
 
-    // Generate per-instance cava config
+    // Generate per-instance cava config only when falling back to external cava
     Component.onCompleted: {
-        if (!root.previewMode)
+        if (!root.previewMode && !root.useNative)
             writeCavaConfig()
     }
 
@@ -64,7 +65,7 @@ Item {
 
     Process {
         id: cavaProc
-        running: root.animEnabled && !root.previewMode
+        running: root.animEnabled && !root.previewMode && !root.useNative
         command: ["cava", "-p", root.cavaConfigPath]
         stdout: SplitParser {
             splitMarker: "\n"
@@ -73,7 +74,7 @@ Item {
         onExited: function(exitCode, exitStatus) {
             if (exitCode === 127 || exitCode === -1) {
                 root.cavaAvailable = false
-            } else if (root.animEnabled && !root.previewMode) {
+            } else if (root.animEnabled && !root.previewMode && !root.useNative) {
                 restartTimer.restart()
             }
         }
@@ -84,7 +85,7 @@ Item {
         interval: 2000
         repeat: false
         onTriggered: {
-            if (root.animEnabled && !root.previewMode)
+            if (root.animEnabled && !root.previewMode && !root.useNative)
                 cavaProc.running = true
         }
     }
@@ -117,7 +118,7 @@ Item {
                 Layout.fillWidth: true
             }
             Rectangle {
-                visible: !root.cavaAvailable
+                visible: !root.cavaAvailable && !root.useNative
                 width: noLabel.implicitWidth + 12
                 height: 20
                 radius: 10
@@ -143,8 +144,21 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            // Visualizer bars
+            // Native GPU shader audio visualizer (zero cava process)
+            AudioVisualizer {
+                anchors.fill: parent
+                anchors.bottomMargin: 4
+                visible: root.useNative && root.animEnabled
+                running: root.animEnabled && !root.previewMode
+                barCount: root.barCount
+                styleMode: Config.mediaPlayerVisualizerStyle
+                primaryColor: Theme.accent
+                secondaryColor: Theme.secondaryAccent
+            }
+
+            // Fallback CAVA bars (only when native qsua daemon is unavailable)
             Row {
+                visible: !root.useNative && root.cavaAvailable
                 anchors.bottom: parent.bottom
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottomMargin: 4
@@ -154,7 +168,7 @@ Item {
                 readonly property real maxH: parent.height - 8
 
                 Repeater {
-                    model: root.barCount
+                    model: parent.visible ? root.barCount : 0
                     delegate: Item {
                         id: barSlot
                         required property int index
@@ -184,7 +198,7 @@ Item {
 
             // Not available overlay
             ColumnLayout {
-                visible: !root.cavaAvailable
+                visible: !root.cavaAvailable && !root.useNative
                 anchors.centerIn: parent
                 spacing: 8
                 Text {
@@ -203,7 +217,7 @@ Item {
 
             // Paused overlay
             Text {
-                visible: !root.animEnabled && root.cavaAvailable
+                visible: !root.animEnabled && (root.useNative || root.cavaAvailable)
                 anchors.centerIn: parent
                 text: I18n.t("widgets.widgets.audiovisualizerwidget.paused")
                 color: Theme.textMuted

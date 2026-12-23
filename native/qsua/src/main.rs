@@ -15,12 +15,13 @@ fn print_help() {
     println!("  qsua search <apps|launch|record|clipboard ...>  XDG app indexer, launcher, frecency & cliphist helper");
     println!("  qsua ctrl                                System D-Bus daemon (Wi-Fi, Bluetooth, PowerProfiles, Brightness)");
     println!("  qsua media                               PipeWire-Pulse, MPRIS D-Bus & multi-source Lyrics daemon");
+    println!("  qsua wave [flags]                        Terminal TrueColor audio spectrum visualizer (also via 'wave' symlink)");
     println!("  qsua hypr                                Hyprland UNIX-socket IPC & CapsLock/NumLock daemon");
     println!("  qsua doctor [--json] [--no-color]        Diagnose QuickShell, Qt6 ABI, Hyprland, PipeWire, D-Bus & conflicts");
     println!("  qsua --version | -V                      Show version");
     println!("  qsua --help | -h                         Show this help");
     println!();
-    println!("BusyBox symlink aliases: wall-ctl, sysmon-d, search-ctl, ctrl-d, media-d, hypr-d");
+    println!("BusyBox symlink aliases: wall-ctl, sysmon-d, search-ctl, ctrl-d, media-d, hypr-d, wave");
 }
 
 fn dispatch(subcmd: &str, args: &[String]) -> i32 {
@@ -30,6 +31,7 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
         "search" | "search-ctl" => search_ctl::run(args),
         "ctrl" | "ctrl-d" => ctrl_d::run(args),
         "media" | "media-d" => media_d::run(args),
+        "wave" => media_d::run_wave(args),
         "hypr" | "hypr-d" => hypr_d::run(args),
         "doctor" => doctor::run(args),
         "-V" | "--version" | "version" => {
@@ -50,12 +52,12 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
 fn main() {
     let all_args: Vec<String> = env::args().collect();
 
-    // BusyBox-style argv[0] routing when invoked via symlink (e.g. wall-ctl, sysmon-d, ...)
+    // BusyBox-style argv[0] routing when invoked via symlink (e.g. wall-ctl, sysmon-d, wave, ...)
     if let Some(arg0) = all_args.first() {
         if let Some(base) = Path::new(arg0).file_name().and_then(|s| s.to_str()) {
             if matches!(
                 base,
-                "wall-ctl" | "sysmon-d" | "search-ctl" | "ctrl-d" | "media-d" | "hypr-d"
+                "wall-ctl" | "sysmon-d" | "search-ctl" | "ctrl-d" | "media-d" | "hypr-d" | "wave"
             ) {
                 let code = dispatch(base, &all_args[1..]);
                 process::exit(code);

@@ -311,7 +311,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|.gitattributes|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
@@ -433,6 +433,17 @@ cleanup_legacy_native_bins() {
         "$TARGET/bin/hypr-d"
 }
 
+install_wave_symlink() {
+    local local_bin="$HOME/.local/bin"
+    mkdir -p -- "$local_bin"
+    ln -sf -- "$TARGET/bin/qsua" "$local_bin/wave"
+    say "Installed terminal visualizer command: $local_bin/wave"
+    case ":${PATH:-}:" in
+        *":$local_bin:"*) ;;
+        *) say "Tip: add ~/.local/bin to PATH (e.g. export PATH=\"\$HOME/.local/bin:\$PATH\") to run 'wave' anywhere." ;;
+    esac
+}
+
 download_prebuilt_qsua() {
     local arch
     arch=$(uname -m 2>/dev/null || printf 'unknown')
@@ -482,6 +493,7 @@ download_prebuilt_qsua() {
     mkdir -p -- "$TARGET/bin"
     install -m 755 -- "$dl_dir/qsua-linux-x86_64" "$TARGET/bin/qsua"
     cleanup_legacy_native_bins
+    install_wave_symlink
     rm -rf -- "$dl_dir"
     say "Installed prebuilt unified native backend: $TARGET/bin/qsua (no Rust toolchain required)"
     return 0
@@ -537,6 +549,7 @@ build_native_backends() {
         if [ -f "$build_dir/release/qsua" ]; then
             install -m 755 -- "$build_dir/release/qsua" "$TARGET/bin/qsua"
             cleanup_legacy_native_bins
+            install_wave_symlink
             say "Installed unified native backend: $TARGET/bin/qsua"
         else
             warn "qsua binary not found after build; built-in fallbacks will be used."

@@ -30,6 +30,7 @@ IconBtn 1.0 IconBtn.qml
 Island 1.0 Island.qml
 MusicIsland 1.0 MusicIsland.qml
 CavaBars 1.0 CavaBars.qml
+AudioVisualizer 1.0 AudioVisualizer.qml
 SettingsSidebar 1.0 SettingsSidebar.qml
 StatRow 1.0 StatRow.qml
 CalendarPage 1.0 CalendarPage.qml

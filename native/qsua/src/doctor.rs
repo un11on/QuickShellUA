@@ -588,35 +588,61 @@ fn check_assets_and_tools(checks: &mut Vec<CheckItem>) {
         },
     });
 
-    // Compiled GPU shader check
-    let mut shader_path: Option<PathBuf> = None;
+    // Compiled GPU shaders check
+    let mut shader_dir: Option<PathBuf> = None;
     if let Ok(exe) = env::current_exe() {
         if let Some(root) = exe.parent().and_then(|p| p.parent()) {
-            let cand = root.join("shaders/theme_effects.frag.qsb");
-            if cand.is_file() {
-                shader_path = Some(cand);
+            let cand = root.join("shaders");
+            if cand.is_dir() {
+                shader_dir = Some(cand);
             }
         }
     }
-    if shader_path.is_none() {
+    if shader_dir.is_none() {
         let home = env::var("HOME").unwrap_or_default();
-        let cand = PathBuf::from(home).join(".config/quickshell/shaders/theme_effects.frag.qsb");
-        if cand.is_file() {
-            shader_path = Some(cand);
+        let cand = PathBuf::from(home).join(".config/quickshell/shaders");
+        if cand.is_dir() {
+            shader_dir = Some(cand);
+        }
+    }
+    let required_shaders = ["theme_effects.frag.qsb", "audio_visualizer.frag.qsb"];
+    let mut found_shaders = Vec::new();
+    let mut missing_shaders = Vec::new();
+    for s in required_shaders {
+        let ok = shader_dir
+            .as_ref()
+            .map(|d| d.join(s).is_file())
+            .unwrap_or(false);
+        if ok {
+            found_shaders.push(s);
+        } else {
+            missing_shaders.push(s);
         }
     }
     checks.push(CheckItem {
         id: "assets.shaders".into(),
         category: "Fonts, Shaders & Tools".into(),
-        status: if shader_path.is_some() {
+        status: if missing_shaders.is_empty() {
             Status::Ok
         } else {
             Status::Warn
         },
-        title: "Compiled GPU theme shader".into(),
-        detail: shader_path
-            .map(|p| format!("Found {}", p.display()))
-            .unwrap_or_else(|| "shaders/theme_effects.frag.qsb missing (will use static fallback)".into()),
+        title: "Compiled GPU shaders".into(),
+        detail: if missing_shaders.is_empty() {
+            format!(
+                "Found {} in {}",
+                found_shaders.join(", "),
+                shader_dir
+                    .as_ref()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default()
+            )
+        } else {
+            format!(
+                "Missing {} (will use fallback)",
+                missing_shaders.join(", ")
+            )
+        },
         fix: None,
     });
 

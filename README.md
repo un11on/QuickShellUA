@@ -69,10 +69,11 @@ QuickShellUA pairs a clean QML UI with a **single unified multi-call Rust binary
 - **`qsua sysmon`** — direct `/proc` & `/sys` monitoring daemon over NDJSON stdio with smart sleep modes (`mode full`, `mode bar`, `pause`) and hybrid dGPU wake protection.
 - **`qsua search`** — cached XDG/Flatpak `.desktop` indexer, native detached app launcher (`hyprctl dispatch exec` / `setsid`), frecency ranking, Latin/Cyrillic fuzzy search, and fast `cliphist` clipboard listing/filtering.
 - **`qsua ctrl`** — unified System D-Bus daemon (`zbus`) for NetworkManager Wi-Fi, BlueZ Bluetooth (including `org.bluez.Battery1` headphone charge), UPower/hadess Power Profiles, and `inotify` + `systemd-logind` backlight control with zero `nmcli`/`bluetoothctl`/`brightnessctl` polling.
-- **`qsua media`** — pure-Rust PipeWire-Pulse UNIX-socket audio controller (volumes, mutes, default devices, per-app stream routing), Session D-Bus MPRIS controller, and a **5-source Lyrics engine** (Local `.lrc`/`.txt` → LRCLIB → NetEase synced LRC → Genius → Lyrics.ovh) with metadata normalization and disk cache.
+- **`qsua media`** — pure-Rust PipeWire-Pulse UNIX-socket audio controller (volumes, mutes, default devices, per-app stream routing), Session D-Bus MPRIS controller, a **5-source Lyrics engine** (Local `.lrc`/`.txt` → LRCLIB → NetEase synced LRC → Genius → Lyrics.ovh), and a **built-in radix-2 FFT spectrum engine** (`viz.subscribe`) that powers the GPU `AudioVisualizer` (3 styles: **Bars / Mirror / Wave**, 0% idle CPU, replacing `cava`).
+- **`wave` (`qsua wave`)** — standalone 60 FPS terminal TrueColor audio spectrum visualizer (zero `ncurses`, 8-level Unicode subpixel blocks, live wallpaper/theme color sync, `bars` / `mirror` / `peaks` styles, interactive `s`/`c`/`+`/`-`/`q` keys), automatically symlinked to `~/.local/bin/wave` by `./install.sh`.
 - **`qsua hypr`** — direct Hyprland UNIX-socket IPC (`.socket.sock` / `.socket2.sock` for monitors, workspaces, active window, keyboard layout, fullscreen) plus instant `< 1 ms` CapsLock/NumLock LED polling.
 - **`qsua doctor`** — built-in one-command environment diagnostics checking Quickshell/Qt6 ABI compatibility, Hyprland IPC, PipeWire-Pulse, System D-Bus services, conflicting bars/daemons, fonts, GPU shaders and optional helpers (`--json` supported).
-- **GPU Theme Shaders (`ShaderEffect` + `EffectGovernor`)** — single-pass procedural particles, aurora, ambient glows and starfield (`shaders/theme_effects.frag.qsb`) capped at 30 FPS (20 FPS in `power-saver` mode), with automatic pause when windows are hidden or a fullscreen app is active in Hyprland.
+- **GPU Shaders (`ShaderEffect` + `EffectGovernor`)** — single-pass procedural theme effects (`shaders/theme_effects.frag.qsb`) and audio visualizer (`shaders/audio_visualizer.frag.qsb`) with automatic pause when windows are hidden or a fullscreen app is active in Hyprland.
 
 `./install.sh` automatically downloads the prebuilt **`qsua`** binary (~6.8 MB, `x86_64`) from [GitHub Releases](https://github.com/un11on/QuickShellUA/releases/latest) in a couple of seconds — **no Rust toolchain required** — verifies its SHA256 checksum and runtime compatibility, and cleans up legacy split binaries. Pass `--build-from-source` to compile locally via `cargo`, or `--no-native` to skip the native binary and use built-in QML/CLI fallbacks.
 
@@ -110,13 +111,20 @@ The installer will also prompt you to:
 
 The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. The prebuilt `qsua` binary (~6.8 MB) is downloaded automatically from GitHub Releases without requiring Rust; pass `--build-from-source` to compile it locally with `cargo` or `--no-native` to skip it. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-native`, `--build-from-source`, `--no-autostart`, `--no-launch` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
 
-## Diagnostics (`qsua doctor`)
+## Diagnostics (`qsua doctor`) & Terminal Visualizer (`wave`)
 
 Run the built-in environment doctor anytime (it also runs automatically at the end of `./install.sh`) to verify Quickshell/Qt6 ABI compatibility, Hyprland sockets, PipeWire-Pulse, System D-Bus services, conflicting daemons, fonts and shaders:
 
 ```sh
 ~/.config/quickshell/bin/qsua doctor
 ~/.config/quickshell/bin/qsua doctor --json
+```
+
+Launch the built-in terminal audio spectrum visualizer from any terminal (automatically linked to `~/.local/bin/wave` and synced with your current QuickShell theme/wallpaper colors):
+
+```sh
+wave
+wave --style mirror --fps 60
 ```
 
 ## Hyprland Keybinds (Shell & Native OSD)

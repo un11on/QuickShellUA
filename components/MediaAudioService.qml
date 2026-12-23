@@ -49,10 +49,21 @@ QtObject {
     // ---------------- Latest Lyrics payload ----------------
     property var lastLyrics: null
 
+    // ---------------- Audio Spectrum Visualizer state ----------------
+    property var spectrumBars: [
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    property int _vizRefCount: 0
+    property bool _vizLowPower: false
+
     signal snapshotReceived()
     signal audioUpdated()
     signal mediaUpdated()
     signal lyricsReceived(var result)
+    signal spectrumUpdated()
 
     function _applyAudio(a) {
         if (!a || typeof a !== "object")
@@ -98,11 +109,23 @@ QtObject {
             root._applyMedia(msg.media)
             root.active = true
             root._restartAttempts = 0
+            if (root._vizRefCount > 0) {
+                root.sendCommand("viz.subscribe", {
+                    bars: 32,
+                    fps: root._vizLowPower ? 30 : 60,
+                    low_power: root._vizLowPower
+                })
+            }
             root.snapshotReceived()
         } else if (msg.type === "audio") {
             root._applyAudio(msg.data)
         } else if (msg.type === "media") {
             root._applyMedia(msg.data)
+        } else if (msg.type === "spectrum") {
+            if (Array.isArray(msg.bars) && msg.bars.length > 0) {
+                root.spectrumBars = msg.bars
+                root.spectrumUpdated()
+            }
         } else if (msg.type === "lyrics") {
             root.lastLyrics = msg.data || null
             root.lyricsReceived(root.lastLyrics)
@@ -223,6 +246,31 @@ QtObject {
             force: force === true
         }
         return root.sendCommand("media.lyrics", a, cb)
+    }
+
+    // ---------------- Audio Spectrum Visualizer commands ----------------
+    function acquireVisualizer(lowPower) {
+        if (lowPower === true)
+            root._vizLowPower = true
+        root._vizRefCount++
+        if (root._vizRefCount === 1 && root.active) {
+            root.sendCommand("viz.subscribe", {
+                bars: 32,
+                fps: root._vizLowPower ? 30 : 60,
+                low_power: root._vizLowPower
+            })
+        }
+    }
+
+    function releaseVisualizer() {
+        if (root._vizRefCount <= 0)
+            return
+        root._vizRefCount--
+        if (root._vizRefCount === 0) {
+            root._vizLowPower = false
+            if (root.active)
+                root.sendCommand("viz.unsubscribe", {})
+        }
     }
 
     property Process daemonProc: Process {

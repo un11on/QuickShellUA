@@ -205,7 +205,9 @@ QtObject {
             "lyricsLineSpacing": 1.25,
             // ---- Поведінка ----
             "openOnClick": true,
-            "closeOnEscape": true
+            "closeOnEscape": true,
+            // ---- GPU Аудіо-візуалізатор (bars | mirror | wave) ----
+            "visualizerStyle": "bars"
         },
         "LocalAI": {
             // Локальний OpenAI-сумісний endpoint (наприклад, LM Studio).
@@ -937,6 +939,8 @@ QtObject {
     property real   mediaPlayerLyricsLineSpacing: settings.MediaPlayer.lyricsLineSpacing
     property bool   mediaPlayerOpenOnClick: settings.MediaPlayer.openOnClick
     property bool   mediaPlayerCloseOnEscape: settings.MediaPlayer.closeOnEscape
+    property string mediaPlayerVisualizerStyle: (settings && settings.MediaPlayer && settings.MediaPlayer.visualizerStyle)
+        ? String(settings.MediaPlayer.visualizerStyle) : "bars"
     // Local AI (LM Studio, OpenAI-compatible endpoint)
     property string aiEndpoint: (settings && settings.LocalAI && settings.LocalAI.endpoint)
         ? String(settings.LocalAI.endpoint) : defaults.LocalAI.endpoint

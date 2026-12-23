@@ -1102,7 +1102,101 @@ Item {
             }
 
             // ============================================================
-            // C. ПОВЕДІНКА
+            // C. GPU АУДІО-ВІЗУАЛІЗАТОР
+            // ============================================================
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: vizCol.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.softBorder
+                border.width: 1
+
+                ColumnLayout {
+                    id: vizCol
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 10
+
+                    CardTitle { text: I18n.t("settings.mediaplayerpage.visualizer_title") }
+
+                    Text {
+                        font.family: Theme.fontUi
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.mediaplayerpage.visualizer_desc")
+                        color: Theme.textMuted
+                        font.pixelSize: 10
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { id: "bars",   label: I18n.t("settings.mediaplayerpage.visualizer_style_bars") },
+                                { id: "mirror", label: I18n.t("settings.mediaplayerpage.visualizer_style_mirror") },
+                                { id: "wave",   label: I18n.t("settings.mediaplayerpage.visualizer_style_wave") }
+                            ]
+                            delegate: Rectangle {
+                                id: vizBtn
+                                required property var modelData
+                                readonly property bool selected: Config.mediaPlayerVisualizerStyle === modelData.id
+                                Layout.fillWidth: true
+                                height: 32
+                                radius: Theme.radiusSm
+                                color: selected
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                    : (vizBtnMa.containsMouse ? Theme.glassHover : Theme.glassCard)
+                                border.color: selected ? Theme.accent : Theme.softBorder
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: vizBtn.modelData.label
+                                    color: vizBtn.selected ? Theme.text : Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.bold: vizBtn.selected
+                                }
+
+                                MouseArea {
+                                    id: vizBtnMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp("MediaPlayer.visualizerStyle", vizBtn.modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    // Live GPU shader preview strip
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 44
+                        radius: Theme.radiusSm
+                        color: Qt.rgba(0, 0, 0, 0.22)
+                        border.color: Theme.softBorder
+                        border.width: 1
+                        clip: true
+
+                        AudioVisualizer {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            barCount: 32
+                            running: mediaRoot.visible
+                            styleMode: Config.mediaPlayerVisualizerStyle
+                            primaryColor: Theme.accent
+                            secondaryColor: Theme.secondaryAccent
+                        }
+                    }
+                }
+            }
+
+            // ============================================================
+            // D. ПОВЕДІНКА
             // ============================================================
             Rectangle {
                 Layout.fillWidth: true

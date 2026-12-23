@@ -19,11 +19,18 @@ QtObject {
         + "/components/widgets/services/lyrics-cava.conf"
 
     property int consumerCount: 0
-    property var levels: []
+    property var _fallbackLevels: []
     property bool available: true
+    property bool _nativeAcquired: false
 
+    readonly property bool useNative: MediaAudioService.active
     readonly property bool active: root.consumerCount > 0
         && MediaService.hasPlayer && MediaService.playing
+    readonly property bool nativeStreaming: root.active && root.useNative && !EffectGovernor.fullscreenActive
+
+    readonly property var levels: root.useNative
+        ? (root.active ? MediaAudioService.spectrumBars : root.zeroLevels())
+        : root._fallbackLevels
 
     function zeroLevels() {
         var out = []
@@ -32,10 +39,23 @@ QtObject {
         return out
     }
 
+    function _syncNative() {
+        if (root.nativeStreaming && !root._nativeAcquired) {
+            root._nativeAcquired = true
+            MediaAudioService.acquireVisualizer(EffectGovernor.lowPower)
+        } else if (!root.nativeStreaming && root._nativeAcquired) {
+            root._nativeAcquired = false
+            MediaAudioService.releaseVisualizer()
+        }
+    }
+
+    onNativeStreamingChanged: _syncNative()
+
     function acquire() {
         root.consumerCount++
-        if (root.consumerCount === 1 && root.levels.length === 0)
-            root.levels = root.zeroLevels()
+        if (root.consumerCount === 1 && root._fallbackLevels.length === 0)
+            root._fallbackLevels = root.zeroLevels()
+        _syncNative()
     }
 
     function release() {
@@ -44,8 +64,9 @@ QtObject {
         root.consumerCount--
         if (root.consumerCount === 0) {
             restartTimer.stop()
-            root.levels = root.zeroLevels()
+            root._fallbackLevels = root.zeroLevels()
         }
+        _syncNative()
     }
 
     function applyFrame(line) {
@@ -56,20 +77,28 @@ QtObject {
             var v = isNaN(raw) ? 0 : Math.max(0, Math.min(100, raw)) / 100
             next.push(Math.min(1, v * 1.8))
         }
-        root.levels = next
+        root._fallbackLevels = next
     }
 
     onActiveChanged: {
         if (!root.active) {
             restartTimer.stop()
-            if (root.levels.length !== root.barCount || root.consumerCount === 0)
-                root.levels = root.zeroLevels()
+            if (root._fallbackLevels.length !== root.barCount || root.consumerCount === 0)
+                root._fallbackLevels = root.zeroLevels()
+        }
+        _syncNative()
+    }
+
+    Component.onDestruction: {
+        if (root._nativeAcquired) {
+            root._nativeAcquired = false
+            MediaAudioService.releaseVisualizer()
         }
     }
 
     property Process cavaProc: Process {
         id: cavaProc
-        running: root.active && root.available
+        running: root.active && root.available && !root.useNative
         command: ["cava", "-p", root.configPath]
 
         stdout: SplitParser {
@@ -80,8 +109,8 @@ QtObject {
         onExited: function(exitCode, exitStatus) {
             if (exitCode === 127 || exitCode === -1) {
                 root.available = false
-                root.levels = root.zeroLevels()
-            } else if (root.active && root.available) {
+                root._fallbackLevels = root.zeroLevels()
+            } else if (root.active && root.available && !root.useNative) {
                 restartTimer.restart()
             }
         }
@@ -91,7 +120,7 @@ QtObject {
         interval: 1500
         repeat: false
         onTriggered: {
-            if (root.active && root.available)
+            if (root.active && root.available && !root.useNative)
                 cavaProc.running = true
         }
     }

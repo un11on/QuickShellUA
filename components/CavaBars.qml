@@ -41,9 +41,22 @@ Item {
         levels = next
     }
 
+    readonly property bool useNative: MediaAudioService.active
+
+    AudioVisualizer {
+        id: nativeViz
+        anchors.fill: parent
+        visible: root.useNative
+        running: root.active
+        barCount: root.barCount
+        primaryColor: root.barColor
+        secondaryColor: Theme.secondaryAccent
+        styleMode: Config.mediaPlayerVisualizerStyle
+    }
+
     Process {
         id: cavaProc
-        running: root.active
+        running: root.active && !root.useNative
         command: ["cava", "-p", Quickshell.shellDir + "/components/music-cava.conf"]
 
         stdout: SplitParser {
@@ -53,7 +66,7 @@ Item {
 
         // Якщо процес завершився не з нашої волі — один плавний перезапуск.
         onExited: (exitCode, exitStatus) => {
-            if (root.active)
+            if (root.active && !root.useNative)
                 restartTimer.restart()
         }
     }
@@ -62,11 +75,12 @@ Item {
         id: restartTimer
         interval: 1200
         repeat: false
-        onTriggered: if (root.active) cavaProc.running = true
+        onTriggered: if (root.active && !root.useNative) cavaProc.running = true
     }
 
     Row {
         anchors.centerIn: parent
+        visible: !root.useNative
         spacing: root.barGap
 
         Repeater {
