@@ -88,12 +88,16 @@ PanelWindow {
     anchors.right:  PanelController.panelPosition === "right"
 
     readonly property bool isSolidBar: Config.panelBarStyle === "solid"
+    readonly property bool isFlushSolidBar: isSolidBar
+        && Config.panelMarginTop === 0
+        && Config.panelMarginLeft === 0
+        && Config.panelMarginRight === 0
 
     margins {
-        top: barWindow.isSolidBar ? 0 : Config.panelMarginTop
-        bottom: barWindow.isSolidBar ? 0 : Config.panelMarginTop
-        left: barWindow.isSolidBar ? 0 : Config.panelMarginLeft
-        right: barWindow.isSolidBar ? 0 : Config.panelMarginRight
+        top: Config.panelMarginTop
+        bottom: Config.panelMarginTop
+        left: Config.panelMarginLeft
+        right: Config.panelMarginRight
     }
 
     // Розмір вікна панелі по поперечній осі: для вертикального положення
@@ -527,10 +531,10 @@ PanelWindow {
         visible: Config.panelBackground || barWindow.isSolidBar
         opacity: barContent.opacity
         anchors.fill: parent
-        radius: barWindow.isSolidBar ? 0 : Math.min(Config.panelRadius, barWindow.height / 2)
+        radius: barWindow.isFlushSolidBar ? 0 : Math.min(Config.panelRadius, barWindow.height / 2)
         color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassBg
         border.color: Theme.glassBorder
-        border.width: barWindow.isSolidBar ? 0 : 1
+        border.width: barWindow.isFlushSolidBar ? 0 : 1
 
         GradientBg {
             anchors.fill: parent
@@ -548,12 +552,12 @@ PanelWindow {
             showParticles: false
             allowPulse: false
             showWinterCap: barWindow.isSolidBar
-            showBorder: !barWindow.isSolidBar
+            showBorder: !barWindow.isFlushSolidBar
         }
 
-        // Тонка межа на внутрішньому краї суцільної панелі
+        // Тонка межа на внутрішньому краї суцільної панелі, коли відступи = 0
         Rectangle {
-            visible: barWindow.isSolidBar
+            visible: barWindow.isFlushSolidBar
             color: Theme.glassBorder
             anchors.left: PanelController.isHorizontal ? parent.left
                         : (PanelController.panelPosition === "right" ? parent.left : undefined)

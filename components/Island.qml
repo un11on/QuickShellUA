@@ -16,9 +16,9 @@ Rectangle {
     implicitWidth: PanelController.isVertical
         ? (contentItem ? contentItem.implicitWidth : Config.panelHeight)
         : (contentItem ? contentItem.implicitWidth : Config.panelHeight * 2)
-    clip: true
-    radius: Math.min(Config.panelIslandRadius, height / 2)
     readonly property bool flat: Config.panelBackground || Config.panelBarStyle === "solid"
+    clip: !flat
+    radius: flat ? 0 : Math.min(Config.panelIslandRadius, height / 2)
 
     color: flat ? "transparent" : (Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf ? "transparent" : Theme.glassBg)
     border.color: flat ? "transparent" : Theme.glassBorder
