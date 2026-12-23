@@ -575,6 +575,8 @@ configure_hyprland_autostart() {
         return 0
     fi
 
+    # Literal '~' is intentional: written directly into hyprland.conf (expanded by Hyprland).
+    # shellcheck disable=SC2088
     local exec_path="~/.config/quickshell/shell.qml"
     if [ "$TARGET" != "$XDG_CONFIG_CANON/quickshell" ]; then
         exec_path="$TARGET/shell.qml"
