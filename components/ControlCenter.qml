@@ -178,7 +178,6 @@ PanelWindow {
                     source: {
                         if (!active) return ""
                         switch (ccWindow.currentPage) {
-                            case "dashboard":  return "settings/DashboardPage.qml"
                             case "monitoring": return "settings/SystemMonitorPage.qml"
                             case "appearance": return "settings/AppearancePage.qml"
                             case "panel":      return "settings/PanelPage.qml"

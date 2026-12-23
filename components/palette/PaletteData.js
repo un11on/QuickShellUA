@@ -45,7 +45,6 @@ SETTINGS_PAGES = [
 var ACTIONS = []
 function _resetActions() {
 ACTIONS = [
-    { key: "dashboard", title: I18nCore.t("palette.palettedata.open_dashboard"), subtitle: I18nCore.t("palette.palettedata.notifications_brightness_and_power"), icon: "󰕮", keywords: "dashboard дашборд огляд панель", handler: "openDashboard" },
     { key: "controlcenter", title: I18nCore.t("palette.palettedata.open_control_center"), subtitle: I18nCore.t("palette.palettedata.quickshellua_settings_center"), icon: "󰒓", keywords: "control center controlcenter налаштування настройки settings", handler: "openControlCenter" },
     { key: "overview", title: I18nCore.t("palette.palettedata.workspace_overview"), subtitle: I18nCore.t("palette.palettedata.all_workspaces_and_windows_on_one_screen"), icon: "󰧨", keywords: "overview workspace overview огляд столи вікна", handler: "openWorkspaceOverview" },
     { key: "wallpaper", title: I18nCore.t("palette.palettedata.open_wallpaper_picker"), subtitle: I18nCore.t("palette.palettedata.wallpaper_picker"), icon: "󰸉", keywords: "wallpaper обої шпалери фон picker", handler: "openWallpaper" },
@@ -85,7 +84,6 @@ ACTIONS = [
 
 // Items shown on an empty query, in this order.
 var QUICK_IDS = [
-    "action:dashboard",
     "action:controlcenter",
     "action:overview",
     "action:wifi.menu",
@@ -337,7 +335,6 @@ function pageExists(page) {
 function commandCatalog() {
     return [
         { usage: "> cc [page]", desc: I18nCore.t("palette.palettedata.control_center_page_optional"), fill: "> cc ", complete: false, match: "cc control center налаштування настройки settings" },
-        { usage: "> dashboard", desc: I18nCore.t("palette.palettedata.open_dashboard"), fill: "> dashboard", complete: true, match: "dashboard дашборд огляд" },
         { usage: "> overview", desc: I18nCore.t("palette.palettedata.workspace_overview"), fill: "> overview", complete: true, match: "overview огляд столи workspace" },
         { usage: "> wifi on|off|menu", desc: I18nCore.t("palette.palettedata.wi_fi_controls"), fill: "> wifi ", complete: false, match: "wifi вайфай мережа wireless" },
         { usage: "> bt on|off|menu", desc: I18nCore.t("palette.palettedata.bluetooth_controls"), fill: "> bt ", complete: false, match: "bt bluetooth блютуз" },
@@ -393,12 +390,6 @@ function parseCommand(input) {
         if (page !== "" && !pageExists(page))
             return fail("palette.palettedata.unknown_page_value", { value: page })
         return { ok: true, action: page === "" ? "openControlCenter" : "openSettingsPage", page: page }
-    }
-
-    if (name === "dashboard") {
-        if (args.length > 0)
-            return fail("palette.palettedata.command_takes_no_arguments")
-        return { ok: true, action: "openDashboard" }
     }
 
     if (name === "overview") {

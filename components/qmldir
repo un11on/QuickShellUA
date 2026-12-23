@@ -11,9 +11,6 @@ GradientBg 1.0 GradientBg.qml
 SolarSwitch 1.0 SolarSwitch.qml
 SolarBackdrop 1.0 SolarBackdrop.qml
 TopBar 1.0 TopBar.qml
-Dashboard 1.0 Dashboard.qml
-singleton DashboardRegistry 1.0 dashboard/DashboardRegistry.qml
-singleton DashboardHotkey 1.0 dashboard/DashboardHotkey.qml
 singleton CursorManager 1.0 cursor/CursorManager.qml
 AiSidebar 1.0 AiSidebar.qml
 BluetoothMenu 1.0 BluetoothMenu.qml

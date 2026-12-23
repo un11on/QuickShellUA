@@ -1488,8 +1488,6 @@ PanelWindow {
 
         if (handler === "launchApp") {
             paletteRoot.launchApp(String(item.payload || ""))
-        } else if (handler === "openDashboard") {
-            if (paletteRoot.topBar) paletteRoot.topBar.openPopup("dashboard")
         } else if (handler === "openControlCenter") {
             if (paletteRoot.controlCenter) paletteRoot.controlCenter.open()
         } else if (handler === "openSettingsPage") {

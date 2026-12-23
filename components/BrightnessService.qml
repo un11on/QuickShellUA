@@ -53,7 +53,20 @@ QtObject {
 
     property Process findProc: Process {
         command: ["sh", "-c",
-            "command -v brightnessctl >/dev/null 2>&1 || exit 0; d=\"\"; for x in /sys/class/backlight/*; do readlink -f \"$x\" 2>/dev/null | grep -q eDP && { d=$(basename \"$x\"); break; }; done; [ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1); printf '%s' \"$d\""]
+            "command -v brightnessctl >/dev/null 2>&1 || exit 0; " +
+            "d=\"\"; " +
+            "for x in /sys/class/backlight/*; do " +
+            "  [ -e \"$x\" ] || continue; " +
+            "  readlink -f \"$x\" 2>/dev/null | grep -Eq 'eDP|LVDS|DSI' && { d=$(basename \"$x\"); break; }; " +
+            "done; " +
+            "if [ -z \"$d\" ]; then " +
+            "  for x in /sys/class/backlight/*; do " +
+            "    [ -e \"$x\" ] || continue; " +
+            "    [ \"$(cat \"$x/type\" 2>/dev/null)\" = \"raw\" ] && { d=$(basename \"$x\"); break; }; " +
+            "  done; " +
+            "fi; " +
+            "[ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1); " +
+            "printf '%s' \"$d\""]
         stdout: StdioCollector {
             onStreamFinished: {
                 var name = text.trim()

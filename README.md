@@ -41,9 +41,9 @@
 
 ## Features
 
-- **Customizable Top Bar and Dashboard** — modular bar zones, workspaces, media, network, audio and quick controls.
-- **Main Dashboard** — separate card-based overview with configurable layout, tasks, weather, media, system, network, storage and battery cards.
-- **Control Center and Settings** — dashboard, system monitor, appearance, panel, media player, notifications, keyboard, displays, cursor, wallpapers, widgets, animations, language and an About page with QuickShellUA update checks.
+- **Customizable Top Bar and Dashboard Popup** — modular bar zones, workspaces with automatic `DesktopEntries` app icon resolution, media, network, audio and quick controls.
+- **Native On-Screen Display (OSD)** — click-through Wayland layer-shell overlay on the focused Hyprland monitor for output volume (including >100% overdrive and mute), microphone, screen brightness (auto-detecting laptop `eDP`/`LVDS`/`DSI`/`raw` backlights), keyboard layout changes, CapsLock/NumLock, and power profiles (`power-saver`, `balanced`, `performance`).
+- **Control Center and Settings** — scrollable sidebar navigation covering system monitor, appearance, panel, media player, notifications & OSD, keyboard, displays, cursor, wallpapers, widgets, animations, language and an About page with QuickShellUA update checks.
 - **Cursor Manager** — discover, preview, install and apply cursor themes with configurable size.
 - **Update Checker** — checks only QuickShellUA stable releases through the official GitHub API; updates are never downloaded or installed automatically.
 - **Command Palette and QuickLauncher** — fast search for applications, windows and shell actions.
@@ -63,7 +63,7 @@
 
 - **Arch Linux or CachyOS** with **Hyprland** on Wayland.
 - **Quickshell 0.3.2+** and Qt 6, plus `hyprctl`, Bash and standard coreutils.
-- **Optional integrations** — NetworkManager, PipeWire audio tools, `brightnessctl`, `cliphist`/`wl-clipboard`, `hyprpaper`, ImageMagick, `cava`, `ffprobe`, Python 3, package/AUR/Flatpak helpers, hardware monitoring tools and a Nerd Font.
+- **Optional integrations** — NetworkManager, PipeWire/WirePlumber audio tools (`wpctl`, `pactl`), `brightnessctl`, `power-profiles-daemon` (`powerprofilesctl`), `cliphist`/`wl-clipboard`, `hyprpaper`, ImageMagick, `cava`, `ffprobe`, Python 3, package/AUR/Flatpak helpers, hardware monitoring tools and a Nerd Font.
 
 The installer only checks optional tools and reports what is missing; it never installs packages. Features without an optional dependency degrade gracefully.
 
@@ -90,6 +90,24 @@ exec-once = quickshell -p ~/.config/quickshell/shell.qml
 ```
 
 The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run` and `--force` options. To remove the shell while keeping your data, run `./uninstall.sh`.
+
+## Hyprland Keybinds (Native OSD)
+
+Volume, brightness and keyboard layout changes inside QuickShellUA trigger the native OSD automatically. To connect hardware media, brightness and CapsLock/NumLock keys without background polling, add the snippet from [docs/hyprland-osd-binds.conf](docs/hyprland-osd-binds.conf) to `~/.config/hypr/hyprland.conf`:
+
+```conf
+bindel  = , XF86AudioRaiseVolume,  exec, wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && quickshell ipc call osd showVolume
+bindel  = , XF86AudioLowerVolume,  exec, wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && quickshell ipc call osd showVolume
+bindl   = , XF86AudioMute,         exec, wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && quickshell ipc call osd showVolume
+bindl   = , XF86AudioMicMute,      exec, wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && quickshell ipc call osd showMic
+bindl   = , F20,                   exec, wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && quickshell ipc call osd showMic
+bindel  = , XF86MonBrightnessUp,   exec, quickshell ipc call osd brightnessUp
+bindel  = , XF86MonBrightnessDown, exec, quickshell ipc call osd brightnessDown
+bindrln = , Caps_Lock,             exec, quickshell ipc call osd showCapsLock
+bindrln = , Num_Lock,              exec, quickshell ipc call osd showNumLock
+```
+
+> **Note:** If you previously used `swayosd` (`swayosd-server`) or `wob`, disable their `exec-once` and `XF86*` bindings in `hyprland.conf` so two OSD overlays do not appear simultaneously. OSD position, timeout and per-event toggles can be customized in **Settings → Notifications → On-Screen Display (OSD)**.
 
 ## Localization
 

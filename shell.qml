@@ -8,6 +8,7 @@ import "./components"
 import "./components/widgets"
 import "./components/clipboard"
 import "./components/keyboard"
+import "./components/osd"
 
 ShellRoot {
     id: root
@@ -255,8 +256,12 @@ ShellRoot {
     property var _notificationServiceBootstrap: NotificationService
     property var _audioServiceBootstrap: AudioService
     property var _mediaServiceBootstrap: MediaService
-    property var _dashboardHotkeyBootstrap: DashboardHotkey
     property var _cursorManagerBootstrap: CursorManager
+    property var _osdServiceBootstrap: OsdService
+
+    OsdPopup {
+        id: osdPopup
+    }
 
     // Desktop Widget Engine. It creates no fullscreen surfaces until at least
     // one enabled widget exists on a live screen or edit mode is requested.
@@ -490,26 +495,6 @@ ShellRoot {
     // Control Center — вікно налаштувань
     ControlCenter {
         id: controlCenter
-    }
-
-    // Main Dashboard — окрема інформаційна панель із власною системою карток.
-    // Не є Control Center і не замінює popup DashboardMenu.
-    Dashboard {
-        id: mainDashboard
-        controlCenterRef: controlCenter
-        onOpenSettingsRequested: {
-            controlCenter.currentPage = "dashboard"
-            controlCenter.open()
-        }
-    }
-
-    // Control Center and the main Dashboard never stay open together.
-    Connections {
-        target: controlCenter
-        function onVisibleChanged() {
-            if (controlCenter.visible && mainDashboard.shown)
-                mainDashboard.close()
-        }
     }
 
     // ============================================================
@@ -797,43 +782,6 @@ ShellRoot {
         }
     }
 
-    // IPC для Main Dashboard: quickshell ipc call dashboardpanel toggle|open|close
-    // Старий target "dashboard" належить popup-меню DashboardMenu і не змінюється.
-    IpcHandler {
-        target: "dashboardpanel"
-
-        function open(): string {
-            if (!Config.dashboardEnabled)
-                return "disabled"
-            mainDashboard.open()
-            return mainDashboard.shown ? "open" : (mainDashboard.closing ? "closing" : "closed")
-        }
-
-        function toggle(): string {
-            if (!Config.dashboardEnabled)
-                return "disabled"
-            mainDashboard.toggle()
-            return mainDashboard.shown ? "open" : (mainDashboard.closing ? "closing" : "closed")
-        }
-
-        function close(): string {
-            mainDashboard.close()
-            return "closed"
-        }
-
-        function state(): string {
-            return JSON.stringify({
-                shown: mainDashboard.shown,
-                closing: mainDashboard.closing,
-                editMode: mainDashboard.editMode,
-                enabled: Config.dashboardEnabled,
-                hotkey: Config.dashboardHotkey,
-                cards: Config.dashboardItems.length,
-                screen: mainDashboard.screen ? mainDashboard.screen.name : ""
-            })
-        }
-    }
-
     // Единственный владелец IPC target "workspaces" (C-06).
     // Компонент Workspaces пересоздаётся Loader'ом в BarZone, поэтому
     // per-instance IpcHandler дублировался при старте/перестройке панели.
@@ -879,5 +827,21 @@ ShellRoot {
         function state(): string {
             return KeyboardLayout.stateJson()
         }
+    }
+
+    // IPC для нативного OSD: quickshell ipc call osd <method>
+    IpcHandler {
+        target: "osd"
+
+        function showVolume(): string { return OsdService.showVolume() }
+        function showMic(): string { return OsdService.showMic() }
+        function showBrightness(): string { return OsdService.showBrightness() }
+        function brightnessUp(): string { return OsdService.brightnessUp() }
+        function brightnessDown(): string { return OsdService.brightnessDown() }
+        function showCapsLock(): string { return OsdService.showCapsLock() }
+        function showNumLock(): string { return OsdService.showNumLock() }
+        function showPowerProfile(): string { return OsdService.showPowerProfile() }
+        function test(): string { return OsdService.test() }
+        function hide(): void { OsdService.hide() }
     }
 }

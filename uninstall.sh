@@ -3,14 +3,25 @@
 set -euo pipefail
 export LC_ALL=C
 
-TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
-STATE_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/quickshellua/backups"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+TARGET=""
+TARGET_SET=0
+STATE_BASE=""
 DRY=0; PURGE=0; YES=0; RESTORE=""
 say(){ printf '==> %s\n' "$*"; }
+warn(){ printf 'WARNING: %s\n' "$*" >&2; }
 die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-usage(){ cat <<'EOF'
+
+# shellcheck source=scripts/lib/target_safety.sh
+[ -r "$SCRIPT_DIR/scripts/lib/target_safety.sh" ] || die "Missing scripts/lib/target_safety.sh next to uninstall.sh."
+. "$SCRIPT_DIR/scripts/lib/target_safety.sh"
+
+usage(){
+    local home_display="${HOME:-<HOME>}"
+    local config_display="${XDG_CONFIG_HOME:-$home_display/.config}"
+    cat <<EOF
 Usage: ./uninstall.sh [OPTIONS]
-  --target DIR       Target directory (default: ${XDG_CONFIG_HOME:-$HOME/.config}/quickshell)
+  --target DIR       Target directory (default: ${config_display}/quickshell)
   --dry-run          Show what would be removed/restored; change nothing
   --purge            Also delete settings.json, widgets.json, palette.json, notes/tasks
                      and generated cava configs in the target directory
@@ -23,8 +34,8 @@ EOF
 }
 while [ $# -gt 0 ]; do
     case "$1" in
-        --target) [ $# -ge 2 ] || die "--target needs a directory"; TARGET="$2"; shift 2 ;;
-        --target=*) TARGET="${1#*=}"; shift ;;
+        --target) [ $# -ge 2 ] || die "--target needs a directory"; TARGET="$2"; TARGET_SET=1; shift 2 ;;
+        --target=*) TARGET="${1#*=}"; TARGET_SET=1; shift ;;
         --dry-run) DRY=1; shift ;;
         --purge) PURGE=1; shift ;;
         -y|--yes) YES=1; shift ;;
@@ -35,11 +46,16 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ "${EUID:-$(id -u)}" -ne 0 ] || die "Do not run as root."
-case "$TARGET" in "~") TARGET="$HOME" ;; "~/"*) TARGET="$HOME/${TARGET#\~/}" ;; esac
-case "$TARGET" in /*) ;; *) die "Target must be absolute"; ;; esac
-while [ "$TARGET" != "/" ] && [ "${TARGET%/}" != "$TARGET" ]; do TARGET="${TARGET%/}"; done
-case "$TARGET" in /|"$HOME"|"$HOME/.config"|"$HOME/.local"|"$HOME/.local/share"|"$HOME/.local/state") die "Unsafe target: $TARGET" ;; esac
-[ -L "$TARGET" ] && die "Target is a symlink: $TARGET"
+qsua_validate_home
+qsua_init_xdg
+STATE_BASE=$(qsua_resolve_state_base)
+if [ "$TARGET_SET" -eq 1 ]; then
+    TARGET=$(qsua_canonicalize_path "$TARGET" "Target")
+else
+    TARGET=$(qsua_canonicalize_path "$XDG_CONFIG_CANON/quickshell" "Target")
+fi
+qsua_validate_target_safety "$TARGET" "$SCRIPT_DIR" "$STATE_BASE"
+if [ -e "$TARGET" ] && [ ! -d "$TARGET" ]; then die "Target exists and is not a directory: $TARGET"; fi
 
 # ----- Restore from backup -----
 if [ -n "$RESTORE" ]; then
@@ -48,26 +64,50 @@ if [ -n "$RESTORE" ]; then
         RESTORE=$(find "$STATE_BASE" -mindepth 1 -maxdepth 1 -type d -name 'install-*' -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1s/^[^ ]* //p')
         [ -n "$RESTORE" ] || die "No install-* backups found in $STATE_BASE"
     fi
-    [ -d "$RESTORE" ] || die "Backup directory does not exist: $RESTORE"
-    SRC="$RESTORE/quickshell"
-    [ -d "$SRC" ] || SRC="$RESTORE"
-    [ -d "$SRC" ] && [ -n "$(find "$SRC" -mindepth 1 -maxdepth 1 -print -quit)" ] || die "Backup has no files to restore: $RESTORE"
+    BACKUP_SOURCE=$(qsua_canonicalize_path "$RESTORE" "Backup source")
+    [ -d "$BACKUP_SOURCE" ] || die "Backup directory does not exist: $BACKUP_SOURCE"
+    if [ "$BACKUP_SOURCE" = "$STATE_BASE" ] || ! qsua_path_within "$BACKUP_SOURCE" "$STATE_BASE"; then
+        die "Refusing to restore from outside the backup directory ($STATE_BASE): $BACKUP_SOURCE"
+    fi
+    SRC="$BACKUP_SOURCE/quickshell"
+    if [ -e "$SRC" ] || [ -L "$SRC" ]; then
+        [ ! -L "$SRC" ] || die "Backup source must not be a symlink: $SRC"
+        [ -d "$SRC" ] || die "Backup source is not a directory: $SRC"
+        SRC=$(realpath -e -- "$SRC") || die "Could not resolve backup source: $SRC"
+        qsua_path_within "$SRC" "$BACKUP_SOURCE" || die "Backup source escapes backup directory: $SRC"
+    else
+        SRC=$BACKUP_SOURCE
+    fi
+    [ -n "$(find "$SRC" -mindepth 1 -maxdepth 1 -print -quit)" ] || die "Backup has no files to restore: $BACKUP_SOURCE"
     say "Restore source: $SRC"
     say "Restore target: $TARGET"
     if [ "$DRY" -eq 1 ]; then say "Dry run: target would be restored from $SRC"; exit 0; fi
     mkdir -p -- "$(dirname -- "$TARGET")"
-    SAFETY=""
+    qsua_recheck_target "$TARGET"
+    R_STAGE=""
+    R_SAFETY=""
+    R_MOVED=0
+    restore_cleanup() {
+        [ -z "$R_STAGE" ] || [ ! -d "$R_STAGE" ] || rm -rf -- "$R_STAGE"
+        if [ "$R_MOVED" -eq 1 ] && [ ! -e "$TARGET" ] && [ -n "$R_SAFETY" ] && [ -d "$R_SAFETY" ]; then
+            mv -- "$R_SAFETY" "$TARGET" 2>/dev/null || true
+        fi
+    }
+    trap restore_cleanup EXIT
+    R_STAGE=$(mktemp -d "$(dirname -- "$TARGET")/.quickshellua-restore.XXXXXX")
+    cp -a -- "$SRC/." "$R_STAGE/" || die "Could not stage restore backup"
     if [ -e "$TARGET" ]; then
         mkdir -p -- "$STATE_BASE"; chmod 700 -- "$STATE_BASE" 2>/dev/null || true
-        SAFETY=$(mktemp -d "$STATE_BASE/before-restore-$(date +%Y%m%d-%H%M%S).XXXXXX")
-        mv -- "$TARGET" "$SAFETY/quickshell" || die "Could not move current target aside"
-        say "Current target saved at: $SAFETY/quickshell"
+        R_SAFETY_DIR=$(mktemp -d "$STATE_BASE/before-restore-$(date +%Y%m%d-%H%M%S).XXXXXX")
+        if ! mv -- "$TARGET" "$R_SAFETY_DIR/quickshell"; then
+            rmdir -- "$R_SAFETY_DIR" 2>/dev/null || true
+            die "Could not move current target aside"
+        fi
+        R_SAFETY="$R_SAFETY_DIR/quickshell"; R_MOVED=1
+        say "Current target saved at: $R_SAFETY"
     fi
-    if ! cp -a -- "$SRC" "$TARGET"; then
-        rm -rf -- "$TARGET" 2>/dev/null || true
-        [ -n "$SAFETY" ] && [ -d "$SAFETY/quickshell" ] && mv -- "$SAFETY/quickshell" "$TARGET"
-        die "Restore failed; previous target was put back when possible"
-    fi
+    if ! mv -- "$R_STAGE" "$TARGET"; then die "Restore failed; previous target was put back when possible"; fi
+    R_STAGE=""; R_MOVED=0
     say "Restored QuickShellUA data into $TARGET"
     exit 0
 fi
@@ -82,8 +122,12 @@ while IFS= read -r line; do
     case "$line" in ''|'#'*) continue ;; esac
     [[ "$line" =~ ^[0-9a-f]{64}\ \ (.+)$ ]] || die "Malformed manifest line: $line"
     rel="${BASH_REMATCH[1]}"
-    case "$rel" in /*|*..*|*$'\n'*) die "Unsafe manifest path: $rel" ;; esac
+    qsua_validate_rel_path "$rel" "manifest path"
     if [ "$PURGE" -eq 0 ] && [[ "$(basename -- "$rel")" =~ $RUNTIME_RE ]]; then continue; fi
+    if bad=$(qsua_first_symlink_parent "$TARGET" "$rel"); then
+        warn "Skipping manifest entry with symlinked directory inside target: $bad"
+        continue
+    fi
     [ -e "$TARGET/$rel" ] || [ -L "$TARGET/$rel" ] || continue
     REMOVE+=("$TARGET/$rel")
 done < "$MANIFEST"

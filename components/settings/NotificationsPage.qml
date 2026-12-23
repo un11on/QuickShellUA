@@ -2,6 +2,7 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import ".."
+import "../osd"
 import "../NotificationAppearance.js" as NotificationAppearance
 
 // ============================================================================
@@ -929,6 +930,180 @@ Item {
                         font.pixelSize: 9
                         font.italic: true
                         wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            // --- On-Screen Display (OSD) ---
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: osdCol.implicitHeight + 24
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.glassBorder
+                border.width: 1
+
+                ColumnLayout {
+                    id: osdCol
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        CardTitle {
+                            Layout.fillWidth: true
+                            text: I18n.t("settings.notificationspage.osd_title")
+                        }
+
+                        Rectangle {
+                            implicitWidth: osdTestRow.implicitWidth + 18
+                            implicitHeight: 28
+                            radius: Theme.radiusSm
+                            color: osdTestMa.containsMouse ? Theme.accentHover : Theme.accent
+
+                            RowLayout {
+                                id: osdTestRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Text {
+                                    text: "󰐊"
+                                    color: Theme.textDark
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 12
+                                }
+                                Text {
+                                    font.family: Theme.fontUi
+                                    text: I18n.t("settings.notificationspage.osd_test")
+                                    color: Theme.textDark
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                }
+                            }
+
+                            MouseArea {
+                                id: osdTestMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: OsdService.test()
+                            }
+                        }
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("settings.notificationspage.osd_enabled")
+                        hint: I18n.t("settings.notificationspage.osd_enabled_hint")
+                        value: Config.osdEnabled
+                        onToggled: Config.setProp("Osd.enabled", !Config.osdEnabled)
+                    }
+
+                    // Позиція OSD на екрані
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.notificationspage.osd_position")
+                            color: Theme.textSub
+                            font.pixelSize: 12
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { key: "bottom", label: I18n.t("settings.notificationspage.osd_pos_bottom") },
+                                    { key: "top",    label: I18n.t("settings.notificationspage.osd_pos_top") },
+                                    { key: "left",   label: I18n.t("settings.notificationspage.osd_pos_left") },
+                                    { key: "right",  label: I18n.t("settings.notificationspage.osd_pos_right") }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool selected: Config.osdPosition === modelData.key
+                                    Layout.fillWidth: true
+                                    implicitHeight: 32
+                                    radius: Theme.radiusSm
+                                    color: selected
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                        : (posMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface)
+                                    border.color: selected ? Theme.accent : Theme.softBorder
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: selected ? Theme.accent : Theme.text
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 11
+                                        font.bold: selected
+                                    }
+
+                                    MouseArea {
+                                        id: posMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.setProp("Osd.position", modelData.key)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ParamSlider {
+                        label: I18n.t("settings.notificationspage.display_duration")
+                        from: 800; to: 5000; step: 100
+                        value: Config.osdTimeout
+                        prop: "Osd.timeout"
+                        format: function(v) {
+                            return I18n.t("settings.notificationspage.seconds_value", {
+                                value: (Math.round(v) / 1000).toFixed(1)
+                            })
+                        }
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("osd.volume")
+                        value: Config.osdShowVolume
+                        onToggled: Config.setProp("Osd.showVolume", !Config.osdShowVolume)
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("osd.mic")
+                        value: Config.osdShowMic
+                        onToggled: Config.setProp("Osd.showMic", !Config.osdShowMic)
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("osd.brightness")
+                        value: Config.osdShowBrightness
+                        onToggled: Config.setProp("Osd.showBrightness", !Config.osdShowBrightness)
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("osd.keyboard_layout")
+                        value: Config.osdShowKeyboardLayout
+                        onToggled: Config.setProp("Osd.showKeyboardLayout", !Config.osdShowKeyboardLayout)
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("settings.notificationspage.osd_lock_keys")
+                        value: Config.osdShowLockKeys
+                        onToggled: Config.setProp("Osd.showLockKeys", !Config.osdShowLockKeys)
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("osd.power_profile")
+                        value: Config.osdShowPowerProfile
+                        onToggled: Config.setProp("Osd.showPowerProfile", !Config.osdShowPowerProfile)
                     }
                 }
             }

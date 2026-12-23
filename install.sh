@@ -3,9 +3,11 @@
 set -euo pipefail
 export LC_ALL=C
 
-SRC_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
-STATE_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/quickshellua/backups"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+SRC_DIR=$SCRIPT_DIR
+TARGET=""
+TARGET_SET=0
+STATE_BASE=""
 FORCE=0
 DRY=0
 STAGE=""
@@ -16,10 +18,16 @@ say()  { printf '==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# shellcheck source=scripts/lib/target_safety.sh
+[ -r "$SCRIPT_DIR/scripts/lib/target_safety.sh" ] || die "Missing scripts/lib/target_safety.sh next to install.sh."
+. "$SCRIPT_DIR/scripts/lib/target_safety.sh"
+
 usage() {
+    local home_display="${HOME:-<HOME>}"
+    local config_display="${XDG_CONFIG_HOME:-$home_display/.config}"
     cat <<EOF
 Usage: ./install.sh [--target DIR] [--dry-run] [--force]
-Installs QuickShellUA source files into ${XDG_CONFIG_HOME:-$HOME/.config}/quickshell.
+Installs QuickShellUA source files into ${config_display}/quickshell.
 Supports Arch Linux and CachyOS. Runtime user data is never copied from the
 source tree and is preserved when updating QuickShellUA. Requires quickshell
 and hyprctl; optional tools are reported but never installed automatically.
@@ -27,8 +35,8 @@ EOF
 }
 while [ $# -gt 0 ]; do
     case "$1" in
-        --target) [ $# -ge 2 ] || die "--target needs a directory"; TARGET="$2"; shift 2 ;;
-        --target=*) TARGET="${1#*=}"; shift ;;
+        --target) [ $# -ge 2 ] || die "--target needs a directory"; TARGET="$2"; TARGET_SET=1; shift 2 ;;
+        --target=*) TARGET="${1#*=}"; TARGET_SET=1; shift ;;
         --dry-run) DRY=1; shift ;;
         --force) FORCE=1; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -37,7 +45,15 @@ while [ $# -gt 0 ]; do
 done
 
 [ "${EUID:-$(id -u)}" -ne 0 ] || die "Do not run as root. Run as your normal user."
-[ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME is not set."
+qsua_validate_home
+qsua_init_xdg
+STATE_BASE=$(qsua_resolve_state_base)
+if [ "$TARGET_SET" -eq 1 ]; then
+    TARGET=$(qsua_canonicalize_path "$TARGET" "Target")
+else
+    TARGET=$(qsua_canonicalize_path "$XDG_CONFIG_CANON/quickshell" "Target")
+fi
+qsua_validate_target_safety "$TARGET" "$SRC_DIR" "$STATE_BASE"
 
 # Distribution check: supported on Arch Linux and CachyOS (and Arch derivatives).
 [ -r /etc/os-release ] || die "/etc/os-release not found; cannot determine the distribution."
@@ -55,11 +71,6 @@ case " $OS_ID $OS_LIKE " in
     *)
         warn "Unsupported distribution (${OS_ID:-unknown}). QuickShellUA targets Arch Linux and CachyOS; continuing anyway." ;;
 esac
-case "$TARGET" in "~") TARGET="$HOME" ;; "~/"*) TARGET="$HOME/${TARGET#\~/}" ;; esac
-case "$TARGET" in /*) ;; *) die "Target must be an absolute path" ;; esac
-while [ "$TARGET" != "/" ] && [ "${TARGET%/}" != "$TARGET" ]; do TARGET="${TARGET%/}"; done
-case "$TARGET" in /|"$HOME"|"$HOME/.config"|"$HOME/.local"|"$HOME/.local/share"|"$HOME/.local/state") die "Unsafe target: $TARGET" ;; esac
-[ "$TARGET" != "$SRC_DIR" ] || die "Refusing to install onto the source tree."
 [ -f "$SRC_DIR/shell.qml" ] && [ -f "$SRC_DIR/components/Config.qml" ] || die "Run install.sh from a release tree."
 
 command -v quickshell >/dev/null 2>&1 || die "quickshell is not installed (required)."
@@ -78,10 +89,11 @@ check_optional() {
 }
 check_optional python3 "Command Palette applications and System Monitor packages tab"
 check_optional nmcli "Wi-Fi menu (NetworkManager)"
-check_optional wpctl "audio default-device switching fallback (PipeWire)"
+check_optional wpctl "PipeWire volume/microphone keybinds and audio device switching (wireplumber)"
 check_optional pactl "per-stream audio routing"
 check_optional pavucontrol "open system audio settings from the popup"
-check_optional brightnessctl "display brightness control"
+check_optional brightnessctl "display brightness control and OSD"
+check_optional powerprofilesctl "power profile OSD indicator (power-profiles-daemon)"
 check_optional cava "Audio Visualizer widget and Wave lyrics style"
 check_optional cliphist "Clipboard Manager history"
 check_optional wl-copy "Clipboard Manager copy"
@@ -104,6 +116,14 @@ if [ "${#OPTIONAL_MISSING[@]}" -gt 0 ]; then
     for item in "${OPTIONAL_MISSING[@]}"; do printf '    - %s\n' "$item"; done
 else
     say "All optional tools checked by the installer are available."
+fi
+
+# Warn about external OSD daemons that may conflict with QuickShellUA's native OSD.
+if pgrep -x swayosd-server >/dev/null 2>&1 || pgrep -x wob >/dev/null 2>&1; then
+    warn "An external OSD daemon (swayosd-server or wob) is currently running."
+    warn "If you bind QuickShellUA native OSD keys, disable swayosd-server/wob in hyprland.conf to avoid duplicate OSD popups."
+elif command -v swayosd-server >/dev/null 2>&1 || command -v wob >/dev/null 2>&1; then
+    say "Note: swayosd/wob detected on the system. Disable its autostart/binds in hyprland.conf if using QuickShellUA native OSD."
 fi
 
 # Project files only. Runtime state and repository metadata are excluded.
@@ -160,6 +180,7 @@ if [ "$DRY" -eq 1 ]; then
 fi
 
 mkdir -p -- "$(dirname -- "$TARGET")"
+qsua_recheck_target "$TARGET"
 STAGE=$(mktemp -d "$(dirname -- "$TARGET")/.quickshellua-stage.XXXXXX")
 cleanup() {
     [ -z "$STAGE" ] || [ ! -d "$STAGE" ] || rm -rf -- "$STAGE"
@@ -170,7 +191,13 @@ trap cleanup EXIT
 # Preserve existing user data / unknown files only for an owned installation.
 if [ "$OWN" -eq 1 ]; then cp -a -- "$TARGET/." "$STAGE/"; fi
 for rel in "${FILES[@]}"; do
-    dest="$STAGE/$rel"; mkdir -p -- "$(dirname -- "$dest")"; cp -p -- "$SRC_DIR/$rel" "$dest"; chmod 644 -- "$dest"
+    qsua_validate_rel_path "$rel" "Project file"
+    if bad=$(qsua_first_symlink_parent "$STAGE" "$rel"); then
+        die "Refusing to write through symlinked directory inside target: $bad"
+    fi
+    dest="$STAGE/$rel"; mkdir -p -- "$(dirname -- "$dest")"
+    [ ! -L "$dest" ] || rm -f -- "$dest"
+    cp -p -- "$SRC_DIR/$rel" "$dest"; chmod 644 -- "$dest"
 done
 {
     printf '# QuickShellUA manifest v1\n'
@@ -193,3 +220,4 @@ STAGE=""; MOVED=0
 say "Installed ${#FILES[@]} project files."
 say "Start: quickshell -p \"$TARGET/shell.qml\""
 say "Add to Hyprland: exec-once = quickshell -p \"$TARGET/shell.qml\""
+say "Optional Hyprland OSD keybinds (volume, mic, brightness, CapsLock/NumLock): see docs/hyprland-osd-binds.conf"

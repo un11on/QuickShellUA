@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick 2.15
 import Quickshell
 import Quickshell.Io
-import "./dashboard/DashboardLayout.js" as DashboardLayout
 
 QtObject {
     id: root
@@ -132,6 +131,17 @@ QtObject {
             // Відступ тостів від країв екрана (з урахуванням геометрії панелі), px
             "margin": 12
         },
+        "Osd": {
+            "enabled": true,
+            "position": "bottom",
+            "timeout": 1800,
+            "showVolume": true,
+            "showMic": true,
+            "showBrightness": true,
+            "showKeyboardLayout": true,
+            "showLockKeys": true,
+            "showPowerProfile": true
+        },
         "Updates": {
             // Останній стан перевірки оновлень QuickShellUA (лише метадані,
             // не налаштування користувача; використовується для інтервалу перевірок).
@@ -139,20 +149,6 @@ QtObject {
             "latestVersion": "",
             "releaseUrl": "",
             "lastStatus": ""
-        },
-        "Dashboard": {
-            // Окремий головний Dashboard (не Control Center і не DashboardMenu).
-            "enabled": true,
-            // Порожній рядок = гарячу клавішу вимкнено.
-            "hotkey": "CTRL + SHIFT + D",
-            // Порядок карток, розмір і видимість. Невідомі id відкидаються
-            // normalizeDashboardItems, відсутні картки можна додати знову.
-            "items": DashboardLayout.defaultItems(),
-            // Користувацькі задачі картки Tasks.
-            "tasks": [],
-            // Налаштування картки Weather (існуючий WeatherService).
-            "weatherCity": "",
-            "weatherUnit": "celsius"
         },
         "Cursor": {
             // Остання застосована тема/розмір. Порожній theme = ще не застосовували.
@@ -174,8 +170,7 @@ QtObject {
             "clock": true,
             "volume": true,
             "bluetooth": true,
-            "ai": true,
-            "dashboard": true
+            "ai": true
         },
         "Monitors": {
             // Режим декількох моніторів: TopBar закріплюється за основним.
@@ -298,6 +293,13 @@ QtObject {
     // (в нём появится background), повторная миграция не сработает и
     // осознанное значение 0 сохранится.
     function _migrateLegacy(parsed) {
+        // Main Dashboard видалено: прибираємо застарілі секції зі старих конфігів.
+        if (parsed) {
+            if (parsed.Dashboard !== undefined)
+                delete parsed.Dashboard
+            if (parsed.Widgets && parsed.Widgets.dashboard !== undefined)
+                delete parsed.Widgets.dashboard
+        }
         if (parsed && parsed.Panel
                 && !("background" in parsed.Panel)
                 && "islandRadius" in parsed.Panel
@@ -613,7 +615,6 @@ QtObject {
         updated.Widgets.volume = !!activeIds["volume"]
         updated.Widgets.bluetooth = !!activeIds["bluetooth"]
         updated.Widgets.ai = !!activeIds["ai"]
-        updated.Widgets.dashboard = !!activeIds["clock"]
     }
 
     // ----- Helper: deep merge -----
@@ -735,144 +736,6 @@ QtObject {
         saveTimer.restart()
     }
 
-    // ----- Main Dashboard layout / data -----
-    function normalizeDashboardItems(items) {
-        return DashboardLayout.normalizeItems(items)
-    }
-
-    function sanitizeDashboardTasks(tasks) {
-        var out = []
-        if (!Array.isArray(tasks))
-            return out
-        for (var i = 0; i < tasks.length && out.length < 100; ++i) {
-            var item = tasks[i]
-            if (!item || typeof item !== "object")
-                continue
-            var text = String(item.text || "").trim()
-            if (text.length === 0)
-                continue
-            out.push({
-                id: String(item.id || ("task-" + i)),
-                text: text.slice(0, 280),
-                done: item.done === true,
-                createdAt: String(item.createdAt || "")
-            })
-        }
-        return out
-    }
-
-    function _dashboardDocument() {
-        var updated = JSON.parse(JSON.stringify(settings))
-        if (!updated.Dashboard || typeof updated.Dashboard !== "object")
-            updated.Dashboard = JSON.parse(JSON.stringify(defaults.Dashboard))
-        return updated
-    }
-
-    function _commitDashboard(updated) {
-        _dirty = true
-        settings = updated
-        saveTimer.restart()
-    }
-
-    function setDashboardLayout(items) {
-        var updated = root._dashboardDocument()
-        updated.Dashboard.items = root.normalizeDashboardItems(items)
-        root._commitDashboard(updated)
-    }
-
-    function setDashboardItemSize(id, size) {
-        if (!DashboardLayout.isValidSize(size))
-            return
-        var items = root.dashboardItems.slice()
-        var found = false
-        for (var i = 0; i < items.length; ++i) {
-            if (items[i] && items[i].id === id) {
-                items[i] = { id: items[i].id, size: String(size), enabled: items[i].enabled }
-                found = true
-                break
-            }
-        }
-        if (found)
-            root.setDashboardLayout(items)
-    }
-
-    function setDashboardItemEnabled(id, enabled) {
-        var items = root.dashboardItems.slice()
-        var found = false
-        for (var i = 0; i < items.length; ++i) {
-            if (items[i] && items[i].id === id) {
-                items[i] = { id: items[i].id, size: items[i].size, enabled: enabled === true }
-                found = true
-                break
-            }
-        }
-        if (found)
-            root.setDashboardLayout(items)
-    }
-
-    function addDashboardItem(id) {
-        if (!DashboardLayout.isValidCardId(id))
-            return
-        var items = root.dashboardItems.slice()
-        var found = false
-        for (var i = 0; i < items.length; ++i) {
-            if (items[i] && items[i].id === id) {
-                items[i] = { id: items[i].id, size: items[i].size, enabled: true }
-                found = true
-                break
-            }
-        }
-        if (!found) {
-            items.push({
-                id: String(id),
-                size: DashboardLayout.defaultSizeFor(id),
-                enabled: true
-            })
-        }
-        root.setDashboardLayout(items)
-    }
-
-    function removeDashboardItem(id) {
-        var items = root.dashboardItems
-        var next = []
-        var found = false
-        for (var i = 0; i < items.length; ++i) {
-            if (items[i] && items[i].id === id) {
-                found = true
-                continue
-            }
-            if (items[i])
-                next.push(items[i])
-        }
-        if (found)
-            root.setDashboardLayout(next)
-    }
-
-    function moveDashboardItem(id, delta) {
-        if (!Number(delta))
-            return
-        root.setDashboardLayout(DashboardLayout.moveBy(root.dashboardItems, id, delta))
-    }
-
-    function resetDashboardLayout() {
-        var updated = root._dashboardDocument()
-        updated.Dashboard.items = DashboardLayout.defaultItems()
-        root._commitDashboard(updated)
-    }
-
-    function setDashboardTasks(tasks) {
-        var updated = root._dashboardDocument()
-        updated.Dashboard.tasks = root.sanitizeDashboardTasks(tasks)
-        root._commitDashboard(updated)
-    }
-
-    function setDashboardWeather(city, unit) {
-        var updated = root._dashboardDocument()
-        updated.Dashboard.weatherCity = String(city === undefined || city === null ? "" : city).trim().slice(0, 80)
-        updated.Dashboard.weatherUnit = String(unit) === "fahrenheit" ? "fahrenheit" : "celsius"
-        root._commitDashboard(updated)
-    }
-
     // ----- Cursor theme / size (applied via CursorManager) -----
     function setCursorSettings(theme, size) {
         var updated = JSON.parse(JSON.stringify(settings))
@@ -969,6 +832,32 @@ QtObject {
     property int    notificationsGap: settings.Notifications.gap
     property int    notificationsMaxVisible: settings.Notifications.maxVisible
     property int    notificationsMargin: settings.Notifications.margin
+    // OSD (On-Screen Display)
+    property bool   osdEnabled: (settings && settings.Osd && settings.Osd.enabled !== undefined)
+        ? settings.Osd.enabled !== false : defaults.Osd.enabled
+    property string osdPosition: {
+        var p = (settings && settings.Osd && settings.Osd.position !== undefined)
+            ? String(settings.Osd.position) : defaults.Osd.position
+        return (p === "top" || p === "bottom" || p === "left" || p === "right") ? p : "bottom"
+    }
+    property int    osdTimeout: {
+        var t = Number(settings && settings.Osd && settings.Osd.timeout !== undefined
+            ? settings.Osd.timeout : defaults.Osd.timeout)
+        if (isNaN(t)) return defaults.Osd.timeout
+        return Math.max(800, Math.min(5000, Math.round(t)))
+    }
+    property bool   osdShowVolume: (settings && settings.Osd && settings.Osd.showVolume !== undefined)
+        ? settings.Osd.showVolume !== false : defaults.Osd.showVolume
+    property bool   osdShowMic: (settings && settings.Osd && settings.Osd.showMic !== undefined)
+        ? settings.Osd.showMic !== false : defaults.Osd.showMic
+    property bool   osdShowBrightness: (settings && settings.Osd && settings.Osd.showBrightness !== undefined)
+        ? settings.Osd.showBrightness !== false : defaults.Osd.showBrightness
+    property bool   osdShowKeyboardLayout: (settings && settings.Osd && settings.Osd.showKeyboardLayout !== undefined)
+        ? settings.Osd.showKeyboardLayout !== false : defaults.Osd.showKeyboardLayout
+    property bool   osdShowLockKeys: (settings && settings.Osd && settings.Osd.showLockKeys !== undefined)
+        ? settings.Osd.showLockKeys !== false : defaults.Osd.showLockKeys
+    property bool   osdShowPowerProfile: (settings && settings.Osd && settings.Osd.showPowerProfile !== undefined)
+        ? settings.Osd.showPowerProfile !== false : defaults.Osd.showPowerProfile
     // Update checker state (QuickShellUA only)
     property double updatesLastCheck: (settings && settings.Updates
             && settings.Updates.lastCheck !== undefined)
@@ -982,32 +871,6 @@ QtObject {
     property string updatesLastStatus: (settings && settings.Updates
             && settings.Updates.lastStatus !== undefined)
         ? String(settings.Updates.lastStatus) : ""
-    // Main Dashboard (separate from Control Center / DashboardMenu)
-    property bool   dashboardEnabled: (settings && settings.Dashboard
-            && settings.Dashboard.enabled !== undefined)
-        ? settings.Dashboard.enabled !== false : true
-    property string dashboardHotkey: (settings && settings.Dashboard
-            && settings.Dashboard.hotkey !== undefined)
-        ? String(settings.Dashboard.hotkey) : defaults.Dashboard.hotkey
-    property var    dashboardItems: normalizeDashboardItems(defaults.Dashboard.items)
-    property var    dashboardTasks: sanitizeDashboardTasks(
-            settings && settings.Dashboard ? settings.Dashboard.tasks : null)
-    // Keep the layout array identity stable while unrelated settings change
-    // (tasks, weather, hotkey). Rebuilding the whole Dashboard because a task
-    // checkbox changed would reload every card and steal input focus.
-    onSettingsChanged: root._syncDashboardItemsCache()
-    function _syncDashboardItemsCache() {
-        var next = root.normalizeDashboardItems(
-                settings && settings.Dashboard ? settings.Dashboard.items : null)
-        var prev = root.dashboardItems
-        if (!prev || JSON.stringify(prev) !== JSON.stringify(next))
-            root.dashboardItems = next
-    }
-    property string dashboardWeatherCity: (settings && settings.Dashboard
-            && settings.Dashboard.weatherCity !== undefined)
-        ? String(settings.Dashboard.weatherCity) : defaults.Dashboard.weatherCity
-    property string dashboardWeatherUnit: (settings && settings.Dashboard
-            && settings.Dashboard.weatherUnit === "fahrenheit") ? "fahrenheit" : "celsius"
     // Cursor theme (applied through hyprctl / GTK settings; see CursorManager)
     property string cursorTheme: (settings && settings.Cursor
             && settings.Cursor.theme !== undefined)
@@ -1034,7 +897,6 @@ QtObject {
     property bool   widgetVolume: settings.Widgets.volume
     property bool   widgetBluetooth: settings.Widgets.bluetooth
     property bool   widgetAI: settings.Widgets.ai
-    property bool   widgetDashboard: settings.Widgets.dashboard
     // Monitors
     property bool   monitorsMultiMonitorMode: settings.Monitors.multiMonitorMode
     property string monitorsPrimary: settings.Monitors.primary
@@ -1053,11 +915,11 @@ QtObject {
     property bool   mediaPlayerOpenOnClick: settings.MediaPlayer.openOnClick
     property bool   mediaPlayerCloseOnEscape: settings.MediaPlayer.closeOnEscape
     // Local AI (LM Studio, OpenAI-compatible endpoint)
-    property string aiEndpoint: (settings.LocalAI && settings.LocalAI.endpoint)
+    property string aiEndpoint: (settings && settings.LocalAI && settings.LocalAI.endpoint)
         ? String(settings.LocalAI.endpoint) : defaults.LocalAI.endpoint
-    property string aiModel: (settings.LocalAI && settings.LocalAI.model)
+    property string aiModel: (settings && settings.LocalAI && settings.LocalAI.model)
         ? String(settings.LocalAI.model) : defaults.LocalAI.model
-    property int    aiTimeoutMs: (settings.LocalAI && settings.LocalAI.timeoutMs !== undefined)
+    property int    aiTimeoutMs: (settings && settings.LocalAI && settings.LocalAI.timeoutMs !== undefined)
         ? Number(settings.LocalAI.timeoutMs) : defaults.LocalAI.timeoutMs
     // Wallpaper Studio
     property string wallpaperFolder: settings.Wallpaper.folder

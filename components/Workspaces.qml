@@ -9,14 +9,375 @@ Item {
     property bool iconsVisible: true
     property int windowsRevision: 0
 
-    function appIcon(name) {
-        var candidates = [name, name + "-browser", name + "-desktop"]
-        for (var i = 0; i < candidates.length; ++i) {
-            var p = Quickshell.iconPath(candidates[i], true)
-            if (p)
-                return p
+    // ============================================================
+    // ІКОНКИ ЗАСТОСУНКІВ
+    // ============================================================
+    // Єдиний механізм: Wayland appId / WM_CLASS -> нормалізація ->
+    // desktop entry (Icon=) -> стандартний пошук через тему Quickshell.
+    // Результати кешуються, щоб не робити повторних пошуків на кожному
+    // оновленні верхньої панелі; жодних зовнішніх процесів не запускаємо.
+    property int desktopEntriesRevision: 0
+    property var _appIconCache: ({})
+
+    Connections {
+        target: DesktopEntries
+        function onApplicationsChanged() {
+            root._appIconCache = ({})
+            root.desktopEntriesRevision++
+        }
+    }
+
+    function _cleanString(value) {
+        return String(value === undefined || value === null ? "" : value).trim()
+    }
+
+    function _stripDesktopSuffix(value) {
+        var s = _cleanString(value)
+        if (s.length > 8 && s.slice(-8).toLowerCase() === ".desktop")
+            return s.slice(0, -8)
+        return s
+    }
+
+    function _normalizeId(value) {
+        var s = _stripDesktopSuffix(value).toLowerCase()
+        s = s.replace(/[^a-z0-9]+/g, "-")
+        return s.replace(/^-+|-+$/g, "")
+    }
+
+    function _stripCommonSuffixes(value) {
+        var s = String(value || "")
+        var prev = ""
+        while (s !== prev) {
+            prev = s
+            s = s.replace(/-(desktop|bin|stable|beta|nightly|dev|developer|git|native|wayland|browser|client|esr|appimage)$/i, "")
+        }
+        return s
+    }
+
+    function _addUnique(list, value) {
+        var s = _cleanString(value)
+        if (s === "")
+            return
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] === s)
+                return
+        }
+        list.push(s)
+    }
+
+    function _isGenericTail(token) {
+        return ["app", "application", "bin", "browser", "client", "desktop",
+                "launcher", "native", "stable", "wayland"].indexOf(
+                    String(token || "").toLowerCase()) !== -1
+    }
+
+    function _reverseDnsTail(value) {
+        var clean = _stripDesktopSuffix(value).toLowerCase()
+        if (clean.indexOf(".") === -1)
+            return ""
+        var parts = clean.split(".")
+        for (var i = parts.length - 1; i >= 0; --i) {
+            var part = parts[i].replace(/_/g, "-")
+            if (part.length >= 2 && !_isGenericTail(part))
+                return part
         }
         return ""
+    }
+
+    function _appIdVariants(value) {
+        var out = []
+        var raw = _cleanString(value)
+        if (raw === "")
+            return out
+
+        var noExt = _stripDesktopSuffix(raw)
+        var lower = raw.toLowerCase()
+        var lowerNoExt = noExt.toLowerCase()
+        var normalized = _normalizeId(raw)
+        var normalizedNoExt = _normalizeId(noExt)
+
+        _addUnique(out, raw)
+        _addUnique(out, noExt)
+        _addUnique(out, lower)
+        _addUnique(out, lowerNoExt)
+        _addUnique(out, normalized)
+        _addUnique(out, normalizedNoExt)
+        _addUnique(out, _stripCommonSuffixes(normalizedNoExt))
+        _addUnique(out, _stripCommonSuffixes(lowerNoExt))
+
+        // Reverse-DNS ідентифікатори: org.example.App -> app.
+        var tail = _reverseDnsTail(raw)
+        if (tail !== "") {
+            _addUnique(out, tail)
+            _addUnique(out, _normalizeId(tail))
+            _addUnique(out, _stripCommonSuffixes(_normalizeId(tail)))
+        }
+        return out
+    }
+
+    function _toplevelIdentifiers(toplevel) {
+        var out = []
+        if (!toplevel)
+            return out
+        try {
+            if (toplevel.wayland && toplevel.wayland.appId !== undefined)
+                _addUnique(out, toplevel.wayland.appId)
+        } catch (e1) {}
+        try {
+            if (toplevel.appId !== undefined)
+                _addUnique(out, toplevel.appId)
+        } catch (e2) {}
+        try {
+            var ipc = toplevel.lastIpcObject
+            if (ipc) {
+                _addUnique(out, ipc["class"])
+                _addUnique(out, ipc.initialClass)
+            }
+        } catch (e3) {}
+        return out
+    }
+
+    function _iconNameVariants(value) {
+        var out = []
+        var raw = _cleanString(value)
+        if (raw === "")
+            return out
+        _addUnique(out, raw)
+        _addUnique(out, raw.toLowerCase())
+
+        var noExt = raw
+        var dot = noExt.lastIndexOf(".")
+        if (dot > 0 && dot > noExt.lastIndexOf("/")) {
+            var ext = noExt.slice(dot + 1).toLowerCase()
+            if (ext === "png" || ext === "svg" || ext === "svgz"
+                    || ext === "xpm" || ext === "ico") {
+                noExt = noExt.slice(0, dot)
+                _addUnique(out, noExt)
+                _addUnique(out, noExt.toLowerCase())
+            }
+        }
+
+        var normalized = _normalizeId(noExt)
+        _addUnique(out, normalized)
+        _addUnique(out, _stripCommonSuffixes(normalized))
+        _addUnique(out, _stripCommonSuffixes(noExt))
+        _addUnique(out, _stripCommonSuffixes(noExt.toLowerCase()))
+
+        var tail = _reverseDnsTail(noExt)
+        if (tail !== "") {
+            _addUnique(out, tail)
+            _addUnique(out, _normalizeId(tail))
+            _addUnique(out, _stripCommonSuffixes(_normalizeId(tail)))
+        }
+        return out
+    }
+
+    function _resolveIconName(value) {
+        var raw = _cleanString(value)
+        if (raw === "")
+            return ""
+
+        if (raw.indexOf("file://") === 0) {
+            var local = raw.slice(7)
+            try { local = decodeURIComponent(local) } catch (e) {}
+            if (local !== "") {
+                var filePath = Quickshell.iconPath(local, true)
+                if (filePath)
+                    return filePath
+            }
+            return ""
+        }
+        if (raw.charAt(0) === "/") {
+            var absPath = Quickshell.iconPath(raw, true)
+            return absPath || ""
+        }
+
+        var variants = _iconNameVariants(raw)
+        for (var i = 0; i < variants.length; ++i) {
+            var path = Quickshell.iconPath(variants[i], true)
+            if (path)
+                return path
+        }
+        return ""
+    }
+
+    function _scanDesktopEntries(identifiers) {
+        var apps = null
+        try {
+            apps = DesktopEntries.applications ? DesktopEntries.applications.values : null
+        } catch (e1) {
+            apps = null
+        }
+        if (!apps || apps.length === 0)
+            return null
+
+        var wanted = ({})
+        for (var i = 0; i < identifiers.length; ++i) {
+            var variants = _appIdVariants(identifiers[i])
+            for (var j = 0; j < variants.length; ++j) {
+                var key = _normalizeId(variants[j])
+                if (key !== "") {
+                    wanted[key] = true
+                    var base = _stripCommonSuffixes(key)
+                    if (base !== "")
+                        wanted[base] = true
+                }
+            }
+        }
+
+        var best = null
+        var bestScore = 0
+        for (var a = 0; a < apps.length; ++a) {
+            var entry = apps[a]
+            if (!entry)
+                continue
+            var idKey = _normalizeId(entry.id)
+            var classKey = _normalizeId(entry.startupClass)
+            var nameKey = _normalizeId(entry.name)
+            var execKey = ""
+            try {
+                if (entry.command && entry.command.length > 0) {
+                    var exe = String(entry.command[0] || "")
+                    var slash = exe.lastIndexOf("/")
+                    if (slash !== -1)
+                        exe = exe.slice(slash + 1)
+                    execKey = _stripCommonSuffixes(_normalizeId(exe))
+                }
+            } catch (e2) {}
+
+            var score = 0
+            if (idKey !== "" && wanted[idKey])
+                score = 100
+            else if (classKey !== "" && wanted[classKey])
+                score = 90
+            else if (nameKey !== "" && wanted[nameKey])
+                score = 80
+            else if (idKey !== "" && wanted[_stripCommonSuffixes(idKey)])
+                score = 75
+            else if (execKey !== "" && wanted[execKey])
+                score = 70
+            else if (classKey !== "" && wanted[_stripCommonSuffixes(classKey)])
+                score = 65
+
+            if (score > bestScore) {
+                bestScore = score
+                best = entry
+                if (score >= 100)
+                    break
+            }
+        }
+        return best
+    }
+
+    function _findDesktopEntry(identifiers) {
+        var fallbackEntry = null
+        for (var i = 0; i < identifiers.length; ++i) {
+            var variants = _appIdVariants(identifiers[i])
+            for (var j = 0; j < variants.length; ++j) {
+                var v = variants[j]
+                var entry = null
+                try { entry = DesktopEntries.byId(v) } catch (e1) {}
+                if (!entry) {
+                    try { entry = DesktopEntries.heuristicLookup(v) } catch (e2) {}
+                }
+                if (!entry)
+                    continue
+                if (_cleanString(entry.icon) !== "")
+                    return entry
+                if (!fallbackEntry)
+                    fallbackEntry = entry
+            }
+        }
+        if (fallbackEntry)
+            return fallbackEntry
+        return _scanDesktopEntries(identifiers)
+    }
+
+    function _entryBestIcon(entry) {
+        if (!entry)
+            return ""
+        var iconSource = _resolveIconName(entry.icon)
+        if (iconSource !== "")
+            return iconSource
+
+        var candidates = []
+        _addUnique(candidates, entry.id)
+        _addUnique(candidates, entry.startupClass)
+        _addUnique(candidates, entry.name)
+        for (var i = 0; i < candidates.length; ++i) {
+            var source = _resolveIconName(candidates[i])
+            if (source !== "")
+                return source
+        }
+        return ""
+    }
+
+    function _resolveNeutralSystemIcon(cache) {
+        if (cache && cache.hasOwnProperty("__neutral__"))
+            return cache["__neutral__"]
+        var names = ["application-x-executable", "application-default-icon",
+                     "application", "system-run", "applications-other"]
+        var source = ""
+        for (var i = 0; i < names.length; ++i) {
+            var path = Quickshell.iconPath(names[i], true)
+            if (path) {
+                source = path
+                break
+            }
+        }
+        if (cache)
+            cache["__neutral__"] = source
+        return source
+    }
+
+    function _resolveAppIconByIdentifiers(identifiers) {
+        var ids = []
+        if (identifiers !== undefined && identifiers !== null) {
+            if (typeof identifiers === "object" && identifiers.length !== undefined) {
+                for (var i = 0; i < identifiers.length; ++i)
+                    _addUnique(ids, identifiers[i])
+            } else {
+                _addUnique(ids, identifiers)
+            }
+        }
+
+        var cache = root._appIconCache ? root._appIconCache : ({})
+        var cacheKey = ids.join("|")
+        if (cache.hasOwnProperty(cacheKey))
+            return cache[cacheKey]
+
+        var source = ""
+        var entry = _findDesktopEntry(ids)
+        if (entry)
+            source = _entryBestIcon(entry)
+
+        if (source === "") {
+            for (var j = 0; j < ids.length && source === ""; ++j)
+                source = _resolveIconName(ids[j])
+        }
+        if (source === "")
+            source = _resolveNeutralSystemIcon(cache)
+
+        cache[cacheKey] = source
+        return source
+    }
+
+    function resolveToplevelIcon(toplevel) {
+        return _resolveAppIconByIdentifiers(_toplevelIdentifiers(toplevel))
+    }
+
+    function resolveAppIcon(appId, wmClass) {
+        var ids = []
+        if (appId !== undefined && appId !== null) {
+            if (typeof appId === "object" && appId.length !== undefined) {
+                for (var i = 0; i < appId.length; ++i)
+                    _addUnique(ids, appId[i])
+            } else {
+                _addUnique(ids, appId)
+            }
+        }
+        _addUnique(ids, wmClass)
+        return _resolveAppIconByIdentifiers(ids)
     }
 
     // Стиль індикатора з Config.Panel.workspaceStyle. Невідоме/відсутнє
@@ -70,40 +431,6 @@ Item {
         anchors.rightMargin: 10
         anchors.bottomMargin: 8
         spacing: root.workspaceSpacing
-
-        property var getAppIconFn: function(className) {
-            var c = String(className || "").toLowerCase();
-
-            if (c.includes("zen"))
-                return root.appIcon("zen-browser");
-
-            if (c.includes("telegram"))
-                return root.appIcon("telegram");
-
-            if (c.includes("kitty"))
-                return root.appIcon("kitty");
-
-            if (c.includes("code-oss") || c.includes("vscode"))
-                return root.appIcon("vscode");
-
-            if (c.includes("firefox"))
-                return Quickshell.iconPath("firefox", true);
-
-            if (c.includes("discord") || c.includes("vesktop"))
-                return Quickshell.iconPath("discord", true);
-
-            if (c.includes("steam"))
-                return Quickshell.iconPath("steam", true);
-
-            if (c.includes("obsidian"))
-                return Quickshell.iconPath("obsidian", true);
-
-            if (c.includes("obsproject"))
-                return Quickshell.iconPath("com.obsproject.studio", true);
-
-            // Системна тема для решти застосунків
-            return Quickshell.iconPath(c, true);
-        }
 
         // Видимость иконок запущенных приложений у номеров рабочих столов.
         // Переключается по Super+X (hyprland.lua → quickshell ipc call workspaces toggleIcons).
@@ -258,36 +585,53 @@ Item {
                     Repeater {
                         model: wsRect.workspaceWindows
 
-                        delegate: Image {
+                        delegate: Item {
                             id: appIcon
 
                             required property var modelData
 
-                            property string appClass: String(
-                                modelData.lastIpcObject
-                                    ? modelData.lastIpcObject.class || ""
-                                    : ""
-                            )
-
-                            source: layout.getAppIconFn(appClass)
+                            readonly property string iconSource: {
+                                root.windowsRevision
+                                root.desktopEntriesRevision
+                                return root.resolveToplevelIcon(modelData)
+                            }
+                            readonly property bool showFallback: root.iconsVisible
+                                && (iconSource === "" || iconImage.status === Image.Error)
 
                             Layout.preferredWidth: 22
                             Layout.preferredHeight: 22
                             Layout.minimumWidth: 22
                             Layout.maximumWidth: 22
 
-                            fillMode: Image.PreserveAspectFit
-                            smooth: true
-                            mipmap: true
-                            cache: true
-
                             // Super+X: скрывать только иконки; номера остаются
-                            visible: root.iconsVisible && source !== ""
+                            visible: root.iconsVisible
 
                             scale: 0.1
                             opacity: 0
 
                             Component.onCompleted: animIn.start()
+
+                            Image {
+                                id: iconImage
+                                anchors.fill: parent
+                                source: appIcon.iconSource
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                mipmap: true
+                                cache: true
+                                visible: source !== "" && status !== Image.Error
+                            }
+
+                            // Нейтральний fallback: не показуємо порожнє або
+                            // зламане зображення, якщо іконку не знайдено.
+                            Text {
+                                anchors.centerIn: parent
+                                visible: appIcon.showFallback
+                                text: "󰀻"
+                                color: wsRect.isFocused ? Theme.textDark : Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 15
+                            }
 
                             ParallelAnimation {
                                 id: animIn
