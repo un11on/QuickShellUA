@@ -7,13 +7,20 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 #[serde(rename_all = "camelCase")]
 pub struct BtDevice {
     pub path: String,
+    pub dbus_path: String,
     pub mac: String,
+    pub address: String,
     pub name: String,
+    pub alias: String,
     pub icon: String,
     pub paired: bool,
+    pub bonded: bool,
     pub connected: bool,
     pub trusted: bool,
-    pub battery: Option<u8>,
+    pub blocked: bool,
+    pub battery_available: bool,
+    pub battery: f64,
+    pub battery_percent: Option<u8>,
     pub rssi: Option<i16>,
 }
 
@@ -25,6 +32,7 @@ pub struct BluetoothState {
     pub adapter_path: String,
     pub adapter_name: String,
     pub enabled: bool,
+    pub blocked: bool,
     pub discovering: bool,
     pub discoverable: bool,
     pub devices: Vec<BtDevice>,
@@ -38,11 +46,37 @@ impl Default for BluetoothState {
             adapter_path: String::new(),
             adapter_name: String::new(),
             enabled: false,
+            blocked: false,
             discovering: false,
             discoverable: false,
             devices: Vec::new(),
         }
     }
+}
+
+fn is_rfkill_bluetooth_blocked() -> bool {
+    let Ok(rd) = std::fs::read_dir("/sys/class/rfkill") else {
+        return false;
+    };
+    for entry in rd.flatten() {
+        let dir = entry.path();
+        let Ok(kind) = std::fs::read_to_string(dir.join("type")) else {
+            continue;
+        };
+        if kind.trim() != "bluetooth" {
+            continue;
+        }
+        let soft = std::fs::read_to_string(dir.join("soft"))
+            .map(|s| s.trim() == "1")
+            .unwrap_or(false);
+        let hard = std::fs::read_to_string(dir.join("hard"))
+            .map(|s| s.trim() == "1")
+            .unwrap_or(false);
+        if soft || hard {
+            return true;
+        }
+    }
+    false
 }
 
 type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
@@ -112,6 +146,7 @@ pub fn read_state(conn: &Connection) -> BluetoothState {
             state.adapter_name = get_str(props, "Name");
         }
         state.enabled = get_bool(props, "Powered");
+        state.blocked = !state.enabled && is_rfkill_bluetooth_blocked();
         state.discovering = get_bool(props, "Discovering");
         state.discoverable = get_bool(props, "Discoverable");
     }
@@ -132,26 +167,38 @@ pub fn read_state(conn: &Connection) -> BluetoothState {
             continue;
         };
         let mac = get_str(dev, "Address");
-        let mut name = get_str(dev, "Alias");
-        if name.is_empty() {
-            name = get_str(dev, "Name");
-        }
+        let alias = get_str(dev, "Alias");
+        let raw_name = get_str(dev, "Name");
+        let name = if !alias.is_empty() {
+            alias.clone()
+        } else {
+            raw_name
+        };
         if mac.is_empty() && name.is_empty() {
             continue;
         }
-        let battery = ifaces
+        let battery_percent = ifaces
             .get("org.bluez.Battery1")
             .and_then(|b| get_u8(b, "Percentage"));
+        let paired = get_bool(dev, "Paired");
+        let bonded = get_bool(dev, "Bonded") || paired;
 
         devices.push(BtDevice {
             path: p.to_string(),
-            mac,
+            dbus_path: p.to_string(),
+            mac: mac.clone(),
+            address: mac,
             name,
+            alias,
             icon: get_str(dev, "Icon"),
-            paired: get_bool(dev, "Paired"),
+            paired,
+            bonded,
             connected: get_bool(dev, "Connected"),
             trusted: get_bool(dev, "Trusted"),
-            battery,
+            blocked: get_bool(dev, "Blocked"),
+            battery_available: battery_percent.is_some(),
+            battery: battery_percent.map(|v| v as f64 / 100.0).unwrap_or(0.0),
+            battery_percent,
             rssi: get_i16(dev, "RSSI"),
         });
     }

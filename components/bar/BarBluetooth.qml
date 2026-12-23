@@ -15,12 +15,21 @@ Item {
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
+    readonly property bool useCtrl: CtrlService.active
     property var adapter: Bluetooth.defaultAdapter
-    readonly property bool hasAdapter: adapter !== null
-    readonly property bool isBtOn: adapter ? adapter.enabled : false
+    readonly property bool hasAdapter: useCtrl ? CtrlService.btHasAdapter : (adapter !== null)
+    readonly property bool isBtOn: useCtrl ? CtrlService.btEnabled : (adapter ? adapter.enabled : false)
     readonly property bool popupOpen: barWindow ? barWindow.activePopup === "bluetooth" : false
 
     readonly property var primaryConnected: {
+        if (useCtrl) {
+            var list = CtrlService.btDevices || []
+            for (var j = 0; j < list.length; ++j) {
+                if (list[j] && list[j].connected)
+                    return list[j]
+            }
+            return null
+        }
         if (!adapter || !adapter.devices || !adapter.devices.values)
             return null
         var values = adapter.devices.values
@@ -36,11 +45,15 @@ Item {
     readonly property string connectedName: {
         if (!primaryConnected)
             return ""
-        var name = String(primaryConnected.name || primaryConnected.deviceName || "").trim()
-        if (name.length > 0)
-            return name
-        var addr = String(primaryConnected.address || "")
-        return addr.length >= 5 ? "BT " + addr.slice(-5) : "Bluetooth"
+        var name = String(primaryConnected.name || primaryConnected.alias || primaryConnected.deviceName || "").trim()
+        var base = name.length > 0
+            ? name
+            : (String(primaryConnected.address || primaryConnected.mac || "").length >= 5
+                ? "BT " + String(primaryConnected.address || primaryConnected.mac).slice(-5)
+                : "Bluetooth")
+        if (primaryConnected.batteryAvailable && primaryConnected.batteryPercent !== undefined && primaryConnected.batteryPercent !== null)
+            return base + " " + Math.round(Number(primaryConnected.batteryPercent)) + "%"
+        return base
     }
 
     readonly property string barIcon: root.isBtOn ? "󰂯" : "󰂲"

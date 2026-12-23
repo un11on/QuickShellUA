@@ -782,13 +782,12 @@ fn cmd_palette(args: &[String]) -> i32 {
     }
 }
 
-fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
+pub fn run(args: &[String]) -> i32 {
     if args.is_empty() {
-        eprintln!("Usage:\n  wall-ctl scan <dir> [--thumb-width 560] [--cache-dir <path>]\n  wall-ctl apply --path <file> --monitor <all|NAME> --mode <fill|fit|stretch|center>\n  wall-ctl palette <image_path> [--mode dark|light]");
-        process::exit(2);
+        eprintln!("Usage:\n  qsua wall scan <dir> [--thumb-width 560] [--cache-dir <path>]\n  qsua wall apply --path <file> --monitor <all|NAME> --mode <fill|fit|stretch|center>\n  qsua wall palette <image_path> [--mode dark|light]");
+        return 2;
     }
-    let code = match args[0].as_str() {
+    match args[0].as_str() {
         "scan" => cmd_scan(&args[1..]),
         "apply" => cmd_apply(&args[1..]),
         "palette" => cmd_palette(&args[1..]),
@@ -803,6 +802,5 @@ fn main() {
             eprintln!("Unknown subcommand: {other}");
             2
         }
-    };
-    process::exit(code);
+    }
 }

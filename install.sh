@@ -421,9 +421,8 @@ ask_yes_no() {
 
 build_native_backends() {
     local ws_manifest="$SRC_DIR/native/Cargo.toml"
-    local -a CRATES=(wall-ctl sysmon-d search-ctl ctrl-d)
     if [ "$NO_NATIVE" -eq 1 ]; then
-        say "Skipping native Rust backends (--no-native); built-in fallbacks will be used."
+        say "Skipping native Rust backend qsua (--no-native); built-in fallbacks will be used."
         return 0
     fi
     if [ ! -f "$ws_manifest" ]; then
@@ -432,23 +431,23 @@ build_native_backends() {
 
     if ! command -v cargo >/dev/null 2>&1; then
         if [ "$NO_DEPS" -eq 1 ] || [ "$IS_ARCH" -eq 0 ] || ! command -v pacman >/dev/null 2>&1; then
-            say "cargo not found; skipping native Rust backends (${CRATES[*]}). Built-in fallbacks will be used."
+            say "cargo not found; skipping native Rust backend (qsua). Built-in fallbacks will be used."
             return 0
         fi
-        say "Optional native Rust workspace (wall-ctl, sysmon-d, search-ctl, ctrl-d) provides cached wallpaper scanning + WCAG palette extraction, zero-spawn /proc monitoring, instant app/clipboard search, and a unified D-Bus control daemon (0% idle CPU)."
-        if ask_yes_no "cargo is not installed. Install rust via pacman and build the native Rust workspace?"; then
+        say "Optional unified native Rust binary (qsua) powers wallpaper scanning + WCAG palettes, /proc monitoring, app/clipboard search + launcher, System D-Bus (Wi-Fi/Bluetooth/Power/Brightness), PipeWire-Pulse + MPRIS + 5-source Lyrics, and Hyprland UNIX-socket IPC (0% idle CPU)."
+        if ask_yes_no "cargo is not installed. Install rust via pacman and build qsua?"; then
             if ! sudo pacman -S --needed rust; then
-                warn "Failed to install rust; continuing without native backends (built-in fallbacks will be used)."
+                warn "Failed to install rust; continuing without native backend (built-in fallbacks will be used)."
                 return 0
             fi
         else
-            say "Skipping native Rust backends; built-in fallbacks will be used without loss of functionality."
+            say "Skipping native Rust backend; built-in fallbacks will be used without loss of functionality."
             return 0
         fi
     fi
 
     if ! command -v cargo >/dev/null 2>&1; then
-        warn "cargo still not in PATH; continuing without native backends (built-in fallbacks will be used)."
+        warn "cargo still not in PATH; continuing without native backend (built-in fallbacks will be used)."
         return 0
     fi
 
@@ -456,30 +455,24 @@ build_native_backends() {
     rm -rf -- "$build_dir"
     mkdir -p -- "$TARGET/bin"
 
-    say "Building native Rust workspace (${CRATES[*]}) in $build_dir..."
-    if ! CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$ws_manifest" --workspace; then
-        warn "Full workspace build failed; attempting per-crate builds so working backends still install..."
-        local crate=""
-        for crate in "${CRATES[@]}"; do
-            if ! CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$ws_manifest" -p "$crate"; then
-                warn "$crate build failed; continuing with built-in fallback for $crate."
-            fi
-        done
-    fi
-
-    local bin_name="" installed=0
-    for bin_name in "${CRATES[@]}"; do
-        if [ -f "$build_dir/release/$bin_name" ]; then
-            install -m 755 -- "$build_dir/release/$bin_name" "$TARGET/bin/$bin_name"
-            say "Installed native backend: $TARGET/bin/$bin_name"
-            installed=$((installed + 1))
+    say "Building unified native Rust binary (qsua) in $build_dir..."
+    if CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$ws_manifest" -p qsua; then
+        if [ -f "$build_dir/release/qsua" ]; then
+            install -m 755 -- "$build_dir/release/qsua" "$TARGET/bin/qsua"
+            # Remove legacy split binaries from older QuickShellUA versions
+            rm -f -- \
+                "$TARGET/bin/wall-ctl" \
+                "$TARGET/bin/sysmon-d" \
+                "$TARGET/bin/search-ctl" \
+                "$TARGET/bin/ctrl-d" \
+                "$TARGET/bin/media-d" \
+                "$TARGET/bin/hypr-d"
+            say "Installed unified native backend: $TARGET/bin/qsua"
         else
-            warn "$bin_name binary not built; built-in fallback will be used."
+            warn "qsua binary not found after build; built-in fallbacks will be used."
         fi
-    done
-
-    if [ "$installed" -gt 0 ]; then
-        say "Native Rust backends installed: $installed/${#CRATES[@]}."
+    else
+        warn "qsua build failed (offline or toolchain issue); continuing with built-in fallbacks."
     fi
 
     rm -rf -- "$build_dir"

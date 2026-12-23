@@ -21,14 +21,16 @@ PopupWindow {
     color: "transparent"
 
     // ---------- Bluetooth state ----------
+    readonly property bool useCtrl: CtrlService.active
     property var adapter: Bluetooth.defaultAdapter
-    property bool isBtOn: adapter !== null && adapter.enabled
-    property bool isDiscovering: adapter !== null && adapter.discovering
-    property bool isDiscoverable: adapter !== null && adapter.discoverable
-    property bool isAdapterBlocked: adapter !== null
-        && adapter.state === BluetoothAdapterState.Blocked
+    property bool isBtOn: useCtrl ? CtrlService.btEnabled : (adapter !== null && adapter.enabled)
+    property bool isDiscovering: useCtrl ? CtrlService.btDiscovering : (adapter !== null && adapter.discovering)
+    property bool isDiscoverable: useCtrl ? CtrlService.btDiscoverable : (adapter !== null && adapter.discoverable)
+    property bool isAdapterBlocked: useCtrl
+        ? CtrlService.btBlocked
+        : (adapter !== null && adapter.state === BluetoothAdapterState.Blocked)
 
-    readonly property bool hasAdapter: adapter !== null
+    readonly property bool hasAdapter: useCtrl ? CtrlService.btHasAdapter : (adapter !== null)
 
     // ---------- View state ----------
     property string viewMode: "orbit" // "orbit" | "list"
@@ -107,13 +109,13 @@ PopupWindow {
     function deviceAddress(dev) {
         if (!dev)
             return ""
-        return String(dev.address || dev.dbusPath || "")
+        return String(dev.address || dev.mac || dev.dbusPath || dev.path || "")
     }
 
     function deviceName(dev) {
         if (!dev)
             return ""
-        var name = String(dev.name || dev.deviceName || "").trim()
+        var name = String(dev.name || dev.alias || dev.deviceName || "").trim()
         if (name.length > 0)
             return name
         var addr = root.deviceAddress(dev)
@@ -134,8 +136,10 @@ PopupWindow {
     }
 
     function buildDeviceList() {
-        var source = (root.adapter && root.adapter.devices && root.adapter.devices.values)
-            ? root.adapter.devices.values : []
+        var source = root.useCtrl
+            ? (CtrlService.btDevices || [])
+            : ((root.adapter && root.adapter.devices && root.adapter.devices.values)
+                ? root.adapter.devices.values : [])
         var seen = {}
         var out = []
         for (var i = 0; i < source.length; ++i) {
@@ -143,7 +147,7 @@ PopupWindow {
             if (!dev)
                 continue
             var addr = root.deviceAddress(dev)
-            var name = String(dev.name || dev.deviceName || "").trim()
+            var name = String(dev.name || dev.alias || dev.deviceName || "").trim()
             if (addr.length === 0 && name.length === 0)
                 continue
             var key = addr.length > 0 ? addr : name
@@ -306,6 +310,41 @@ PopupWindow {
         if (!root.beginOperation(dev, needsPair ? "pair" : "connect"))
             return
 
+        if (root.useCtrl) {
+            var addr = root.deviceAddress(dev)
+            var devLabel = root.deviceName(dev)
+            if (needsPair) {
+                CtrlService.btPair(addr, function(ok, err) {
+                    if (root.operationAddress !== addr)
+                        return
+                    if (!ok) {
+                        root.failOperation("bluetoothmenu.could_not_pair_device", { device: devLabel })
+                        return
+                    }
+                    root.operationKind = "connect"
+                    operationTimer.restart()
+                    CtrlService.btConnect(addr, function(ok2, err2) {
+                        if (root.operationAddress !== addr)
+                            return
+                        if (ok2)
+                            root.finishOperation()
+                        else
+                            root.failOperation("bluetoothmenu.could_not_connect_to_device", { device: devLabel })
+                    })
+                })
+            } else {
+                CtrlService.btConnect(addr, function(ok, err) {
+                    if (root.operationAddress !== addr)
+                        return
+                    if (ok)
+                        root.finishOperation()
+                    else
+                        root.failOperation("bluetoothmenu.could_not_connect_to_device", { device: devLabel })
+                })
+            }
+            return
+        }
+
         root.operationSawProgress = root.isDeviceConnecting(dev)
 
         try {
@@ -327,12 +366,48 @@ PopupWindow {
             return
         if (!root.beginOperation(dev, "disconnect"))
             return
+        if (root.useCtrl) {
+            var addr = root.deviceAddress(dev)
+            var devLabel = root.deviceName(dev)
+            CtrlService.btDisconnect(addr, function(ok, err) {
+                if (root.operationAddress !== addr)
+                    return
+                if (ok)
+                    root.finishOperation()
+                else
+                    root.failOperation("bluetoothmenu.could_not_disconnect_device", { device: devLabel })
+            })
+            return
+        }
         root.operationSawProgress = root.isDeviceDisconnecting(dev)
         try {
             if (!root.isDeviceDisconnecting(dev))
                 dev.disconnect()
         } catch (e) {
             root.failOperation("bluetoothmenu.bluetooth_error_detail", { error: String(e) })
+        }
+    }
+
+    function removeDevice(dev) {
+        if (!dev)
+            return
+        var addr = root.deviceAddress(dev)
+        if (root.useCtrl) {
+            CtrlService.btRemove(addr, function(ok, err) {
+                if (!ok && err && err.length > 0) {
+                    root.errorKey = ""
+                    root.errorRaw = err
+                } else if (root.selectedAddress === addr) {
+                    root.selectedAddress = ""
+                }
+            })
+            return
+        }
+        try {
+            if (typeof dev.forget === "function")
+                dev.forget()
+        } catch (e) {
+            root.setError("bluetoothmenu.bluetooth_error_detail", { error: String(e) })
         }
     }
 
@@ -402,27 +477,47 @@ PopupWindow {
     }
 
     function toggleAdapter() {
-        root.setAdapter(!(root.adapter && root.adapter.enabled))
+        root.setAdapter(!root.isBtOn)
     }
 
     // Публічний setter для Command Palette. Повторює ту саму перевірку
     // rfkill-блокування, що й toggleAdapter, і не створює другий контролер.
     function setAdapter(enabled) {
-        if (!root.adapter)
+        if (!root.hasAdapter)
             return
-        if (enabled && !root.adapter.enabled && root.isAdapterBlocked) {
+        if (enabled && !root.isBtOn && root.isAdapterBlocked) {
             root.setError("bluetoothmenu.bluetooth_is_locked_rfkill_unlock_the_adapte")
             return
         }
         root.clearError()
-        root.adapter.enabled = enabled === true
+        if (root.useCtrl) {
+            CtrlService.btToggle(enabled === true, function(ok, err) {
+                if (!ok && err && err.length > 0) {
+                    root.errorKey = ""
+                    root.errorRaw = err
+                }
+            })
+            return
+        }
+        if (root.adapter)
+            root.adapter.enabled = enabled === true
     }
 
     function toggleScan() {
-        if (!root.adapter || !root.isBtOn)
+        if (!root.hasAdapter || !root.isBtOn)
             return
         root.clearError()
-        root.adapter.discovering = !root.adapter.discovering
+        if (root.useCtrl) {
+            CtrlService.btScan(!root.isDiscovering, function(ok, err) {
+                if (!ok && err && err.length > 0) {
+                    root.errorKey = ""
+                    root.errorRaw = err
+                }
+            })
+            return
+        }
+        if (root.adapter)
+            root.adapter.discovering = !root.adapter.discovering
     }
 
     function selectDevice(dev) {
@@ -437,7 +532,7 @@ PopupWindow {
     // Reactive operation tracking
     // =========================================================================
     Connections {
-        target: root.operationDevice
+        target: root.useCtrl ? null : root.operationDevice
         ignoreUnknownSignals: true
 
         function onPairingChanged() { root.handlePairingFinished() }
@@ -500,7 +595,9 @@ PopupWindow {
         repeat: false
         running: root.visible && root.isDiscovering
         onTriggered: {
-            if (root.adapter)
+            if (root.useCtrl)
+                CtrlService.btScan(false)
+            else if (root.adapter)
                 root.adapter.discovering = false
         }
     }
@@ -539,8 +636,12 @@ PopupWindow {
             root.clearError()
             return
         }
-        if (root.adapter && root.adapter.discovering)
-            root.adapter.discovering = false
+        if (root.isDiscovering) {
+            if (root.useCtrl)
+                CtrlService.btScan(false)
+            else if (root.adapter)
+                root.adapter.discovering = false
+        }
         root.selectedAddress = ""
         root.clearError()
         // Закриття вікна не скасовує вже запущене підключення BlueZ,
@@ -554,8 +655,12 @@ PopupWindow {
 
     onIsBtOnChanged: {
         if (!root.isBtOn) {
-            if (root.adapter && root.adapter.discovering)
-                root.adapter.discovering = false
+            if (root.isDiscovering) {
+                if (root.useCtrl)
+                    CtrlService.btScan(false)
+                else if (root.adapter)
+                    root.adapter.discovering = false
+            }
             root.selectedAddress = ""
             root.clearError()
             operationTimer.stop()

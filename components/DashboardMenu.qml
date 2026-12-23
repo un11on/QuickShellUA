@@ -315,12 +315,36 @@ PopupWindow {
                         QuickTile {
                             icon: "󰂯"
                             title: "Bluetooth"
-                            subtitle: !Bluetooth.defaultAdapter ? I18n.t("audiocontrolpopup.unavailable")
-                                      : (Bluetooth.defaultAdapter.enabled ? I18n.t("dashboardmenu.enabled") : I18n.t("dashboardmenu.disabled"))
-                            active: !!(Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled)
+                            subtitle: {
+                                if (CtrlService.active) {
+                                    if (!CtrlService.btHasAdapter)
+                                        return I18n.t("audiocontrolpopup.unavailable")
+                                    if (!CtrlService.btEnabled)
+                                        return I18n.t("dashboardmenu.disabled")
+                                    var devs = CtrlService.btDevices || []
+                                    for (var i = 0; i < devs.length; ++i) {
+                                        if (devs[i] && devs[i].connected) {
+                                            var label = String(devs[i].name || devs[i].alias || "Bluetooth")
+                                            if (devs[i].batteryAvailable && devs[i].batteryPercent !== undefined && devs[i].batteryPercent !== null)
+                                                return label + " · " + Math.round(Number(devs[i].batteryPercent)) + "%"
+                                            return label
+                                        }
+                                    }
+                                    return I18n.t("dashboardmenu.enabled")
+                                }
+                                return !Bluetooth.defaultAdapter ? I18n.t("audiocontrolpopup.unavailable")
+                                    : (Bluetooth.defaultAdapter.enabled ? I18n.t("dashboardmenu.enabled") : I18n.t("dashboardmenu.disabled"))
+                            }
+                            active: CtrlService.active
+                                ? (CtrlService.btHasAdapter && CtrlService.btEnabled)
+                                : !!(Bluetooth.defaultAdapter && Bluetooth.defaultAdapter.enabled)
                             onClicked: {
-                                if (Bluetooth.defaultAdapter)
+                                if (CtrlService.active) {
+                                    if (CtrlService.btHasAdapter)
+                                        CtrlService.btToggle(!CtrlService.btEnabled)
+                                } else if (Bluetooth.defaultAdapter) {
                                     Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled
+                                }
                             }
                             onRightClicked: root.openBluetoothRequested()
                         }

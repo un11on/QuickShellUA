@@ -810,12 +810,11 @@ fn round4(v: f64) -> f64 {
     (v * 10000.0).round() / 10000.0
 }
 
-fn main() {
+pub fn run(args: &[String]) -> i32 {
     let mut init_mode = Mode::Bar;
     let mut init_interval = 1000u64;
     let mut init_paused = false;
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -930,7 +929,7 @@ fn main() {
             while !st.shutdown && st.paused && !st.poll_now {
                 st = match cvar.wait(st) {
                     Ok(g) => g,
-                    Err(_) => return,
+                    Err(_) => return 0,
                 };
             }
             if st.shutdown {
@@ -961,4 +960,5 @@ fn main() {
             let _ = cvar.wait_timeout(st, Duration::from_millis(interval_ms));
         }
     }
+    0
 }

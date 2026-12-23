@@ -60,17 +60,19 @@
 - **Local AI** — optional sidebar for OpenAI-compatible local endpoints such as LM Studio.
 - **Ukrainian and English Interface** — switch languages instantly without restarting the shell.
 
-## Native Rust Architecture & GPU Effects
+## Native Rust Architecture (`qsua`) & GPU Effects
 
-QuickShellUA pairs a clean QML UI with a unified **Rust Cargo Workspace** (`native/`) and precompiled **Qt 6 GLSL shaders** (`shaders/`) for near-zero idle overhead (0% CPU):
+QuickShellUA pairs a clean QML UI with a **single unified multi-call Rust binary (`qsua`)** built from a pure-Rust Cargo Workspace (`native/`, zero `clang`/`bindgen`/`openssl-sys` build deps) and precompiled **Qt 6 GLSL shaders** (`shaders/`) for **0% idle CPU**:
 
-- **`wall-ctl`** — parallel wallpaper scanner with thumbnail cache, `hyprpaper` applier, and `< 50 ms` dominant-color palette generator with WCAG contrast pairs (`wall-ctl palette`).
-- **`sysmon-d`** — direct `/proc` & `/sys` monitoring daemon over NDJSON stdio with smart sleep modes (`mode full`, `mode bar`, `pause`) and hybrid dGPU wake protection.
-- **`search-ctl`** — cached XDG/Flatpak `.desktop` indexer with frecency scoring, Latin/Cyrillic fuzzy search, and fast `cliphist` clipboard listing/filtering.
-- **`ctrl-d`** — unified System D-Bus daemon (`zbus`) for NetworkManager Wi-Fi, BlueZ Bluetooth, UPower/hadess Power Profiles, and `inotify` + `systemd-logind` backlight control with zero `nmcli`/`bluetoothctl`/`brightnessctl` polling.
+- **`qsua wall`** — parallel wallpaper scanner with thumbnail cache, `hyprpaper` applier, and `< 50 ms` dominant-color theme palette generator with WCAG contrast pairs (`qsua wall palette`).
+- **`qsua sysmon`** — direct `/proc` & `/sys` monitoring daemon over NDJSON stdio with smart sleep modes (`mode full`, `mode bar`, `pause`) and hybrid dGPU wake protection.
+- **`qsua search`** — cached XDG/Flatpak `.desktop` indexer, native detached app launcher (`hyprctl dispatch exec` / `setsid`), frecency ranking, Latin/Cyrillic fuzzy search, and fast `cliphist` clipboard listing/filtering.
+- **`qsua ctrl`** — unified System D-Bus daemon (`zbus`) for NetworkManager Wi-Fi, BlueZ Bluetooth (including `org.bluez.Battery1` headphone charge), UPower/hadess Power Profiles, and `inotify` + `systemd-logind` backlight control with zero `nmcli`/`bluetoothctl`/`brightnessctl` polling.
+- **`qsua media`** — pure-Rust PipeWire-Pulse UNIX-socket audio controller (volumes, mutes, default devices, per-app stream routing), Session D-Bus MPRIS controller, and a **5-source Lyrics engine** (Local `.lrc`/`.txt` → LRCLIB → NetEase synced LRC → Genius → Lyrics.ovh) with metadata normalization and disk cache.
+- **`qsua hypr`** — direct Hyprland UNIX-socket IPC (`.socket.sock` / `.socket2.sock` for monitors, workspaces, active window, keyboard layout, fullscreen) plus instant `< 1 ms` CapsLock/NumLock LED polling.
 - **GPU Theme Shaders (`ShaderEffect` + `EffectGovernor`)** — single-pass procedural particles, aurora, ambient glows and starfield (`shaders/theme_effects.frag.qsb`) capped at 30 FPS (20 FPS in `power-saver` mode), with automatic pause when windows are hidden or a fullscreen app is active in Hyprland.
 
-`./install.sh` builds the entire Rust workspace in one command automatically when `cargo` is present (or offers to install `rust` once if missing) and falls back gracefully to built-in CLI/QML implementations if skipped (`--no-native`).
+`./install.sh` builds `bin/qsua` in a single `cargo build --release -p qsua` command automatically when `cargo` is present (or offers to install `rust` once if missing), cleans up legacy split binaries, and falls back gracefully to built-in CLI/QML implementations if skipped (`--no-native`).
 
 ## Requirements
 

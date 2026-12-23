@@ -17,7 +17,7 @@ import Quickshell.Io
 QtObject {
     id: root
 
-    readonly property string binaryPath: Quickshell.shellDir + "/bin/ctrl-d"
+    readonly property string binaryPath: Quickshell.shellDir + "/bin/qsua"
     property bool active: false
     property bool daemonRunning: false
     property bool snapshotLoaded: false
@@ -43,6 +43,7 @@ QtObject {
     property bool btHasAdapter: false
     property string btAdapterName: ""
     property bool btEnabled: false
+    property bool btBlocked: false
     property bool btDiscovering: false
     property bool btDiscoverable: false
     property var btDevices: []
@@ -91,6 +92,7 @@ QtObject {
         root.btHasAdapter = b.hasAdapter === true
         root.btAdapterName = String(b.adapterName || "")
         root.btEnabled = b.enabled === true
+        root.btBlocked = b.blocked === true
         root.btDiscovering = b.discovering === true
         root.btDiscoverable = b.discoverable === true
         root.btDevices = Array.isArray(b.devices) ? b.devices : []
@@ -226,7 +228,7 @@ QtObject {
 
     property Process daemonProc: Process {
         stdinEnabled: true
-        command: ["sh", "-c", "[ -x \"$1\" ] && exec \"$1\" || exit 127", "sh", root.binaryPath]
+        command: ["sh", "-c", "[ -x \"$1\" ] && exec \"$1\" ctrl || exit 127", "sh", root.binaryPath]
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: function(line) { root._handleLine(line) }

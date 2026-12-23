@@ -386,7 +386,7 @@ fn reply_err(emitter: &Emitter, id: JsonValue, msg: &str) {
     });
 }
 
-fn main() {
+pub fn run(_args: &[String]) -> i32 {
     let emitter = Emitter::new();
     let conn = Connection::system().ok();
 

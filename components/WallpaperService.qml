@@ -400,7 +400,7 @@ QtObject {
         checkProc.running = true
     }
 
-    readonly property string wallCtlPath: Quickshell.shellDir + "/bin/wall-ctl"
+    readonly property string wallCtlPath: Quickshell.shellDir + "/bin/qsua"
 
     function _startFind(gen, canonicalFolder) {
         var exts = ["png", "jpg", "jpeg", "webp", "bmp"]
@@ -418,7 +418,7 @@ QtObject {
                 + patterns.join(" -o ") + " \\)"
         var script = "wallctl=\"$1\"; dir=\"$2\"; " +
             "if [ -x \"$wallctl\" ]; then " +
-                "exec \"$wallctl\" scan \"$dir\" --thumb-width 560; " +
+                "exec \"$wallctl\" wall scan \"$dir\" --thumb-width 560; " +
             "fi; " +
             "if command -v magick >/dev/null 2>&1; then " +
                 "find \"$dir\" " + filter + " -print0 " +
@@ -760,7 +760,7 @@ QtObject {
         var modeArg = pending ? pending.mode : "fill"
         var script = "wallctl=\"$1\"; src=\"$2\"; mon=\"$3\"; mode=\"$4\"; cache=\"$5\"; shift 5; " +
             "if [ -x \"$wallctl\" ]; then " +
-                "exec \"$wallctl\" apply --path \"$src\" --monitor \"$mon\" --mode \"$mode\" --cache-dir \"$cache\"; " +
+                "exec \"$wallctl\" wall apply --path \"$src\" --monitor \"$mon\" --mode \"$mode\" --cache-dir \"$cache\"; " +
             "fi; " +
             "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
             "for spec in \"$@\"; do hyprctl hyprpaper wallpaper \"$spec\" || exit $?; done"
@@ -803,7 +803,7 @@ QtObject {
 
         var script = "wallctl=\"$1\"; src=\"$2\"; outdir=\"$3\"; mode=\"$4\"; monarg=\"$5\"; shift 5; " +
             "if [ -x \"$wallctl\" ]; then " +
-                "exec \"$wallctl\" apply --path \"$src\" --monitor \"$monarg\" --mode \"$mode\" --cache-dir \"$outdir\"; " +
+                "exec \"$wallctl\" wall apply --path \"$src\" --monitor \"$monarg\" --mode \"$mode\" --cache-dir \"$outdir\"; " +
             "fi; " +
             "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
             "if ! command -v magick >/dev/null 2>&1; then exit 45; fi; " +
@@ -1133,7 +1133,7 @@ QtObject {
         root.applyErrorParams = ({})
         paletteProc.command = [
             "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" palette \"$2\" --mode \"$3\"; else exit 127; fi",
+            "if [ -x \"$1\" ]; then exec \"$1\" wall palette \"$2\" --mode \"$3\"; else exit 127; fi",
             "sh", root.wallCtlPath, p, m
         ]
         paletteProc.running = true

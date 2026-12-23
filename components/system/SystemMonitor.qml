@@ -2937,7 +2937,7 @@ QtObject {
     }
 
     // ------------------------------------------------------------------ Native sysmon-d daemon
-    readonly property string sysmonDaemonPath: Quickshell.shellDir + "/bin/sysmon-d"
+    readonly property string sysmonDaemonPath: Quickshell.shellDir + "/bin/qsua"
     property bool _daemonUnavailable: false
     property bool _daemonActive: false
     property string _daemonLastMode: ""
@@ -2964,7 +2964,7 @@ QtObject {
             return
         root.sysmonDaemonProc.command = [
             "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" --mode bar --interval 2500 --paused; else exit 127; fi",
+            "if [ -x \"$1\" ]; then exec \"$1\" sysmon --mode bar --interval 2500 --paused; else exit 127; fi",
             "sh", root.sysmonDaemonPath
         ]
         root._daemonLastMode = "bar"

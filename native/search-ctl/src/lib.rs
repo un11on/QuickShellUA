@@ -1029,13 +1029,12 @@ fn cmd_clipboard(args: &[String]) -> i32 {
     }
 }
 
-fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
+pub fn run(args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("Usage:\n  search-ctl apps [--query <str>] [--limit <N>]\n  search-ctl launch [--dry-run] <desktop_id>\n  search-ctl record <desktop_id>\n  search-ctl clipboard list [--query <str>] [--limit <N>]");
-        process::exit(2);
+        return 2;
     }
-    let code = match args[0].as_str() {
+    match args[0].as_str() {
         "apps" => cmd_apps(&args[1..]),
         "launch" => cmd_launch(&args[1..]),
         "record" => cmd_record(&args[1..]),
@@ -1052,6 +1051,5 @@ fn main() {
             eprintln!("Unknown subcommand: {other}");
             2
         }
-    };
-    process::exit(code);
+    }
 }

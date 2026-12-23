@@ -1,0 +1,13 @@
+[package]
+name = "qsua"
+version = "0.1.0"
+edition = "2021"
+description = "Unified multi-call native Rust backend for QuickShellUA"
+
+[dependencies]
+wall-ctl = { path = "../wall-ctl" }
+sysmon-d = { path = "../sysmon-d" }
+search-ctl = { path = "../search-ctl" }
+ctrl-d = { path = "../ctrl-d" }
+media-d = { path = "../media-d" }
+hypr-d = { path = "../hypr-d" }

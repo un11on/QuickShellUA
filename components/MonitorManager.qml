@@ -158,7 +158,34 @@ QtObject {
         }
     }
 
+    property Connections hyprServiceConn: Connections {
+        target: HyprService
+        function onMonitorsUpdated() {
+            if (!root.applying && !root.rollbackActive && !root._verifyPhase) {
+                if (Array.isArray(HyprService.monitors)) {
+                    root._ingestAll(HyprService.monitors)
+                    root._allLoaded = true
+                    root.loading = false
+                    root._rebuildLive()
+                }
+            }
+        }
+    }
+
     function _refreshAll() {
+        if (HyprService.active && HyprService.available) {
+            HyprService.query("j/monitors all", function(ok, data) {
+                if (ok && Array.isArray(data)) {
+                    root._ingestAll(data)
+                } else if (Array.isArray(HyprService.monitors) && HyprService.monitors.length > 0) {
+                    root._ingestAll(HyprService.monitors)
+                }
+                root._allLoaded = true
+                root.loading = false
+                root._rebuildLive()
+            })
+            return
+        }
         if (!_allProc.running) _allProc.running = true
     }
 

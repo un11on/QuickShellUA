@@ -292,6 +292,18 @@ QtObject {
             return
         }
         root._devicesRunning = true
+        if (HyprService.active && HyprService.available) {
+            HyprService.query("j/devices", function(ok, data) {
+                root._devicesRunning = false
+                if (ok && data)
+                    root.ingestDevices(JSON.stringify(data))
+                if (root._devicesAgain) {
+                    root._devicesAgain = false
+                    root.refreshDevices()
+                }
+            })
+            return
+        }
         root._devicesProc.command = ["hyprctl", "-j", "devices"]
         root._devicesProc.running = true
     }

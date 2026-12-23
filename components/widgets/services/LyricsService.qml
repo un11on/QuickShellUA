@@ -596,6 +596,63 @@ QtObject {
         }
     }
 
+    property Connections nativeLyricsConn: Connections {
+        target: MediaAudioService
+        function onLyricsReceived(res) {
+            root.handleNativeLyrics(res)
+        }
+    }
+
+    function handleNativeLyrics(res) {
+        if (root.subscriberCount <= 0 || !res)
+            return
+        var resKey = String(res.key || "")
+        if (resKey !== "" && resKey !== root._activeKey && resKey !== root._engineKey)
+            return
+        var resolvedKey = resKey || root._activeKey || root.trackKey
+        if (res.found !== true || !Array.isArray(res.lines) || res.lines.length === 0) {
+            root.failState("unavailable", "not_found")
+            root.cachePut(resolvedKey, root.makeNegativeEntry("not_found"))
+            return
+        }
+        var isSynced = res.synced === true
+        var linesOut = []
+        for (var i = 0; i < res.lines.length; ++i) {
+            var ln = res.lines[i]
+            if (!ln)
+                continue
+            var ms = Number(ln.timeMs || 0)
+            linesOut.push({
+                time: isSynced ? (ms / 1000.0) : 0,
+                timeMs: ms,
+                text: String(ln.text || "")
+            })
+        }
+        if (linesOut.length === 0) {
+            root.failState("unavailable", "no_usable_text")
+            root.cachePut(resolvedKey, root.makeNegativeEntry("no_usable_text"))
+            return
+        }
+        if (isSynced)
+            root.computeEndTimes(linesOut)
+        var entry = {
+            state: "ready",
+            timed: isSynced,
+            lines: linesOut,
+            source: String(res.source || "media-d"),
+            sourceUrl: "",
+            textType: isSynced ? "line" : "plain",
+            quality: isSynced ? "line" : "plain",
+            matchScore: 1,
+            matchedTitle: root.trackTitle,
+            matchedArtist: root.trackArtist,
+            format: isSynced ? "lrc" : "plain"
+        }
+        root.cachePut(resolvedKey, entry)
+        root.applyEntry(entry)
+        root._stateKey = resolvedKey
+    }
+
     function startNetworkLookup(key, meta, generation) {
         if (!root.hasTrack) {
             root.failState("unavailable", "not_found")
@@ -604,6 +661,20 @@ QtObject {
         }
         root._engineKey = key
         root._engineGeneration = generation
+        if (MediaAudioService.active) {
+            var m = meta || root.makeMeta()
+            var p = root.player
+            var url = (p && p.metadata && p.metadata["xesam:url"]) ? String(p.metadata["xesam:url"]) : ""
+            MediaAudioService.fetchLyrics({
+                key: key,
+                title: m.title || root.trackTitle,
+                artist: m.artist || root.trackArtist,
+                album: m.album || root.trackAlbum,
+                duration: Number(m.duration || root.trackLength || 0),
+                url: url
+            }, false)
+            return
+        }
         if (root.engine)
             root.engine.lookup(meta || root.makeMeta())
     }

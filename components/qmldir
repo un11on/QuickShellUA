@@ -6,6 +6,8 @@ singleton NotificationService 1.0 NotificationService.qml
 singleton WifiService 1.0 WifiService.qml
 singleton CtrlService 1.0 CtrlService.qml
 singleton EffectGovernor 1.0 EffectGovernor.qml
+singleton MediaAudioService 1.0 MediaAudioService.qml
+singleton HyprService 1.0 HyprService.qml
 singleton AudioService 1.0 AudioService.qml
 singleton MediaService 1.0 MediaService.qml
 singleton BrightnessService 1.0 BrightnessService.qml

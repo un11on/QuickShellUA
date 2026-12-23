@@ -1,5 +1,6 @@
 [workspace]
-members = ["wall-ctl", "sysmon-d", "search-ctl", "ctrl-d"]
+members = ["wall-ctl", "sysmon-d", "search-ctl", "ctrl-d", "media-d", "hypr-d", "qsua"]
+default-members = ["qsua"]
 resolver = "2"
 
 [profile.release]

@@ -19,7 +19,10 @@ QtObject {
 
     property real time: 0.0
     property int _consumers: 0
-    property bool fullscreenActive: false
+    property bool _fallbackFullscreen: false
+    readonly property bool fullscreenActive: HyprService.active
+        ? HyprService.fullscreen
+        : root._fallbackFullscreen
 
     readonly property bool powerSaver: CtrlService.powerAvailable
         && CtrlService.powerProfile === "power-saver"
@@ -40,26 +43,28 @@ QtObject {
     }
 
     function _syncFullscreenFromToplevel() {
+        if (HyprService.active)
+            return
         var top = Hyprland.activeToplevel
         if (!top) {
-            root.fullscreenActive = false
+            root._fallbackFullscreen = false
             return
         }
         var ipc = top.lastIpcObject
         if (ipc && ipc.fullscreen !== undefined) {
-            root.fullscreenActive = Number(ipc.fullscreen) > 0 || ipc.fullscreen === true
+            root._fallbackFullscreen = Number(ipc.fullscreen) > 0 || ipc.fullscreen === true
         } else {
-            root.fullscreenActive = false
+            root._fallbackFullscreen = false
         }
     }
 
     property Connections hyprConn: Connections {
-        target: Hyprland
+        target: HyprService.active ? null : Hyprland
         function onRawEvent(event) {
             var name = String(event.name || "")
             if (name === "fullscreen") {
                 var val = String(event.data || "").trim()
-                root.fullscreenActive = (val === "1" || val === "2" || val === "true")
+                root._fallbackFullscreen = (val === "1" || val === "2" || val === "true")
             } else if (name === "activewindow" || name === "workspace" || name === "focusedmon") {
                 fsSyncTimer.restart()
             }

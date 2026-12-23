@@ -404,6 +404,10 @@ PopupWindow {
             return
         root.clearError()
         Pipewire.preferredDefaultAudioSink = node
+        if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name) {
+            MediaAudioService.setDefaultSink(String(node.name))
+            return
+        }
         if (wpctlAvailable) {
             defaultSinkProc.command = ["wpctl", "set-default", String(node.id)]
             defaultSinkProc.running = true
@@ -415,6 +419,10 @@ PopupWindow {
             return
         root.clearError()
         Pipewire.preferredDefaultAudioSource = node
+        if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name) {
+            MediaAudioService.setDefaultSource(String(node.name))
+            return
+        }
         if (wpctlAvailable) {
             defaultSourceProc.command = ["wpctl", "set-default", String(node.id)]
             defaultSourceProc.running = true
@@ -458,7 +466,8 @@ PopupWindow {
     function routeStream(node, target) {
         if (!node || !target)
             return
-        if (!pactlAvailable) {
+        var nativeOk = MediaAudioService.active && MediaAudioService.audioAvailable
+        if (!nativeOk && !pactlAvailable) {
             reportError("audiocontrolpopup.routing_not_available_pactl_not_found")
             return
         }
@@ -475,6 +484,13 @@ PopupWindow {
             return
         }
         root.clearError()
+        if (nativeOk) {
+            MediaAudioService.moveStream(serial, sinkName, function(ok, err) {
+                if (!ok && err && err.length > 0)
+                    reportErrorRaw(err)
+            })
+            return
+        }
         routeProc.command = ["pactl", "move-sink-input", String(serial), sinkName]
         routeProc.running = true
     }
@@ -1337,7 +1353,7 @@ PopupWindow {
                                     return root.deviceTitle(node, true)
                                 }
                                 currentSink: root.streamSink(modelData)
-                                routingAvailable: root.pactlAvailable
+                                routingAvailable: (MediaAudioService.active && MediaAudioService.audioAvailable) || root.pactlAvailable
                                     && root.sinkList.length > 1
                                     && root.streamSerial(modelData) > 0
                                 onVolumeMoved: function(value) {

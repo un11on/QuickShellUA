@@ -92,7 +92,7 @@ PanelWindow {
     property var _rmQueue: []
 
     readonly property int maxItems: ClipboardFormat.MAX_ITEMS
-    readonly property string searchCtlPath: Quickshell.shellDir + "/bin/search-ctl"
+    readonly property string searchCtlPath: Quickshell.shellDir + "/bin/qsua"
     readonly property int closeDuration: Math.max(90, Theme.animDurFor("popup", 160))
     readonly property string previewFormatText: root.previewItem && root.previewItem.formatLabel
         ? String(root.previewItem.formatLabel) : "—"
@@ -642,7 +642,7 @@ PanelWindow {
         root._listSession = root._session
         listProc.command = [
             "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" clipboard list --limit \"$2\"; else exec cliphist list; fi",
+            "if [ -x \"$1\" ]; then exec \"$1\" search clipboard list --limit \"$2\"; else exec cliphist list; fi",
             "sh", root.searchCtlPath, String(root.maxItems)
         ]
         listProc.running = true

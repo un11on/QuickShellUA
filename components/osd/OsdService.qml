@@ -91,6 +91,15 @@ QtObject {
     }
 
     function _startLockRead(kind) {
+        if (HyprService.active) {
+            HyprService.pollLeds(function(ok, data) {
+                if (ok && data) {
+                    var isOn = (kind === "capslock") ? (data.capsLock === true) : (data.numLock === true)
+                    root.presentLockKey(kind, isOn)
+                }
+            })
+            return
+        }
         lockProc.kind = kind
         var hyprKey = kind === "capslock" ? "capsLock" : "numLock"
         lockProc.command = [
@@ -467,6 +476,14 @@ QtObject {
     // ---------- Публічні IPC-методи ----------
     function showVolume() {
         if (!Config.osdEnabled || !Config.osdShowVolume) return "disabled"
+        if (MediaAudioService.active && MediaAudioService.audioAvailable) {
+            var v = Number(MediaAudioService.sinkVolume) || 0
+            var m = MediaAudioService.sinkMuted === true
+            root._lastSinkVol = v
+            root._lastSinkMuted = m
+            root.presentVolume(v, m)
+            return "ok"
+        }
         root._pendingAudioKind = "volume"
         _audioIpcTimer.restart()
         return "ok"
@@ -474,6 +491,14 @@ QtObject {
 
     function showMic() {
         if (!Config.osdEnabled || !Config.osdShowMic) return "disabled"
+        if (MediaAudioService.active && MediaAudioService.audioAvailable) {
+            var v = Number(MediaAudioService.sourceVolume) || 0
+            var m = MediaAudioService.sourceMuted === true
+            root._lastSourceVol = v
+            root._lastSourceMuted = m
+            root.presentMic(true, v, m)
+            return "ok"
+        }
         root._pendingAudioKind = "mic"
         _audioIpcTimer.restart()
         return "ok"

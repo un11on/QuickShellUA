@@ -1,0 +1,69 @@
+use std::env;
+use std::path::Path;
+use std::process;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn print_help() {
+    println!("qsua {VERSION} — unified multi-call native Rust backend for QuickShellUA");
+    println!();
+    println!("Usage:");
+    println!("  qsua wall <scan|apply|palette ...>       Wallpaper scanner, thumbnailer, applier & WCAG palette generator");
+    println!("  qsua sysmon                              Direct /proc & /sys monitoring daemon (NDJSON stdio)");
+    println!("  qsua search <apps|launch|record|clipboard ...>  XDG app indexer, launcher, frecency & cliphist helper");
+    println!("  qsua ctrl                                System D-Bus daemon (Wi-Fi, Bluetooth, PowerProfiles, Brightness)");
+    println!("  qsua media                               PipeWire-Pulse, MPRIS D-Bus & multi-source Lyrics daemon");
+    println!("  qsua hypr                                Hyprland UNIX-socket IPC & CapsLock/NumLock daemon");
+    println!("  qsua --version | -V                      Show version");
+    println!("  qsua --help | -h                         Show this help");
+    println!();
+    println!("BusyBox symlink aliases: wall-ctl, sysmon-d, search-ctl, ctrl-d, media-d, hypr-d");
+}
+
+fn dispatch(subcmd: &str, args: &[String]) -> i32 {
+    match subcmd {
+        "wall" | "wall-ctl" => wall_ctl::run(args),
+        "sysmon" | "sysmon-d" => sysmon_d::run(args),
+        "search" | "search-ctl" => search_ctl::run(args),
+        "ctrl" | "ctrl-d" => ctrl_d::run(args),
+        "media" | "media-d" => media_d::run(args),
+        "hypr" | "hypr-d" => hypr_d::run(args),
+        "-V" | "--version" | "version" => {
+            println!("qsua {VERSION}");
+            0
+        }
+        "-h" | "--help" | "help" => {
+            print_help();
+            0
+        }
+        other => {
+            eprintln!("qsua: unknown subcommand '{other}'. Run 'qsua --help' for usage.");
+            2
+        }
+    }
+}
+
+fn main() {
+    let all_args: Vec<String> = env::args().collect();
+
+    // BusyBox-style argv[0] routing when invoked via symlink (e.g. wall-ctl, sysmon-d, ...)
+    if let Some(arg0) = all_args.first() {
+        if let Some(base) = Path::new(arg0).file_name().and_then(|s| s.to_str()) {
+            if matches!(
+                base,
+                "wall-ctl" | "sysmon-d" | "search-ctl" | "ctrl-d" | "media-d" | "hypr-d"
+            ) {
+                let code = dispatch(base, &all_args[1..]);
+                process::exit(code);
+            }
+        }
+    }
+
+    if all_args.len() < 2 {
+        print_help();
+        process::exit(2);
+    }
+
+    let code = dispatch(&all_args[1], &all_args[2..]);
+    process::exit(code);
+}

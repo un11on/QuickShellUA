@@ -475,6 +475,10 @@ PanelWindow {
     }
 
     function setBluetoothEnabled(enabled) {
+        if (CtrlService.active) {
+            CtrlService.btToggle(enabled === true)
+            return
+        }
         var adapter = Bluetooth.defaultAdapter
         if (adapter) adapter.enabled = enabled === true
     }

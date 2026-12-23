@@ -65,7 +65,7 @@ PanelWindow {
     readonly property string appsHelperPath: Quickshell.shellDir
         + "/components/palette/desktop_apps.py"
     readonly property string searchCtlPath: Quickshell.shellDir
-        + "/bin/search-ctl"
+        + "/bin/qsua"
     property var _actionsList: []
     property var _actionMap: ({})
     property var _settingsList: []
@@ -577,7 +577,7 @@ PanelWindow {
         paletteRoot._appsLoading = true
         appsScanProc.command = [
             "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" apps; else exec python3 \"$2\" scan; fi",
+            "if [ -x \"$1\" ]; then exec \"$1\" search apps; else exec python3 \"$2\" scan; fi",
             "sh", paletteRoot.searchCtlPath, paletteRoot.appsHelperPath
         ]
         appsScanProc.running = true
@@ -1474,7 +1474,7 @@ PanelWindow {
             return false
         Quickshell.execDetached([
             "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" launch \"$2\"; else exec python3 \"$3\" launch \"$2\"; fi",
+            "if [ -x \"$1\" ]; then exec \"$1\" search launch \"$2\"; else exec python3 \"$3\" launch \"$2\"; fi",
             "sh", paletteRoot.searchCtlPath, id, paletteRoot.appsHelperPath
         ])
         var existing = paletteRoot._appMap ? paletteRoot._appMap[id] : null

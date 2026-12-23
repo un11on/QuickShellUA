@@ -48,6 +48,10 @@ QtObject {
     }
 
     function togglePlayback() {
+        if (MediaAudioService.active && MediaAudioService.mediaAvailable && MediaAudioService.activeBus.length > 0) {
+            MediaAudioService.playPause()
+            return
+        }
         if (!root.hasPlayer) return
         if (root.playing) {
             if (root.player.canPause) root.player.pause()
@@ -57,6 +61,18 @@ QtObject {
             else if (root.player.canTogglePlaying) root.player.togglePlaying()
         }
     }
-    function next() { if (root.hasPlayer && root.player.canGoNext) root.player.next() }
-    function previous() { if (root.hasPlayer && root.player.canGoPrevious) root.player.previous() }
+    function next() {
+        if (MediaAudioService.active && MediaAudioService.mediaAvailable && MediaAudioService.activeBus.length > 0) {
+            MediaAudioService.next()
+            return
+        }
+        if (root.hasPlayer && root.player.canGoNext) root.player.next()
+    }
+    function previous() {
+        if (MediaAudioService.active && MediaAudioService.mediaAvailable && MediaAudioService.activeBus.length > 0) {
+            MediaAudioService.prev()
+            return
+        }
+        if (root.hasPlayer && root.player.canGoPrevious) root.player.previous()
+    }
 }
