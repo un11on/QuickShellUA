@@ -12,6 +12,9 @@ STATE_BASE=""
 FORCE=0
 DRY=0
 NO_DEPS=0
+NO_AUTOSTART=0
+NO_LAUNCH=0
+AUTO_YES=0
 STAGE=""
 OLD=""
 MOVED=0
@@ -28,12 +31,13 @@ usage() {
     local home_display="${HOME:-<HOME>}"
     local config_display="${XDG_CONFIG_HOME:-$home_display/.config}"
     cat <<EOF
-Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps]
+Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps] [--no-autostart] [--no-launch] [--yes]
 Installs QuickShellUA source files into ${config_display}/quickshell.
 Supports Arch Linux and CachyOS. Automatically installs quickshell and missing
 runtime dependencies (Qt6 modules, Hyprland tools, fonts) unless --no-deps is
-passed. Runtime user data is never copied from the source tree and is
-preserved when updating QuickShellUA.
+passed. Prompts to configure Hyprland autostart (disabling conflicting bars
+and notification daemons) and launch QuickShellUA immediately unless
+--no-autostart / --no-launch is passed (--yes accepts prompts automatically).
 EOF
 }
 while [ $# -gt 0 ]; do
@@ -43,6 +47,9 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY=1; shift ;;
         --force) FORCE=1; shift ;;
         --no-deps) NO_DEPS=1; shift ;;
+        --no-autostart) NO_AUTOSTART=1; shift ;;
+        --no-launch) NO_LAUNCH=1; shift ;;
+        -y|--yes) AUTO_YES=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
@@ -385,6 +392,224 @@ elif [ "$STATE" = "empty" ]; then rmdir -- "$TARGET"; fi
 if ! mv -- "$STAGE" "$TARGET"; then die "Could not activate staged installation"; fi
 STAGE=""; MOVED=0
 say "Installed ${#FILES[@]} project files."
+
+ask_yes_no() {
+    local prompt=$1
+    if [ "$AUTO_YES" -eq 1 ]; then
+        return 0
+    fi
+    if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
+        return 1
+    fi
+    local reply=""
+    if [ -t 0 ]; then
+        printf '==> %s [Y/n] ' "$prompt"
+        IFS= read -r reply || return 1
+    else
+        printf '==> %s [Y/n] ' "$prompt" >/dev/tty
+        IFS= read -r reply </dev/tty || return 1
+    fi
+    case "$reply" in
+        ""|[yY]|[yY][eE][sS]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+configure_hyprland_autostart() {
+    local hypr_dir="$XDG_CONFIG_CANON/hypr"
+    local main_conf="$hypr_dir/hyprland.conf"
+    if [ ! -f "$main_conf" ]; then
+        if [ -f "$hypr_dir/hyprland.lua" ]; then
+            say "Found $hypr_dir/hyprland.lua (Lua config); please add quickshell autostart manually if needed."
+        else
+            say "No $main_conf found; skipping Hyprland autostart setup."
+        fi
+        return 0
+    fi
+
+    local exec_path="~/.config/quickshell/shell.qml"
+    if [ "$TARGET" != "$XDG_CONFIG_CANON/quickshell" ]; then
+        exec_path="$TARGET/shell.qml"
+    fi
+    local exec_line="exec-once = quickshell -p $exec_path"
+
+    python3 - "$main_conf" "$exec_line" <<'PYEOF'
+import glob, os, re, shutil, sys
+
+main_conf = os.path.abspath(sys.argv[1])
+exec_line = sys.argv[2]
+home = os.path.expanduser("~")
+xdg_cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+
+conflict_re = re.compile(
+    r"^\s*exec(?:-once)?\s*=.*\b(waybar|hyprpanel|eww|ags|ironbar|ashell|swaybar|yambar|mako|dunst|swaync|fnott)\b",
+    re.IGNORECASE,
+)
+source_re = re.compile(r"^\s*source\s*=\s*(.+?)\s*$")
+qs_active_re = re.compile(r"^\s*exec(?:-once)?\s*=.*\bquickshell\b.*shell\.qml", re.IGNORECASE)
+
+visited = []
+seen = set()
+
+def expand_source(raw, base_dir):
+    p = raw.split("#", 1)[0].strip().strip('"').strip("'")
+    if not p:
+        return []
+    p = p.replace("$HOME", home).replace("$XDG_CONFIG_HOME", xdg_cfg)
+    if p.startswith("~"):
+        p = home + p[1:]
+    if not os.path.isabs(p):
+        p = os.path.join(base_dir, p)
+    matches = sorted(glob.glob(p))
+    return matches if matches else ([p] if os.path.isfile(p) else [])
+
+def collect(path):
+    ap = os.path.abspath(path)
+    if ap in seen or not os.path.isfile(ap):
+        return
+    seen.add(ap)
+    visited.append(ap)
+    try:
+        with open(ap, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    bdir = os.path.dirname(ap)
+    for line in lines:
+        m = source_re.match(line)
+        if m:
+            for sub in expand_source(m.group(1), bdir):
+                collect(sub)
+
+collect(main_conf)
+
+autostart_target = main_conf
+for p in visited:
+    bn = os.path.basename(p).lower()
+    if "autostart" in bn or "exec" in bn:
+        autostart_target = p
+        break
+
+has_qs = False
+for p in visited:
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.lstrip().startswith("#") and qs_active_re.match(line):
+                    has_qs = True
+                    break
+    except OSError:
+        pass
+    if has_qs:
+        break
+
+modified_files = []
+commented_items = []
+
+for p in visited:
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            orig_lines = f.readlines()
+    except OSError:
+        continue
+
+    new_lines = []
+    changed = False
+    for line in orig_lines:
+        stripped = line.lstrip()
+        if not stripped.startswith("#") and conflict_re.match(line):
+            new_lines.append("# disabled by QuickShellUA: " + line)
+            commented_items.append((p, line.strip()))
+            changed = True
+        else:
+            new_lines.append(line)
+
+    if p == autostart_target and not has_qs:
+        if new_lines and not new_lines[-1].endswith("\n"):
+            new_lines[-1] += "\n"
+        new_lines.append("\n# QuickShellUA\n" + exec_line + "\n")
+        has_qs = True
+        changed = True
+
+    if changed:
+        bak = p + ".quickshellua.bak"
+        if not os.path.exists(bak):
+            shutil.copy2(p, bak)
+        with open(p, "w", encoding="utf-8") as f:
+            f.writelines(new_lines)
+        modified_files.append(p)
+
+if modified_files:
+    print("MODIFIED:" + "|".join(modified_files))
+for fp, txt in commented_items:
+    print("DISABLED:" + fp + "::" + txt)
+if not modified_files:
+    print("UNCHANGED")
+PYEOF
+}
+
+launch_quickshell_now() {
+    local -a CONFLICT_PROCS=(
+        waybar hyprpanel eww ags ironbar ashell swaybar yambar
+        mako dunst swaync fnott
+    )
+    local stopped=()
+    local proc=""
+    for proc in "${CONFLICT_PROCS[@]}"; do
+        if pgrep -x "$proc" >/dev/null 2>&1; then
+            pkill -x "$proc" 2>/dev/null || true
+            stopped+=("$proc")
+        fi
+    done
+    if pgrep -f 'gjs.*(ags|hyprpanel)' >/dev/null 2>&1; then
+        pkill -f 'gjs.*(ags|hyprpanel)' 2>/dev/null || true
+        stopped+=("gjs(ags/hyprpanel)")
+    fi
+    if pgrep -x quickshell >/dev/null 2>&1; then
+        pkill -x quickshell 2>/dev/null || true
+        stopped+=("quickshell(previous)")
+    fi
+    if [ "${#stopped[@]}" -gt 0 ]; then
+        say "Stopped conflicting/previous processes: ${stopped[*]}"
+    fi
+    sleep 0.4
+
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
+        if hyprctl dispatch exec "quickshell -p \"$TARGET/shell.qml\"" >/dev/null 2>&1; then
+            say "QuickShellUA launched via Hyprland."
+            return 0
+        fi
+    fi
+    nohup quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null &
+    disown 2>/dev/null || true
+    say "QuickShellUA launched in the background."
+}
+
+if [ "$NO_AUTOSTART" -eq 0 ] && [ -f "$XDG_CONFIG_CANON/hypr/hyprland.conf" ]; then
+    if ask_yes_no "Add QuickShellUA to Hyprland autostart (and disable conflicting bars/notification daemons)?"; then
+        while IFS= read -r line; do
+            case "$line" in
+                MODIFIED:*)
+                    IFS='|' read -ra mfiles <<< "${line#MODIFIED:}"
+                    say "Updated Hyprland config files (backups saved as *.quickshellua.bak):"
+                    for mf in "${mfiles[@]}"; do printf '    - %s\n' "$mf"; done
+                    ;;
+                DISABLED:*)
+                    printf '    - commented out: %s\n' "${line#DISABLED:}"
+                    ;;
+                UNCHANGED)
+                    say "Hyprland autostart already configured (no changes needed)."
+                    ;;
+            esac
+        done < <(configure_hyprland_autostart)
+    fi
+fi
+
+if [ "$NO_LAUNCH" -eq 0 ]; then
+    if ask_yes_no "Stop conflicting bars/notification daemons and launch QuickShellUA now?"; then
+        launch_quickshell_now
+    fi
+fi
+
 say "Start: quickshell -p \"$TARGET/shell.qml\""
-say "Add to Hyprland: exec-once = quickshell -p \"$TARGET/shell.qml\""
 say "Optional Hyprland OSD keybinds (volume, mic, brightness, CapsLock/NumLock): see docs/hyprland-osd-binds.conf"

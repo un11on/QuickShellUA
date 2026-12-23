@@ -88,7 +88,11 @@ Add it to Hyprland autostart:
 exec-once = quickshell -p ~/.config/quickshell/shell.qml
 ```
 
-The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run`, `--force` and `--no-deps` (config-only install without package installation) options. To remove the shell while keeping your data, run `./uninstall.sh`.
+The installer will also prompt you to:
+1. **Configure Hyprland autostart** (`hyprland.conf` / sourced `autostart.conf`), automatically backing up modified files (`*.quickshellua.bak`), commenting out conflicting bars (`waybar`, `hyprpanel`, `eww`, `ags`, `ironbar`, `ashell`, etc.) and notification daemons (`mako`, `dunst`, `swaync`, `fnott`), and adding `exec-once = quickshell -p ~/.config/quickshell/shell.qml`.
+2. **Stop conflicting bars/daemons and launch QuickShellUA immediately** detached from the terminal.
+
+The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-autostart`, `--no-launch` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
 
 ## Hyprland Keybinds (Shell & Native OSD)
 
