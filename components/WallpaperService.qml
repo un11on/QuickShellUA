@@ -1114,6 +1114,72 @@ QtObject {
 
     property bool pickingFolder: false
     property bool folderPickerMissing: false
+    property bool extractingPalette: false
+
+    function applyColorsFromWallpaper(path, mode) {
+        if (paletteProc.running)
+            return
+        var raw = String(path || root.currentPath || "")
+        if (raw.indexOf("file://") === 0)
+            raw = root.urlToPath(raw)
+        var p = root.expandPath(raw)
+        if (p === "")
+            return
+        var m = (mode === "light" || mode === "dark")
+            ? mode
+            : (Theme.isLightTheme ? "light" : "dark")
+        root.extractingPalette = true
+        root.applyErrorKey = ""
+        root.applyErrorParams = ({})
+        paletteProc.command = [
+            "sh", "-c",
+            "if [ -x \"$1\" ]; then exec \"$1\" palette \"$2\" --mode \"$3\"; else exit 127; fi",
+            "sh", root.wallCtlPath, p, m
+        ]
+        paletteProc.running = true
+    }
+
+    property Process paletteProc: Process {
+        id: paletteProc
+        stdout: StdioCollector {
+            id: paletteOut
+            waitForEnd: true
+        }
+        onExited: function(code, status) {
+            root.extractingPalette = false
+            if (code === 127) {
+                root.applyErrorKey = "wallpaperpicker.palette_unavailable"
+                root.applyErrorParams = ({})
+                return
+            }
+            if (code !== 0) {
+                root.applyErrorKey = "wallpaperpicker.palette_failed"
+                root.applyErrorParams = ({})
+                return
+            }
+            try {
+                var pal = JSON.parse(String(paletteOut.text || "").trim())
+                if (!pal || !pal.ok)
+                    return
+                Config.setProp("Theme.background", String(pal.background))
+                Config.setProp("Theme.surface", String(pal.surface))
+                Config.setProp("Theme.accent", String(pal.accent))
+                Config.setProp("Theme.secondaryAccent", String(pal.secondaryAccent))
+                Config.setProp("Theme.text", String(pal.text))
+                Config.setProp("Theme.secondaryText", String(pal.secondaryText))
+                Config.setProp("Theme.border", String(pal.border))
+                Config.setProp("Theme.success", String(pal.success))
+                Config.setProp("Theme.warning", String(pal.warning))
+                Config.setProp("Theme.error", String(pal.error))
+                Config.setProp("Theme.activeTheme", "")
+                Config.save()
+                root._setApplyStatus("wallpaperpicker.palette_applied")
+            } catch (e) {
+                root.applyErrorKey = "wallpaperpicker.palette_failed"
+                root.applyErrorParams = ({})
+            }
+        }
+    }
 
     function pickFolder() {
         if (folderPickerProc.running)

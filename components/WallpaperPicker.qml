@@ -1875,6 +1875,64 @@ PanelWindow {
                     Item { Layout.fillWidth: true }
 
                     Rectangle {
+                        id: paletteBtn
+                        readonly property bool busy: WallpaperService.extractingPalette
+                        readonly property bool ready: picker.opened
+                                && picker.selectedPath !== ""
+                                && picker.filtered.length > 0
+                                && !WallpaperService.loading
+                                && !busy
+
+                        Layout.preferredWidth: paletteRow.implicitWidth + 22
+                        Layout.preferredHeight: 34
+                        radius: 10
+                        color: paletteMouse.containsMouse && ready
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                : Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.55)
+                        border.width: 1
+                        border.color: paletteMouse.containsMouse && ready
+                                ? Theme.accent
+                                : Theme.softBorder
+                        opacity: ready || busy ? 1.0 : 0.45
+                        scale: paletteMouse.pressed && ready ? 0.97 : 1.0
+
+                        Behavior on color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on border.color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
+                        Behavior on scale { NumberAnimation { duration: Math.max(1, Theme.animFast); easing.type: Theme.easingStandard } }
+
+                        Row {
+                            id: paletteRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰏘"
+                                color: paletteBtn.ready ? Theme.accent : Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 14
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.t("wallpaperpicker.colors_from_wallpaper")
+                                color: paletteBtn.ready ? Theme.text : Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+                        }
+
+                        MouseArea {
+                            id: paletteMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: paletteBtn.ready
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: WallpaperService.applyColorsFromWallpaper(picker.selectedPath)
+                        }
+                    }
+
+                    Rectangle {
                         id: applyBtn
                         readonly property bool busy: WallpaperService.applying
                         readonly property bool ready: picker.opened

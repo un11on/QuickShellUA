@@ -4,9 +4,10 @@ import Quickshell
 import Quickshell.Io
 import "."
 
-// Event-driven Wi-Fi state for the bar and Dashboard. The full network list is
-// still owned by WifiMenu while it is open; this service only tracks radio and
-// active connection and reacts to `nmcli monitor` events.
+// Event-driven Wi-Fi state for the bar and Dashboard.
+// Uses native D-Bus daemon `CtrlService` (`bin/ctrl-d`) when active (zero
+// `nmcli` spawns, 0% CPU in idle), with automatic fallback to `nmcli monitor`
+// if `bin/ctrl-d` is absent or exits.
 QtObject {
     id: root
 
@@ -19,6 +20,7 @@ QtObject {
     property string activeSsid: ""
     property string connectedSsid: ""
     property int connectedSignal: 0
+    property string ipAddress: ""
     readonly property bool connected: connectedSsid.length > 0
     property string errorKey: ""
     property string errorRaw: ""
@@ -29,7 +31,70 @@ QtObject {
     property int _reconnectAttempts: 0
     property bool _dirty: false
 
+    function _syncFromCtrl() {
+        if (!CtrlService.active)
+            return
+        root.backendChecked = true
+        root.backendAvailable = CtrlService.wifiAvailable
+        root.hasAdapter = CtrlService.wifiHasAdapter
+        root.wifiOn = CtrlService.wifiOn
+        root.wifiDevice = CtrlService.wifiDevice
+        root.activeSsid = CtrlService.wifiActiveSsid
+        root.connectedSsid = CtrlService.wifiConnectedSsid
+        root.connectedSignal = CtrlService.wifiConnectedSignal
+        root.ipAddress = CtrlService.wifiIpAddress
+    }
+
+    function _stopFallback() {
+        debounce.stop()
+        reconnectTimer.stop()
+        if (monitorProc.running)
+            monitorProc.running = false
+    }
+
+    function _startFallback() {
+        if (CtrlService.active)
+            return
+        root.refreshSummary()
+        if (!monitorProc.running)
+            monitorProc.running = true
+    }
+
+    property Connections ctrlConn: Connections {
+        target: CtrlService
+        function onSnapshotReceived() {
+            root._stopFallback()
+            root._syncFromCtrl()
+        }
+        function onWifiUpdated() {
+            root._syncFromCtrl()
+        }
+        function onActiveChanged() {
+            if (CtrlService.active) {
+                root._stopFallback()
+                root._syncFromCtrl()
+            } else if (!CtrlService.daemonRunning) {
+                root._startFallback()
+            }
+        }
+    }
+
+    // Brief grace period on startup so we never spawn `nmcli` when `ctrl-d`
+    // connects within ~15 ms.
+    property Timer fallbackGraceTimer: Timer {
+        interval: 800
+        repeat: false
+        onTriggered: {
+            if (!CtrlService.active)
+                root._startFallback()
+        }
+    }
+
     function refreshSummary() {
+        if (CtrlService.active) {
+            root._syncFromCtrl()
+            return
+        }
         if (!radioGet.running) radioGet.running = true
         if (!deviceGet.running) deviceGet.running = true
         if (!activeGet.running) activeGet.running = true
@@ -42,14 +107,30 @@ QtObject {
     }
 
     function scheduleRefresh() {
+        if (CtrlService.active)
+            return
         root._dirty = true
         root.debounce.restart()
     }
 
     function setWifi(on) {
-        if (radioSet.running) return
         root.errorKey = ""
         root.errorRaw = ""
+        if (CtrlService.active) {
+            CtrlService.wifiToggle(on, function(ok, err) {
+                if (!ok) {
+                    if (err && err.length > 0) {
+                        root.errorKey = ""
+                        root.errorRaw = err
+                    } else {
+                        root.errorKey = "wifimenu.failed_to_switch_wi_fi"
+                        root.errorRaw = ""
+                    }
+                }
+            })
+            return
+        }
+        if (radioSet.running) return
         radioSet.command = ["nmcli", "radio", "wifi", on ? "on" : "off"]
         radioSet.running = true
     }
@@ -133,8 +214,7 @@ QtObject {
         }
     }
 
-    // Event source. Any line means NetworkManager changed something; parsing
-    // the localized text is unnecessary and brittle, so just debounce a refresh.
+    // Event source fallback when ctrl-d is unavailable.
     property Process monitorProc: Process {
         command: ["nmcli", "monitor"]
         stdout: SplitParser {
@@ -148,6 +228,8 @@ QtObject {
         }
         onExited: function(code) {
             root._monitorRunning = false
+            if (CtrlService.active)
+                return
             if (code === 127 || code === 5) {
                 root.backendAvailable = false
                 root.backendChecked = true
@@ -161,19 +243,21 @@ QtObject {
     property Timer reconnectTimer: Timer {
         interval: 2000
         repeat: false
-        onTriggered: if (!root._monitorRunning) root.monitorProc.running = true
+        onTriggered: if (!root._monitorRunning && !CtrlService.active) root.monitorProc.running = true
     }
 
-    // Low-frequency fallback used only when `nmcli monitor` is unavailable.
+    // Low-frequency fallback used only when both `ctrl-d` and `nmcli monitor` are unavailable.
     property Timer fallbackTimer: Timer {
         interval: 60000
         repeat: true
-        running: !root._monitorRunning
+        running: !CtrlService.active && !root._monitorRunning && !fallbackGraceTimer.running
         onTriggered: root.refreshSummary()
     }
 
     Component.onCompleted: {
-        root.refreshSummary()
-        root.monitorProc.running = true
+        if (CtrlService.active)
+            root._syncFromCtrl()
+        else
+            fallbackGraceTimer.start()
     }
 }

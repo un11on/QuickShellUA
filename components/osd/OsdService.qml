@@ -11,9 +11,7 @@ import "../keyboard"
 // Слухає існуючі сінглтони (AudioService, BrightnessService, KeyboardLayout)
 // без дублювання їхньої логіки, має startup grace period (~1.5 с) проти
 // хибних спрацьовувань при старті, і надає методи для IPC-викликів із
-// конфігурації Hyprland (CapsLock / NumLock / Mic / Brightness / PowerProfile).
-// Безпечно деградує на стаціонарних ПК без підсвітки, LED-індикаторів або
-// power-profiles-daemon.
+// hyprland.conf (CapsLock / NumLock / Mic / PowerProfile / Test).
 // ============================================================================
 QtObject {
     id: root
@@ -86,39 +84,26 @@ QtObject {
             if (!audioIpcProc.running) {
                 audioIpcProc.kind = root._pendingAudioKind
                 var target = audioIpcProc.kind === "mic" ? "@DEFAULT_AUDIO_SOURCE@" : "@DEFAULT_AUDIO_SINK@"
-                audioIpcProc.command = [
-                    "sh", "-c",
-                    "command -v wpctl >/dev/null 2>&1 && wpctl get-volume " + target + " 2>/dev/null || true"
-                ]
+                audioIpcProc.command = ["wpctl", "get-volume", target]
                 audioIpcProc.running = true
             }
         }
     }
 
-    property Timer _brightnessStepTimer: Timer {
-        interval: 60
-        repeat: false
-        onTriggered: {
-            if (!brightnessIpcProc.running)
-                brightnessIpcProc.running = true
-        }
-    }
-
     function _startLockRead(kind) {
         lockProc.kind = kind
-        // Primary: authoritative compositor XKB state from hyprctl devices -j
-        // (works on Bluetooth/external/multi-keyboard setups without sysfs LEDs).
-        // Fallback: max across /sys/class/leds/*<kind>*/brightness.
+        var hyprKey = kind === "capslock" ? "capsLock" : "numLock"
         lockProc.command = [
             "sh", "-c",
-            "if command -v hyprctl >/dev/null 2>&1; then " +
-            "  out=$(hyprctl devices -j 2>/dev/null || true); " +
-            "  if [ -n \"$out\" ]; then printf 'HYPR:%s' \"$out\"; exit 0; fi; " +
-            "fi; " +
-            "on=0; for f in /sys/class/leds/*" + kind + "*/brightness; do " +
-            "  [ -r \"$f\" ] || continue; " +
+            "found=0; on=0; " +
+            "for f in /sys/class/leds/*" + kind + "*/brightness; do " +
+            "  [ -r \"$f\" ] || continue; found=1; " +
             "  v=$(cat \"$f\" 2>/dev/null); [ \"$v\" = \"1\" ] && on=1; " +
-            "done; printf 'LED:%s' \"$on\""
+            "done; " +
+            "if [ \"$found\" = \"0\" ]; then " +
+            "  hyprctl devices -j 2>/dev/null | grep -Eq '\"" + hyprKey + "\"[[:space:]]*:[[:space:]]*true' && on=1; " +
+            "fi; " +
+            "printf '%s' \"$on\""
         ]
         lockProc.running = true
     }
@@ -230,7 +215,7 @@ QtObject {
             if (Math.abs(v - root._lastBrightness) < 0.005)
                 return
             root._lastBrightness = v
-            if (Config.osdEnabled && Config.osdShowBrightness && BrightnessService.available)
+            if (Config.osdEnabled && Config.osdShowBrightness)
                 root.presentBrightness(v)
         }
     }
@@ -369,7 +354,7 @@ QtObject {
         var icon = "󰾅"
         var label = I18n.t("osd.profile_balanced")
         var state = "normal"
-        if (p === "power-saver" || p === "low-power" || p === "powersave" || p === "power" || p === "quiet") {
+        if (p === "power-saver" || p === "low-power") {
             icon = "󰌪"
             label = I18n.t("osd.profile_power_saver")
             state = "saver"
@@ -395,26 +380,14 @@ QtObject {
             "sh", "-c",
             "d=\"" + BrightnessService.device.replace(/"/g, "") + "\"; " +
             "if [ -z \"$d\" ]; then " +
-            "  for x in /sys/class/backlight/*; do [ -e \"$x\" ] || continue; readlink -f \"$x\" 2>/dev/null | grep -Eq 'eDP|LVDS|DSI' && { d=$(basename \"$x\"); break; }; done; " +
+            "  for x in /sys/class/backlight/*; do readlink -f \"$x\" 2>/dev/null | grep -q eDP && { d=$(basename \"$x\"); break; }; done; " +
+            "  [ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1); " +
             "fi; " +
-            "if [ -z \"$d\" ]; then " +
-            "  for x in /sys/class/backlight/*; do [ -e \"$x\" ] || continue; [ \"$(cat \"$x/type\" 2>/dev/null)\" = \"raw\" ] && { d=$(basename \"$x\"); break; }; done; " +
-            "fi; " +
-            "if [ -z \"$d\" ]; then d=$(ls /sys/class/backlight 2>/dev/null | head -n1); fi; " +
-            "if [ -n \"$d\" ] && [ -r \"/sys/class/backlight/$d/brightness\" ]; then " +
-            "  printf '%s %s' \"$(cat \"/sys/class/backlight/$d/brightness\" 2>/dev/null)\" \"$(cat \"/sys/class/backlight/$d/max_brightness\" 2>/dev/null)\"; " +
-            "fi"
+            "if [ -n \"$d\" ]; then printf '%s %s' \"$(cat /sys/class/backlight/$d/brightness 2>/dev/null)\" \"$(cat /sys/class/backlight/$d/max_brightness 2>/dev/null)\"; fi"
         ]
         stdout: StdioCollector {
             onStreamFinished: {
-                var trimmed = text.trim()
-                if (trimmed === "") {
-                    // Стаціонарний ПК без /sys/class/backlight — тиха обробка без помилок.
-                    if (BrightnessService.available)
-                        root.presentBrightness()
-                    return
-                }
-                var p = trimmed.split(/\s+/)
+                var p = text.trim().split(/\s+/)
                 var cur = parseFloat(p[0])
                 var max = parseFloat(p[1])
                 if (!isNaN(max) && max > 0 && !isNaN(cur)) {
@@ -422,7 +395,7 @@ QtObject {
                     root._lastBrightness = v
                     BrightnessService.refresh()
                     root.presentBrightness(v)
-                } else if (BrightnessService.available) {
+                } else {
                     root.presentBrightness()
                 }
             }
@@ -434,32 +407,7 @@ QtObject {
         property string kind: "capslock"
         stdout: StdioCollector {
             onStreamFinished: {
-                var raw = text.trim()
-                var isOn = false
-                if (raw.indexOf("HYPR:") === 0) {
-                    var hyprKey = lockProc.kind === "capslock" ? "capsLock" : "numLock"
-                    try {
-                        var parsed = JSON.parse(raw.slice(5))
-                        var kbs = parsed && Array.isArray(parsed.keyboards) ? parsed.keyboards : []
-                        var mainKb = null
-                        for (var i = 0; i < kbs.length; ++i) {
-                            if (kbs[i] && kbs[i].main === true) {
-                                mainKb = kbs[i]
-                                break
-                            }
-                        }
-                        if (!mainKb && kbs.length > 0)
-                            mainKb = kbs[0]
-                        if (mainKb && mainKb[hyprKey] !== undefined)
-                            isOn = mainKb[hyprKey] === true
-                    } catch (e) {
-                        isOn = false
-                    }
-                } else if (raw.indexOf("LED:") === 0) {
-                    isOn = raw.slice(4).trim() === "1"
-                } else {
-                    isOn = raw === "1"
-                }
+                var isOn = text.trim() === "1"
                 root.presentLockKey(lockProc.kind, isOn)
                 if (root._pendingLockAgain) {
                     root._pendingLockAgain = false
@@ -504,11 +452,8 @@ QtObject {
         id: powerProfileProc
         command: [
             "sh", "-c",
-            "p=''; " +
-            "if command -v powerprofilesctl >/dev/null 2>&1; then p=$(powerprofilesctl get 2>/dev/null || true); fi; " +
-            "if [ -z \"$p\" ] && [ -r /sys/firmware/acpi/platform_profile ]; then p=$(cat /sys/firmware/acpi/platform_profile 2>/dev/null || true); fi; " +
-            "if [ -z \"$p\" ] && [ -r /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference ]; then p=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || true); fi; " +
-            "if [ -z \"$p\" ] && [ -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ]; then p=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || true); fi; " +
+            "p=''; if command -v powerprofilesctl >/dev/null 2>&1; then p=$(powerprofilesctl get 2>/dev/null); fi; " +
+            "if [ -z \"$p\" ] && [ -r /sys/firmware/acpi/platform_profile ]; then p=$(cat /sys/firmware/acpi/platform_profile 2>/dev/null); fi; " +
             "printf '%s' \"$p\""
         ]
         stdout: StdioCollector {
@@ -536,30 +481,15 @@ QtObject {
 
     function showBrightness() {
         if (!Config.osdEnabled || !Config.osdShowBrightness) return "disabled"
+        if (CtrlService.active && CtrlService.brightnessAvailable) {
+            var v = Number(CtrlService.brightnessValue) || 0
+            root._lastBrightness = v
+            root.presentBrightness(v)
+            return "ok"
+        }
         if (!brightnessIpcProc.running)
             brightnessIpcProc.running = true
         return "ok"
-    }
-
-    function _stepBrightness(delta) {
-        if (!BrightnessService.available) {
-            BrightnessService.findDevice()
-            return "unavailable"
-        }
-        var base = BrightnessService.pending >= 0 ? BrightnessService.pending : BrightnessService.value
-        var target = Math.max(0.01, Math.min(1.0, base + Number(delta)))
-        BrightnessService.setBrightnessPercent(Math.round(target * 100))
-        if (Config.osdEnabled && Config.osdShowBrightness)
-            _brightnessStepTimer.restart()
-        return "ok"
-    }
-
-    function brightnessUp() {
-        return root._stepBrightness(0.05)
-    }
-
-    function brightnessDown() {
-        return root._stepBrightness(-0.05)
     }
 
     function showCapsLock() {
@@ -578,6 +508,10 @@ QtObject {
 
     function showPowerProfile() {
         if (!Config.osdEnabled || !Config.osdShowPowerProfile) return "disabled"
+        if (CtrlService.active && CtrlService.powerAvailable && CtrlService.powerProfile !== "") {
+            root.presentPowerProfile(CtrlService.powerProfile)
+            return "ok"
+        }
         if (!powerProfileProc.running)
             powerProfileProc.running = true
         return "ok"

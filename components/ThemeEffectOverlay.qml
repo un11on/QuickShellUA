@@ -1,6 +1,18 @@
-import QtQuick 2.15
+import QtQuick
 import "."
 
+// ============================================================================
+// ThemeEffectOverlay — GPU-прискорений шар візуальних ефектів тем.
+//
+// • Усі процедурні ефекти (частинки, сніг, зорі, північне сяйво, амбієнтне
+//   світіння, скляний блік) рендеряться за один прохід у єдиному GLSL-шейдері
+//   (`shaders/theme_effects.frag.qsb`) на GPU.
+// • Частота оновлення обмежена 30 FPS (20 FPS у power-saver) через єдиний
+//   спільний таймер `EffectGovernor` з автопаузою при скрытті вікна або
+//   повноекранному режимі Hyprland.
+// • Статичний зимовий декор (іній, снігова шапка) кешується в текстурі GPU
+//   (`layer.enabled: true`) і не перемальовується щокадру.
+// ============================================================================
 Item {
     id: root
 
@@ -27,333 +39,118 @@ Item {
                                            && root.visible && root.width > 0 && root.height > 0
     readonly property bool isWinter: Theme.effectsEnabled && Theme.effectCategory === "winter"
 
-    // ================= 0. WINTER AURORA (DARK WINTER THEMES) =================
-    Item {
-        id: auroraLayer
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: Math.min(parent.height * 0.48, 220)
-        visible: root.isWinter && root.showAurora && !Theme.isLightTheme
-        clip: true
+    readonly property bool hasParticles: root.showParticles && Theme.effectParticlesEnabled && root.maxParticles > 0
+    readonly property bool hasAurora: root.isWinter && root.showAurora && !Theme.isLightTheme
+    readonly property bool hasGlint: root.isWinter && root.showGlassSheen && root.allowPulse && !EffectGovernor.lowPower
+    readonly property bool hasAmbient: root.showGlow && Theme.effectsEnabled && Theme.effectAmbientOpacity > 0.01
+    readonly property bool hasBorderPulse: root.showBorder && Theme.effectsEnabled && root.allowPulse && Theme.effectBorderPulse
 
-        property real drift: 0.0
+    readonly property bool shaderVisible: root.isEffectActive
+        && (root.hasParticles || root.hasAurora || root.hasGlint || root.hasAmbient)
 
-        SequentialAnimation on drift {
-            running: auroraLayer.visible && root.isEffectActive && Theme.animEnabled && !Theme.effectsPerformanceMode
-            loops: Animation.Infinite
-            NumberAnimation { from: -1.0; to: 1.0; duration: 6500; easing.type: Easing.InOutSine }
-            NumberAnimation { from: 1.0; to: -1.0; duration: 6500; easing.type: Easing.InOutSine }
-        }
+    // Register with EffectGovernor ONLY while this overlay actually needs frames.
+    readonly property bool needsClock: root.isEffectActive && Theme.animEnabled
+        && (root.hasParticles || root.hasAurora || root.hasGlint || root.hasBorderPulse)
+    property bool _clockAcquired: false
 
-        Rectangle {
-            width: parent.width * 1.15
-            height: parent.height * 0.9
-            x: -parent.width * 0.08 + auroraLayer.drift * 22
-            y: -height * 0.35
-            radius: height / 2
-            opacity: Math.min(0.28, 0.20 * Theme.effectsIntensity)
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.28; color: Theme.effectGlowColor }
-                GradientStop { position: 0.68; color: Theme.cfgSecondaryAccent }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-
-        Rectangle {
-            width: parent.width * 0.85
-            height: parent.height * 0.65
-            x: parent.width * 0.12 - auroraLayer.drift * 18
-            y: -height * 0.42
-            radius: height / 2
-            opacity: Math.min(0.22, 0.15 * Theme.effectsIntensity)
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.45; color: Theme.cfgAccent }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
+    onNeedsClockChanged: {
+        if (needsClock && !_clockAcquired) {
+            _clockAcquired = true
+            EffectGovernor.acquire()
+        } else if (!needsClock && _clockAcquired) {
+            _clockAcquired = false
+            EffectGovernor.release()
         }
     }
 
-    // ================= 1. AMBIENT GLOW =================
-    Item {
-        id: ambientLayer
-        anchors.fill: parent
-        visible: root.showGlow && Theme.effectsEnabled && Theme.effectAmbientOpacity > 0.01
-        opacity: Theme.effectAmbientOpacity
-
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
+    Component.onCompleted: {
+        if (needsClock && !_clockAcquired) {
+            _clockAcquired = true
+            EffectGovernor.acquire()
         }
+    }
 
-        // Top-right corner ambient soft glow
+    Component.onDestruction: {
+        if (_clockAcquired) {
+            _clockAcquired = false
+            EffectGovernor.release()
+        }
+    }
+
+    function _particleTypeCode() {
+        if (!root.hasParticles)
+            return 0.0
+        var t = String(Theme.effectParticleType || "")
+        if (t === "snowflake") return 1.0
+        if (t === "star") return 2.0
+        if (t === "leaf" || t === "petal") return 3.0
+        if (t === "raindrop") return 4.0
+        if (t === "firefly") return 5.0
+        if (t === "mist") return 6.0
+        return 7.0
+    }
+
+    function _primaryParticleColor() {
+        var colors = Theme.effectParticleColors
+        if (colors && colors.length > 0)
+            return colors[0]
+        return Theme.effectGlowColor
+    }
+
+    // ================= 1. UNIFIED GPU SHADER (PARTICLES + AURORA + AMBIENT + GLINT) =================
+    ShaderEffect {
+        id: effectShader
+        anchors.fill: parent
+        visible: root.shaderVisible && status !== ShaderEffect.Error
+        fragmentShader: EffectGovernor.shaderUrl
+
+        property vector2d uSize: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+        property real uTime: EffectGovernor.time
+        property real uIntensity: Theme.effectsIntensity
+        property real uParticleType: root._particleTypeCode()
+        property real uDensity: root.hasParticles
+            ? Math.min(0.65, Math.max(0.08, Math.min(root.maxParticles, Theme.effectActiveParticleCount) / 48.0))
+            : 0.0
+        property real uSpeed: Theme.effectParticleSpeed
+        property real uGravity: Theme.effectGravity
+        property real uWind: Theme.effectWind
+        property real uAurora: root.hasAurora ? 1.0 : 0.0
+        property real uGlint: root.hasGlint ? 1.0 : 0.0
+        property real uAmbient: root.hasAmbient ? Theme.effectAmbientOpacity : 0.0
+        property color uColor1: root._primaryParticleColor()
+        property color uColor2: Theme.cfgSecondaryAccent
+        property color uColor3: root.hasAurora ? Theme.cfgAccent : Theme.effectAmbientColor
+    }
+
+    // Lightweight static fallback if QSB shader ever fails to load
+    Item {
+        id: shaderFallback
+        anchors.fill: parent
+        visible: root.hasAmbient && effectShader.status === ShaderEffect.Error
+        opacity: Theme.effectAmbientOpacity
+        layer.enabled: visible
+
         Rectangle {
-            width: Math.min(parent.width * 0.7, 300)
-            height: Math.min(parent.height * 0.7, 300)
+            width: Math.min(parent.width * 0.65, 280)
+            height: width
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: -height * 0.35
             anchors.rightMargin: -width * 0.35
             radius: width / 2
-            color: "transparent"
-
-            Rectangle {
-                anchors.fill: parent
-                radius: parent.radius
-                color: Theme.effectAmbientColor
-                opacity: 0.35
-            }
-        }
-
-        // Bottom-left subtle counter-glow
-        Rectangle {
-            width: Math.min(parent.width * 0.5, 200)
-            height: Math.min(parent.height * 0.5, 200)
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            anchors.bottomMargin: -height * 0.3
-            anchors.leftMargin: -width * 0.3
-            radius: width / 2
-            color: "transparent"
-
-            Rectangle {
-                anchors.fill: parent
-                radius: parent.radius
-                color: Theme.cfgSecondaryAccent
-                opacity: 0.25
-            }
+            color: Theme.effectAmbientColor
+            opacity: 0.32
         }
     }
 
-    // ================= 2. THEMATIC PARTICLES & STARFIELD =================
-    Canvas {
-        id: particleCanvas
-        width: Math.max(1, Math.ceil(parent.width / 2))
-        height: Math.max(1, Math.ceil(parent.height / 2))
-        scale: 2
-        transformOrigin: Item.TopLeft
-        visible: root.showParticles && Theme.effectParticlesEnabled
-        renderTarget: Canvas.Image
-        renderStrategy: Canvas.Threaded
-
-        property var particles: []
-        property int activeCount: Math.min(root.maxParticles, Theme.effectActiveParticleCount)
-        property real phase: 0.0
-
-        function resetParticle(p, fullReset) {
-            p.x = Math.random() * (root.width || 400)
-            p.y = fullReset ? (Math.random() * (root.height || 400)) : (Theme.effectGravity < 0 ? (root.height + 10) : -10)
-            // Двошаровий паралакс для зимових частинок (0 = дальній, 1 = ближній)
-            p.depth = Math.random() < 0.55 ? 0 : 1
-            var depthScale = root.isWinter ? (p.depth === 1 ? 1.15 : 0.62) : 1.0
-            var spd = Theme.effectParticleSpeed * (0.6 + Math.random() * 0.8) * (root.isWinter ? (p.depth === 1 ? 1.1 : 0.58) : 1.0)
-            p.vx = (Math.random() - 0.5) * 0.45 + Theme.effectWind * spd
-            p.vy = (Theme.effectGravity * 1.5 + (Math.random() - 0.5) * 0.35) * spd
-            if (Math.abs(p.vy) < 0.18) p.vy = (Theme.effectGravity >= 0 ? 0.25 : -0.25) * spd
-            p.size = (2.4 + Math.random() * 4.2) * depthScale * (Theme.effectsPerformanceMode ? 0.8 : 1.0)
-            p.angle = Math.random() * Math.PI * 2
-            p.va = (Math.random() - 0.5) * 0.045 * spd
-            p.swayAmp = root.isWinter ? (p.depth === 1 ? (0.35 + Math.random() * 0.45) : (0.12 + Math.random() * 0.2)) : 0
-            p.swayPhase = Math.random() * Math.PI * 2
-            p.swayFreq = 0.025 + Math.random() * 0.03
-            p.alpha = (root.isWinter ? (p.depth === 1 ? 0.42 : 0.18) : 0.2) + Math.random() * (root.isWinter ? (p.depth === 1 ? 0.5 : 0.32) : 0.7)
-            p.baseAlpha = p.alpha
-            p.pulseSpeed = 0.02 + Math.random() * 0.04
-            p.pulse = Math.random() * Math.PI * 2
-            var colors = Theme.effectParticleColors
-            p.color = colors.length > 0 ? colors[Math.floor(Math.random() * colors.length)] : "#ffffff"
-        }
-
-        function initParticles() {
-            var arr = []
-            for (var i = 0; i < 45; i++) {
-                var p = {}
-                resetParticle(p, true)
-                arr.push(p)
-            }
-            particles = arr
-        }
-
-        onWidthChanged: if (width > 0 && particles.length === 0) initParticles()
-        onHeightChanged: if (height > 0 && particles.length === 0) initParticles()
-
-        Connections {
-            target: Theme
-            function onActiveEffectChanged() {
-                particleCanvas.initParticles()
-                particleCanvas.requestPaint()
-            }
-        }
-
-        Timer {
-            id: animTimer
-            interval: Theme.effectsPerformanceMode ? 80 : 66 // ~12.5-15 FPS, low load mode
-            repeat: true
-            running: root.isEffectActive && root.showParticles && Theme.effectParticlesEnabled && Theme.animEnabled
-            onTriggered: {
-                if (!particleCanvas.visible || root.width <= 0) return
-                particleCanvas.phase += 0.06
-                var count = particleCanvas.activeCount
-                var w = root.width
-                var h = root.height
-                var pList = particleCanvas.particles
-                if (!pList || pList.length === 0) {
-                    particleCanvas.initParticles()
-                    return
-                }
-
-                var isSnow = Theme.effectParticleType === "snowflake"
-                // Compensate for 15 FPS vs original 30 FPS step so visual speed stays the same
-                var stepMult = Theme.effectsPerformanceMode ? 1.6 : 2.0
-                for (var i = 0; i < count; i++) {
-                    var p = pList[i]
-                    p.x += p.vx * stepMult
-                    if (isSnow && p.swayAmp > 0) {
-                        p.swayPhase += p.swayFreq * stepMult
-                        p.x += Math.sin(p.swayPhase) * p.swayAmp * stepMult
-                    }
-                    p.y += p.vy * stepMult
-                    p.angle += p.va * stepMult
-                    p.pulse += p.pulseSpeed * stepMult
-                    p.alpha = Math.max(0.1, Math.min(1.0, p.baseAlpha + Math.sin(p.pulse) * 0.25))
-
-                    // Wrap / recycle out-of-bounds particles
-                    if (p.x < -20) p.x = w + 10
-                    else if (p.x > w + 20) p.x = -10
-
-                    if (Theme.effectGravity >= 0) {
-                        if (p.y > h + 15) particleCanvas.resetParticle(p, false)
-                    } else {
-                        if (p.y < -15) particleCanvas.resetParticle(p, false)
-                    }
-                }
-                particleCanvas.requestPaint()
-            }
-        }
-
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            if (!root.isEffectActive) return
-
-            var count = activeCount
-            var pList = particles
-            if (!pList || pList.length === 0) return
-            var pType = Theme.effectParticleType
-
-            ctx.save()
-            ctx.scale(0.5, 0.5)
-
-            for (var i = 0; i < count; i++) {
-                var p = pList[i]
-                ctx.save()
-                ctx.globalAlpha = p.alpha * Theme.effectsIntensity
-                ctx.fillStyle = p.color
-                ctx.strokeStyle = p.color
-
-                ctx.translate(p.x, p.y)
-                ctx.rotate(p.angle)
-
-                if (pType === "leaf") {
-                    // Autumn leaf shape
-                    ctx.beginPath()
-                    ctx.moveTo(0, -p.size * 1.4)
-                    ctx.bezierCurveTo(p.size * 0.9, -p.size * 0.6, p.size * 0.9, p.size * 0.8, 0, p.size * 1.4)
-                    ctx.bezierCurveTo(-p.size * 0.9, p.size * 0.8, -p.size * 0.9, -p.size * 0.6, 0, -p.size * 1.4)
-                    ctx.fill()
-                } else if (pType === "petal") {
-                    // Spring flower petal shape
-                    ctx.beginPath()
-                    ctx.moveTo(0, -p.size)
-                    ctx.quadraticCurveTo(p.size * 0.8, -p.size * 0.5, p.size * 0.5, p.size * 0.8)
-                    ctx.quadraticCurveTo(0, p.size * 1.2, -p.size * 0.5, p.size * 0.8)
-                    ctx.quadraticCurveTo(-p.size * 0.8, -p.size * 0.5, 0, -p.size)
-                    ctx.fill()
-                } else if (pType === "snowflake") {
-                    // Winter snowflake crystal
-                    var s = p.size * 0.7
-                    ctx.lineWidth = 1.2
-                    ctx.beginPath()
-                    for (var k = 0; k < 3; k++) {
-                        ctx.moveTo(-s, 0)
-                        ctx.lineTo(s, 0)
-                        ctx.rotate(Math.PI / 3)
-                    }
-                    ctx.stroke()
-                } else if (pType === "star") {
-                    // Space twinkling 4-point star
-                    var rad = p.size * (0.8 + Math.sin(p.pulse) * 0.3)
-                    ctx.beginPath()
-                    ctx.moveTo(0, -rad * 1.5)
-                    ctx.lineTo(rad * 0.3, -rad * 0.3)
-                    ctx.lineTo(rad * 1.5, 0)
-                    ctx.lineTo(rad * 0.3, rad * 0.3)
-                    ctx.lineTo(0, rad * 1.5)
-                    ctx.lineTo(-rad * 0.3, rad * 0.3)
-                    ctx.lineTo(-rad * 1.5, 0)
-                    ctx.lineTo(-rad * 0.3, -rad * 0.3)
-                    ctx.closePath()
-                    ctx.fill()
-                } else if (pType === "glare") {
-                    // Summer sun glare / water reflection cross
-                    var gl = p.size * 1.2
-                    ctx.lineWidth = 1.0
-                    ctx.beginPath()
-                    ctx.moveTo(-gl, 0)
-                    ctx.lineTo(gl, 0)
-                    ctx.moveTo(0, -gl)
-                    ctx.lineTo(0, gl)
-                    ctx.stroke()
-                    ctx.beginPath()
-                    ctx.arc(0, 0, p.size * 0.4, 0, Math.PI * 2)
-                    ctx.fill()
-                } else if (pType === "raindrop") {
-                    // Slanted autumn/spring raindrop streak
-                    ctx.lineWidth = 1.1
-                    ctx.beginPath()
-                    ctx.moveTo(0, -p.size * 1.8)
-                    ctx.lineTo(0, p.size * 1.8)
-                    ctx.stroke()
-                } else if (pType === "firefly") {
-                    // Glowing summer firefly / warm hearth ember
-                    var fRad = p.size * (0.7 + Math.sin(p.pulse) * 0.35)
-                    ctx.save()
-                    ctx.globalAlpha = ctx.globalAlpha * 0.32
-                    ctx.beginPath()
-                    ctx.arc(0, 0, fRad * 1.8, 0, Math.PI * 2)
-                    ctx.fill()
-                    ctx.restore()
-                    ctx.beginPath()
-                    ctx.arc(0, 0, fRad * 0.55, 0, Math.PI * 2)
-                    ctx.fill()
-                } else if (pType === "mist") {
-                    // Soft translucent drifting autumn mist wisp
-                    ctx.globalAlpha = ctx.globalAlpha * 0.35
-                    ctx.beginPath()
-                    ctx.ellipse(0, 0, p.size * 2.6, p.size * 1.1, 0, 0, Math.PI * 2)
-                    ctx.fill()
-                } else {
-                    // Round cosmic dust / sunbeam / pollen / plasma spark
-                    ctx.beginPath()
-                    ctx.arc(0, 0, p.size * 0.6, 0, Math.PI * 2)
-                    ctx.fill()
-                }
-
-                ctx.restore()
-            }
-            ctx.restore()
-        }
-    }
-
-    // ================= 2b. WINTER CORNER FROST CRYSTALS (STATIC CANVAS) =================
+    // ================= 2. WINTER CORNER FROST CRYSTALS (STATIC, GPU-CACHED) =================
     Canvas {
         id: frostCanvas
         anchors.fill: parent
         visible: root.isWinter && root.showWinterFrost
         renderTarget: Canvas.Image
+        layer.enabled: visible
+        layer.smooth: true
         opacity: Math.min(1.0, 0.85 * Theme.effectsIntensity)
 
         onVisibleChanged: if (visible) requestPaint()
@@ -417,7 +214,7 @@ Item {
         }
     }
 
-    // ================= 2c. WINTER TOP SNOW CAP & ICICLES (STATIC CANVAS) =================
+    // ================= 3. WINTER TOP SNOW CAP & ICICLES (STATIC, GPU-CACHED) =================
     Canvas {
         id: snowCapCanvas
         anchors.left: parent.left
@@ -426,6 +223,8 @@ Item {
         height: Math.min(28, Math.max(18, root.height * 0.28))
         visible: root.isWinter && root.showWinterCap
         renderTarget: Canvas.Image
+        layer.enabled: visible
+        layer.smooth: true
         opacity: Math.min(1.0, 0.9 * Theme.effectsIntensity)
 
         onVisibleChanged: if (visible) requestPaint()
@@ -447,7 +246,6 @@ Item {
             var capH = compact ? 4.5 : 6.5
             var pad = Math.min(root.radius * 0.6, 14)
 
-            // Делікатні напівпрозорі бурульки під сніговою шапкою
             var icicleStep = compact ? 38 : 44
             for (var ix = pad + 18; ix < width - pad - 18; ix += icicleStep) {
                 var seed = Math.abs(Math.sin(ix * 0.13))
@@ -470,7 +268,6 @@ Item {
                 ctx.fill()
             }
 
-            // М'яка хвиляста снігова шапка вздовж верхньої кромки
             ctx.beginPath()
             ctx.moveTo(pad, 0)
             ctx.lineTo(width - pad, 0)
@@ -486,7 +283,6 @@ Item {
             ctx.closePath()
 
             if (isLight) {
-                // Легка крижана тінь, щоб сніг читався на світлих зимових темах
                 ctx.strokeStyle = "rgba(55, 115, 165, 0.24)"
                 ctx.lineWidth = 1.0
                 ctx.stroke()
@@ -499,55 +295,21 @@ Item {
         }
     }
 
-    // ================= 2d. ICY TOP HIGHLIGHT & RARE GLASS GLINT =================
-    Item {
-        id: sheenLayer
-        anchors.fill: parent
+    // ================= 4. STATIC ICY TOP EDGE HIGHLIGHT =================
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: root.radius * 0.4
+        anchors.rightMargin: root.radius * 0.4
+        height: 1
         visible: root.isWinter && root.showGlassSheen
-        clip: true
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.leftMargin: root.radius * 0.4
-            anchors.rightMargin: root.radius * 0.4
-            height: 1
-            color: Theme.isLightTheme
-                ? Qt.rgba(0.32, 0.62, 0.86, 0.42 * Theme.effectsIntensity)
-                : Qt.rgba(0.78, 0.94, 1.0, 0.36 * Theme.effectsIntensity)
-        }
-
-        Rectangle {
-            id: glassGlint
-            width: 56
-            height: parent.height * 1.6
-            y: -parent.height * 0.3
-            x: -width * 2
-            rotation: 20
-            opacity: Theme.isLightTheme ? 0.14 : 0.08
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.5; color: "#e6f7ff" }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-
-            SequentialAnimation on x {
-                running: sheenLayer.visible && root.isEffectActive && root.allowPulse && Theme.animEnabled && !Theme.effectsPerformanceMode
-                loops: Animation.Infinite
-                PauseAnimation { duration: 7500 }
-                NumberAnimation {
-                    from: -glassGlint.width * 2
-                    to: sheenLayer.width + glassGlint.width * 2
-                    duration: 1450
-                    easing.type: Easing.InOutQuad
-                }
-            }
-        }
+        color: Theme.isLightTheme
+            ? Qt.rgba(0.32, 0.62, 0.86, 0.42 * Theme.effectsIntensity)
+            : Qt.rgba(0.78, 0.94, 1.0, 0.36 * Theme.effectsIntensity)
     }
 
-    // ================= 3. BORDER EFFECTS (NEON / ANIMATED / ICY / WARM / GRADIENT) =================
+    // ================= 5. BORDER EFFECTS (SYNCED TO 30 FPS GOVERNOR, ZERO 240Hz ANIMATIONS) =================
     Rectangle {
         id: borderEffectLayer
         anchors.fill: parent
@@ -559,24 +321,15 @@ Item {
 
         opacity: {
             if (!Theme.effectsEnabled) return 0
-            var base = Theme.effectBorderStyle === "neon" ? 0.85 : 0.6
+            var isNeon = Theme.effectBorderStyle === "neon"
+            if (root.hasBorderPulse && root.isEffectActive && Theme.animEnabled) {
+                var hi = Math.min(1.0, (isNeon ? 0.95 : 0.8) * Theme.effectsIntensity)
+                var lo = Math.max(0.2, (isNeon ? 0.5 : 0.3) * Theme.effectsIntensity)
+                var wave = 0.5 + 0.5 * Math.sin(EffectGovernor.time * Math.max(0.8, Theme.effectBorderSpeed * 2.2))
+                return lo + (hi - lo) * wave
+            }
+            var base = isNeon ? 0.85 : 0.6
             return base * Theme.effectsIntensity
-        }
-
-        // Pulse animation for animated, warm, neon borders
-        SequentialAnimation on opacity {
-            running: root.isEffectActive && root.allowPulse && Theme.effectBorderPulse
-            loops: Animation.Infinite
-            NumberAnimation {
-                to: Math.min(1.0, (Theme.effectBorderStyle === "neon" ? 0.95 : 0.8) * Theme.effectsIntensity)
-                duration: Math.max(300, Math.round(1400 / Theme.effectBorderSpeed))
-                easing.type: Easing.InOutSine
-            }
-            NumberAnimation {
-                to: Math.max(0.2, (Theme.effectBorderStyle === "neon" ? 0.5 : 0.3) * Theme.effectsIntensity)
-                duration: Math.max(300, Math.round(1400 / Theme.effectBorderSpeed))
-                easing.type: Easing.InOutSine
-            }
         }
 
         Behavior on border.color {

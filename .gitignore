@@ -37,4 +37,5 @@ assets/demo/*.mp4
 
 # Native Rust backend binaries and build artifacts
 bin/
+native/target/
 native/*/target/

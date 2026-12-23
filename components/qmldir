@@ -4,6 +4,8 @@ singleton PanelController 1.0 PanelController.qml
 singleton WallpaperService 1.0 WallpaperService.qml
 singleton NotificationService 1.0 NotificationService.qml
 singleton WifiService 1.0 WifiService.qml
+singleton CtrlService 1.0 CtrlService.qml
+singleton EffectGovernor 1.0 EffectGovernor.qml
 singleton AudioService 1.0 AudioService.qml
 singleton MediaService 1.0 MediaService.qml
 singleton BrightnessService 1.0 BrightnessService.qml

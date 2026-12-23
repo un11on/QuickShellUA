@@ -61,11 +61,11 @@ PanelWindow {
     property var _appMap: ({})
     property bool _appsReady: false
     property bool _appsLoading: false
-    property bool _appsHelperChecked: false
-    property bool _appsHelperAvailable: false
     property string _appsSignature: ""
     readonly property string appsHelperPath: Quickshell.shellDir
         + "/components/palette/desktop_apps.py"
+    readonly property string searchCtlPath: Quickshell.shellDir
+        + "/bin/search-ctl"
     property var _actionsList: []
     property var _actionMap: ({})
     property var _settingsList: []
@@ -303,22 +303,6 @@ PanelWindow {
             // The helper returns a cheap cached result unless a desktop file,
             // locale or desktop-environment setting changed.
             paletteRoot.ensureApps(true)
-        }
-    }
-
-    Process {
-        id: appsCheckProc
-        command: ["sh", "-c", "command -v python3 >/dev/null 2>&1"]
-        onExited: function(code) {
-            paletteRoot._appsHelperChecked = true
-            paletteRoot._appsHelperAvailable = code === 0
-            if (code !== 0) {
-                paletteRoot._appsLoading = false
-                if (paletteRoot.shown)
-                    paletteRoot.showStatus("palette.commandpalette.applications_unavailable", true)
-                return
-            }
-            paletteRoot.requestAppsScan()
         }
     }
 
@@ -585,26 +569,24 @@ PanelWindow {
     }
 
     // ========================================================================
-    // Application index (XDG desktop entries via desktop_apps.py)
+    // Application index (native search-ctl with desktop_apps.py fallback)
     // ========================================================================
     function requestAppsScan() {
-        if (appsScanProc.running || !paletteRoot._appsHelperAvailable)
+        if (appsScanProc.running)
             return
         paletteRoot._appsLoading = true
-        appsScanProc.command = ["python3", paletteRoot.appsHelperPath, "scan"]
+        appsScanProc.command = [
+            "sh", "-c",
+            "if [ -x \"$1\" ]; then exec \"$1\" apps; else exec python3 \"$2\" scan; fi",
+            "sh", paletteRoot.searchCtlPath, paletteRoot.appsHelperPath
+        ]
         appsScanProc.running = true
     }
 
     function ensureApps(force) {
-        if (appsScanProc.running || appsCheckProc.running)
+        if (appsScanProc.running)
             return
         if (paletteRoot._appsReady && force !== true)
-            return
-        if (!paletteRoot._appsHelperChecked) {
-            appsCheckProc.running = true
-            return
-        }
-        if (!paletteRoot._appsHelperAvailable)
             return
         paletteRoot.requestAppsScan()
     }
@@ -649,6 +631,7 @@ PanelWindow {
             handler: "launchApp",
             payload: id,
             favoriteId: "app:" + id,
+            frecency: Number(entry.frecency || 0),
             recordable: true,
             danger: false
         }
@@ -680,6 +663,10 @@ PanelWindow {
             map[id] = item
         }
         out.sort(function(a, b) {
+            var fa = Number(a.frecency || 0)
+            var fb = Number(b.frecency || 0)
+            if (fb !== fa)
+                return fb - fa
             return String(a.title).localeCompare(String(b.title))
         })
 
@@ -697,8 +684,6 @@ PanelWindow {
         if (exitCode !== 0) {
             console.warn("Palette: application scan failed:",
                 String(appsScanErr.text || "").trim())
-            if (paletteRoot.shown)
-                paletteRoot.showStatus("palette.commandpalette.applications_unavailable", true)
             return
         }
         var raw = String(appsScanOut.text || "").trim()
@@ -1040,6 +1025,8 @@ PanelWindow {
             for (var i = 0; i < source.length; ++i) {
                 var score = PaletteData.scoreItem(source[i], paletteRoot.query)
                 if (score > 0) {
+                    if (category === "apps" && Number(source[i].frecency || 0) > 0)
+                        score += Math.min(250, Math.round(Number(source[i].frecency) * 18))
                     source[i]._score = score
                     matches.push(source[i])
                 }
@@ -1478,6 +1465,24 @@ PanelWindow {
             return false
         Quickshell.execDetached(["python3", paletteRoot.appsHelperPath,
             "launch", id])
+        Quickshell.execDetached([
+            "sh", "-c",
+            "[ -x \"$1\" ] && exec \"$1\" record \"$2\"",
+            "sh", paletteRoot.searchCtlPath, id
+        ])
+        var existing = paletteRoot._appMap ? paletteRoot._appMap[id] : null
+        if (existing) {
+            existing.frecency = Number(existing.frecency || 0) + 1.0
+            var list = paletteRoot._apps ? paletteRoot._apps.slice() : []
+            list.sort(function(a, b) {
+                var fa = Number(a.frecency || 0)
+                var fb = Number(b.frecency || 0)
+                if (fb !== fa)
+                    return fb - fa
+                return String(a.title).localeCompare(String(b.title))
+            })
+            paletteRoot._apps = list
+        }
         return true
     }
 

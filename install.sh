@@ -308,7 +308,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|.gitattributes|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
@@ -420,23 +420,23 @@ ask_yes_no() {
 }
 
 build_native_backends() {
-    local wall_manifest="$SRC_DIR/native/wall-ctl/Cargo.toml"
-    local sysmon_manifest="$SRC_DIR/native/sysmon-d/Cargo.toml"
+    local ws_manifest="$SRC_DIR/native/Cargo.toml"
+    local -a CRATES=(wall-ctl sysmon-d search-ctl ctrl-d)
     if [ "$NO_NATIVE" -eq 1 ]; then
-        say "Skipping native Rust backends (--no-native); Wallpaper Studio and System Monitor will use built-in fallbacks."
+        say "Skipping native Rust backends (--no-native); built-in fallbacks will be used."
         return 0
     fi
-    if [ ! -f "$wall_manifest" ] && [ ! -f "$sysmon_manifest" ]; then
+    if [ ! -f "$ws_manifest" ]; then
         return 0
     fi
 
     if ! command -v cargo >/dev/null 2>&1; then
         if [ "$NO_DEPS" -eq 1 ] || [ "$IS_ARCH" -eq 0 ] || ! command -v pacman >/dev/null 2>&1; then
-            say "cargo not found; skipping native Rust backends (wall-ctl, sysmon-d). Built-in fallbacks will be used."
+            say "cargo not found; skipping native Rust backends (${CRATES[*]}). Built-in fallbacks will be used."
             return 0
         fi
-        say "Optional native Rust backends (wall-ctl + sysmon-d) provide fast cached wallpaper scanning and zero-spawn system monitoring (0% idle CPU)."
-        if ask_yes_no "cargo is not installed. Install rust via pacman and build wall-ctl + sysmon-d?"; then
+        say "Optional native Rust workspace (wall-ctl, sysmon-d, search-ctl, ctrl-d) provides cached wallpaper scanning + WCAG palette extraction, zero-spawn /proc monitoring, instant app/clipboard search, and a unified D-Bus control daemon (0% idle CPU)."
+        if ask_yes_no "cargo is not installed. Install rust via pacman and build the native Rust workspace?"; then
             if ! sudo pacman -S --needed rust; then
                 warn "Failed to install rust; continuing without native backends (built-in fallbacks will be used)."
                 return 0
@@ -456,23 +456,31 @@ build_native_backends() {
     rm -rf -- "$build_dir"
     mkdir -p -- "$TARGET/bin"
 
-    local bin_name="" manifest=""
-    for bin_name in wall-ctl sysmon-d; do
-        manifest="$SRC_DIR/native/$bin_name/Cargo.toml"
-        [ -f "$manifest" ] || continue
-        say "Building native Rust backend ($bin_name) in $build_dir..."
-        if CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$manifest"; then
-            if [ -f "$build_dir/release/$bin_name" ]; then
-                cp -f -- "$build_dir/release/$bin_name" "$TARGET/bin/$bin_name"
-                chmod 755 -- "$TARGET/bin/$bin_name"
-                say "Installed native backend: $TARGET/bin/$bin_name"
-            else
-                warn "$bin_name binary not found after build; built-in fallback will be used."
+    say "Building native Rust workspace (${CRATES[*]}) in $build_dir..."
+    if ! CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$ws_manifest" --workspace; then
+        warn "Full workspace build failed; attempting per-crate builds so working backends still install..."
+        local crate=""
+        for crate in "${CRATES[@]}"; do
+            if ! CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$ws_manifest" -p "$crate"; then
+                warn "$crate build failed; continuing with built-in fallback for $crate."
             fi
+        done
+    fi
+
+    local bin_name="" installed=0
+    for bin_name in "${CRATES[@]}"; do
+        if [ -f "$build_dir/release/$bin_name" ]; then
+            install -m 755 -- "$build_dir/release/$bin_name" "$TARGET/bin/$bin_name"
+            say "Installed native backend: $TARGET/bin/$bin_name"
+            installed=$((installed + 1))
         else
-            warn "$bin_name build failed (offline or toolchain issue); continuing with built-in fallback."
+            warn "$bin_name binary not built; built-in fallback will be used."
         fi
     done
+
+    if [ "$installed" -gt 0 ]; then
+        say "Native Rust backends installed: $installed/${#CRATES[@]}."
+    fi
 
     rm -rf -- "$build_dir"
 }

@@ -92,6 +92,7 @@ PanelWindow {
     property var _rmQueue: []
 
     readonly property int maxItems: ClipboardFormat.MAX_ITEMS
+    readonly property string searchCtlPath: Quickshell.shellDir + "/bin/search-ctl"
     readonly property int closeDuration: Math.max(90, Theme.animDurFor("popup", 160))
     readonly property string previewFormatText: root.previewItem && root.previewItem.formatLabel
         ? String(root.previewItem.formatLabel) : "—"
@@ -639,7 +640,11 @@ PanelWindow {
             root._loading = true
         root._listLines = []
         root._listSession = root._session
-        listProc.command = ["cliphist", "list"]
+        listProc.command = [
+            "sh", "-c",
+            "if [ -x \"$1\" ]; then exec \"$1\" clipboard list --limit \"$2\"; else exec cliphist list; fi",
+            "sh", root.searchCtlPath, String(root.maxItems)
+        ]
         listProc.running = true
     }
 
@@ -653,9 +658,39 @@ PanelWindow {
         return true
     }
 
+    function parseRawPayload(raw) {
+        var text = String(raw === undefined || raw === null ? "" : raw)
+        var trimmed = text.trim()
+        if (trimmed.length > 0 && trimmed.charAt(0) === "{") {
+            try {
+                var data = JSON.parse(trimmed)
+                if (data && Array.isArray(data.items)) {
+                    var out = []
+                    for (var i = 0; i < data.items.length; ++i) {
+                        var entry = data.items[i]
+                        if (!entry || !ClipboardFormat.isSafeId(entry.id))
+                            continue
+                        out.push(ClipboardFormat.makeItem(
+                            String(entry.id),
+                            String(entry.raw !== undefined ? entry.raw : (entry.preview || ""))
+                        ))
+                    }
+                    var total = Number(data.total)
+                    return {
+                        items: out,
+                        total: isFinite(total) && total >= out.length ? total : out.length
+                    }
+                }
+            } catch (e) {
+                // Fall back to plain cliphist list parsing below.
+            }
+        }
+        return ClipboardFormat.parseList(text, root.maxItems)
+    }
+
     function ingestList(raw) {
         root._rawList = String(raw === undefined || raw === null ? "" : raw)
-        var parsed = ClipboardFormat.parseList(raw, root.maxItems)
+        var parsed = root.parseRawPayload(raw)
         var items = parsed.items
         var now = Date.now()
         root._clockNow = now

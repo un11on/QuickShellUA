@@ -224,6 +224,14 @@ Item {
                 }
 
                 WidgetButton {
+                    text: I18n.t("wallpaperpicker.colors_from_wallpaper")
+                    enabled: !WallpaperService.extractingPalette
+                             && (page.selectedPath !== "" || Config.wallpaperCurrentPath !== "")
+                    onClicked: WallpaperService.applyColorsFromWallpaper(
+                        page.selectedPath !== "" ? page.selectedPath : Config.wallpaperCurrentPath)
+                }
+
+                WidgetButton {
                     text: I18n.t("settings.wallpaperpage.open_picker")
                     tone: "accent"
                     onClicked: WallpaperService.requestOpenPicker()

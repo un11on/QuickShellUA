@@ -2,8 +2,11 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "."
 
 // Backlight state and actions independent from Dashboard/Palette windows.
+// Uses native `CtrlService` (`bin/ctrl-d` via sysfs + inotify + login1 D-Bus)
+// when active, with automatic fallback to `brightnessctl` if unavailable.
 QtObject {
     id: root
 
@@ -13,12 +16,45 @@ QtObject {
     property real pending: -1
     readonly property bool available: device.length > 0
 
+    function _syncFromCtrl() {
+        if (!CtrlService.active)
+            return
+        if (CtrlService.brightnessAvailable && CtrlService.brightnessDevice.length > 0) {
+            root.device = CtrlService.brightnessDevice
+            root.maxValue = Math.max(1, CtrlService.brightnessMax)
+            if (root.pending < 0)
+                root.value = Math.max(0, Math.min(1, CtrlService.brightnessValue))
+        } else {
+            root.device = ""
+        }
+    }
+
+    property Connections ctrlConn: Connections {
+        target: CtrlService
+        function onSnapshotReceived() { root._syncFromCtrl() }
+        function onBrightnessUpdated() { root._syncFromCtrl() }
+        function onActiveChanged() {
+            if (CtrlService.active)
+                root._syncFromCtrl()
+            else if (!CtrlService.daemonRunning)
+                root.findDevice()
+        }
+    }
+
     function findDevice() {
+        if (CtrlService.active) {
+            root._syncFromCtrl()
+            return
+        }
         if (root.device.length === 0 && !findProc.running)
             findProc.running = true
     }
 
     function refresh() {
+        if (CtrlService.active) {
+            root._syncFromCtrl()
+            return
+        }
         if (root.device.length === 0) { root.findDevice(); return }
         if (!getProc.running && root.pending < 0) getProc.running = true
     }
@@ -32,7 +68,13 @@ QtObject {
     function applyBrightness() {
         if (root.pending < 0 || root.device.length === 0) return
         var pct = Math.max(1, Math.min(100, Math.round(root.pending * 100)))
+        var targetVal = Math.max(0.01, Math.min(1, pct / 100))
         root.pending = -1
+        if (CtrlService.active) {
+            root.value = targetVal
+            CtrlService.brightnessSet({ device: root.device, percent: pct })
+            return
+        }
         setProc.command = ["brightnessctl", "-d", root.device, "set", pct + "%"]
         setProc.running = true
     }
@@ -53,20 +95,7 @@ QtObject {
 
     property Process findProc: Process {
         command: ["sh", "-c",
-            "command -v brightnessctl >/dev/null 2>&1 || exit 0; " +
-            "d=\"\"; " +
-            "for x in /sys/class/backlight/*; do " +
-            "  [ -e \"$x\" ] || continue; " +
-            "  readlink -f \"$x\" 2>/dev/null | grep -Eq 'eDP|LVDS|DSI' && { d=$(basename \"$x\"); break; }; " +
-            "done; " +
-            "if [ -z \"$d\" ]; then " +
-            "  for x in /sys/class/backlight/*; do " +
-            "    [ -e \"$x\" ] || continue; " +
-            "    [ \"$(cat \"$x/type\" 2>/dev/null)\" = \"raw\" ] && { d=$(basename \"$x\"); break; }; " +
-            "  done; " +
-            "fi; " +
-            "[ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1); " +
-            "printf '%s' \"$d\""]
+            "d=\"\"; for x in /sys/class/backlight/*; do readlink -f \"$x\" 2>/dev/null | grep -q eDP && { d=$(basename \"$x\"); break; }; done; [ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1); printf '%s' \"$d\""]
         stdout: StdioCollector {
             onStreamFinished: {
                 var name = text.trim()
@@ -102,9 +131,14 @@ QtObject {
     }
 
     property Timer commitTimer: Timer {
-        interval: 150
+        interval: 80
         repeat: true
         running: root.pending >= 0
         onTriggered: root.applyBrightness()
+    }
+
+    Component.onCompleted: {
+        if (CtrlService.active)
+            root._syncFromCtrl()
     }
 }

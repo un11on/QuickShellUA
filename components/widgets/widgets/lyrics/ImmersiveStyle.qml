@@ -37,8 +37,8 @@ Item {
             asynchronous: true
             cache: true
             smooth: true
-            sourceSize.width: Math.max(256, Math.min(1024, Math.round(root.width || 512)))
-            sourceSize.height: Math.max(256, Math.min(1024, Math.round(root.height || 320)))
+            sourceSize.width: 256
+            sourceSize.height: 256
             opacity: status === Image.Ready ? 1 : 0
         }
 
@@ -49,9 +49,10 @@ Item {
             autoPaddingEnabled: false
             blurEnabled: true
             blur: 0.86
-            blurMax: 56
+            blurMax: 32
             saturation: -0.22
             brightness: -0.28
+            layer.enabled: visible
         }
 
         // --- Тематичний градієнт-затемнення (fallback без обкладинки) ---

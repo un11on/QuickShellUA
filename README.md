@@ -47,18 +47,30 @@
 - **Control Center and Settings** — scrollable sidebar navigation covering system monitor, appearance, panel, media player, notifications & OSD, keyboard, displays, cursor, wallpapers, widgets, animations, language and an **About** page with QuickShellUA update checks, **Screenshot Mode** (keep windows and popups open during `slurp`/`hyprshot`), and a built-in **Keybinds** reference.
 - **Cursor Manager** — discover, preview, install and apply cursor themes with configurable size.
 - **Update Checker** — checks only QuickShellUA stable releases through the official GitHub API; updates are never downloaded or installed automatically.
-- **Command Palette and QuickLauncher** — fast search for applications, windows and shell actions.
+- **Command Palette and QuickLauncher (`search-ctl`)** — instant `.desktop` application indexing with frecency ranking, Latin/Cyrillic fuzzy search, windows and shell actions.
 - **Notification Center** — built-in notification daemon with history, Do Not Disturb, actions and toast styles.
-- **Clipboard Manager** — searchable `cliphist` history with text and image filters.
+- **Clipboard Manager (`search-ctl`)** — searchable `cliphist` history with text/image filters and native fuzzy matching.
 - **Workspace Overview** — full-screen workspace switcher with window previews.
-- **System Monitor + Native Rust Daemon (`sysmon-d`)** — CPU, GPU (hybrid dGPU sleep-aware), memory, network, battery and storage information, plus a package manager. Backed by a lightweight zero-spawn Rust daemon (`sysmon-d`) reading `/proc` and `/sys` directly over NDJSON stdio with smart sleep modes (`mode full`, `mode bar`, and `pause` at 0% idle CPU) and automatic fallback.
+- **System Monitor (`sysmon-d`)** — CPU, GPU (hybrid dGPU sleep-aware), memory, network, battery, storage and package management.
 - **Display Manager** — monitor layout, resolution, refresh rate, scaling and orientation with rollback confirmation.
-- **Minimalist Wallpaper Studio + Native Rust Backend (`wall-ctl`)** — compact blur-free carousel overlay to browse, preview and apply wallpapers per monitor, backed by a multi-threaded Rust CLI (`wall-ctl`) for instant cached scanning and thumbnail generation (with a reliable Wayland folder picker via `zenity` / `kdialog` / `yad` and editable path input). `./install.sh` builds both native Rust backends (`wall-ctl` + `sysmon-d`) automatically when `cargo` is present, offers to install `rust` once if missing, and falls back gracefully if skipped.
+- **Minimalist Wallpaper Studio (`wall-ctl`)** — compact blur-free carousel overlay to browse, preview, apply wallpapers per monitor, and extract WCAG-contrasted theme palettes directly from any wallpaper (`Colors from wallpaper`), with a reliable Wayland folder picker (`zenity` / `kdialog` / `yad`) and editable path input.
 - **Audio, MPRIS and Lyrics** — audio controls, media player popup and Lyrics 2.0 with synced lyrics.
 - **Keyboard Layouts** — XKB layout switching, bar indicator and hotkey management.
-- **Widgets and Customization** — desktop widgets, themes, gradients, visual effects and animations.
+- **Widgets, GPU Theme Shaders & Customization** — desktop widgets, themes, gradients, single-pass GLSL `ShaderEffect` visual effects and animations.
 - **Local AI** — optional sidebar for OpenAI-compatible local endpoints such as LM Studio.
 - **Ukrainian and English Interface** — switch languages instantly without restarting the shell.
+
+## Native Rust Architecture & GPU Effects
+
+QuickShellUA pairs a clean QML UI with a unified **Rust Cargo Workspace** (`native/`) and precompiled **Qt 6 GLSL shaders** (`shaders/`) for near-zero idle overhead (0% CPU):
+
+- **`wall-ctl`** — parallel wallpaper scanner with thumbnail cache, `hyprpaper` applier, and `< 50 ms` dominant-color palette generator with WCAG contrast pairs (`wall-ctl palette`).
+- **`sysmon-d`** — direct `/proc` & `/sys` monitoring daemon over NDJSON stdio with smart sleep modes (`mode full`, `mode bar`, `pause`) and hybrid dGPU wake protection.
+- **`search-ctl`** — cached XDG/Flatpak `.desktop` indexer with frecency scoring, Latin/Cyrillic fuzzy search, and fast `cliphist` clipboard listing/filtering.
+- **`ctrl-d`** — unified System D-Bus daemon (`zbus`) for NetworkManager Wi-Fi, BlueZ Bluetooth, UPower/hadess Power Profiles, and `inotify` + `systemd-logind` backlight control with zero `nmcli`/`bluetoothctl`/`brightnessctl` polling.
+- **GPU Theme Shaders (`ShaderEffect` + `EffectGovernor`)** — single-pass procedural particles, aurora, ambient glows and starfield (`shaders/theme_effects.frag.qsb`) capped at 30 FPS (20 FPS in `power-saver` mode), with automatic pause when windows are hidden or a fullscreen app is active in Hyprland.
+
+`./install.sh` builds the entire Rust workspace in one command automatically when `cargo` is present (or offers to install `rust` once if missing) and falls back gracefully to built-in CLI/QML implementations if skipped (`--no-native`).
 
 ## Requirements
 

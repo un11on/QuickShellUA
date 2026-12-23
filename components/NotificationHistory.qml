@@ -493,6 +493,7 @@ PopupWindow {
             radius: Theme.radiusXl
             maxParticles: 16
             visible: history.visible
+            suspended: !history.visible
         }
 
         opacity: 0

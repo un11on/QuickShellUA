@@ -395,6 +395,63 @@ PopupWindow {
         }
     }
 
+    Connections {
+        target: CtrlService
+        function onSnapshotReceived() { root.syncFromCtrl() }
+        function onWifiUpdated() { root.syncFromCtrl() }
+        function onActiveChanged() {
+            if (CtrlService.active)
+                root.syncFromCtrl()
+        }
+    }
+
+    function syncFromCtrl() {
+        if (!CtrlService.active)
+            return
+        root.backendChecked = true
+        root.backendAvailable = CtrlService.wifiAvailable
+        root.hasAdapter = CtrlService.wifiHasAdapter
+        root.wifiDevice = CtrlService.wifiDevice
+        var wasOn = root.wifiOn
+        root.wifiOn = CtrlService.wifiOn
+        root.savedNames = CtrlService.wifiSavedNames ? CtrlService.wifiSavedNames.slice() : []
+        root.activeSsid = CtrlService.wifiActiveSsid
+        root.connectedSsid = CtrlService.wifiConnectedSsid
+        root.connectedSignal = CtrlService.wifiConnectedSignal
+
+        if (!root.wifiOn) {
+            root.networks = []
+            root.scanning = false
+            root.passwordMode = false
+            root.pendingSsid = ""
+            root.password = ""
+            root.selectedSsid = ""
+            if (wasOn)
+                root.clearError()
+            return
+        }
+
+        var src = CtrlService.wifiNetworks || []
+        var out = []
+        for (var i = 0; i < src.length; ++i) {
+            var n = src[i]
+            if (!n || !n.ssid)
+                continue
+            out.push({
+                ssid: String(n.ssid),
+                signal: Number(n.signal || 0),
+                security: String(n.security || ""),
+                open: n.open === true,
+                inUse: n.inUse === true,
+                known: n.known === true,
+                hidden: n.hidden === true
+            })
+        }
+        root.networks = out
+        if (root.scanning && out.length > 0)
+            root.scanning = false
+    }
+
     // =========================================================================
     // Backend parsing / state
     // =========================================================================
@@ -690,6 +747,22 @@ PopupWindow {
     // Actions
     // =========================================================================
     function refreshAll(rescan) {
+        if (CtrlService.active) {
+            root.syncFromCtrl()
+            if (rescan && root.interfaceReady && root.wifiOn) {
+                root.scanning = true
+                CtrlService.wifiScan(function(ok, err) {
+                    if (!ok) {
+                        root.scanning = false
+                        if (root.visible && err && err.length > 0)
+                            root.setRawError(err)
+                    } else {
+                        ctrlScanDoneTimer.restart()
+                    }
+                })
+            }
+            return
+        }
         if (!radioGet.running)
             radioGet.running = true
         if (!deviceGet.running)
@@ -713,6 +786,13 @@ PopupWindow {
         }
     }
 
+    Timer {
+        id: ctrlScanDoneTimer
+        interval: 2500
+        repeat: false
+        onTriggered: root.scanning = false
+    }
+
     function setWifi(on) {
         if (!root.hasAdapter) {
             root.setError("wifimenu.no_wi_fi_adapter_found")
@@ -720,6 +800,19 @@ PopupWindow {
         }
         root.clearError()
         root.wifiOn = on
+        if (CtrlService.active) {
+            CtrlService.wifiToggle(on, function(ok, err) {
+                if (!ok) {
+                    if (err && err.length > 0)
+                        root.setRawError(err)
+                    else
+                        root.setError("wifimenu.failed_to_switch_wi_fi")
+                } else if (on && root.visible) {
+                    root.refreshAll(true)
+                }
+            })
+            return
+        }
         WifiService.setWifi(on)
         radioSet.command = ["nmcli", "radio", "wifi", on ? "on" : "off"]
         radioSet.running = true
@@ -765,6 +858,46 @@ PopupWindow {
         root.connecting = true
         root.connectingSsid = net.ssid
 
+        if (CtrlService.active) {
+            connectTimeout.restart()
+            var targetSsid = net.ssid
+            CtrlService.wifiConnect(targetSsid, psk || "", function(ok, err) {
+                if (!root.connecting || root.connectingSsid !== targetSsid)
+                    return
+                connectTimeout.stop()
+                root.connecting = false
+                root.connectingSsid = ""
+                if (ok) {
+                    root.passwordMode = false
+                    root.pendingSsid = ""
+                    root.password = ""
+                    root.clearError()
+                    root.selectedSsid = targetSsid
+                    return
+                }
+                var msg = root.friendlyError(err)
+                if (/secrets were required|no secrets|802-11-wireless-security|password|psk/i.test(msg)) {
+                    var hadPasswordDialog = root.passwordMode
+                    root.passwordMode = root.pendingNetwork !== null
+                    if (root.pendingNetwork !== null) {
+                        if (hadPasswordDialog)
+                            root.setError("wifimenu.the_password_is_incorrect_or_additional_acce")
+                        else
+                            root.setError("wifimenu.password_required_for_ssid", {
+                                ssid: root.pendingNetwork.ssid
+                            })
+                    } else {
+                        root.setError("wifimenu.failed_to_connect_password_required")
+                    }
+                } else if (msg.length > 0) {
+                    root.setRawError(msg)
+                } else {
+                    root.setError("wifimenu.could_not_connect")
+                }
+            })
+            return
+        }
+
         if (psk && psk.length > 0)
             connectProc.command = ["nmcli", "device", "wifi", "connect", net.ssid, "password", psk]
         else
@@ -779,6 +912,26 @@ PopupWindow {
         root.clearError()
         root.disconnecting = true
         root.disconnectingSsid = net.ssid
+
+        if (CtrlService.active) {
+            disconnectTimeout.restart()
+            CtrlService.wifiDisconnect(function(ok, err) {
+                if (!root.disconnecting)
+                    return
+                disconnectTimeout.stop()
+                root.disconnecting = false
+                root.disconnectingSsid = ""
+                if (!ok) {
+                    var msg = root.friendlyError(err)
+                    if (msg.length > 0)
+                        root.setRawError(msg)
+                    else
+                        root.setError("wifimenu.could_not_disconnect")
+                }
+            })
+            return
+        }
+
         // Відключаємо сам пристрій, а не профіль за назвою: назва збереженого
         // профілю не завжди збігається з SSID, і `connection down id <ssid>`
         // у такому разі завершується помилкою.

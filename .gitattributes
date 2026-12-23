@@ -1,7 +1,10 @@
 # Exclude large localization dictionaries and lockfiles from GitHub Linguist
 components/translations/en.js linguist-generated=true
 components/translations/uk.js linguist-generated=true
+native/Cargo.lock linguist-generated=true
 native/*/Cargo.lock linguist-generated=true
+shaders/*.qsb linguist-generated=true
 
-# Explicitly mark Rust sources as detectable non-vendored Rust code
+# Explicitly mark Rust and GLSL sources as detectable non-vendored code
 *.rs linguist-language=Rust linguist-detectable=true linguist-vendored=false
+*.frag linguist-language=GLSL linguist-detectable=true linguist-vendored=false
