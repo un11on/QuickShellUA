@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process::{self, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const CACHE_VERSION: u32 = 3;
@@ -568,22 +569,328 @@ fn cmd_apps(args: &[String]) -> i32 {
     }
 }
 
+fn record_frecency_id(id: &str) -> Result<(), String> {
+    let mut map = load_frecency();
+    let entry = map.entry(id.to_string()).or_default();
+    entry.count = entry.count.saturating_add(1);
+    entry.last_used = now_secs();
+    save_frecency(&map)
+}
+
+fn resolve_app<'a>(apps: &'a [AppRecord], raw_id: &str) -> Option<&'a AppRecord> {
+    let needle = raw_id.trim();
+    if needle.is_empty() {
+        return None;
+    }
+    // 1. Exact canonical ID match (critical for IDs like `org.telegram.desktop`)
+    if let Some(app) = apps.iter().find(|a| a.id == needle) {
+        return Some(app);
+    }
+    // 2. Fallback: strip ONE trailing `.desktop` only if exact match failed
+    if let Some(stripped) = needle.strip_suffix(".desktop") {
+        if let Some(app) = apps.iter().find(|a| a.id == stripped) {
+            return Some(app);
+        }
+    }
+    None
+}
+
 fn cmd_record(args: &[String]) -> i32 {
     if args.is_empty() || args[0].trim().is_empty() {
         eprintln!("Usage: search-ctl record <desktop_id>");
         return 2;
     }
     let raw = args[0].trim();
-    let id = raw.strip_suffix(".desktop").unwrap_or(raw).to_string();
-    let mut map = load_frecency();
-    let entry = map.entry(id).or_default();
-    entry.count = entry.count.saturating_add(1);
-    entry.last_used = now_secs();
-    if let Err(e) = save_frecency(&map) {
+    let cache = load_or_scan_apps();
+    let canonical = resolve_app(&cache.apps, raw)
+        .map(|a| a.id.clone())
+        .unwrap_or_else(|| raw.to_string());
+    if let Err(e) = record_frecency_id(&canonical) {
         eprintln!("search-ctl record: {e}");
         return 1;
     }
     0
+}
+
+/// Parse FreeDesktop `Exec=` line into argv, stripping field codes (%u, %F, etc.).
+fn parse_desktop_exec(exec: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut chars = exec.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if in_single {
+            if c == '\'' {
+                in_single = false;
+            } else {
+                cur.push(c);
+            }
+            continue;
+        }
+        if in_double {
+            if c == '"' {
+                in_double = false;
+            } else if c == '\\' {
+                if let Some(next) = chars.next() {
+                    cur.push(next);
+                }
+            } else {
+                cur.push(c);
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_double = true;
+                in_token = true;
+            }
+            '\'' => {
+                in_single = true;
+                in_token = true;
+            }
+            '\\' => {
+                in_token = true;
+                if let Some(next) = chars.next() {
+                    cur.push(next);
+                }
+            }
+            ch if ch.is_whitespace() => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut cur));
+                    in_token = false;
+                }
+            }
+            other => {
+                in_token = true;
+                cur.push(other);
+            }
+        }
+    }
+    if in_token {
+        tokens.push(cur);
+    }
+
+    // Filter / clean FreeDesktop field codes
+    let mut argv = Vec::with_capacity(tokens.len());
+    for tok in tokens {
+        // Standalone field codes like %f, %F, %u, %U, %d, %D, %n, %N, %i, %c, %k, %v, %m
+        if tok.len() == 2 && tok.starts_with('%') {
+            let code = tok.as_bytes()[1] as char;
+            if matches!(
+                code,
+                'f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'i' | 'c' | 'k' | 'v' | 'm'
+            ) {
+                continue;
+            }
+            if code == '%' {
+                argv.push("%".to_string());
+                continue;
+            }
+        }
+        // Strip embedded field codes inside a token (e.g. --url=%u) while unescaping %%
+        let mut cleaned = String::with_capacity(tok.len());
+        let mut it = tok.chars().peekable();
+        while let Some(ch) = it.next() {
+            if ch == '%' {
+                if let Some(&next) = it.peek() {
+                    if next == '%' {
+                        it.next();
+                        cleaned.push('%');
+                        continue;
+                    }
+                    if matches!(
+                        next,
+                        'f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'i' | 'c' | 'k' | 'v' | 'm'
+                    ) {
+                        it.next();
+                        continue;
+                    }
+                }
+            }
+            cleaned.push(ch);
+        }
+        if !cleaned.is_empty() {
+            argv.push(cleaned);
+        }
+    }
+    argv
+}
+
+fn find_in_path(bin: &str) -> Option<PathBuf> {
+    let p = Path::new(bin);
+    if p.components().count() > 1 {
+        return p.is_file().then(|| p.to_path_buf());
+    }
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        let cand = dir.join(bin);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn wrap_terminal(argv: Vec<String>) -> Option<Vec<String>> {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Ok(term) = env::var("TERMINAL") {
+        let t = term.trim().to_string();
+        if !t.is_empty() {
+            candidates.push(t);
+        }
+    }
+    for name in ["kitty", "alacritty", "foot", "wezterm", "konsole", "ghostty", "xterm"] {
+        candidates.push(name.to_string());
+    }
+
+    for cand in candidates {
+        let parts: Vec<String> = cand.split_whitespace().map(str::to_string).collect();
+        if parts.is_empty() {
+            continue;
+        }
+        let Some(resolved) = find_in_path(&parts[0]) else {
+            continue;
+        };
+        let base = resolved
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&parts[0]);
+        let mut out = vec![resolved.to_string_lossy().into_owned()];
+        out.extend_from_slice(&parts[1..]);
+        match base {
+            "kitty" | "foot" | "xdg-terminal-exec" => {}
+            "wezterm" => {
+                out.push("start".to_string());
+                out.push("--".to_string());
+            }
+            "gnome-terminal" | "kgx" | "ptyxis" => out.push("--".to_string()),
+            "xfce4-terminal" | "terminator" => out.push("-x".to_string()),
+            _ => out.push("-e".to_string()),
+        }
+        out.extend(argv);
+        return Some(out);
+    }
+    None
+}
+
+fn shell_quote(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b':' | b'=' | b'@'))
+    {
+        return arg.to_string();
+    }
+    format!("'{}'", arg.replace('\'', "'\\''"))
+}
+
+fn cmd_launch(args: &[String]) -> i32 {
+    let mut dry_run = false;
+    let mut target_id = String::new();
+    for a in args {
+        if a == "--dry-run" {
+            dry_run = true;
+        } else if target_id.is_empty() {
+            target_id = a.clone();
+        }
+    }
+    if target_id.trim().is_empty() {
+        eprintln!("Usage: search-ctl launch [--dry-run] <desktop_id>");
+        return 2;
+    }
+
+    let cache = load_or_scan_apps();
+    let Some(app) = resolve_app(&cache.apps, &target_id) else {
+        eprintln!("search-ctl launch: desktop entry not found: {target_id}");
+        return 1;
+    };
+
+    let mut argv = parse_desktop_exec(&app.exec);
+    if argv.is_empty() {
+        eprintln!("search-ctl launch: empty Exec for {}", app.id);
+        return 1;
+    }
+    if app.terminal {
+        match wrap_terminal(argv) {
+            Some(wrapped) => argv = wrapped,
+            None => {
+                eprintln!("search-ctl launch: no terminal emulator found for {}", app.id);
+                return 1;
+            }
+        }
+    }
+
+    let cwd = if !app.working_directory.trim().is_empty()
+        && Path::new(&app.working_directory).is_dir()
+    {
+        Some(app.working_directory.clone())
+    } else {
+        None
+    };
+
+    if dry_run {
+        let out = serde_json::json!({
+            "desktopId": app.id,
+            "argv": argv,
+            "cwd": cwd,
+            "terminal": app.terminal,
+        });
+        println!("{out}");
+        return 0;
+    }
+
+    // Update frecency immediately (no separate `search-ctl record` process needed)
+    let _ = record_frecency_id(&app.id);
+
+    // 1. Preferred on Hyprland: `hyprctl dispatch exec -- ...` (fully owned by compositor)
+    if env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() && find_in_path("hyprctl").is_some() {
+        let cmd_str = argv
+            .iter()
+            .map(|a| shell_quote(a))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let full_cmd = match &cwd {
+            Some(dir) => format!("cd {} && exec {}", shell_quote(dir), cmd_str),
+            None => cmd_str,
+        };
+        if let Ok(status) = Command::new("hyprctl")
+            .args(["dispatch", "exec", "--", &full_cmd])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            if status.success() {
+                return 0;
+            }
+        }
+    }
+
+    // 2. Fallback: fully detached spawn via setsid + /dev/null stdio
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(ref dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    match cmd.spawn() {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("search-ctl launch: failed to spawn {}: {e}", app.id);
+            1
+        }
+    }
 }
 
 fn parse_cliphist_line(line: &str) -> Option<ClipboardItem> {
@@ -725,16 +1032,18 @@ fn cmd_clipboard(args: &[String]) -> i32 {
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() {
-        eprintln!("Usage:\n  search-ctl apps [--query <str>] [--limit <N>]\n  search-ctl record <desktop_id>\n  search-ctl clipboard list [--query <str>] [--limit <N>]");
+        eprintln!("Usage:\n  search-ctl apps [--query <str>] [--limit <N>]\n  search-ctl launch [--dry-run] <desktop_id>\n  search-ctl record <desktop_id>\n  search-ctl clipboard list [--query <str>] [--limit <N>]");
         process::exit(2);
     }
     let code = match args[0].as_str() {
         "apps" => cmd_apps(&args[1..]),
+        "launch" => cmd_launch(&args[1..]),
         "record" => cmd_record(&args[1..]),
         "clipboard" => cmd_clipboard(&args[1..]),
         "-h" | "--help" => {
-            println!("search-ctl — native app indexer, frecency & clipboard helper for QuickShellUA");
+            println!("search-ctl — native app indexer, launcher, frecency & clipboard helper for QuickShellUA");
             println!("  search-ctl apps [--query <str>] [--limit <N>]");
+            println!("  search-ctl launch [--dry-run] <desktop_id>");
             println!("  search-ctl record <desktop_id>");
             println!("  search-ctl clipboard list [--query <str>] [--limit <N>]");
             0

@@ -591,17 +591,10 @@ PanelWindow {
         paletteRoot.requestAppsScan()
     }
 
-    function _normalizeDesktopId(rawId) {
-        var s = String(rawId || "").trim()
-        if (s.length > 8 && s.slice(-8) === ".desktop")
-            s = s.slice(0, -8)
-        return s
-    }
-
     function makeAppItem(entry) {
         if (!entry)
             return null
-        var id = paletteRoot._normalizeDesktopId(entry.id)
+        var id = String(entry.id || "")
         if (id === "")
             return null
         var title = String(entry.name || id)
@@ -659,7 +652,7 @@ PanelWindow {
             var entry = payload.apps[i]
             if (!entry)
                 continue
-            var id = paletteRoot._normalizeDesktopId(entry.id)
+            var id = String(entry.id || "")
             if (id === "" || seen[id] === true)
                 continue
             var item = paletteRoot.makeAppItem(entry)
@@ -890,9 +883,14 @@ PanelWindow {
             return null
         if (id.indexOf("app:") === 0) {
             var appKey = id.substring(4)
-            return paletteRoot._appMap[appKey]
-                || paletteRoot._appMap[paletteRoot._normalizeDesktopId(appKey)]
-                || null
+            if (paletteRoot._appMap[appKey])
+                return paletteRoot._appMap[appKey]
+            if (appKey.length > 8 && appKey.slice(-8) === ".desktop") {
+                var stripped = appKey.slice(0, -8)
+                if (paletteRoot._appMap[stripped])
+                    return paletteRoot._appMap[stripped]
+            }
+            return null
         }
         if (id.indexOf("action:") === 0)
             return paletteRoot._actionMap[id] || null
@@ -1471,15 +1469,13 @@ PanelWindow {
     }
 
     function launchApp(appId) {
-        var id = paletteRoot._normalizeDesktopId(appId)
+        var id = String(appId || "").trim()
         if (id === "")
             return false
-        Quickshell.execDetached(["python3", paletteRoot.appsHelperPath,
-            "launch", id])
         Quickshell.execDetached([
             "sh", "-c",
-            "[ -x \"$1\" ] && exec \"$1\" record \"$2\"",
-            "sh", paletteRoot.searchCtlPath, id
+            "if [ -x \"$1\" ]; then exec \"$1\" launch \"$2\"; else exec python3 \"$3\" launch \"$2\"; fi",
+            "sh", paletteRoot.searchCtlPath, id, paletteRoot.appsHelperPath
         ])
         var existing = paletteRoot._appMap ? paletteRoot._appMap[id] : null
         if (existing) {
