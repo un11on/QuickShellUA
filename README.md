@@ -62,15 +62,13 @@
 
 ## Requirements
 
-- **Arch Linux or CachyOS** with **Hyprland** on Wayland.
-- **Quickshell 0.3.2+** and Qt 6, plus `hyprctl`, Bash and standard coreutils.
-- **Optional integrations** — NetworkManager, PipeWire/WirePlumber audio tools (`wpctl`, `pactl`), `brightnessctl`, `power-profiles-daemon` (`powerprofilesctl`), `cliphist`/`wl-clipboard`, `hyprpaper`, ImageMagick, `cava`, `ffprobe`, Python 3, package/AUR/Flatpak helpers, hardware monitoring tools and a Nerd Font.
-
-The installer only checks optional tools and reports what is missing; it never installs packages. Features without an optional dependency degrade gracefully.
+- **Arch Linux or CachyOS** (or Arch derivatives) with **Hyprland** on Wayland.
+- `./install.sh` automatically checks for **Quickshell**, Qt 6 modules, Nerd Font icons and runtime utilities (`hyprpaper`, `brightnessctl`, `wireplumber`, `networkmanager`, `bluez-utils`, `playerctl`, `wl-clipboard`, `cliphist`, `grim`, `slurp`, `zenity`, `jq`, `python`, `imagemagick`, `cava`, `power-profiles-daemon`), skips anything already installed, and installs only what is missing via `pacman` / `paru` / `yay` (bootstrapping `yay-bin` if no AUR helper is present).
+- **Optional helpers** — `pavucontrol`, `flatpak`, `smartmontools`, `lm_sensors`, `nvidia-utils`, `intel-gpu-tools`, `ffprobe` (features without an optional helper degrade gracefully).
 
 ## Installation
 
-Run as your normal user — not as root.
+Run as your normal user — not as root (`sudo` is used only when missing packages need to be installed):
 
 ```sh
 git clone https://github.com/un11on/QuickShellUA.git
@@ -90,7 +88,7 @@ Add it to Hyprland autostart:
 exec-once = quickshell -p ~/.config/quickshell/shell.qml
 ```
 
-The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run` and `--force` options. To remove the shell while keeping your data, run `./uninstall.sh`.
+The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run`, `--force` and `--no-deps` (config-only install without package installation) options. To remove the shell while keeping your data, run `./uninstall.sh`.
 
 ## Hyprland Keybinds (Shell & Native OSD)
 

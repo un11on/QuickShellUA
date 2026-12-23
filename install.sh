@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# QuickShellUA installer. User-level install; never installs packages.
+# QuickShellUA installer. Supports Arch Linux and CachyOS (auto-installs
+# quickshell and missing runtime dependencies unless --no-deps is passed).
 set -euo pipefail
 export LC_ALL=C
 
@@ -10,6 +11,7 @@ TARGET_SET=0
 STATE_BASE=""
 FORCE=0
 DRY=0
+NO_DEPS=0
 STAGE=""
 OLD=""
 MOVED=0
@@ -26,11 +28,12 @@ usage() {
     local home_display="${HOME:-<HOME>}"
     local config_display="${XDG_CONFIG_HOME:-$home_display/.config}"
     cat <<EOF
-Usage: ./install.sh [--target DIR] [--dry-run] [--force]
+Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps]
 Installs QuickShellUA source files into ${config_display}/quickshell.
-Supports Arch Linux and CachyOS. Runtime user data is never copied from the
-source tree and is preserved when updating QuickShellUA. Requires quickshell
-and hyprctl; optional tools are reported but never installed automatically.
+Supports Arch Linux and CachyOS. Automatically installs quickshell and missing
+runtime dependencies (Qt6 modules, Hyprland tools, fonts) unless --no-deps is
+passed. Runtime user data is never copied from the source tree and is
+preserved when updating QuickShellUA.
 EOF
 }
 while [ $# -gt 0 ]; do
@@ -39,6 +42,7 @@ while [ $# -gt 0 ]; do
         --target=*) TARGET="${1#*=}"; TARGET_SET=1; shift ;;
         --dry-run) DRY=1; shift ;;
         --force) FORCE=1; shift ;;
+        --no-deps) NO_DEPS=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
@@ -65,16 +69,179 @@ while IFS='=' read -r key value; do
         ID_LIKE) OS_LIKE="$value" ;;
     esac
 done < <(grep -E '^(ID|ID_LIKE)=' /etc/os-release)
+IS_ARCH=0
 case " $OS_ID $OS_LIKE " in
     *" arch "*|*" cachyos "*)
+        IS_ARCH=1
         say "Distribution: ${OS_ID:-unknown} (Arch-compatible)" ;;
     *)
         warn "Unsupported distribution (${OS_ID:-unknown}). QuickShellUA targets Arch Linux and CachyOS; continuing anyway." ;;
 esac
 [ -f "$SRC_DIR/shell.qml" ] && [ -f "$SRC_DIR/components/Config.qml" ] || die "Run install.sh from a release tree."
 
-command -v quickshell >/dev/null 2>&1 || die "quickshell is not installed (required)."
-command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
+find_aur_helper() {
+    if command -v paru >/dev/null 2>&1; then
+        printf 'paru\n'
+        return 0
+    elif command -v yay >/dev/null 2>&1; then
+        printf 'yay\n'
+        return 0
+    fi
+    return 1
+}
+
+ensure_aur_helper() {
+    local helper=""
+    if helper=$(find_aur_helper); then
+        printf '%s\n' "$helper"
+        return 0
+    fi
+    say "No AUR helper (paru/yay) found. Bootstrapping yay-bin..."
+    sudo pacman -S --needed git base-devel || die "Failed to install git and base-devel for yay-bin."
+    local tmp_aur=""
+    tmp_aur=$(mktemp -d "${TMPDIR:-/tmp}/qsua-yay.XXXXXX")
+    if ! git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$tmp_aur/yay-bin"; then
+        rm -rf -- "$tmp_aur"
+        die "Failed to clone yay-bin from AUR."
+    fi
+    if ! ( cd "$tmp_aur/yay-bin" && makepkg -si --needed ); then
+        rm -rf -- "$tmp_aur"
+        die "Failed to build/install yay-bin."
+    fi
+    rm -rf -- "$tmp_aur"
+    helper=$(find_aur_helper) || die "yay-bin installation finished, but yay is still not in PATH."
+    printf '%s\n' "$helper"
+}
+
+install_quickshell() {
+    if command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1; then
+        say "quickshell: already installed (skipping)."
+        return 0
+    fi
+    if [ "$DRY" -eq 1 ]; then
+        say "Dry run: quickshell is not installed and would be installed automatically."
+        return 0
+    fi
+    if pacman -Si quickshell >/dev/null 2>&1; then
+        say "Installing quickshell from pacman repositories..."
+        sudo pacman -S --needed quickshell
+    elif pacman -Si quickshell-git >/dev/null 2>&1; then
+        say "Installing quickshell-git from pacman repositories..."
+        sudo pacman -S --needed quickshell-git
+    else
+        local helper=""
+        helper=$(ensure_aur_helper)
+        if "$helper" -Si quickshell >/dev/null 2>&1; then
+            say "Installing quickshell from AUR via $helper..."
+            "$helper" -S --needed quickshell
+        else
+            say "Installing quickshell-git from AUR via $helper..."
+            "$helper" -S --needed quickshell-git
+        fi
+    fi
+    command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1 \
+        || die "quickshell is still not available in PATH after installation."
+    say "quickshell installed successfully."
+}
+
+install_dependencies() {
+    local -a CORE_PKGS=(
+        hyprland
+        qt6-base
+        qt6-declarative
+        qt6-wayland
+        qt6-svg
+        qt6-imageformats
+        qt6-shadertools
+        qt6-5compat
+        hyprpaper
+        brightnessctl
+        wireplumber
+        networkmanager
+        bluez
+        bluez-utils
+        playerctl
+        wl-clipboard
+        cliphist
+        grim
+        slurp
+        zenity
+        jq
+        python
+        imagemagick
+        cava
+        power-profiles-daemon
+    )
+
+    local -a REPO_MISSING=()
+    local -a AUR_MISSING=()
+    local skipped=0
+    local pkg=""
+
+    for pkg in "${CORE_PKGS[@]}"; do
+        if pacman -Q "$pkg" >/dev/null 2>&1; then
+            skipped=$((skipped + 1))
+        elif pacman -Si "$pkg" >/dev/null 2>&1; then
+            REPO_MISSING+=("$pkg")
+        else
+            AUR_MISSING+=("$pkg")
+        fi
+    done
+
+    # Nerd Font icons (any of these packages satisfies icon rendering)
+    if pacman -Q ttf-jetbrains-mono-nerd >/dev/null 2>&1 \
+            || pacman -Q ttf-nerd-fonts-symbols-common >/dev/null 2>&1 \
+            || pacman -Q ttf-nerd-fonts-symbols >/dev/null 2>&1; then
+        skipped=$((skipped + 1))
+    elif pacman -Si ttf-jetbrains-mono-nerd >/dev/null 2>&1; then
+        REPO_MISSING+=("ttf-jetbrains-mono-nerd")
+    else
+        AUR_MISSING+=("ttf-jetbrains-mono-nerd")
+    fi
+
+    say "Dependency check: $skipped already installed (skipped)."
+    if [ "${#REPO_MISSING[@]}" -eq 0 ] && [ "${#AUR_MISSING[@]}" -eq 0 ]; then
+        say "All required packages and fonts are already installed."
+        return 0
+    fi
+
+    if [ "$DRY" -eq 1 ]; then
+        [ "${#REPO_MISSING[@]}" -eq 0 ] || say "Dry run: would install via pacman: ${REPO_MISSING[*]}"
+        [ "${#AUR_MISSING[@]}" -eq 0 ] || say "Dry run: would install via AUR: ${AUR_MISSING[*]}"
+        return 0
+    fi
+
+    if [ "${#REPO_MISSING[@]}" -gt 0 ]; then
+        say "Installing missing repository packages: ${REPO_MISSING[*]}"
+        sudo pacman -S --needed "${REPO_MISSING[@]}"
+    fi
+
+    if [ "${#AUR_MISSING[@]}" -gt 0 ]; then
+        local helper=""
+        helper=$(ensure_aur_helper)
+        say "Installing missing AUR packages via $helper: ${AUR_MISSING[*]}"
+        "$helper" -S --needed "${AUR_MISSING[@]}"
+    fi
+}
+
+if [ "$NO_DEPS" -eq 1 ]; then
+    say "Skipping automatic dependency installation (--no-deps)."
+    command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1 \
+        || die "quickshell is not installed (re-run without --no-deps to install automatically)."
+    command -v hyprctl >/dev/null 2>&1 \
+        || die "hyprctl is not installed (Hyprland is required)."
+elif [ "$IS_ARCH" -eq 1 ] && command -v pacman >/dev/null 2>&1; then
+    install_quickshell
+    install_dependencies
+    if [ "$DRY" -eq 0 ]; then
+        command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
+    fi
+else
+    warn "Non-Arch distribution or pacman not found; skipping automatic package installation."
+    command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1 || die "quickshell is not installed (required)."
+    command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
+fi
+
 if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
     say "Wayland/Hyprland session detected."
 else
