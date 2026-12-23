@@ -5,6 +5,7 @@ Rectangle {
     id: card
 
     property string path: ""
+    property string thumbPath: ""
     property string name: ""
     property bool isCurrent: false
     property bool isSelected: false
@@ -35,7 +36,7 @@ Rectangle {
         id: thumb
         anchors.fill: parent
         anchors.margins: 3
-        source: card.path ? WallpaperService.fileUrl(card.path) : ""
+        source: (card.thumbPath || card.path) ? WallpaperService.fileUrl(card.thumbPath || card.path) : ""
         sourceSize.width: 420
         sourceSize.height: 300
         asynchronous: true

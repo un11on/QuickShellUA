@@ -415,6 +415,7 @@ Item {
                                 width: galleryGrid.cellWidth - 8
                                 height: galleryGrid.cellHeight - 8
                                 path: modelData.path
+                                thumbPath: String(modelData.thumb || "")
                                 name: modelData.name
                                 isCurrent: WallpaperService.currentPath === modelData.path
                                 isSelected: page.selectedPath === modelData.path

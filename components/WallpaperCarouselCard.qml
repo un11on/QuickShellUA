@@ -8,6 +8,7 @@ Item {
     id: card
 
     property string path: ""
+    property string thumbPath: ""
     property string name: ""
     property int itemIndex: -1
     property bool valid: path !== ""
@@ -113,9 +114,11 @@ Item {
                        ? Math.max(1, screenRect.height * card.imageHeight / card.monitorPixelHeight)
                        : screenRect.height
 
-                source: card.valid ? WallpaperService.fileUrl(card.path) : ""
-                sourceSize.width: 1320
-                sourceSize.height: 840
+                source: card.valid
+                        ? WallpaperService.fileUrl(card.thumbPath !== "" ? card.thumbPath : card.path)
+                        : ""
+                sourceSize.width: 560
+                sourceSize.height: 420
                 asynchronous: true
                 cache: true
                 smooth: true

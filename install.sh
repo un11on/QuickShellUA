@@ -12,6 +12,7 @@ STATE_BASE=""
 FORCE=0
 DRY=0
 NO_DEPS=0
+NO_NATIVE=0
 NO_AUTOSTART=0
 NO_LAUNCH=0
 AUTO_YES=0
@@ -31,13 +32,15 @@ usage() {
     local home_display="${HOME:-<HOME>}"
     local config_display="${XDG_CONFIG_HOME:-$home_display/.config}"
     cat <<EOF
-Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps] [--no-autostart] [--no-launch] [--yes]
+Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps] [--no-native] [--no-autostart] [--no-launch] [--yes]
 Installs QuickShellUA source files into ${config_display}/quickshell.
 Supports Arch Linux and CachyOS. Automatically installs quickshell and missing
 runtime dependencies (Qt6 modules, Hyprland tools, fonts) unless --no-deps is
-passed. Prompts to configure Hyprland autostart (disabling conflicting bars
-and notification daemons) and launch QuickShellUA immediately unless
---no-autostart / --no-launch is passed (--yes accepts prompts automatically).
+passed, and builds the native Rust wallpaper backend (wall-ctl) unless
+--no-native is passed. Prompts to configure Hyprland autostart (disabling
+conflicting bars and notification daemons) and launch QuickShellUA immediately
+unless --no-autostart / --no-launch is passed (--yes accepts prompts
+automatically).
 EOF
 }
 while [ $# -gt 0 ]; do
@@ -47,6 +50,7 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY=1; shift ;;
         --force) FORCE=1; shift ;;
         --no-deps) NO_DEPS=1; shift ;;
+        --no-native) NO_NATIVE=1; shift ;;
         --no-autostart) NO_AUTOSTART=1; shift ;;
         --no-launch) NO_LAUNCH=1; shift ;;
         -y|--yes) AUTO_YES=1; shift ;;
@@ -304,7 +308,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|docs/*|assets/*|scripts/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
@@ -414,6 +418,58 @@ ask_yes_no() {
         *) return 1 ;;
     esac
 }
+
+build_native_wall_ctl() {
+    local manifest="$SRC_DIR/native/wall-ctl/Cargo.toml"
+    if [ "$NO_NATIVE" -eq 1 ]; then
+        say "Skipping native wall-ctl build (--no-native); Wallpaper Studio will use the built-in fallback."
+        return 0
+    fi
+    if [ ! -f "$manifest" ]; then
+        return 0
+    fi
+
+    if ! command -v cargo >/dev/null 2>&1; then
+        if [ "$NO_DEPS" -eq 1 ] || [ "$IS_ARCH" -eq 0 ] || ! command -v pacman >/dev/null 2>&1; then
+            say "cargo not found; skipping native wall-ctl build (Wallpaper Studio will use built-in find/magick/hyprctl fallback)."
+            return 0
+        fi
+        say "Optional native Rust wallpaper engine (wall-ctl) speeds up folder scanning and caches thumbnails."
+        if ask_yes_no "cargo is not installed. Install rust via pacman and build wall-ctl?"; then
+            if ! sudo pacman -S --needed rust; then
+                warn "Failed to install rust; continuing without wall-ctl (built-in fallback will be used)."
+                return 0
+            fi
+        else
+            say "Skipping wall-ctl build; Wallpaper Studio will work via built-in fallback (find/magick/hyprctl)."
+            return 0
+        fi
+    fi
+
+    if ! command -v cargo >/dev/null 2>&1; then
+        warn "cargo still not in PATH; continuing without wall-ctl (built-in fallback will be used)."
+        return 0
+    fi
+
+    local build_dir="/tmp/quickshellua-wall-ctl-target"
+    rm -rf -- "$build_dir"
+    say "Building native wallpaper backend (wall-ctl) in $build_dir..."
+    if CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$manifest"; then
+        if [ -f "$build_dir/release/wall-ctl" ]; then
+            mkdir -p -- "$TARGET/bin"
+            cp -f -- "$build_dir/release/wall-ctl" "$TARGET/bin/wall-ctl"
+            chmod 755 -- "$TARGET/bin/wall-ctl"
+            say "Installed native wallpaper backend: $TARGET/bin/wall-ctl"
+        else
+            warn "wall-ctl binary not found after build; Wallpaper Studio will use built-in fallback."
+        fi
+    else
+        warn "wall-ctl build failed (offline or toolchain issue); continuing installation with built-in fallback."
+    fi
+    rm -rf -- "$build_dir"
+}
+
+build_native_wall_ctl
 
 configure_hyprland_autostart() {
     local hypr_dir="$XDG_CONFIG_CANON/hypr"

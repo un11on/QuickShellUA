@@ -400,6 +400,8 @@ QtObject {
         checkProc.running = true
     }
 
+    readonly property string wallCtlPath: Quickshell.shellDir + "/bin/wall-ctl"
+
     function _startFind(gen, canonicalFolder) {
         var exts = ["png", "jpg", "jpeg", "webp", "bmp"]
         if (root.supportsAvif)
@@ -409,15 +411,15 @@ QtObject {
         for (var i = 0; i < exts.length; ++i)
             patterns.push("-iname '*." + exts[i] + "'")
 
-        // -readable/-size відсіюють недоступні та порожні файли; magick
-        // identify -ping перевіряє кожен файл окремо (одне пошкоджене
-        // зображення не зупиняє обробку решти) і швидко відкидає биті файли.
-        // Формат виводу: width|height|format|sizeBytes|path — шлях останнім,
-        // щоб навіть назви з символом '|' не ламали розбір метаданих.
-        // Якщо magick відсутній — працюємо без перевірки вмісту.
+        // Пріоритет: нативний Rust-движок bin/wall-ctl (паралельне читання
+        // заголовків + кешовані мініатюри у ~/.cache/quickshell-wallpapers/).
+        // Якщо бінарник відсутній — акуратний fallback на find + magick.
         var filter = "-maxdepth 1 -type f -readable -size +0c \\( "
                 + patterns.join(" -o ") + " \\)"
-        var script = "dir=\"$1\"; " +
+        var script = "wallctl=\"$1\"; dir=\"$2\"; " +
+            "if [ -x \"$wallctl\" ]; then " +
+                "exec \"$wallctl\" scan \"$dir\" --thumb-width 560; " +
+            "fi; " +
             "if command -v magick >/dev/null 2>&1; then " +
                 "find \"$dir\" " + filter + " -print0 " +
                 "| xargs -0 -r -n 1 magick identify -ping -quiet -format '%w|%h|%m|%B|%i\\n' 2>/dev/null " +
@@ -431,7 +433,7 @@ QtObject {
             scanProc.running = false
         scanProc.generation = gen
         scanProc.folder = canonicalFolder
-        scanProc.command = ["sh", "-c", script, "sh", canonicalFolder]
+        scanProc.command = ["sh", "-c", script, "sh", root.wallCtlPath, canonicalFolder]
         scanProc.running = true
     }
 
@@ -453,40 +455,68 @@ QtObject {
             return
         scanTimeout.stop()
 
-        var lines = String(output || "").split("\n")
+        var rawText = String(output || "").trim()
         var result = []
         var seen = ({})
-        for (var i = 0; i < lines.length; ++i) {
-            var line = lines[i]
-            if (line.length > 0 && line.charAt(line.length - 1) === "\r")
-                line = line.substring(0, line.length - 1)
-            if (line === "")
-                continue
 
-            var imgPath = line
-            var imgWidth = 0
-            var imgHeight = 0
-            var imgFormat = ""
-            var imgSize = 0
-            var meta = line.match(/^(\d+)\|(\d+)\|([^|]+)\|(\d+)\|(.+)$/)
-            if (meta) {
-                imgWidth = parseInt(meta[1], 10) || 0
-                imgHeight = parseInt(meta[2], 10) || 0
-                imgFormat = String(meta[3] || "")
-                imgSize = parseInt(meta[4], 10) || 0
-                imgPath = meta[5]
+        if (rawText.length > 0 && rawText.charAt(0) === "[") {
+            try {
+                var parsed = JSON.parse(rawText)
+                if (Array.isArray(parsed)) {
+                    for (var j = 0; j < parsed.length; ++j) {
+                        var item = parsed[j]
+                        if (!item || !item.path || seen[item.path])
+                            continue
+                        seen[item.path] = true
+                        result.push({
+                            path: String(item.path),
+                            thumb: item.thumb ? String(item.thumb) : "",
+                            name: item.name ? String(item.name) : root.baseName(item.path),
+                            width: Number(item.width) || 0,
+                            height: Number(item.height) || 0,
+                            format: item.format ? String(item.format) : "",
+                            sizeBytes: Number(item.sizeBytes) || 0
+                        })
+                    }
+                }
+            } catch (e) {
+                console.warn("WallpaperService: failed to parse wall-ctl JSON:", e)
             }
-            if (imgPath === "" || seen[imgPath])
-                continue
-            seen[imgPath] = true
-            result.push({
-                path: imgPath,
-                name: root.baseName(imgPath),
-                width: imgWidth,
-                height: imgHeight,
-                format: imgFormat,
-                sizeBytes: imgSize
-            })
+        } else {
+            var lines = String(output || "").split("\n")
+            for (var i = 0; i < lines.length; ++i) {
+                var line = lines[i]
+                if (line.length > 0 && line.charAt(line.length - 1) === "\r")
+                    line = line.substring(0, line.length - 1)
+                if (line === "")
+                    continue
+
+                var imgPath = line
+                var imgWidth = 0
+                var imgHeight = 0
+                var imgFormat = ""
+                var imgSize = 0
+                var meta = line.match(/^(\d+)\|(\d+)\|([^|]+)\|(\d+)\|(.+)$/)
+                if (meta) {
+                    imgWidth = parseInt(meta[1], 10) || 0
+                    imgHeight = parseInt(meta[2], 10) || 0
+                    imgFormat = String(meta[3] || "")
+                    imgSize = parseInt(meta[4], 10) || 0
+                    imgPath = meta[5]
+                }
+                if (imgPath === "" || seen[imgPath])
+                    continue
+                seen[imgPath] = true
+                result.push({
+                    path: imgPath,
+                    thumb: "",
+                    name: root.baseName(imgPath),
+                    width: imgWidth,
+                    height: imgHeight,
+                    format: imgFormat,
+                    sizeBytes: imgSize
+                })
+            }
         }
 
         result.sort(function(a, b) {
@@ -725,10 +755,16 @@ QtObject {
     }
 
     function _normalApplyCommand(src, specs) {
-        var script = "src=\"$1\"; shift; " +
+        var pending = root.pendingApply
+        var monArg = pending ? pending.monitor : "All"
+        var modeArg = pending ? pending.mode : "fill"
+        var script = "wallctl=\"$1\"; src=\"$2\"; mon=\"$3\"; mode=\"$4\"; cache=\"$5\"; shift 5; " +
+            "if [ -x \"$wallctl\" ]; then " +
+                "exec \"$wallctl\" apply --path \"$src\" --monitor \"$mon\" --mode \"$mode\" --cache-dir \"$cache\"; " +
+            "fi; " +
             "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
             "for spec in \"$@\"; do hyprctl hyprpaper wallpaper \"$spec\" || exit $?; done"
-        var cmd = ["sh", "-c", script, "sh", src]
+        var cmd = ["sh", "-c", script, "sh", root.wallCtlPath, src, monArg, modeArg, root.cacheFolder]
         for (var i = 0; i < specs.length; ++i)
             cmd.push(specs[i])
         return cmd
@@ -765,7 +801,10 @@ QtObject {
         }
         pending.expected = expected
 
-        var script = "src=\"$1\"; outdir=\"$2\"; mode=\"$3\"; shift 3; " +
+        var script = "wallctl=\"$1\"; src=\"$2\"; outdir=\"$3\"; mode=\"$4\"; monarg=\"$5\"; shift 5; " +
+            "if [ -x \"$wallctl\" ]; then " +
+                "exec \"$wallctl\" apply --path \"$src\" --monitor \"$monarg\" --mode \"$mode\" --cache-dir \"$outdir\"; " +
+            "fi; " +
             "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
             "if ! command -v magick >/dev/null 2>&1; then exit 45; fi; " +
             "mkdir -p \"$outdir\" || exit 1; " +
@@ -779,7 +818,7 @@ QtObject {
             "hyprctl hyprpaper wallpaper \"${mon},${out},cover\" || exit $?; " +
             "done"
 
-        var cmd = ["sh", "-c", script, "sh", pending.path, outdir, pending.mode]
+        var cmd = ["sh", "-c", script, "sh", root.wallCtlPath, pending.path, outdir, pending.mode, pending.monitor]
         for (var j = 0; j < specs.length; ++j)
             cmd.push(specs[j])
 

@@ -1443,6 +1443,7 @@ PanelWindow {
                                         : 0
 
                                 path: cardDelegate.entry !== null ? cardDelegate.entry.path : ""
+                                thumbPath: cardDelegate.entry !== null ? String(cardDelegate.entry.thumb || "") : ""
                                 name: cardDelegate.entry !== null ? cardDelegate.entry.name : ""
                                 valid: cardDelegate.entry !== null
                                 itemIndex: cardDelegate.entryIndex

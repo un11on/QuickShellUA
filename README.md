@@ -53,7 +53,7 @@
 - **Workspace Overview** — full-screen workspace switcher with window previews.
 - **System Monitor** — CPU, GPU, memory, network, battery and storage information, plus a package manager.
 - **Display Manager** — monitor layout, resolution, refresh rate, scaling and orientation with rollback confirmation.
-- **Minimalist Wallpaper Studio** — compact blur-free carousel overlay to browse, preview and apply wallpapers per monitor, with a reliable Wayland folder picker (`zenity` / `kdialog` / `yad`) and editable path input.
+- **Minimalist Wallpaper Studio + Native Rust Backend (`wall-ctl`)** — compact blur-free carousel overlay to browse, preview and apply wallpapers per monitor, backed by a multi-threaded Rust CLI (`wall-ctl`) for instant cached scanning and thumbnail generation (with a reliable Wayland folder picker via `zenity` / `kdialog` / `yad` and editable path input). `./install.sh` builds `wall-ctl` automatically when `cargo` is present, offers to install `rust` if missing, and falls back gracefully to built-in `find`/`magick`/`hyprctl` if skipped.
 - **Audio, MPRIS and Lyrics** — audio controls, media player popup and Lyrics 2.0 with synced lyrics.
 - **Keyboard Layouts** — XKB layout switching, bar indicator and hotkey management.
 - **Widgets and Customization** — desktop widgets, themes, gradients, visual effects and animations.
@@ -92,7 +92,7 @@ The installer will also prompt you to:
 1. **Configure Hyprland autostart** (`hyprland.conf` / sourced `autostart.conf`), automatically backing up modified files (`*.quickshellua.bak`), commenting out conflicting bars (`waybar`, `hyprpanel`, `eww`, `ags`, `ironbar`, `ashell`, etc.) and notification daemons (`mako`, `dunst`, `swaync`, `fnott`), and adding `exec-once = quickshell -p ~/.config/quickshell/shell.qml`.
 2. **Stop conflicting bars/daemons and launch QuickShellUA immediately** detached from the terminal.
 
-The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-autostart`, `--no-launch` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
+The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-native`, `--no-autostart`, `--no-launch` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
 
 ## Hyprland Keybinds (Shell & Native OSD)
 

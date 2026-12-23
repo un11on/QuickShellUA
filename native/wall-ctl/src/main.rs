@@ -1,0 +1,522 @@
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
+use image::{GenericImageView, Rgb, RgbImage};
+use rayon::prelude::*;
+use serde::Serialize;
+use std::env;
+use std::fs;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+use std::time::UNIX_EPOCH;
+
+const MAX_SCAN_FILES: usize = 2000;
+const DEFAULT_THUMB_WIDTH: u32 = 560;
+const JPEG_QUALITY: u8 = 82;
+
+#[derive(Serialize)]
+struct WallpaperEntry {
+    name: String,
+    path: String,
+    thumb: String,
+    width: u32,
+    height: u32,
+    format: String,
+    #[serde(rename = "sizeBytes")]
+    size_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct ApplyResult {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    applied: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+fn expand_tilde(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        if let Ok(home) = env::var("HOME") {
+            return PathBuf::from(home);
+        }
+    } else if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Ok(home) = env::var("HOME") {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
+fn default_cache_dir() -> PathBuf {
+    if let Ok(xdg) = env::var("XDG_CACHE_HOME") {
+        if !xdg.trim().is_empty() {
+            return PathBuf::from(xdg).join("quickshell-wallpapers");
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        return PathBuf::from(home).join(".cache").join("quickshell-wallpapers");
+    }
+    PathBuf::from("/tmp/quickshell-wallpapers")
+}
+
+fn fnv1a_64(data: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in data {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn ext_format(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("PNG"),
+        "jpg" | "jpeg" => Some("JPEG"),
+        "webp" => Some("WEBP"),
+        "bmp" => Some("BMP"),
+        "avif" => Some("AVIF"),
+        _ => None,
+    }
+}
+
+fn generate_thumb_rust(src: &Path, dst: &Path, thumb_width: u32) -> Result<(), String> {
+    let img = image::open(src).map_err(|e| format!("decode failed: {e}"))?;
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return Err("zero dimensions".to_string());
+    }
+    let resized = if w > thumb_width {
+        let new_h = ((h as u64 * thumb_width as u64) / w as u64).max(1) as u32;
+        img.resize_exact(thumb_width, new_h, FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgb = resized.to_rgb8();
+
+    let tmp_path = dst.with_extension(format!("tmp.{}.jpg", process::id()));
+    let file = fs::File::create(&tmp_path).map_err(|e| format!("create tmp failed: {e}"))?;
+    let mut writer = BufWriter::new(file);
+    let mut enc = JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY);
+    enc.encode_image(&rgb).map_err(|e| format!("encode failed: {e}"))?;
+    drop(writer);
+    fs::rename(&tmp_path, dst).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        format!("rename failed: {e}")
+    })?;
+    Ok(())
+}
+
+fn generate_thumb_magick(src: &Path, dst: &Path, thumb_width: u32) -> Result<(), String> {
+    let tmp_path = dst.with_extension(format!("tmp.{}.jpg", process::id()));
+    let status = Command::new("magick")
+        .arg(src)
+        .args([
+            "-auto-orient",
+            "-thumbnail",
+            &format!("{thumb_width}x>"),
+            "-quality",
+            &JPEG_QUALITY.to_string(),
+        ])
+        .arg(&tmp_path)
+        .status()
+        .map_err(|e| format!("magick spawn failed: {e}"))?;
+    if !status.success() {
+        let _ = fs::remove_file(&tmp_path);
+        return Err("magick failed".to_string());
+    }
+    fs::rename(&tmp_path, dst).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        format!("rename failed: {e}")
+    })?;
+    Ok(())
+}
+
+fn cmd_scan(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("Usage: wall-ctl scan <dir> [--thumb-width 560] [--cache-dir <path>]");
+        return 2;
+    }
+
+    let mut dir_arg: Option<String> = None;
+    let mut thumb_width: u32 = DEFAULT_THUMB_WIDTH;
+    let mut cache_dir: PathBuf = default_cache_dir();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--thumb-width" => {
+                i += 1;
+                if i < args.len() {
+                    if let Ok(v) = args[i].parse::<u32>() {
+                        thumb_width = v.clamp(120, 2048);
+                    }
+                }
+            }
+            "--cache-dir" => {
+                i += 1;
+                if i < args.len() {
+                    cache_dir = expand_tilde(&args[i]);
+                }
+            }
+            s if !s.starts_with('-') && dir_arg.is_none() => {
+                dir_arg = Some(s.to_string());
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let dir_raw = match dir_arg {
+        Some(d) => d,
+        None => {
+            eprintln!("wall-ctl scan: missing directory argument");
+            return 2;
+        }
+    };
+
+    let expanded = expand_tilde(&dir_raw);
+    let canonical = match fs::canonicalize(&expanded) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("wall-ctl scan: cannot open directory '{}': {}", expanded.display(), e);
+            return 1;
+        }
+    };
+    if !canonical.is_dir() {
+        eprintln!("wall-ctl scan: '{}' is not a directory", canonical.display());
+        return 2;
+    }
+
+    if let Err(e) = fs::create_dir_all(&cache_dir) {
+        eprintln!("wall-ctl scan: cannot create cache dir '{}': {}", cache_dir.display(), e);
+        return 1;
+    }
+
+    let rd = match fs::read_dir(&canonical) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("wall-ctl scan: cannot read directory '{}': {}", canonical.display(), e);
+            return 3;
+        }
+    };
+
+    let mut candidates: Vec<(PathBuf, String, &'static str, u64, u128)> = Vec::new();
+    for entry in rd.flatten() {
+        let path = entry.path();
+        let meta = match fs::metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if !meta.is_file() || meta.len() == 0 {
+            continue;
+        }
+        let fmt = match ext_format(&path) {
+            Some(f) => f,
+            None => continue,
+        };
+        let name = match path.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n.to_string(),
+            None => continue,
+        };
+        let mtime_ns = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        candidates.push((path, name, fmt, meta.len(), mtime_ns));
+        if candidates.len() >= MAX_SCAN_FILES {
+            break;
+        }
+    }
+
+    let mut entries: Vec<WallpaperEntry> = candidates
+        .into_par_iter()
+        .filter_map(|(path, name, fmt, size_bytes, mtime_ns)| {
+            let path_str = path.to_string_lossy().into_owned();
+            let key = format!("{path_str}\0{mtime_ns}\0{size_bytes}\0{thumb_width}");
+            let hash = fnv1a_64(key.as_bytes());
+            let thumb_path = cache_dir.join(format!("{hash:016x}.jpg"));
+
+            let (width, height) = match imagesize::size(&path) {
+                Ok(dim) => (dim.width as u32, dim.height as u32),
+                Err(_) => (0, 0),
+            };
+
+            let thumb_str = if thumb_path.is_file() {
+                thumb_path.to_string_lossy().into_owned()
+            } else {
+                let res = if fmt == "AVIF" {
+                    generate_thumb_magick(&path, &thumb_path, thumb_width)
+                } else {
+                    generate_thumb_rust(&path, &thumb_path, thumb_width)
+                        .or_else(|_| generate_thumb_magick(&path, &thumb_path, thumb_width))
+                };
+                match res {
+                    Ok(()) => thumb_path.to_string_lossy().into_owned(),
+                    Err(_) => {
+                        // If both header probe and decode failed, skip corrupt file
+                        if width == 0 || height == 0 {
+                            return None;
+                        }
+                        path_str.clone()
+                    }
+                }
+            };
+
+            Some(WallpaperEntry {
+                name,
+                path: path_str,
+                thumb: thumb_str,
+                width,
+                height,
+                format: fmt.to_string(),
+                size_bytes,
+            })
+        })
+        .collect();
+
+    entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+
+    match serde_json::to_string(&entries) {
+        Ok(json) => {
+            println!("{json}");
+            0
+        }
+        Err(e) => {
+            eprintln!("wall-ctl scan: JSON serialization failed: {e}");
+            1
+        }
+    }
+}
+
+fn query_hyprland_monitors() -> Result<Vec<(String, u32, u32)>, String> {
+    let out = Command::new("hyprctl")
+        .args(["monitors", "-j"])
+        .output()
+        .map_err(|e| format!("failed to run hyprctl: {e}"))?;
+    if !out.status.success() {
+        return Err("hyprctl monitors -j failed".to_string());
+    }
+    let val: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid hyprctl JSON: {e}"))?;
+    let arr = val.as_array().ok_or("monitors JSON is not an array")?;
+    let mut res = Vec::new();
+    for m in arr {
+        if let Some(name) = m.get("name").and_then(|v| v.as_str()) {
+            let w = m.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let h = m.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            res.push((name.to_string(), w, h));
+        }
+    }
+    Ok(res)
+}
+
+fn prepare_mode_image(
+    src: &Path,
+    cache_dir: &Path,
+    mon: &str,
+    mode: &str,
+    mw: u32,
+    mh: u32,
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(cache_dir).map_err(|e| format!("mkdir cache failed: {e}"))?;
+    let safe_mon: String = mon
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let out_path = cache_dir.join(format!("{mode}-{safe_mon}.jpg"));
+
+    let img = image::open(src).map_err(|e| format!("failed to decode wallpaper: {e}"))?;
+    let canvas: RgbImage = if mode == "stretch" {
+        img.resize_exact(mw.max(1), mh.max(1), FilterType::Lanczos3).to_rgb8()
+    } else {
+        // center: place unscaled image centered on a black canvas of monitor size
+        let rgb = img.to_rgb8();
+        let (iw, ih) = rgb.dimensions();
+        let mut bg = RgbImage::from_pixel(mw.max(1), mh.max(1), Rgb([0, 0, 0]));
+        let src_x = if iw > mw { (iw - mw) / 2 } else { 0 };
+        let src_y = if ih > mh { (ih - mh) / 2 } else { 0 };
+        let dst_x = if mw > iw { (mw - iw) / 2 } else { 0 };
+        let dst_y = if mh > ih { (mh - ih) / 2 } else { 0 };
+        let copy_w = iw.min(mw);
+        let copy_h = ih.min(mh);
+        for y in 0..copy_h {
+            for x in 0..copy_w {
+                bg.put_pixel(dst_x + x, dst_y + y, *rgb.get_pixel(src_x + x, src_y + y));
+            }
+        }
+        bg
+    };
+
+    let tmp = out_path.with_extension(format!("tmp.{}.jpg", process::id()));
+    let file = fs::File::create(&tmp).map_err(|e| format!("create tmp failed: {e}"))?;
+    let mut writer = BufWriter::new(file);
+    let mut enc = JpegEncoder::new_with_quality(&mut writer, 92);
+    enc.encode_image(&canvas).map_err(|e| format!("encode failed: {e}"))?;
+    drop(writer);
+    fs::rename(&tmp, &out_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("rename failed: {e}")
+    })?;
+    Ok(out_path)
+}
+
+fn print_apply_err(msg: &str, code: i32) -> i32 {
+    let res = ApplyResult {
+        ok: false,
+        applied: None,
+        error: Some(msg.to_string()),
+    };
+    if let Ok(j) = serde_json::to_string(&res) {
+        println!("{j}");
+    }
+    eprintln!("{msg}");
+    code
+}
+
+fn cmd_apply(args: &[String]) -> i32 {
+    let mut path_arg: Option<String> = None;
+    let mut monitor_arg: String = "All".to_string();
+    let mut mode_arg: String = "fill".to_string();
+    let mut cache_dir: PathBuf = default_cache_dir();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--path" => {
+                i += 1;
+                if i < args.len() {
+                    path_arg = Some(args[i].clone());
+                }
+            }
+            "--monitor" => {
+                i += 1;
+                if i < args.len() {
+                    monitor_arg = args[i].clone();
+                }
+            }
+            "--mode" => {
+                i += 1;
+                if i < args.len() {
+                    mode_arg = args[i].to_ascii_lowercase();
+                }
+            }
+            "--cache-dir" => {
+                i += 1;
+                if i < args.len() {
+                    cache_dir = expand_tilde(&args[i]);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let raw_path = match path_arg {
+        Some(p) if !p.trim().is_empty() => p,
+        _ => return print_apply_err("missing --path", 2),
+    };
+    let src_path = expand_tilde(&raw_path);
+    if !src_path.is_file() {
+        return print_apply_err(&format!("file not found: {}", src_path.display()), 44);
+    }
+    let src_str = src_path.to_string_lossy().into_owned();
+    if src_str.contains(',') {
+        return print_apply_err("wallpaper path cannot contain comma", 2);
+    }
+
+    let mode = match mode_arg.as_str() {
+        "fill" | "fit" | "stretch" | "center" => mode_arg.as_str(),
+        _ => "fill",
+    };
+
+    let all_monitors = match query_hyprland_monitors() {
+        Ok(m) => m,
+        Err(e) => return print_apply_err(&e, 1),
+    };
+
+    let targets: Vec<(String, u32, u32)> = if monitor_arg.eq_ignore_ascii_case("all") {
+        all_monitors
+    } else {
+        all_monitors
+            .into_iter()
+            .filter(|(n, _, _)| n == &monitor_arg)
+            .collect()
+    };
+
+    if targets.is_empty() {
+        return print_apply_err("no matching monitors found", 1);
+    }
+
+    let mut applied = Vec::new();
+    for (mon, mw, mh) in targets {
+        let (apply_path, fit_arg) = if mode == "center" || mode == "stretch" {
+            if mw == 0 || mh == 0 {
+                return print_apply_err(&format!("missing monitor size for {mon}"), 1);
+            }
+            match prepare_mode_image(&src_path, &cache_dir, &mon, mode, mw, mh) {
+                Ok(p) => (p.to_string_lossy().into_owned(), "cover"),
+                Err(e) => return print_apply_err(&e, 1),
+            }
+        } else {
+            let fit = if mode == "fit" { "contain" } else { "cover" };
+            (src_str.clone(), fit)
+        };
+
+        let spec = format!("{mon},{apply_path},{fit_arg}");
+        let out = Command::new("hyprctl")
+            .args(["hyprpaper", "wallpaper", &spec])
+            .output();
+        match out {
+            Ok(o) if o.status.success() => applied.push(mon),
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                let msg = if err.is_empty() {
+                    String::from_utf8_lossy(&o.stdout).trim().to_string()
+                } else {
+                    err
+                };
+                return print_apply_err(
+                    &format!("hyprctl hyprpaper failed: {msg}"),
+                    o.status.code().unwrap_or(1),
+                );
+            }
+            Err(e) => return print_apply_err(&format!("failed to run hyprctl: {e}"), 1),
+        }
+    }
+
+    let res = ApplyResult {
+        ok: true,
+        applied: Some(applied),
+        error: None,
+    };
+    println!("{}", serde_json::to_string(&res).unwrap_or_else(|_| "{\"ok\":true}".to_string()));
+    0
+}
+
+fn main() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() {
+        eprintln!("Usage:\n  wall-ctl scan <dir> [--thumb-width 560] [--cache-dir <path>]\n  wall-ctl apply --path <file> --monitor <all|NAME> --mode <fill|fit|stretch|center>");
+        process::exit(2);
+    }
+    let code = match args[0].as_str() {
+        "scan" => cmd_scan(&args[1..]),
+        "apply" => cmd_apply(&args[1..]),
+        "-h" | "--help" => {
+            println!("wall-ctl — native wallpaper engine for QuickShellUA");
+            println!("  wall-ctl scan <dir> [--thumb-width 560] [--cache-dir <path>]");
+            println!("  wall-ctl apply --path <file> --monitor <all|NAME> --mode <fill|fit|stretch|center>");
+            0
+        }
+        other => {
+            eprintln!("Unknown subcommand: {other}");
+            2
+        }
+    };
+    process::exit(code);
+}
