@@ -26,6 +26,8 @@ QtObject {
             "radius": 20,
             "islandRadius": 20,
             "background": false,
+            // Стиль панелі: "islands" (окремі острівці-капсули) | "solid" (суцільна смуга)
+            "barStyle": "islands",
             "blockSpacing": 8,
             "islandPadH": 10,
             "islandSpacing": 6,
@@ -763,6 +765,7 @@ QtObject {
     property int panelMarginRight: settings.Panel.marginRight
     property int panelIslandRadius: settings.Panel.islandRadius
     property bool panelBackground: settings.Panel.background
+    property string panelBarStyle: (settings && settings.Panel && settings.Panel.barStyle === "solid") ? "solid" : "islands"
     property int panelBlockSpacing: settings.Panel.blockSpacing
     property int panelIslandPadH: settings.Panel.islandPadH
     property int panelIslandSpacing: settings.Panel.islandSpacing

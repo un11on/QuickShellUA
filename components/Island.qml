@@ -18,11 +18,11 @@ Rectangle {
         : (contentItem ? contentItem.implicitWidth : Config.panelHeight * 2)
     clip: true
     radius: Math.min(Config.panelIslandRadius, height / 2)
-    readonly property bool flat: Config.panelBackground
+    readonly property bool flat: Config.panelBackground || Config.panelBarStyle === "solid"
 
     color: flat ? "transparent" : (Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf ? "transparent" : Theme.glassBg)
     border.color: flat ? "transparent" : Theme.glassBorder
-    border.width: 1
+    border.width: flat ? 0 : 1
 
     GradientBg {
         anchors.fill: parent

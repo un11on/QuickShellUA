@@ -250,6 +250,138 @@ Item {
                 font.pixelSize: 12
             }
 
+            // --- Стиль панелі (Острівці / Суцільна) ---
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: barStyleCol.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.softBorder
+                border.width: 1
+
+                ColumnLayout {
+                    id: barStyleCol
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        Text {
+                            text: I18n.t("settings.panelpage.bar_style")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            font.bold: true
+                            font.family: Theme.fontMono
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.panelpage.bar_style_hint")
+                            color: Theme.textMuted
+                            font.pixelSize: 10
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Repeater {
+                            model: [
+                                {
+                                    key: "islands",
+                                    labelKey: "settings.panelpage.bar_style_islands",
+                                    descKey: "settings.panelpage.bar_style_islands_desc",
+                                    icon: "󰕮"
+                                },
+                                {
+                                    key: "solid",
+                                    labelKey: "settings.panelpage.bar_style_solid",
+                                    descKey: "settings.panelpage.bar_style_solid_desc",
+                                    icon: "󰪞"
+                                }
+                            ]
+
+                            delegate: Rectangle {
+                                id: styleCard
+                                required property var modelData
+                                readonly property bool active: Config.panelBarStyle === modelData.key
+
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: 1
+                                Layout.preferredHeight: 54
+                                height: 54
+                                implicitHeight: 54
+                                radius: Theme.radiusSm
+                                color: styleCard.active
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                    : (styleMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
+                                border.color: styleCard.active
+                                    ? Theme.glassBorderFocus
+                                    : (styleMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
+                                border.width: styleCard.active ? 2 : 1
+
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 10
+
+                                    Text {
+                                        text: styleCard.modelData.icon
+                                        color: styleCard.active ? Theme.accent : Theme.textSub
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 16
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 2
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: I18n.t(styleCard.modelData.labelKey)
+                                            color: styleCard.active ? Theme.text : Theme.textSub
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: 12
+                                            font.bold: styleCard.active
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: I18n.t(styleCard.modelData.descKey)
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: 10
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: styleMa
+                                    anchors.fill: parent
+                                    z: 10
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp("Panel.barStyle", styleCard.modelData.key)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // --- Режим щільності ---
             Rectangle {
                 Layout.fillWidth: true

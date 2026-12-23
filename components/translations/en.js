@@ -1493,6 +1493,12 @@ var dict = {
         },
         "panelpage": {
             "top_panel_geometry_and_position": "Top panel geometry and position",
+            "bar_style": "PANEL STYLE",
+            "bar_style_hint": "separate zone capsules or a continuous bar",
+            "bar_style_islands": "Islands",
+            "bar_style_islands_desc": "Separate capsules for each zone",
+            "bar_style_solid": "Solid",
+            "bar_style_solid_desc": "Single full-width bar across the screen",
             "density_mode": "DENSITY MODE",
             "geometry_only_manual_changes_below_are_avail": "geometry only; manual changes below are available",
             "workspace_indicator_style": "WORKSPACE INDICATOR STYLE",

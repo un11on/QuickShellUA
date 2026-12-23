@@ -1521,6 +1521,12 @@ var dict = {
         },
         "panelpage": {
             "top_panel_geometry_and_position": "Геометрія та розташування верхньої панелі",
+            "bar_style": "СТИЛЬ ПАНЕЛІ",
+            "bar_style_hint": "окремі капсули зон або суцільна смуга",
+            "bar_style_islands": "Острівці",
+            "bar_style_islands_desc": "Окремі капсули для кожної зони",
+            "bar_style_solid": "Суцільна",
+            "bar_style_solid_desc": "Єдиний прямокутник на всю ширину",
             "density_mode": "РЕЖИМ ЩІЛЬНОСТІ",
             "geometry_only_manual_changes_below_are_avail": "лише геометрія; ручні зміни нижче доступні",
             "workspace_indicator_style": "СТИЛЬ ІНДИКАТОРА РОБОЧИХ СТОЛІВ",

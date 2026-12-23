@@ -87,11 +87,13 @@ PanelWindow {
     anchors.left:   PanelController.panelPosition === "left"
     anchors.right:  PanelController.panelPosition === "right"
 
+    readonly property bool isSolidBar: Config.panelBarStyle === "solid"
+
     margins {
-        top: Config.panelMarginTop
-        bottom: Config.panelMarginTop
-        left: Config.panelMarginLeft
-        right: Config.panelMarginRight
+        top: barWindow.isSolidBar ? 0 : Config.panelMarginTop
+        bottom: barWindow.isSolidBar ? 0 : Config.panelMarginTop
+        left: barWindow.isSolidBar ? 0 : Config.panelMarginLeft
+        right: barWindow.isSolidBar ? 0 : Config.panelMarginRight
     }
 
     // Розмір вікна панелі по поперечній осі: для вертикального положення
@@ -522,13 +524,13 @@ PanelWindow {
 
     // --- Сама панель (фон) ---
     Rectangle {
-        visible: Config.panelBackground
+        visible: Config.panelBackground || barWindow.isSolidBar
         opacity: barContent.opacity
         anchors.fill: parent
-        radius: Math.min(Config.panelRadius, barWindow.height / 2)
+        radius: barWindow.isSolidBar ? 0 : Math.min(Config.panelRadius, barWindow.height / 2)
         color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassBg
         border.color: Theme.glassBorder
-        border.width: 1
+        border.width: barWindow.isSolidBar ? 0 : 1
 
         GradientBg {
             anchors.fill: parent
@@ -536,7 +538,7 @@ PanelWindow {
             intensity: Theme.cfgGradientIntensity
             target: "bg"
             solidColor: Theme.glassBg
-            radius: Math.min(Config.panelRadius, barWindow.height / 2)
+            radius: parent.radius
             clip: true
         }
 
@@ -545,6 +547,24 @@ PanelWindow {
             maxParticles: 12
             showParticles: false
             allowPulse: false
+            showWinterCap: barWindow.isSolidBar
+            showBorder: !barWindow.isSolidBar
+        }
+
+        // Тонка межа на внутрішньому краї суцільної панелі
+        Rectangle {
+            visible: barWindow.isSolidBar
+            color: Theme.glassBorder
+            anchors.left: PanelController.isHorizontal ? parent.left
+                        : (PanelController.panelPosition === "right" ? parent.left : undefined)
+            anchors.right: PanelController.isHorizontal ? parent.right
+                         : (PanelController.panelPosition === "left" ? parent.right : undefined)
+            anchors.top: PanelController.isVertical ? parent.top
+                       : (PanelController.panelPosition === "bottom" ? parent.top : undefined)
+            anchors.bottom: PanelController.isVertical ? parent.bottom
+                          : (PanelController.panelPosition === "top" ? parent.bottom : undefined)
+            height: PanelController.isHorizontal ? 1 : undefined
+            width: PanelController.isVertical ? 1 : undefined
         }
 
         Behavior on radius {
