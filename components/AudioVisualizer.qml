@@ -17,7 +17,7 @@ Item {
     property int barCount: 32
     property string styleMode: Config.mediaPlayerVisualizerStyle
     property color primaryColor: Theme.accent
-    property color secondaryColor: Theme.secondaryAccent
+    property color secondaryColor: Theme.accentSecondary
     property bool lowPower: EffectGovernor.lowPower
     // Optional external bars array (falls back to MediaAudioService.spectrumBars)
     property var externalBars: null

@@ -887,6 +887,11 @@ ShellRoot {
         }
     }
 
+    // Нативний екран блокування QuickShellUA (WlSessionLock + IdleMonitor)
+    LockScreen {
+        id: lockScreen
+    }
+
     // IPC для нативного OSD: quickshell ipc call osd <method>
     IpcHandler {
         target: "osd"

@@ -1368,6 +1368,18 @@ var dict = {
             "multiple_monitor_mode": "Multiple monitor mode",
             "pin_topbar_to_the_primary_display": "Pin TopBar to the primary display",
             "topbar_follows_focus": "TopBar follows focus",
+            "lock_screen_title": "Lock Screen",
+            "lock_screen_desc": "Built-in Wayland WlSessionLock screen with idle timer, wallpaper blur, and PAM authentication",
+            "lock_now": "Lock now",
+            "lock_builtin_label": "Built-in lock screen",
+            "lock_builtin_hint": "Use QuickShellUA's native lock screen instead of external hyprlock",
+            "lock_timeout_label": "Auto-lock after",
+            "lock_timeout_never": "Never",
+            "lock_timeout_min_value": "{count} min",
+            "lock_on_suspend_label": "Lock before sleep",
+            "lock_on_suspend_hint": "Automatically lock session on suspend or laptop lid close",
+            "lock_inhibit_fs_label": "Skip auto-lock in fullscreen",
+            "lock_inhibit_fs_hint": "Pause idle timer while a fullscreen app (game or video) is active",
             "active_summary": "active: {active} · total: {total} · primary: {primary}",
             "confirm_new_configuration": "The new configuration has been applied. Confirm it within {seconds} s, otherwise the previous configuration will be restored automatically.",
             "topbar_value": "TopBar: {value}"
@@ -2735,6 +2747,15 @@ var dict = {
         "profile_power_saver": "Power Saver",
         "profile_balanced": "Balanced",
         "profile_performance": "Performance"
+    },
+    "lockscreen": {
+        "enter_password": "Enter password to unlock",
+        "password_placeholder": "Password…",
+        "wrong_password": "Wrong password",
+        "capslock_on": "CapsLock ON",
+        "suspend": "Suspend",
+        "reboot": "Reboot",
+        "confirm_again": "Click again"
     },
     "poweroverlay": {
         "title": "Power",

@@ -32,6 +32,10 @@ enum OutEvent {
     Brightness {
         data: brightness::BrightnessState,
     },
+    System {
+        event: &'static str,
+        sleeping: bool,
+    },
     Reply {
         id: JsonValue,
         ok: bool,
@@ -79,7 +83,7 @@ impl Emitter {
     }
 }
 
-fn spawn_dbus_watcher(tx: mpsc::Sender<Subsystem>) {
+fn spawn_dbus_watcher(tx: mpsc::Sender<Subsystem>, emitter: Emitter) {
     thread::spawn(move || {
         let Ok(conn) = Connection::system() else {
             return;
@@ -91,9 +95,11 @@ fn spawn_dbus_watcher(tx: mpsc::Sender<Subsystem>) {
             "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.NetworkManager.Device',member='StateChanged'",
             "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.NetworkManager.Settings'",
             "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+            "type='signal',sender='org.bluez',interface='org.bluez.ObjectManager'",
             "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager'",
             "type='signal',interface='org.freedesktop.DBus.Properties',path='/org/freedesktop/UPower/PowerProfiles',member='PropertiesChanged'",
             "type='signal',interface='org.freedesktop.DBus.Properties',path='/net/hadess/PowerProfiles',member='PropertiesChanged'",
+            "type='signal',interface='org.freedesktop.login1.Manager',path='/org/freedesktop/login1',member='PrepareForSleep'",
         ];
 
         for rule in rules {
@@ -114,6 +120,17 @@ fn spawn_dbus_watcher(tx: mpsc::Sender<Subsystem>) {
             let header = msg.header();
             let path = header.path().map(|p| p.as_str()).unwrap_or("");
             let iface = header.interface().map(|i| i.as_str()).unwrap_or("");
+            let member = header.member().map(|m| m.as_str()).unwrap_or("");
+
+            if iface == "org.freedesktop.login1.Manager" && member == "PrepareForSleep" {
+                if let Ok(sleeping) = msg.body().deserialize::<bool>() {
+                    emitter.emit(&OutEvent::System {
+                        event: "prepareForSleep",
+                        sleeping,
+                    });
+                }
+                continue;
+            }
 
             if path.starts_with("/org/freedesktop/NetworkManager")
                 || iface.starts_with("org.freedesktop.NetworkManager")
@@ -401,7 +418,7 @@ pub fn run(_args: &[String]) -> i32 {
 
     // 2. Start D-Bus signal watcher + debouncer
     let (tx, rx) = mpsc::channel();
-    spawn_dbus_watcher(tx);
+    spawn_dbus_watcher(tx, emitter.clone());
     spawn_debouncer(rx, emitter.clone());
 
     // 3. Start kernel inotify watcher for backlight (0% CPU idle)

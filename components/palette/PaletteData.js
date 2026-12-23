@@ -74,6 +74,7 @@ ACTIONS = [
     { key: "media", title: I18nCore.t("settingssidebar.media_player"), subtitle: I18nCore.t("palette.palettedata.current_mpris_player"), icon: "󰎆", keywords: "media медіа музика music player", handler: "mediaPanel" },
 
     { key: "power", title: I18nCore.t("palette.palettedata.power"), subtitle: I18nCore.t("palette.palettedata.sleep_restart_and_shutdown_with_confirmation"), icon: "󰐥", keywords: "power живлення питание вимкнення перезапуск сон sleep reboot shutdown", handler: "powerPanel" },
+    { key: "lock",  title: I18nCore.t("poweroverlay.lock"), subtitle: I18nCore.t("settings.monitorspage.lock_screen_title"), icon: "󰌾", keywords: "lock заблокувати блокування экран блокировки screen", handler: "lockScreen" },
     { key: "brightness.up",   title: I18nCore.t("palette.palettedata.brightness_brighter"), subtitle: I18nCore.t("palette.palettedata.built_in_display_10"), icon: "󰃟", keywords: "brightness яскравість яркость світло light", handler: "brightnessUp" },
     { key: "brightness.down", title: I18nCore.t("palette.palettedata.brightness_darker"), subtitle: I18nCore.t("palette.palettedata.built_in_display_10_2"), icon: "󰃞", keywords: "brightness яскравість яркость темно dim", handler: "brightnessDown" },
 

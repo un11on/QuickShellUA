@@ -1,3 +1,4 @@
+mod auth;
 mod doctor;
 
 use std::env;
@@ -18,6 +19,7 @@ fn print_help() {
     println!("  qsua wave [flags]                        Terminal TrueColor audio spectrum visualizer (also via 'wave' symlink)");
     println!("  qsua hypr                                Hyprland UNIX-socket IPC & CapsLock/NumLock daemon");
     println!("  qsua doctor [--json] [--no-color]        Diagnose QuickShell, Qt6 ABI, Hyprland, PipeWire, D-Bus & conflicts");
+    println!("  qsua auth [--service <name>]             Verify current user's password via PAM (stdin only, JSON output)");
     println!("  qsua --version | -V                      Show version");
     println!("  qsua --help | -h                         Show this help");
     println!();
@@ -34,6 +36,7 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
         "wave" => media_d::run_wave(args),
         "hypr" | "hypr-d" => hypr_d::run(args),
         "doctor" => doctor::run(args),
+        "auth" => auth::run(args),
         "-V" | "--version" | "version" => {
             println!("qsua {VERSION}");
             0

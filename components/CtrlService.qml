@@ -67,6 +67,7 @@ QtObject {
     signal bluetoothUpdated()
     signal powerUpdated()
     signal brightnessUpdated()
+    signal prepareForSleep(bool sleeping)
 
     function _applyWifi(w) {
         if (!w || typeof w !== "object")
@@ -151,6 +152,8 @@ QtObject {
             root._applyPower(msg.data)
         } else if (msg.type === "brightness") {
             root._applyBrightness(msg.data)
+        } else if (msg.type === "system" && msg.event === "prepareForSleep") {
+            root.prepareForSleep(msg.sleeping === true)
         } else if (msg.type === "reply") {
             var key = String(msg.id)
             var cb = root._callbacks[key]

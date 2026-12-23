@@ -43,6 +43,7 @@
 ## Features
 
 - **Customizable Top Bar and Dashboard Popup** — modular bar zones with **Islands** and **Solid** bar styles, workspaces with automatic `DesktopEntries` app icon resolution, media, network, audio, right-click quick popups from Control Center and quick controls.
+- **Built-in Native Lock Screen (`Super + L`)** — Wayland `WlSessionLock` multi-monitor lock screen styled with your live theme & blurred wallpaper + GPU theme shader, mini media player with GPU visualizer, keyboard layout & CapsLock indicators, automatic `IdleMonitor` (`ext-idle-notify-v1`) timer with fullscreen inhibit, suspend/lid-close auto-lock (`PrepareForSleep`), and zero-build-dep PAM authentication (`qsua auth` via `dlopen`). Configurable in **Settings → Displays → Lock Screen**.
 - **Power Overlay (`Super + Esc`)** — lazy-loaded, blur-free power menu with keyboard navigation (`←/→`, `1–5`, `Enter`, `Esc`), live system uptime, instant Lock, and a 5-second cancellable countdown for Suspend, Reboot, Shutdown and Logout.
 - **Native On-Screen Display (OSD)** — click-through Wayland layer-shell overlay on the focused Hyprland monitor for output volume (including >100% overdrive and mute), microphone, screen brightness (auto-detecting laptop `eDP`/`LVDS`/`DSI`/`raw` backlights), keyboard layout changes, CapsLock/NumLock, and power profiles (`power-saver`, `balanced`, `performance`).
 - **Control Center and Settings** — scrollable sidebar navigation covering system monitor, appearance, panel, media player, notifications & OSD, keyboard, displays, cursor, wallpapers, widgets, animations, language and an **About** page with QuickShellUA update checks, **Screenshot Mode** (keep windows and popups open during `slurp`/`hyprshot`), and a built-in **Keybinds** reference.
@@ -73,6 +74,7 @@ QuickShellUA pairs a clean QML UI with a **single unified multi-call Rust binary
 - **`wave` (`qsua wave`)** — standalone 60 FPS terminal TrueColor audio spectrum visualizer (zero `ncurses`, 8-level Unicode subpixel blocks, live wallpaper/theme color sync, `bars` / `mirror` / `peaks` styles, interactive `s`/`c`/`+`/`-`/`q` keys), automatically symlinked to `~/.local/bin/wave` by `./install.sh`.
 - **`qsua hypr`** — direct Hyprland UNIX-socket IPC (`.socket.sock` / `.socket2.sock` for monitors, workspaces, active window, keyboard layout, fullscreen) plus instant `< 1 ms` CapsLock/NumLock LED polling.
 - **`qsua doctor`** — built-in one-command environment diagnostics checking Quickshell/Qt6 ABI compatibility, Hyprland IPC, PipeWire-Pulse, System D-Bus services, conflicting bars/daemons, fonts, GPU shaders and optional helpers (`--json` supported).
+- **`qsua auth`** — secure PAM password verifier for the built-in lock screen (password via `stdin` only, memory zeroization via `write_volatile`, runtime `dlopen` of `libpam.so.0` with zero compile-time `libpam-dev` dependencies).
 - **GPU Shaders (`ShaderEffect` + `EffectGovernor`)** — single-pass procedural theme effects (`shaders/theme_effects.frag.qsb`) and audio visualizer (`shaders/audio_visualizer.frag.qsb`) with automatic pause when windows are hidden or a fullscreen app is active in Hyprland.
 
 `./install.sh` automatically downloads the prebuilt **`qsua`** binary (~6.8 MB, `x86_64`) from [GitHub Releases](https://github.com/un11on/QuickShellUA/releases/latest) in a couple of seconds — **no Rust toolchain required** — verifies its SHA256 checksum and runtime compatibility, and cleans up legacy split binaries. Pass `--build-from-source` to compile locally via `cargo`, or `--no-native` to skip the native binary and use built-in QML/CLI fallbacks.
@@ -134,6 +136,7 @@ wave --style mirror --fps 60
 Example shell overlay bindings for `~/.config/hypr/hyprland.conf`:
 
 ```conf
+bind = SUPER, L,      exec, quickshell ipc call lock lock
 bind = SUPER, Escape, exec, quickshell ipc call power toggle
 bind = SUPER, Z,      exec, quickshell ipc call dashboard toggle
 bind = SUPER, D,      exec, quickshell ipc call palette toggle

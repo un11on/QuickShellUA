@@ -395,6 +395,289 @@ Item {
                     }
                 }
             }
+
+            // ================================================================
+            // Lock Screen (built-in WlSessionLock + Wayland IdleMonitor)
+            // ================================================================
+            Rectangle {
+                id: lockCard
+                Layout.fillWidth: true
+                implicitHeight: lockCol.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.glassBorder
+                border.width: 1
+
+                ColumnLayout {
+                    id: lockCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 14
+                    spacing: 12
+
+                    // Card Header + "Lock now" button
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            text: "󰌾"
+                            color: Theme.accent
+                            font.family: Theme.fontMono
+                            font.pixelSize: 16
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.lock_screen_title")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 13
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.lock_screen_desc")
+                                color: Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        Rectangle {
+                            height: 30
+                            width: lockNowRow.implicitWidth + 18
+                            radius: Theme.radiusSm
+                            opacity: Config.lockScreenEnabled ? 1.0 : 0.45
+                            color: (Config.lockScreenEnabled && lockNowMa.containsMouse)
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28)
+                                : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                            border.color: Theme.accent
+                            border.width: 1
+
+                            RowLayout {
+                                id: lockNowRow
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Text {
+                                    text: "󰌾"
+                                    color: Theme.accent
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 12
+                                }
+                                Text {
+                                    text: I18n.t("settings.monitorspage.lock_now")
+                                    color: Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                }
+                            }
+
+                            MouseArea {
+                                id: lockNowMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: Config.lockScreenEnabled
+                                cursorShape: Config.lockScreenEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: LockService.lock()
+                            }
+                        }
+                    }
+
+                    // Toggle 1: Built-in lock screen enabled
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.lock_builtin_label")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
+                                font.bold: true
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.lock_builtin_hint")
+                                color: Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        SolarSwitch {
+                            checked: Config.lockScreenEnabled
+                            onToggled: Config.setProp("LockScreen.enabled", !Config.lockScreenEnabled)
+                        }
+                    }
+
+                    // Sub-settings (dimmed when built-in lock screen is disabled)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        opacity: Config.lockScreenEnabled ? 1.0 : 0.45
+                        enabled: Config.lockScreenEnabled
+
+                        // Auto-lock timeout label + current value
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.lock_timeout_label")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
+                                font.bold: true
+                            }
+                            Text {
+                                text: Config.lockScreenTimeoutSec <= 0
+                                    ? I18n.t("settings.monitorspage.lock_timeout_never")
+                                    : I18n.t("settings.monitorspage.lock_timeout_min_value", {
+                                        count: Math.max(1, Math.round(Config.lockScreenTimeoutSec / 60))
+                                    })
+                                color: Theme.accent
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                font.bold: true
+                            }
+                        }
+
+                        // Quick preset pills
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { sec: 0,    label: I18n.t("settings.monitorspage.lock_timeout_never") },
+                                    { sec: 60,   label: I18n.t("settings.monitorspage.lock_timeout_min_value", { count: 1 }) },
+                                    { sec: 180,  label: I18n.t("settings.monitorspage.lock_timeout_min_value", { count: 3 }) },
+                                    { sec: 300,  label: I18n.t("settings.monitorspage.lock_timeout_min_value", { count: 5 }) },
+                                    { sec: 600,  label: I18n.t("settings.monitorspage.lock_timeout_min_value", { count: 10 }) },
+                                    { sec: 900,  label: I18n.t("settings.monitorspage.lock_timeout_min_value", { count: 15 }) },
+                                    { sec: 1800, label: I18n.t("settings.monitorspage.lock_timeout_min_value", { count: 30 }) }
+                                ]
+                                delegate: Rectangle {
+                                    id: pill
+                                    required property var modelData
+                                    readonly property bool active: Config.lockScreenTimeoutSec === modelData.sec
+                                    height: 26
+                                    width: pillText.implicitWidth + 18
+                                    radius: 13
+                                    color: active
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
+                                        : (pillMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
+                                    border.color: active ? Theme.accent : Theme.softBorder
+                                    border.width: 1
+
+                                    Text {
+                                        id: pillText
+                                        anchors.centerIn: parent
+                                        text: pill.modelData.label
+                                        color: pill.active ? Theme.text : Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                        font.bold: pill.active
+                                    }
+
+                                    MouseArea {
+                                        id: pillMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.setProp("LockScreen.timeoutSec", pill.modelData.sec)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Custom timeout slider (0..60 min)
+                        StyledSlider {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 60
+                            stepSize: 1
+                            value: Math.round(Config.lockScreenTimeoutSec / 60)
+                            onMoved: Config.setProp("LockScreen.timeoutSec", Math.round(value) * 60)
+                        }
+
+                        // Toggle 2: Lock before sleep
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("settings.monitorspage.lock_on_suspend_label")
+                                    color: Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 12
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("settings.monitorspage.lock_on_suspend_hint")
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                            SolarSwitch {
+                                checked: Config.lockScreenOnSuspend
+                                onToggled: Config.setProp("LockScreen.lockOnSuspend", !Config.lockScreenOnSuspend)
+                            }
+                        }
+
+                        // Toggle 3: Skip auto-lock in fullscreen
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("settings.monitorspage.lock_inhibit_fs_label")
+                                    color: Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 12
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("settings.monitorspage.lock_inhibit_fs_hint")
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                            SolarSwitch {
+                                checked: Config.lockScreenInhibitFullscreen
+                                onToggled: Config.setProp("LockScreen.inhibitFullscreen", !Config.lockScreenInhibitFullscreen)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

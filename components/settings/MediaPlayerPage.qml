@@ -1148,7 +1148,7 @@ Item {
                                 radius: Theme.radiusSm
                                 color: selected
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                                    : (vizBtnMa.containsMouse ? Theme.glassHover : Theme.glassCard)
+                                    : (vizBtnMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
                                 border.color: selected ? Theme.accent : Theme.softBorder
                                 border.width: 1
 
@@ -1189,7 +1189,7 @@ Item {
                             running: mediaRoot.visible
                             styleMode: Config.mediaPlayerVisualizerStyle
                             primaryColor: Theme.accent
-                            secondaryColor: Theme.secondaryAccent
+                            secondaryColor: Theme.accentSecondary
                         }
                     }
                 }

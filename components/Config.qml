@@ -230,6 +230,12 @@ QtObject {
             "openOnStartup": false,
             "autoColors": false,
             "syncSystemColors": true
+        },
+        "LockScreen": {
+            "enabled": true,
+            "timeoutSec": 300,
+            "lockOnSuspend": true,
+            "inhibitFullscreen": true
         }
     })
 
@@ -958,6 +964,15 @@ QtObject {
     property bool   wallpaperOpenOnStartup: settings.Wallpaper.openOnStartup
     property bool   wallpaperAutoColors: settings.Wallpaper.autoColors === true
     property bool   wallpaperSyncSystemColors: settings.Wallpaper.syncSystemColors !== false
+    // Lock Screen
+    property bool   lockScreenEnabled: (settings && settings.LockScreen && settings.LockScreen.enabled !== undefined)
+        ? settings.LockScreen.enabled === true : true
+    property int    lockScreenTimeoutSec: (settings && settings.LockScreen && settings.LockScreen.timeoutSec !== undefined)
+        ? Math.max(0, Number(settings.LockScreen.timeoutSec)) : 300
+    property bool   lockScreenOnSuspend: (settings && settings.LockScreen && settings.LockScreen.lockOnSuspend !== undefined)
+        ? settings.LockScreen.lockOnSuspend === true : true
+    property bool   lockScreenInhibitFullscreen: (settings && settings.LockScreen && settings.LockScreen.inhibitFullscreen !== undefined)
+        ? settings.LockScreen.inhibitFullscreen === true : true
 
     property var _dummy: settings
 }

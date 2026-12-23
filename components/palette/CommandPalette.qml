@@ -1541,6 +1541,8 @@ PanelWindow {
             if (paletteRoot.topBar) paletteRoot.topBar.openPopup("media")
         } else if (handler === "powerPanel") {
             if (paletteRoot.topBar) paletteRoot.topBar.openPowerPanel()
+        } else if (handler === "lockScreen") {
+            LockService.lockDeferred()
         } else if (handler === "brightnessUp" || handler === "brightnessDown") {
             BrightnessService.adjustBrightness(handler === "brightnessUp" ? 0.1 : -0.1)
         } else if (handler === "brightnessSet") {

@@ -1394,6 +1394,18 @@ var dict = {
             "multiple_monitor_mode": "Режим декількох моніторів",
             "pin_topbar_to_the_primary_display": "Закріпити TopBar за основним дисплеєм",
             "topbar_follows_focus": "TopBar слідує за фокусом",
+            "lock_screen_title": "Екран блокування",
+            "lock_screen_desc": "Вбудований екран блокування Wayland WlSessionLock із таймером простою, розмиттям шпалер і PAM-авторизацією",
+            "lock_now": "Заблокувати зараз",
+            "lock_builtin_label": "Вбудований екран блокування",
+            "lock_builtin_hint": "Використовувати рідний екран блокування QuickShellUA замість зовнішнього hyprlock",
+            "lock_timeout_label": "Автоблокування через",
+            "lock_timeout_never": "Ніколи",
+            "lock_timeout_min_value": "{count} хв",
+            "lock_on_suspend_label": "Блокувати перед сном",
+            "lock_on_suspend_hint": "Автоматично блокувати сесію при засинанні або закритті кришки ноутбука",
+            "lock_inhibit_fs_label": "Не блокувати у повноекранному режимі",
+            "lock_inhibit_fs_hint": "Призупиняти таймер бездіяльності, коли активна гра або відео на весь екран",
             "active_summary": "активних: {active} · усього: {total} · основний: {primary}",
             "confirm_new_configuration": "Нову конфігурацію застосовано. Підтвердіть її протягом {seconds} с, інакше попередня конфігурація повернеться автоматично.",
             "topbar_value": "Верхня панель: {value}"
@@ -2783,6 +2795,15 @@ var dict = {
         "profile_power_saver": "Економія",
         "profile_balanced": "Збалансований",
         "profile_performance": "Продуктивність"
+    },
+    "lockscreen": {
+        "enter_password": "Введіть пароль для розблокування",
+        "password_placeholder": "Пароль…",
+        "wrong_password": "Невірний пароль",
+        "capslock_on": "CapsLock УВІМК",
+        "suspend": "Сон",
+        "reboot": "Перезавантажити",
+        "confirm_again": "Натисніть ще раз"
     },
     "poweroverlay": {
         "title": "Живлення",

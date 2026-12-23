@@ -153,7 +153,7 @@ Item {
                 barCount: root.barCount
                 styleMode: Config.mediaPlayerVisualizerStyle
                 primaryColor: Theme.accent
-                secondaryColor: Theme.secondaryAccent
+                secondaryColor: Theme.accentSecondary
             }
 
             // Fallback CAVA bars (only when native qsua daemon is unavailable)

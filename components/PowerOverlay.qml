@@ -159,6 +159,10 @@ PanelWindow {
         var act = root.actions[idx]
         root.cancelCountdown()
         root.close()
+        if (act.key === "lock") {
+            LockService.lockDeferred()
+            return
+        }
         if (!actionProc.running) {
             actionProc.command = act.cmd
             actionProc.running = true

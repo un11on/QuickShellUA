@@ -50,7 +50,7 @@ Item {
         running: root.active
         barCount: root.barCount
         primaryColor: root.barColor
-        secondaryColor: Theme.secondaryAccent
+        secondaryColor: Theme.accentSecondary
         styleMode: Config.mediaPlayerVisualizerStyle
     }
 
