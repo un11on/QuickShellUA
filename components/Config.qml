@@ -11,9 +11,9 @@ QtObject {
     // ----- Default configuration structure -----
     property var defaults: ({
         "Interface": {
-            // Мова інтерфейсу QuickShellUA ("uk" | "en").
+            // Мова інтерфейсу QuickShellUA ("en" | "uk").
             // Не впливає на розкладки клавіатури (секція Keyboard).
-            "language": "uk",
+            "language": "en",
             // Режим скріншотів: не закривати вікна та popup-меню при втраті фокусу.
             "screenshotMode": false
         },
@@ -670,14 +670,14 @@ QtObject {
     // ----- Safe generic setter -----
     // Мова інтерфейсу зберігається окремо від налаштувань клавіатури.
     property string interfaceLanguage: (settings && settings.Interface
-            && String(settings.Interface.language || "").toLowerCase() === "en")
-        ? "en" : "uk"
+            && String(settings.Interface.language || "").toLowerCase() === "uk")
+        ? "uk" : "en"
 
     function setInterfaceLanguage(lang) {
         var normalized = String(lang === undefined || lang === null ? "" : lang)
             .trim().toLowerCase()
-        if (normalized !== "en")
-            normalized = "uk"
+        if (normalized !== "uk")
+            normalized = "en"
         setProp("Interface.language", normalized)
     }
 

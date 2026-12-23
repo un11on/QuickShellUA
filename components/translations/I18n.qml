@@ -8,7 +8,7 @@ import "I18nCore.js" as Core
 QtObject {
     id: i18n
 
-    property string language: "uk"
+    property string language: "en"
 
     function t(key, params) {
         var _lang = language
