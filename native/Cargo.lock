@@ -839,10 +839,14 @@ version = "0.1.0"
 dependencies = [
  "ctrl-d",
  "hypr-d",
+ "libc",
  "media-d",
  "search-ctl",
+ "serde",
+ "serde_json",
  "sysmon-d",
  "wall-ctl",
+ "zbus",
 ]
 
 [[package]]
@@ -1271,6 +1275,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "imagesize",
+ "libc",
  "rayon",
  "serde",
  "serde_json",

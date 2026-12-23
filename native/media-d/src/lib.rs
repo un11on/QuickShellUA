@@ -255,53 +255,107 @@ pub fn run(_args: &[String]) -> i32 {
             "audio.set_sink_volume" => {
                 let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(0.5);
                 let name = args.get("name").and_then(|v| v.as_str());
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_sink_volume(name, vol));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_sink_volume(name, vol)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.toggle_sink_mute" => {
                 let name = args.get("name").and_then(|v| v.as_str());
                 let muted = args.get("muted").and_then(|v| v.as_bool());
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_sink_mute(name, muted));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_sink_mute(name, muted)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.set_source_volume" => {
                 let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(0.5);
                 let name = args.get("name").and_then(|v| v.as_str());
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_source_volume(name, vol));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_source_volume(name, vol)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.toggle_source_mute" => {
                 let name = args.get("name").and_then(|v| v.as_str());
                 let muted = args.get("muted").and_then(|v| v.as_bool());
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_source_mute(name, muted));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_source_mute(name, muted)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.set_default_sink" => {
                 let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_default_sink(name));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_default_sink(name)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.set_default_source" => {
                 let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_default_source(name));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_default_source(name)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.set_stream_volume" => {
                 let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                 let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(1.0);
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_stream_volume(idx, vol));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_stream_volume(idx, vol)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.toggle_stream_mute" => {
                 let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                 let muted = args.get("muted").and_then(|v| v.as_bool());
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.set_stream_mute(idx, muted));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.set_stream_mute(idx, muted)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "audio.move_stream" => {
                 let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                 let sink = args.get("sink").and_then(|v| v.as_str()).unwrap_or("");
-                let res = pulse::PulseClient::connect().and_then(|mut c| c.move_stream(idx, sink));
+                let res = pulse::PulseClient::connect().and_then(|mut c| {
+                    c.move_stream(idx, sink)?;
+                    if let Ok(st) = c.read_state() {
+                        emitter.emit(&OutEvent::Audio { data: st });
+                    }
+                    Ok(())
+                });
                 reply(&emitter, cmd.id, res);
             }
             "media.play_pause" => {

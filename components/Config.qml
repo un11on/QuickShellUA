@@ -225,7 +225,9 @@ QtObject {
             "currentPath": "",
             "currentMonitor": "All",
             "restoreOnStartup": true,
-            "openOnStartup": false
+            "openOnStartup": false,
+            "autoColors": false,
+            "syncSystemColors": true
         }
     })
 
@@ -950,6 +952,8 @@ QtObject {
     property string wallpaperCurrentMonitor: settings.Wallpaper.currentMonitor
     property bool   wallpaperRestoreOnStartup: settings.Wallpaper.restoreOnStartup
     property bool   wallpaperOpenOnStartup: settings.Wallpaper.openOnStartup
+    property bool   wallpaperAutoColors: settings.Wallpaper.autoColors === true
+    property bool   wallpaperSyncSystemColors: settings.Wallpaper.syncSystemColors !== false
 
     property var _dummy: settings
 }

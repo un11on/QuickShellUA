@@ -1,0 +1,756 @@
+use serde::Serialize;
+use std::collections::HashSet;
+use std::env;
+use std::fs;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::Command;
+use zbus::blocking::Connection;
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+enum Status {
+    Ok,
+    Warn,
+    Fail,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CheckItem {
+    id: String,
+    category: String,
+    status: Status,
+    title: String,
+    detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fix: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct Summary {
+    ok: usize,
+    warn: usize,
+    fail: usize,
+    total: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct DoctorReport {
+    summary: Summary,
+    checks: Vec<CheckItem>,
+}
+
+fn find_in_path(bin: &str) -> Option<PathBuf> {
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        let p = dir.join(bin);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn aur_helper() -> &'static str {
+    if find_in_path("paru").is_some() {
+        "paru"
+    } else if find_in_path("yay").is_some() {
+        "yay"
+    } else {
+        "paru"
+    }
+}
+
+fn running_comms() -> HashSet<String> {
+    let mut set = HashSet::new();
+    let Ok(rd) = fs::read_dir("/proc") else {
+        return set;
+    };
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        let Some(s) = name.to_str() else { continue };
+        if !s.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if let Ok(comm) = fs::read_to_string(entry.path().join("comm")) {
+            let c = comm.trim();
+            if !c.is_empty() {
+                set.insert(c.to_string());
+            }
+        }
+    }
+    set
+}
+
+fn run_cmd_capture(bin: &str, args: &[&str]) -> Option<(i32, String, String)> {
+    let out = Command::new(bin).args(args).output().ok()?;
+    Some((
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).to_string(),
+        String::from_utf8_lossy(&out.stderr).to_string(),
+    ))
+}
+
+fn check_quickshell_and_qt(checks: &mut Vec<CheckItem>) {
+    let helper = aur_helper();
+    let Some(qs_path) = find_in_path("quickshell").or_else(|| find_in_path("qs")) else {
+        checks.push(CheckItem {
+            id: "quickshell.bin".into(),
+            category: "QuickShell & Qt6".into(),
+            status: Status::Fail,
+            title: "QuickShell binary".into(),
+            detail: "quickshell not found in PATH".into(),
+            fix: Some(format!("{helper} -S --needed quickshell")),
+        });
+        return;
+    };
+
+    let qs_str = qs_path.to_string_lossy().to_string();
+    let ver_res = run_cmd_capture(&qs_str, &["--version"]);
+    let (ver_code, ver_out, ver_err) = ver_res.unwrap_or((-1, String::new(), String::new()));
+    let combined = format!("{ver_out}\n{ver_err}");
+    let first_ver = ver_out
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("unknown")
+        .trim()
+        .to_string();
+
+    if ver_code == 0 {
+        checks.push(CheckItem {
+            id: "quickshell.bin".into(),
+            category: "QuickShell & Qt6".into(),
+            status: Status::Ok,
+            title: "QuickShell binary".into(),
+            detail: format!("{first_ver} ({qs_str})"),
+            fix: None,
+        });
+    } else {
+        checks.push(CheckItem {
+            id: "quickshell.bin".into(),
+            category: "QuickShell & Qt6".into(),
+            status: Status::Fail,
+            title: "QuickShell binary".into(),
+            detail: format!("failed to run --version (exit {ver_code})"),
+            fix: Some(format!("{helper} -S --rebuild quickshell-git")),
+        });
+    }
+
+    // ldd check for missing shared libs
+    if let Some((_, ldd_out, _)) = run_cmd_capture("ldd", &[&qs_str]) {
+        let missing: Vec<String> = ldd_out
+            .lines()
+            .filter(|l| l.contains("not found"))
+            .map(|l| l.trim().to_string())
+            .collect();
+        if missing.is_empty() {
+            checks.push(CheckItem {
+                id: "quickshell.ldd".into(),
+                category: "QuickShell & Qt6".into(),
+                status: Status::Ok,
+                title: "Shared libraries (ldd)".into(),
+                detail: "All linked libraries resolved".into(),
+                fix: None,
+            });
+        } else {
+            checks.push(CheckItem {
+                id: "quickshell.ldd".into(),
+                category: "QuickShell & Qt6".into(),
+                status: Status::Fail,
+                title: "Shared libraries (ldd)".into(),
+                detail: format!("Missing: {}", missing.join(", ")),
+                fix: Some(format!("{helper} -S --rebuild quickshell-git")),
+            });
+        }
+    }
+
+    // Qt6 ABI compatibility check (Arch / CachyOS)
+    let qt_pkg = run_cmd_capture("pacman", &["-Q", "qt6-base"])
+        .filter(|(c, _, _)| *c == 0)
+        .map(|(_, o, _)| o.trim().to_string());
+    let qs_pkg = run_cmd_capture("pacman", &["-Q", "quickshell-git"])
+        .filter(|(c, _, _)| *c == 0)
+        .or_else(|| run_cmd_capture("pacman", &["-Q", "quickshell"]).filter(|(c, _, _)| *c == 0))
+        .map(|(_, o, _)| o.split_whitespace().next().unwrap_or("quickshell-git").to_string())
+        .unwrap_or_else(|| "quickshell-git".to_string());
+
+    let abi_mismatch_line = combined.lines().find(|l| {
+        l.contains("Cannot mix incompatible Qt library")
+            || l.contains("was built against Qt")
+            || l.contains("package must be rebuilt")
+    });
+
+    if let Some(line) = abi_mismatch_line {
+        checks.push(CheckItem {
+            id: "quickshell.qt6_abi".into(),
+            category: "QuickShell & Qt6".into(),
+            status: Status::Fail,
+            title: "Qt6 ABI compatibility".into(),
+            detail: format!(
+                "{}{}",
+                line.trim(),
+                qt_pkg
+                    .as_ref()
+                    .map(|q| format!(" [{q}]"))
+                    .unwrap_or_default()
+            ),
+            fix: Some(format!("{helper} -S --rebuild {qs_pkg}")),
+        });
+    } else if let Some(warn_msg) = find_latest_qs_qt_warning() {
+        checks.push(CheckItem {
+            id: "quickshell.qt6_abi".into(),
+            category: "QuickShell & Qt6".into(),
+            status: Status::Warn,
+            title: "Qt6 ABI compatibility".into(),
+            detail: format!(
+                "{}{}",
+                warn_msg,
+                qt_pkg
+                    .as_ref()
+                    .map(|q| format!(" [{q}]"))
+                    .unwrap_or_default()
+            ),
+            fix: Some(format!("{helper} -S --rebuild {qs_pkg}")),
+        });
+    } else {
+        checks.push(CheckItem {
+            id: "quickshell.qt6_abi".into(),
+            category: "QuickShell & Qt6".into(),
+            status: Status::Ok,
+            title: "Qt6 ABI compatibility".into(),
+            detail: qt_pkg.unwrap_or_else(|| "No Qt6 ABI mismatch detected".into()),
+            fix: None,
+        });
+    }
+}
+
+fn find_latest_qs_qt_warning() -> Option<String> {
+    let rt = env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .filter(|x| !x.is_empty())
+        .unwrap_or_else(|| format!("/run/user/{}", unsafe { libc::getuid() }));
+    let by_id = PathBuf::from(rt).join("quickshell").join("by-id");
+    let entries = fs::read_dir(by_id).ok()?;
+
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let candidate = if dir.join("log.log").is_file() {
+            dir.join("log.log")
+        } else if dir.join("log.qslog").is_file() {
+            dir.join("log.qslog")
+        } else {
+            continue;
+        };
+        if let Ok(mtime) = fs::metadata(&candidate).and_then(|m| m.modified()) {
+            if newest.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
+                newest = Some((mtime, candidate));
+            }
+        }
+    }
+
+    let (_, path) = newest?;
+    let mut file = fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 4096];
+    let n = std::io::Read::read(&mut file, &mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf[..n]);
+
+    let needle = "Quickshell was built against Qt ";
+    if let Some(pos) = text.find(needle) {
+        let slice = &text[pos..];
+        let end = slice
+            .find(|c: char| c == '\n' || c == '\r' || c == '\0')
+            .unwrap_or(slice.len());
+        let msg = slice[..end].trim();
+        if !msg.is_empty() {
+            return Some(msg.to_string());
+        }
+    }
+    None
+}
+
+fn check_hyprland(checks: &mut Vec<CheckItem>, running: &HashSet<String>) {
+    let wayland = env::var("WAYLAND_DISPLAY").ok().filter(|s| !s.is_empty());
+    let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
+        .ok()
+        .filter(|s| !s.is_empty());
+
+    if let (Some(wd), Some(ref s)) = (wayland, &sig) {
+        let rt = env::var("XDG_RUNTIME_DIR")
+            .ok()
+            .filter(|x| !x.is_empty())
+            .unwrap_or_else(|| format!("/run/user/{}", unsafe { libc::getuid() }));
+        let dir = PathBuf::from(&rt).join("hypr").join(s);
+        let s1 = UnixStream::connect(dir.join(".socket.sock")).is_ok();
+        let s2 = UnixStream::connect(dir.join(".socket2.sock")).is_ok();
+        if s1 && s2 {
+            checks.push(CheckItem {
+                id: "hyprland.ipc".into(),
+                category: "Hyprland & Wayland".into(),
+                status: Status::Ok,
+                title: "Hyprland IPC sockets".into(),
+                detail: format!("WAYLAND_DISPLAY={wd}, .socket.sock & .socket2.sock reachable"),
+                fix: None,
+            });
+        } else {
+            checks.push(CheckItem {
+                id: "hyprland.ipc".into(),
+                category: "Hyprland & Wayland".into(),
+                status: Status::Fail,
+                title: "Hyprland IPC sockets".into(),
+                detail: format!(
+                    "Socket connect failed (sock1={}, sock2={}) in {}",
+                    s1,
+                    s2,
+                    dir.display()
+                ),
+                fix: Some("Run inside an active Hyprland session".into()),
+            });
+        }
+    } else {
+        checks.push(CheckItem {
+            id: "hyprland.ipc".into(),
+            category: "Hyprland & Wayland".into(),
+            status: Status::Fail,
+            title: "Hyprland IPC sockets".into(),
+            detail: "WAYLAND_DISPLAY or HYPRLAND_INSTANCE_SIGNATURE is not set".into(),
+            fix: Some("Launch QuickShellUA inside a Hyprland Wayland session".into()),
+        });
+    }
+
+    if find_in_path("hyprpaper").is_some() {
+        let is_up = running.contains("hyprpaper");
+        checks.push(CheckItem {
+            id: "hyprland.hyprpaper".into(),
+            category: "Hyprland & Wayland".into(),
+            status: if is_up { Status::Ok } else { Status::Warn },
+            title: "hyprpaper daemon".into(),
+            detail: if is_up {
+                "Installed and running".into()
+            } else {
+                "Installed, but not currently running (wallpapers won't apply until started)".into()
+            },
+            fix: if is_up {
+                None
+            } else {
+                Some("hyprpaper & disown  # or add 'exec-once = hyprpaper' to hyprland.conf".into())
+            },
+        });
+    } else {
+        checks.push(CheckItem {
+            id: "hyprland.hyprpaper".into(),
+            category: "Hyprland & Wayland".into(),
+            status: Status::Warn,
+            title: "hyprpaper daemon".into(),
+            detail: "hyprpaper not installed (Wallpaper Studio apply disabled)".into(),
+            fix: Some("sudo pacman -S --needed hyprpaper".into()),
+        });
+    }
+}
+
+fn check_audio(checks: &mut Vec<CheckItem>, running: &HashSet<String>) {
+    let rt = env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .filter(|x| !x.is_empty())
+        .unwrap_or_else(|| format!("/run/user/{}", unsafe { libc::getuid() }));
+    let sock = PathBuf::from(&rt).join("pulse/native");
+    let connected = UnixStream::connect(&sock).is_ok();
+    let pw_pulse = running.contains("pipewire-pulse") || running.contains("pulseaudio");
+    if connected {
+        checks.push(CheckItem {
+            id: "audio.pulse".into(),
+            category: "Audio (PipeWire-Pulse)".into(),
+            status: Status::Ok,
+            title: "PipeWire-Pulse socket".into(),
+            detail: format!(
+                "Connected to {} (daemon={})",
+                sock.display(),
+                if pw_pulse { "running" } else { "socket-active" }
+            ),
+            fix: None,
+        });
+    } else {
+        checks.push(CheckItem {
+            id: "audio.pulse".into(),
+            category: "Audio (PipeWire-Pulse)".into(),
+            status: Status::Fail,
+            title: "PipeWire-Pulse socket".into(),
+            detail: format!("Cannot connect to {}", sock.display()),
+            fix: Some("systemctl --user enable --now pipewire pipewire-pulse wireplumber".into()),
+        });
+    }
+}
+
+fn dbus_has_service(conn: &Connection, name: &str) -> (bool, bool) {
+    let active = conn
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "NameHasOwner",
+            &(name,),
+        )
+        .ok()
+        .and_then(|r| r.body().deserialize::<bool>().ok())
+        .unwrap_or(false);
+    if active {
+        return (true, true);
+    }
+    let activatable = conn
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "ListActivatableNames",
+            &(),
+        )
+        .ok()
+        .and_then(|r| r.body().deserialize::<Vec<String>>().ok())
+        .map(|list| list.iter().any(|n| n == name))
+        .unwrap_or(false);
+    (false, activatable)
+}
+
+fn check_dbus_and_hardware(checks: &mut Vec<CheckItem>) {
+    let Ok(conn) = Connection::system() else {
+        checks.push(CheckItem {
+            id: "dbus.system".into(),
+            category: "System D-Bus & Hardware".into(),
+            status: Status::Fail,
+            title: "System D-Bus".into(),
+            detail: "Failed to connect to system D-Bus".into(),
+            fix: Some("sudo systemctl start dbus".into()),
+        });
+        return;
+    };
+
+    // NetworkManager
+    let (nm_on, nm_act) = dbus_has_service(&conn, "org.freedesktop.NetworkManager");
+    checks.push(CheckItem {
+        id: "dbus.networkmanager".into(),
+        category: "System D-Bus & Hardware".into(),
+        status: if nm_on { Status::Ok } else { Status::Warn },
+        title: "NetworkManager".into(),
+        detail: if nm_on {
+            "Active on System D-Bus".into()
+        } else if nm_act {
+            "Activatable but not running".into()
+        } else {
+            "Not found on System D-Bus (Wi-Fi module unavailable)".into()
+        },
+        fix: if nm_on {
+            None
+        } else {
+            Some("sudo systemctl enable --now NetworkManager".into())
+        },
+    });
+
+    // BlueZ
+    let (bt_on, bt_act) = dbus_has_service(&conn, "org.bluez");
+    checks.push(CheckItem {
+        id: "dbus.bluez".into(),
+        category: "System D-Bus & Hardware".into(),
+        status: if bt_on { Status::Ok } else { Status::Warn },
+        title: "BlueZ (Bluetooth)".into(),
+        detail: if bt_on {
+            "Active on System D-Bus".into()
+        } else if bt_act {
+            "Activatable, service not started (optional on desktop PCs)".into()
+        } else {
+            "Not installed (optional on desktop PCs)".into()
+        },
+        fix: if bt_on {
+            None
+        } else {
+            Some("sudo systemctl enable --now bluetooth".into())
+        },
+    });
+
+    // PowerProfiles
+    let (pp1, pp1a) = dbus_has_service(&conn, "org.freedesktop.UPower.PowerProfiles");
+    let (pp2, pp2a) = dbus_has_service(&conn, "net.hadess.PowerProfiles");
+    let pp_ok = pp1 || pp2 || pp1a || pp2a;
+    checks.push(CheckItem {
+        id: "dbus.powerprofiles".into(),
+        category: "System D-Bus & Hardware".into(),
+        status: if pp_ok { Status::Ok } else { Status::Warn },
+        title: "Power Profiles Daemon".into(),
+        detail: if pp1 || pp2 {
+            "Active on System D-Bus".into()
+        } else if pp1a || pp2a {
+            "Available (D-Bus activatable)".into()
+        } else {
+            "Not installed (power profile switching unavailable)".into()
+        },
+        fix: if pp_ok {
+            None
+        } else {
+            Some("sudo pacman -S --needed power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon".into())
+        },
+    });
+
+    // login1 + Backlight
+    let (l1, _) = dbus_has_service(&conn, "org.freedesktop.login1");
+    let bl_devs: Vec<String> = fs::read_dir("/sys/class/backlight")
+        .ok()
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    checks.push(CheckItem {
+        id: "hardware.backlight".into(),
+        category: "System D-Bus & Hardware".into(),
+        status: if l1 && !bl_devs.is_empty() {
+            Status::Ok
+        } else {
+            Status::Warn
+        },
+        title: "Backlight & logind".into(),
+        detail: if !bl_devs.is_empty() {
+            format!("Devices: {} (login1={})", bl_devs.join(", "), if l1 { "ok" } else { "missing" })
+        } else {
+            "No /sys/class/backlight devices (normal on desktop monitors)".into()
+        },
+        fix: None,
+    });
+}
+
+fn check_conflicts(checks: &mut Vec<CheckItem>, running: &HashSet<String>) {
+    let notif_conflicts = ["dunst", "mako", "swaync", "fnott"];
+    let bar_conflicts = ["waybar", "hyprpanel", "eww", "ags", "ironbar", "ashell"];
+
+    let mut found_notif: Vec<&str> = Vec::new();
+    for name in notif_conflicts {
+        if running.contains(name) {
+            found_notif.push(name);
+        }
+    }
+    let mut found_bar: Vec<&str> = Vec::new();
+    for name in bar_conflicts {
+        if running.contains(name) {
+            found_bar.push(name);
+        }
+    }
+
+    if found_notif.is_empty() && found_bar.is_empty() {
+        checks.push(CheckItem {
+            id: "conflicts.daemons".into(),
+            category: "Conflicting Daemons".into(),
+            status: Status::Ok,
+            title: "Bars & notification daemons".into(),
+            detail: "No conflicting bars or notification daemons running".into(),
+            fix: None,
+        });
+    } else {
+        let mut all = Vec::new();
+        all.extend(found_notif.iter().copied());
+        all.extend(found_bar.iter().copied());
+        let fix_cmd = all
+            .iter()
+            .map(|n| format!("pkill -x {n}"))
+            .collect::<Vec<_>>()
+            .join(" && ");
+        checks.push(CheckItem {
+            id: "conflicts.daemons".into(),
+            category: "Conflicting Daemons".into(),
+            status: Status::Warn,
+            title: "Bars & notification daemons".into(),
+            detail: format!("Running conflicts detected: {}", all.join(", ")),
+            fix: Some(fix_cmd),
+        });
+    }
+}
+
+fn check_assets_and_tools(checks: &mut Vec<CheckItem>) {
+    // Nerd Font check
+    let has_nerd = run_cmd_capture("fc-list", &[":", "family"])
+        .map(|(_, out, _)| {
+            out.lines()
+                .any(|l| l.to_lowercase().contains("nerd font"))
+        })
+        .unwrap_or(false);
+    checks.push(CheckItem {
+        id: "assets.nerdfont".into(),
+        category: "Fonts, Shaders & Tools".into(),
+        status: if has_nerd { Status::Ok } else { Status::Warn },
+        title: "Nerd Font icons".into(),
+        detail: if has_nerd {
+            "Nerd Font detected via fontconfig".into()
+        } else {
+            "No Nerd Font found in fc-list (icons may render as boxes)".into()
+        },
+        fix: if has_nerd {
+            None
+        } else {
+            Some("sudo pacman -S --needed ttf-jetbrains-mono-nerd".into())
+        },
+    });
+
+    // Compiled GPU shader check
+    let mut shader_path: Option<PathBuf> = None;
+    if let Ok(exe) = env::current_exe() {
+        if let Some(root) = exe.parent().and_then(|p| p.parent()) {
+            let cand = root.join("shaders/theme_effects.frag.qsb");
+            if cand.is_file() {
+                shader_path = Some(cand);
+            }
+        }
+    }
+    if shader_path.is_none() {
+        let home = env::var("HOME").unwrap_or_default();
+        let cand = PathBuf::from(home).join(".config/quickshell/shaders/theme_effects.frag.qsb");
+        if cand.is_file() {
+            shader_path = Some(cand);
+        }
+    }
+    checks.push(CheckItem {
+        id: "assets.shaders".into(),
+        category: "Fonts, Shaders & Tools".into(),
+        status: if shader_path.is_some() {
+            Status::Ok
+        } else {
+            Status::Warn
+        },
+        title: "Compiled GPU theme shader".into(),
+        detail: shader_path
+            .map(|p| format!("Found {}", p.display()))
+            .unwrap_or_else(|| "shaders/theme_effects.frag.qsb missing (will use static fallback)".into()),
+        fix: None,
+    });
+
+    // Optional CLI helpers
+    let opt_bins = ["cliphist", "wl-paste", "grim", "slurp", "zenity"];
+    let mut present = Vec::new();
+    let mut missing = Vec::new();
+    for b in opt_bins {
+        if find_in_path(b).is_some() {
+            present.push(b);
+        } else {
+            missing.push(b);
+        }
+    }
+    checks.push(CheckItem {
+        id: "tools.optional".into(),
+        category: "Fonts, Shaders & Tools".into(),
+        status: if missing.is_empty() {
+            Status::Ok
+        } else {
+            Status::Warn
+        },
+        title: "Clipboard & screenshot helpers".into(),
+        detail: if missing.is_empty() {
+            format!("All present: {}", present.join(", "))
+        } else {
+            format!("Present: {}; missing: {}", present.join(", "), missing.join(", "))
+        },
+        fix: if missing.is_empty() {
+            None
+        } else {
+            Some(format!("sudo pacman -S --needed {}", missing.join(" ")))
+        },
+    });
+}
+
+pub fn run(args: &[String]) -> i32 {
+    let mut json_mode = false;
+    let mut no_color = false;
+    for a in args {
+        match a.as_str() {
+            "--json" => json_mode = true,
+            "--no-color" => no_color = true,
+            "-h" | "--help" => {
+                println!("qsua doctor [--json] [--no-color]");
+                println!("  Diagnose QuickShellUA runtime environment (QuickShell/Qt6 ABI, Hyprland IPC, PipeWire, D-Bus, conflicts, shaders & fonts)");
+                return 0;
+            }
+            _ => {}
+        }
+    }
+
+    let is_tty = unsafe { libc::isatty(libc::STDOUT_FILENO) == 1 };
+    let use_color = !no_color && is_tty && env::var("NO_COLOR").is_err();
+
+    let running = running_comms();
+    let mut checks = Vec::new();
+    check_quickshell_and_qt(&mut checks);
+    check_hyprland(&mut checks, &running);
+    check_audio(&mut checks, &running);
+    check_dbus_and_hardware(&mut checks);
+    check_conflicts(&mut checks, &running);
+    check_assets_and_tools(&mut checks);
+
+    let ok_cnt = checks.iter().filter(|c| c.status == Status::Ok).count();
+    let warn_cnt = checks.iter().filter(|c| c.status == Status::Warn).count();
+    let fail_cnt = checks.iter().filter(|c| c.status == Status::Fail).count();
+    let report = DoctorReport {
+        summary: Summary {
+            ok: ok_cnt,
+            warn: warn_cnt,
+            fail: fail_cnt,
+            total: checks.len(),
+        },
+        checks,
+    };
+
+    if json_mode {
+        match serde_json::to_string_pretty(&report) {
+            Ok(j) => println!("{j}"),
+            Err(e) => {
+                eprintln!("qsua doctor: json error: {e}");
+                return 1;
+            }
+        }
+        return if fail_cnt > 0 { 1 } else { 0 };
+    }
+
+    let (c_bold, c_dim, c_green, c_yellow, c_red, c_cyan, c_reset) = if use_color {
+        ("\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[33m", "\x1b[31m", "\x1b[36m", "\x1b[0m")
+    } else {
+        ("", "", "", "", "", "", "")
+    };
+
+    println!("{c_bold}{c_cyan}QuickShellUA Environment Doctor{c_reset}");
+    println!("{c_dim}────────────────────────────────────────────────────────────{c_reset}");
+
+    let mut current_cat = String::new();
+    for item in &report.checks {
+        if item.category != current_cat {
+            current_cat = item.category.clone();
+            println!("\n{c_bold}[{current_cat}]{c_reset}");
+        }
+        let badge = match item.status {
+            Status::Ok => format!("{c_green}  OK  {c_reset}"),
+            Status::Warn => format!("{c_yellow} WARN {c_reset}"),
+            Status::Fail => format!("{c_red} FAIL {c_reset}"),
+        };
+        println!("  [{badge}] {c_bold}{}{c_reset} {c_dim}— {}{c_reset}", item.title, item.detail);
+    }
+
+    println!("\n{c_dim}────────────────────────────────────────────────────────────{c_reset}");
+    println!(
+        "{c_bold}Summary:{c_reset} {c_green}Passed: {ok_cnt}{c_reset} | {c_yellow}Warnings: {warn_cnt}{c_reset} | {c_red}Failed: {fail_cnt}{c_reset}"
+    );
+
+    let fixes: Vec<&CheckItem> = report
+        .checks
+        .iter()
+        .filter(|c| c.status != Status::Ok && c.fix.is_some())
+        .collect();
+    if !fixes.is_empty() {
+        println!("\n{c_bold}Suggested fixes:{c_reset}");
+        for f in fixes {
+            if let Some(ref cmd) = f.fix {
+                let tag = if f.status == Status::Fail {
+                    format!("{c_red}FAIL{c_reset}")
+                } else {
+                    format!("{c_yellow}WARN{c_reset}")
+                };
+                println!("  • [{tag}] {}: {c_cyan}{cmd}{c_reset}", f.title);
+            }
+        }
+    }
+
+    if fail_cnt > 0 { 1 } else { 0 }
+}

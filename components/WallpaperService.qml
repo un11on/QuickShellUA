@@ -847,6 +847,8 @@ QtObject {
         root.currentPath = pending.path
         root.lastPreviewPath = pending.path
         root.currentMonitorName = pending.monitor === "All" ? "" : pending.monitor
+        if (Config.wallpaperAutoColors && pending.path)
+            root.applyColorsFromWallpaper(pending.path)
         if (pending.silent) {
             root._setApplyStatus("")
         } else if (pending.monitor === "All") {
@@ -1131,10 +1133,11 @@ QtObject {
         root.extractingPalette = true
         root.applyErrorKey = ""
         root.applyErrorParams = ({})
+        var syncArg = Config.wallpaperSyncSystemColors ? "--sync-system" : ""
         paletteProc.command = [
             "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" wall palette \"$2\" --mode \"$3\"; else exit 127; fi",
-            "sh", root.wallCtlPath, p, m
+            "if [ -x \"$1\" ]; then if [ -n \"$4\" ]; then exec \"$1\" wall palette \"$2\" --mode \"$3\" \"$4\"; else exec \"$1\" wall palette \"$2\" --mode \"$3\"; fi; else exit 127; fi",
+            "sh", root.wallCtlPath, p, m, syncArg
         ]
         paletteProc.running = true
     }

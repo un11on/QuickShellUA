@@ -177,95 +177,118 @@ Item {
             id: pageColumn
             x: 20
             y: 20
-            width: pageFlick.width - 40
-            spacing: 16
+            width: Math.max(0, pageFlick.width - 40)
+            spacing: 14
 
             // ================= HEADER =================
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                Layout.maximumWidth: pageColumn.width
+                spacing: 8
 
-                ColumnLayout {
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 10
 
-                    Text {
-                        text: I18n.t("settingssidebar.wallpapers")
-                        color: Theme.text
-                        font.family: Theme.fontMono
-                        font.pixelSize: 22
-                        font.bold: true
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 2
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.t("settingssidebar.wallpapers")
+                            color: Theme.text
+                            font.family: Theme.fontMono
+                            font.pixelSize: 22
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.t("settings.wallpaperpage.wallpaper_studio_local_collection_and_hyprpa")
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
                     }
-                    Text {
-                        text: I18n.t("settings.wallpaperpage.wallpaper_studio_local_collection_and_hyprpa")
-                        color: Theme.textMuted
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
+
+                    Rectangle {
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: launchPill.implicitWidth + 16
+                        implicitHeight: 26
+                        radius: 13
+                        color: Qt.rgba(Theme.wpIce.r, Theme.wpIce.g, Theme.wpIce.b, 0.10)
+                        border.width: 1
+                        border.color: Theme.wpBorderFocus
+
+                        Text {
+                            id: launchPill
+                            anchors.centerIn: parent
+                            text: "SUPER + A"
+                            color: Theme.wpIce
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            font.bold: true
+                        }
                     }
                 }
 
-                Rectangle {
-                    implicitWidth: launchPill.implicitWidth + 18
-                    implicitHeight: 28
-                    radius: 14
-                    color: Qt.rgba(Theme.wpIce.r, Theme.wpIce.g, Theme.wpIce.b, 0.10)
-                    border.width: 1
-                    border.color: Theme.wpBorderFocus
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 8
 
-                    Text {
-                        id: launchPill
-                        anchors.centerIn: parent
-                        text: "SUPER + A"
-                        color: Theme.wpIce
-                        font.family: Theme.fontMono
-                        font.pixelSize: 10
-                        font.bold: true
+                    WidgetButton {
+                        text: I18n.t("wallpaperpicker.colors_from_wallpaper")
+                        enabled: !WallpaperService.extractingPalette
+                                 && (page.selectedPath !== "" || Config.wallpaperCurrentPath !== "")
+                        onClicked: WallpaperService.applyColorsFromWallpaper(
+                            page.selectedPath !== "" ? page.selectedPath : Config.wallpaperCurrentPath)
                     }
-                }
 
-                WidgetButton {
-                    text: I18n.t("wallpaperpicker.colors_from_wallpaper")
-                    enabled: !WallpaperService.extractingPalette
-                             && (page.selectedPath !== "" || Config.wallpaperCurrentPath !== "")
-                    onClicked: WallpaperService.applyColorsFromWallpaper(
-                        page.selectedPath !== "" ? page.selectedPath : Config.wallpaperCurrentPath)
-                }
-
-                WidgetButton {
-                    text: I18n.t("settings.wallpaperpage.open_picker")
-                    tone: "accent"
-                    onClicked: WallpaperService.requestOpenPicker()
+                    WidgetButton {
+                        text: I18n.t("settings.wallpaperpage.open_picker")
+                        tone: "accent"
+                        onClicked: WallpaperService.requestOpenPicker()
+                    }
                 }
             }
 
             // ================= COLLECTION =================
             Rectangle {
                 Layout.fillWidth: true
+                Layout.maximumWidth: pageColumn.width
                 implicitHeight: collectionCol.implicitHeight + 28
                 radius: Theme.radiusLg
                 color: Theme.glassCard
                 border.width: 1
                 border.color: Theme.softBorder
+                clip: true
 
                 ColumnLayout {
                     id: collectionCol
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.margins: 14
                     spacing: 10
 
                     RowLayout {
                         Layout.fillWidth: true
+                        spacing: 8
 
                         Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: I18n.t("settings.wallpaperpage.collection")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 10
                             font.bold: true
                             font.letterSpacing: 1.2
+                            elide: Text.ElideRight
                         }
-
-                        Item { Layout.fillWidth: true }
 
                         Text {
                             text: WallpaperService.loading
@@ -282,11 +305,12 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 6
 
                         WidgetTextField {
                             id: folderField
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 120
                             text: Config.wallpaperFolder
                             placeholderText: I18n.t("settings.wallpaperpage.no_wallpaper_folder_selected_yet")
                             onAccepted: page.applyTypedFolder()
@@ -745,6 +769,49 @@ Item {
                         font.family: Theme.fontMono
                         font.pixelSize: 9
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: Theme.softBorder
+                    }
+
+                    WidgetSwitch {
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.wallpaperpage.auto_colors_title")
+                        checked: Config.wallpaperAutoColors
+                        onToggled: {
+                            Config.setProp("Wallpaper.autoColors", checked)
+                            if (checked && (page.selectedPath !== "" || Config.wallpaperCurrentPath !== ""))
+                                WallpaperService.applyColorsFromWallpaper(
+                                    page.selectedPath !== "" ? page.selectedPath : Config.wallpaperCurrentPath)
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.wallpaperpage.auto_colors_desc")
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        wrapMode: Text.WordWrap
+                    }
+
+                    WidgetSwitch {
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.wallpaperpage.sync_system_title")
+                        checked: Config.wallpaperSyncSystemColors
+                        onToggled: Config.setProp("Wallpaper.syncSystemColors", checked)
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.wallpaperpage.sync_system_desc")
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        wrapMode: Text.WordWrap
                     }
 
                     Rectangle {

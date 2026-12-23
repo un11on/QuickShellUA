@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Build, Test & Lint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      - name: Build native qsua binary (release)
+        run: cargo build --release --manifest-path native/Cargo.toml -p qsua
+
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path native/Cargo.toml --workspace
+
+      - name: Verify i18n translation parity
+        run: python3 scripts/check_i18n.py
+
+      - name: Lint install.sh
+        run: |
+          bash -n install.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S warning install.sh
+          fi

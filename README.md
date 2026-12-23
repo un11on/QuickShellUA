@@ -2,10 +2,11 @@
 
 **A customizable desktop shell for Hyprland, built with Quickshell.**
 
+[![CI](https://github.com/un11on/QuickShellUA/actions/workflows/ci.yml/badge.svg)](https://github.com/un11on/QuickShellUA/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/un11on/QuickShellUA?style=flat-square&color=0891b2)](https://github.com/un11on/QuickShellUA/releases/latest)
+![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20QML-ea580c?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Hyprland%20%2F%20Wayland-111827?style=flat-square)
-![Quickshell](https://img.shields.io/badge/Quickshell-0.3.2-0891b2?style=flat-square)
 ![Languages](https://img.shields.io/badge/interface-English%20%7C%20Ukrainian-0ea5e9?style=flat-square)
-![License](https://img.shields.io/badge/license-not%20specified-6b7280?style=flat-square)
 
 <p align="center">
   <img src="assets/screenshots/control-center-home.png" alt="QuickShellUA Control Center home screen on Hyprland" width="86%">
@@ -70,9 +71,10 @@ QuickShellUA pairs a clean QML UI with a **single unified multi-call Rust binary
 - **`qsua ctrl`** — unified System D-Bus daemon (`zbus`) for NetworkManager Wi-Fi, BlueZ Bluetooth (including `org.bluez.Battery1` headphone charge), UPower/hadess Power Profiles, and `inotify` + `systemd-logind` backlight control with zero `nmcli`/`bluetoothctl`/`brightnessctl` polling.
 - **`qsua media`** — pure-Rust PipeWire-Pulse UNIX-socket audio controller (volumes, mutes, default devices, per-app stream routing), Session D-Bus MPRIS controller, and a **5-source Lyrics engine** (Local `.lrc`/`.txt` → LRCLIB → NetEase synced LRC → Genius → Lyrics.ovh) with metadata normalization and disk cache.
 - **`qsua hypr`** — direct Hyprland UNIX-socket IPC (`.socket.sock` / `.socket2.sock` for monitors, workspaces, active window, keyboard layout, fullscreen) plus instant `< 1 ms` CapsLock/NumLock LED polling.
+- **`qsua doctor`** — built-in one-command environment diagnostics checking Quickshell/Qt6 ABI compatibility, Hyprland IPC, PipeWire-Pulse, System D-Bus services, conflicting bars/daemons, fonts, GPU shaders and optional helpers (`--json` supported).
 - **GPU Theme Shaders (`ShaderEffect` + `EffectGovernor`)** — single-pass procedural particles, aurora, ambient glows and starfield (`shaders/theme_effects.frag.qsb`) capped at 30 FPS (20 FPS in `power-saver` mode), with automatic pause when windows are hidden or a fullscreen app is active in Hyprland.
 
-`./install.sh` builds `bin/qsua` in a single `cargo build --release -p qsua` command automatically when `cargo` is present (or offers to install `rust` once if missing), cleans up legacy split binaries, and falls back gracefully to built-in CLI/QML implementations if skipped (`--no-native`).
+`./install.sh` automatically downloads the prebuilt **`qsua`** binary (~6.8 MB, `x86_64`) from [GitHub Releases](https://github.com/un11on/QuickShellUA/releases/latest) in a couple of seconds — **no Rust toolchain required** — verifies its SHA256 checksum and runtime compatibility, and cleans up legacy split binaries. Pass `--build-from-source` to compile locally via `cargo`, or `--no-native` to skip the native binary and use built-in QML/CLI fallbacks.
 
 ## Requirements
 
@@ -106,7 +108,16 @@ The installer will also prompt you to:
 1. **Configure Hyprland autostart** (`hyprland.conf` / sourced `autostart.conf`), automatically backing up modified files (`*.quickshellua.bak`), commenting out conflicting bars (`waybar`, `hyprpanel`, `eww`, `ags`, `ironbar`, `ashell`, etc.) and notification daemons (`mako`, `dunst`, `swaync`, `fnott`), and adding `exec-once = quickshell -p ~/.config/quickshell/shell.qml`.
 2. **Stop conflicting bars/daemons and launch QuickShellUA immediately** detached from the terminal.
 
-The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-native`, `--no-autostart`, `--no-launch` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
+The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. The prebuilt `qsua` binary (~6.8 MB) is downloaded automatically from GitHub Releases without requiring Rust; pass `--build-from-source` to compile it locally with `cargo` or `--no-native` to skip it. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-native`, `--build-from-source`, `--no-autostart`, `--no-launch` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
+
+## Diagnostics (`qsua doctor`)
+
+Run the built-in environment doctor anytime (it also runs automatically at the end of `./install.sh`) to verify Quickshell/Qt6 ABI compatibility, Hyprland sockets, PipeWire-Pulse, System D-Bus services, conflicting daemons, fonts and shaders:
+
+```sh
+~/.config/quickshell/bin/qsua doctor
+~/.config/quickshell/bin/qsua doctor --json
+```
 
 ## Hyprland Keybinds (Shell & Native OSD)
 

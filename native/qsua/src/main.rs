@@ -1,3 +1,5 @@
+mod doctor;
+
 use std::env;
 use std::path::Path;
 use std::process;
@@ -14,6 +16,7 @@ fn print_help() {
     println!("  qsua ctrl                                System D-Bus daemon (Wi-Fi, Bluetooth, PowerProfiles, Brightness)");
     println!("  qsua media                               PipeWire-Pulse, MPRIS D-Bus & multi-source Lyrics daemon");
     println!("  qsua hypr                                Hyprland UNIX-socket IPC & CapsLock/NumLock daemon");
+    println!("  qsua doctor [--json] [--no-color]        Diagnose QuickShell, Qt6 ABI, Hyprland, PipeWire, D-Bus & conflicts");
     println!("  qsua --version | -V                      Show version");
     println!("  qsua --help | -h                         Show this help");
     println!();
@@ -28,6 +31,7 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
         "ctrl" | "ctrl-d" => ctrl_d::run(args),
         "media" | "media-d" => media_d::run(args),
         "hypr" | "hypr-d" => hypr_d::run(args),
+        "doctor" => doctor::run(args),
         "-V" | "--version" | "version" => {
             println!("qsua {VERSION}");
             0

@@ -353,10 +353,7 @@ PopupWindow {
                             title: I18n.t("dashboardmenu.microphone")
                             subtitle: root.micMuted ? I18n.t("dashboardmenu.disabled") : I18n.t("audiocontrolpopup.active")
                             active: !root.micMuted
-                            onClicked: {
-                                if (root.source && root.source.audio)
-                                    root.source.audio.muted = !root.source.audio.muted
-                            }
+                            onClicked: AudioService.toggleMute(root.source)
                             onRightClicked: root.openAudioRequested("input")
                         }
                         // DND — справжній перемикач режиму «Не турбувати» (ПКМ → Історія сповіщень)
@@ -434,8 +431,8 @@ PopupWindow {
                                             onClicked: function(mouse) {
                                                 if (mouse.button === Qt.RightButton) {
                                                     root.openAudioRequested("output")
-                                                } else if (root.sink && root.sink.audio) {
-                                                    root.sink.audio.muted = !root.sink.audio.muted
+                                                } else {
+                                                    AudioService.toggleMute(root.sink)
                                                 }
                                             }
                                         }
@@ -474,10 +471,7 @@ PopupWindow {
                                     fill: Theme.accent
                                     trackDim: root.sinkMuted
 
-                                    onMoved: {
-                                        if (root.sink && root.sink.audio)
-                                            root.sink.audio.volume = value
-                                    }
+                                    onMoved: AudioService.setVolume(root.sink, value)
                                 }
                             }
                         }

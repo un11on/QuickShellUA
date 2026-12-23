@@ -7,6 +7,7 @@ description = "Fast native wallpaper scanner, thumbnail generator and hyprpaper 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 imagesize = "0.13"
+libc = "0.2"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

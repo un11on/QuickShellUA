@@ -13,6 +13,7 @@ FORCE=0
 DRY=0
 NO_DEPS=0
 NO_NATIVE=0
+BUILD_FROM_SOURCE=0
 NO_AUTOSTART=0
 NO_LAUNCH=0
 AUTO_YES=0
@@ -32,15 +33,16 @@ usage() {
     local home_display="${HOME:-<HOME>}"
     local config_display="${XDG_CONFIG_HOME:-$home_display/.config}"
     cat <<EOF
-Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps] [--no-native] [--no-autostart] [--no-launch] [--yes]
+Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps] [--no-native] [--build-from-source] [--no-autostart] [--no-launch] [--yes]
 Installs QuickShellUA source files into ${config_display}/quickshell.
 Supports Arch Linux and CachyOS. Automatically installs quickshell and missing
 runtime dependencies (Qt6 modules, Hyprland tools, fonts) unless --no-deps is
-passed, and builds the native Rust backends (wall-ctl + sysmon-d) unless
---no-native is passed. Prompts to configure Hyprland autostart (disabling
-conflicting bars and notification daemons) and launch QuickShellUA immediately
-unless --no-autostart / --no-launch is passed (--yes accepts prompts
-automatically).
+passed, and installs the unified native Rust binary (qsua) by downloading the
+prebuilt binary from GitHub Releases (or building from source with cargo if
+--build-from-source is passed or download fails) unless --no-native is passed.
+Prompts to configure Hyprland autostart (disabling conflicting bars and
+notification daemons) and launch QuickShellUA immediately unless
+--no-autostart / --no-launch is passed (--yes accepts prompts automatically).
 EOF
 }
 while [ $# -gt 0 ]; do
@@ -51,6 +53,7 @@ while [ $# -gt 0 ]; do
         --force) FORCE=1; shift ;;
         --no-deps) NO_DEPS=1; shift ;;
         --no-native) NO_NATIVE=1; shift ;;
+        --build-from-source) BUILD_FROM_SOURCE=1; shift ;;
         --no-autostart) NO_AUTOSTART=1; shift ;;
         --no-launch) NO_LAUNCH=1; shift ;;
         -y|--yes) AUTO_YES=1; shift ;;
@@ -419,12 +422,86 @@ ask_yes_no() {
     esac
 }
 
+cleanup_legacy_native_bins() {
+    # Remove legacy split binaries from older QuickShellUA versions
+    rm -f -- \
+        "$TARGET/bin/wall-ctl" \
+        "$TARGET/bin/sysmon-d" \
+        "$TARGET/bin/search-ctl" \
+        "$TARGET/bin/ctrl-d" \
+        "$TARGET/bin/media-d" \
+        "$TARGET/bin/hypr-d"
+}
+
+download_prebuilt_qsua() {
+    local arch
+    arch=$(uname -m 2>/dev/null || printf 'unknown')
+    if [ "$arch" != "x86_64" ]; then
+        say "Architecture is $arch (prebuilt binary is x86_64); falling back to local build."
+        return 1
+    fi
+    if ! command -v curl >/dev/null 2>&1; then
+        say "curl not found; falling back to local build."
+        return 1
+    fi
+
+    local base_url="https://github.com/un11on/QuickShellUA/releases/latest/download"
+    local dl_dir="/tmp/quickshellua-dl"
+    rm -rf -- "$dl_dir"
+    mkdir -p -- "$dl_dir"
+
+    say "Downloading prebuilt native binary (qsua-linux-x86_64) from GitHub Releases..."
+    if ! curl -fsSL --connect-timeout 10 --max-time 60 \
+        -o "$dl_dir/qsua-linux-x86_64" \
+        "$base_url/qsua-linux-x86_64"; then
+        rm -rf -- "$dl_dir"
+        warn "Could not download prebuilt qsua binary; falling back to local cargo build."
+        return 1
+    fi
+
+    if curl -fsSL --connect-timeout 10 --max-time 30 \
+        -o "$dl_dir/SHA256SUMS.txt" \
+        "$base_url/SHA256SUMS.txt" 2>/dev/null; then
+        if command -v sha256sum >/dev/null 2>&1; then
+            if ! (cd "$dl_dir" && sha256sum -c SHA256SUMS.txt >/dev/null 2>&1); then
+                rm -rf -- "$dl_dir"
+                warn "Checksum verification failed for downloaded qsua binary; falling back to local cargo build."
+                return 1
+            fi
+            say "SHA256 checksum verified."
+        fi
+    fi
+
+    chmod 755 -- "$dl_dir/qsua-linux-x86_64"
+    if ! "$dl_dir/qsua-linux-x86_64" --version >/dev/null 2>&1; then
+        rm -rf -- "$dl_dir"
+        warn "Downloaded qsua binary failed compatibility test (e.g. glibc mismatch); falling back to local cargo build."
+        return 1
+    fi
+
+    mkdir -p -- "$TARGET/bin"
+    install -m 755 -- "$dl_dir/qsua-linux-x86_64" "$TARGET/bin/qsua"
+    cleanup_legacy_native_bins
+    rm -rf -- "$dl_dir"
+    say "Installed prebuilt unified native backend: $TARGET/bin/qsua (no Rust toolchain required)"
+    return 0
+}
+
 build_native_backends() {
     local ws_manifest="$SRC_DIR/native/Cargo.toml"
     if [ "$NO_NATIVE" -eq 1 ]; then
         say "Skipping native Rust backend qsua (--no-native); built-in fallbacks will be used."
         return 0
     fi
+
+    if [ "$BUILD_FROM_SOURCE" -eq 0 ]; then
+        if download_prebuilt_qsua; then
+            return 0
+        fi
+    else
+        say "Building qsua from source (--build-from-source)."
+    fi
+
     if [ ! -f "$ws_manifest" ]; then
         return 0
     fi
@@ -434,7 +511,7 @@ build_native_backends() {
             say "cargo not found; skipping native Rust backend (qsua). Built-in fallbacks will be used."
             return 0
         fi
-        say "Optional unified native Rust binary (qsua) powers wallpaper scanning + WCAG palettes, /proc monitoring, app/clipboard search + launcher, System D-Bus (Wi-Fi/Bluetooth/Power/Brightness), PipeWire-Pulse + MPRIS + 5-source Lyrics, and Hyprland UNIX-socket IPC (0% idle CPU)."
+        say "Optional unified native Rust binary (qsua) powers wallpaper scanning + WCAG palettes, /proc monitoring, app/clipboard search + launcher, System D-Bus (Wi-Fi/Bluetooth/Power/Brightness), PipeWire-Pulse + MPRIS + 5-source Lyrics, Hyprland UNIX-socket IPC, and environment diagnostics (qsua doctor)."
         if ask_yes_no "cargo is not installed. Install rust via pacman and build qsua?"; then
             if ! sudo pacman -S --needed rust; then
                 warn "Failed to install rust; continuing without native backend (built-in fallbacks will be used)."
@@ -459,14 +536,7 @@ build_native_backends() {
     if CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$ws_manifest" -p qsua; then
         if [ -f "$build_dir/release/qsua" ]; then
             install -m 755 -- "$build_dir/release/qsua" "$TARGET/bin/qsua"
-            # Remove legacy split binaries from older QuickShellUA versions
-            rm -f -- \
-                "$TARGET/bin/wall-ctl" \
-                "$TARGET/bin/sysmon-d" \
-                "$TARGET/bin/search-ctl" \
-                "$TARGET/bin/ctrl-d" \
-                "$TARGET/bin/media-d" \
-                "$TARGET/bin/hypr-d"
+            cleanup_legacy_native_bins
             say "Installed unified native backend: $TARGET/bin/qsua"
         else
             warn "qsua binary not found after build; built-in fallbacks will be used."
@@ -678,3 +748,8 @@ fi
 
 say "Start: quickshell -p \"$TARGET/shell.qml\""
 say "Optional Hyprland OSD keybinds (volume, mic, brightness, CapsLock/NumLock): see docs/hyprland-osd-binds.conf"
+
+if [ -x "$TARGET/bin/qsua" ]; then
+    say "Running environment diagnostics (qsua doctor)..."
+    "$TARGET/bin/qsua" doctor || true
+fi
