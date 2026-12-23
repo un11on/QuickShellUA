@@ -1,4 +1,7 @@
-# Exclude large localization dictionaries from GitHub Linguist language statistics
-# so QML and Rust shares reflect actual application code.
-components/translations/*.js linguist-generated=true
+# Exclude large localization dictionaries and lockfiles from GitHub Linguist
+components/translations/en.js linguist-generated=true
+components/translations/uk.js linguist-generated=true
 native/*/Cargo.lock linguist-generated=true
+
+# Explicitly mark Rust sources as detectable non-vendored Rust code
+*.rs linguist-language=Rust linguist-detectable=true linguist-vendored=false
