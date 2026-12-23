@@ -591,10 +591,17 @@ PanelWindow {
         paletteRoot.requestAppsScan()
     }
 
+    function _normalizeDesktopId(rawId) {
+        var s = String(rawId || "").trim()
+        if (s.length > 8 && s.slice(-8) === ".desktop")
+            s = s.slice(0, -8)
+        return s
+    }
+
     function makeAppItem(entry) {
         if (!entry)
             return null
-        var id = String(entry.id || "")
+        var id = paletteRoot._normalizeDesktopId(entry.id)
         if (id === "")
             return null
         var title = String(entry.name || id)
@@ -652,7 +659,7 @@ PanelWindow {
             var entry = payload.apps[i]
             if (!entry)
                 continue
-            var id = String(entry.id || "")
+            var id = paletteRoot._normalizeDesktopId(entry.id)
             if (id === "" || seen[id] === true)
                 continue
             var item = paletteRoot.makeAppItem(entry)
@@ -881,8 +888,12 @@ PanelWindow {
     function findItem(id) {
         if (!id)
             return null
-        if (id.indexOf("app:") === 0)
-            return paletteRoot._appMap[id.substring(4)] || null
+        if (id.indexOf("app:") === 0) {
+            var appKey = id.substring(4)
+            return paletteRoot._appMap[appKey]
+                || paletteRoot._appMap[paletteRoot._normalizeDesktopId(appKey)]
+                || null
+        }
         if (id.indexOf("action:") === 0)
             return paletteRoot._actionMap[id] || null
         if (id.indexOf("settings:") === 0)
@@ -1460,7 +1471,7 @@ PanelWindow {
     }
 
     function launchApp(appId) {
-        var id = String(appId || "")
+        var id = paletteRoot._normalizeDesktopId(appId)
         if (id === "")
             return false
         Quickshell.execDetached(["python3", paletteRoot.appsHelperPath,

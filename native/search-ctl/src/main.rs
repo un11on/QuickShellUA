@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize, Clone)]
 struct AppRecord {
@@ -382,7 +382,7 @@ fn load_or_scan_apps() -> AppsCache {
                 continue;
             }
             let desktop_id = match p.file_name().and_then(|n| n.to_str()) {
-                Some(n) => n.to_string(),
+                Some(n) => n.strip_suffix(".desktop").unwrap_or(n).to_string(),
                 None => continue,
             };
             if !seen_ids.insert(desktop_id.clone()) {
@@ -573,7 +573,8 @@ fn cmd_record(args: &[String]) -> i32 {
         eprintln!("Usage: search-ctl record <desktop_id>");
         return 2;
     }
-    let id = args[0].trim().to_string();
+    let raw = args[0].trim();
+    let id = raw.strip_suffix(".desktop").unwrap_or(raw).to_string();
     let mut map = load_frecency();
     let entry = map.entry(id).or_default();
     entry.count = entry.count.saturating_add(1);

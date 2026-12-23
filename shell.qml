@@ -620,18 +620,17 @@ ShellRoot {
 
     Component {
         id: commandPaletteComponent
-        CommandPalette {
-            topBar: topBar
-            controlCenter: controlCenter
-            wallpaperPicker: wallpaperPicker
-            workspaceOverview: workspaceOverview
-        }
+        CommandPalette {}
     }
     Loader {
         id: commandPaletteLoader
         active: false
         sourceComponent: commandPaletteComponent
         onLoaded: {
+            item.topBar = topBar
+            item.controlCenter = controlCenter
+            item.wallpaperPicker = wallpaperPicker
+            item.workspaceOverview = workspaceOverview
             item.shownChanged.connect(commandPalette._sync)
             item.closingChanged.connect(commandPalette._sync)
             commandPalette._apply()
@@ -649,7 +648,8 @@ ShellRoot {
         }
         function _sync() {
             if (!commandPaletteLoader.item) return
-            if (!commandPaletteLoader.item.shown && !commandPaletteLoader.item.closing && !_wantOpen)
+            if (!commandPaletteLoader.item.shown && !commandPaletteLoader.item.closing
+                    && !commandPaletteLoader.item._pending && !_wantOpen)
                 unloadTimer.restart()
         }
         function open() {
@@ -667,7 +667,9 @@ ShellRoot {
             repeat: false
             onTriggered: {
                 if (commandPaletteLoader.item && !commandPaletteLoader.item.shown
-                        && !commandPaletteLoader.item.closing && !commandPalette._wantOpen)
+                        && !commandPaletteLoader.item.closing
+                        && !commandPaletteLoader.item._pending
+                        && !commandPalette._wantOpen)
                     commandPaletteLoader.active = false
             }
         }
