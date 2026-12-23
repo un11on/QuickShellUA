@@ -1635,6 +1635,7 @@ var dict = {
             "limit_2000": " · ліміт 2000",
             "no_wallpaper_folder_selected_yet": "Папку з обоями ще не вибрано",
             "choose_folder": "Обрати папку",
+            "dialog_tool_missing": "Системний діалог вибору папки не знайдено (встановіть zenity, kdialog або yad) — введіть шлях у поле вище та натисніть «Застосувати» або Enter.",
             "scanning": "Сканується: ",
             "supported_png_jpg_jpeg_webp_bmp": "Підтримуються png, jpg, jpeg, webp, bmp",
             "only_the_selected_folder_is_scanned_no_subfo": ". Сканується лише вибрана папка (без підпапок).",

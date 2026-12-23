@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import Quickshell
 import Quickshell.Io
 import ".."
@@ -51,8 +50,17 @@ Item {
     }
 
     function openFolderDialog() {
-        folderDialog.currentFolder = WallpaperService.dialogFolderUrl()
-        folderDialog.open()
+        WallpaperService.pickFolder()
+    }
+
+    function applyTypedFolder() {
+        var t = folderField.text.trim()
+        if (t !== "") {
+            WallpaperService.folderPickerMissing = false
+            WallpaperService.setFolder(t)
+        } else {
+            folderField.text = Config.wallpaperFolder
+        }
     }
 
     function ensureSelection() {
@@ -273,17 +281,27 @@ Item {
                             Layout.fillWidth: true
                             text: Config.wallpaperFolder
                             placeholderText: I18n.t("settings.wallpaperpage.no_wallpaper_folder_selected_yet")
+                            onAccepted: page.applyTypedFolder()
                             onEditingFinished: {
                                 var t = text.trim()
                                 if (t !== "" && t !== Config.wallpaperFolder)
-                                    WallpaperService.setFolder(t)
+                                    page.applyTypedFolder()
                                 else if (t === "")
                                     text = Config.wallpaperFolder
                             }
                         }
 
                         WidgetButton {
+                            text: I18n.t("settings.colorpickerpopup.apply")
+                            tone: folderField.text.trim() !== "" && folderField.text.trim() !== Config.wallpaperFolder
+                                ? "accent" : "default"
+                            enabled: folderField.text.trim() !== ""
+                            onClicked: page.applyTypedFolder()
+                        }
+
+                        WidgetButton {
                             text: I18n.t("settings.wallpaperpage.choose_folder")
+                            enabled: !WallpaperService.pickingFolder
                             onClicked: page.openFolderDialog()
                         }
 
@@ -291,6 +309,16 @@ Item {
                             text: I18n.t("wallpaperpicker.refresh")
                             onClicked: WallpaperService.refresh()
                         }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: WallpaperService.folderPickerMissing
+                        text: I18n.t("settings.wallpaperpage.dialog_tool_missing")
+                        color: Theme.accentYellow
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        wrapMode: Text.WordWrap
                     }
 
                     Text {
@@ -742,16 +770,6 @@ Item {
             }
 
             Item { Layout.fillHeight: true }
-        }
-    }
-
-    // ================= FOLDER DIALOG =================
-    FolderDialog {
-        id: folderDialog
-        title: I18n.t("settings.wallpaperpage.choose_a_wallpaper_folder")
-        currentFolder: WallpaperService.dialogFolderUrl()
-        onAccepted: {
-            WallpaperService.setFolder(page.urlToPath(selectedFolder))
         }
     }
 

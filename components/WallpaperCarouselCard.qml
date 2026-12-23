@@ -46,64 +46,36 @@ Item {
     // М'яка тінь-підкладка (без розмиття, лише зміщення й прозорість).
     Rectangle {
         anchors.fill: parent
-        anchors.topMargin: 14
-        anchors.bottomMargin: -8
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
+        anchors.topMargin: 10
+        anchors.bottomMargin: -6
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
         radius: card.outerRadius
-        color: Qt.rgba(0, 0, 0, 0.42)
+        color: Qt.rgba(0, 0, 0, 0.34)
     }
 
-    // Акцентний ореол навколо центральної картки.
-    Rectangle {
-        anchors.fill: parent
-        anchors.margins: -11
-        radius: card.outerRadius + 11
-        color: "transparent"
-        border.width: 1
-        border.color: Qt.rgba(card.accent.r, card.accent.g, card.accent.b, 0.32 * card.centerness)
-        antialiasing: true
-    }
-
-    // Корпус «монітора».
+    // Чиста картка прев'ю без подвійної рамки й ореолу.
     Rectangle {
         id: slab
         anchors.fill: parent
         radius: card.outerRadius
+        color: Theme.mixColor(Theme.cfgBg, "#000000", 0.52)
         border.width: 1
         border.color: card.hovered && !card.isCenterCard
-                ? Qt.rgba(card.accent.r, card.accent.g, card.accent.b, 0.62)
+                ? Qt.rgba(card.accent.r, card.accent.g, card.accent.b, 0.55)
                 : Qt.rgba(card.accent.r, card.accent.g, card.accent.b,
-                           0.12 + 0.52 * card.centerness)
-
-        gradient: Gradient {
-            GradientStop {
-                position: 0.0
-                color: Theme.mixColor(Theme.cfgSurface, Theme.cfgText, 0.10)
-            }
-            GradientStop {
-                position: 0.45
-                color: Theme.mixColor(Theme.cfgSurface, Theme.cfgBg, 0.25)
-            }
-            GradientStop {
-                position: 1.0
-                color: Theme.mixColor(Theme.cfgSurface, "#000000", 0.35)
-            }
-        }
+                           0.10 + 0.38 * card.centerness)
+        clip: true
 
         Behavior on border.color {
             ColorAnimation { duration: Math.max(1, Theme.animFast) }
         }
 
-        // Екран монітора.
-        Rectangle {
+        // Полотно зображення.
+        Item {
             id: screenRect
             anchors.fill: parent
-            anchors.margins: card.bezel
-            radius: card.innerRadius
-            color: Theme.mixColor(Theme.cfgBg, "#000000", 0.55)
-            border.width: 1
-            border.color: Qt.rgba(0, 0, 0, 0.45)
+            anchors.margins: 1
             clip: true
 
             // Фон-заглушка (темне полотно як у hyprpaper для fit/center).
@@ -167,86 +139,32 @@ Item {
                 }
             }
 
-            // Легке затемнення верхнього краю під бейджі (лише в центі).
+            // Мініатюрна мітка поточних шпалер (тільки якщо активні).
             Rectangle {
-                anchors.left: parent.left
+                anchors.top: parent.top
                 anchors.right: parent.right
-                anchors.top: parent.top
-                height: Math.min(72, screenRect.height * 0.24)
-                visible: opacity > 0.01
-                opacity: card.ready
-                        ? Math.max(0, Math.min(1, card.centerness * 1.5 - 0.2))
-                        : 0
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.42) }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.0) }
-                }
-            }
-
-            // Бейдж «монітор · режим» у центральній картці.
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.margins: 10
-                visible: opacity > 0.01
+                anchors.margins: 8
+                visible: card.isCurrent && opacity > 0.01
                 opacity: Math.max(0, Math.min(1, card.centerness * 1.7 - 0.3))
-                implicitWidth: previewRow.implicitWidth + 16
-                implicitHeight: 22
-                radius: 11
-                color: Qt.rgba(0, 0, 0, 0.5)
+                implicitWidth: currentRow.implicitWidth + 12
+                implicitHeight: 18
+                radius: 9
+                color: Qt.rgba(0, 0, 0, 0.52)
                 border.width: 1
-                border.color: Qt.rgba(card.onImageText.r, card.onImageText.g,
-                                      card.onImageText.b, 0.16)
+                border.color: Qt.rgba(Theme.cfgSuccess.r, Theme.cfgSuccess.g,
+                                      Theme.cfgSuccess.b, 0.5)
 
                 Row {
-                    id: previewRow
+                    id: currentRow
                     anchors.centerIn: parent
-                    spacing: 6
+                    spacing: 4
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 5
                         height: 5
-                        radius: 3
-                        color: card.accent
-                    }
-                    Text {
-                        text: card.monitorLabel
-                              + (card.modeLabel !== "" ? " · " + card.modeLabel : "")
-                        color: card.onImageText
-                        font.family: Theme.fontMono
-                        font.pixelSize: 8
-                        font.bold: true
-                        font.letterSpacing: 0.5
-                    }
-                }
-            }
-
-            // Бейдж поточних шпалер.
-            Rectangle {
-                anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.margins: 10
-                visible: card.isCurrent && opacity > 0.01
-                opacity: Math.max(0, Math.min(1, card.centerness * 1.7 - 0.3))
-                implicitWidth: currentRow.implicitWidth + 16
-                implicitHeight: 22
-                radius: 11
-                color: Qt.rgba(0, 0, 0, 0.5)
-                border.width: 1
-                border.color: Qt.rgba(Theme.cfgSuccess.r, Theme.cfgSuccess.g,
-                                      Theme.cfgSuccess.b, 0.55)
-
-                Row {
-                    id: currentRow
-                    anchors.centerIn: parent
-                    spacing: 6
-
-                    Text {
-                        text: "󰄬"
+                        radius: 2.5
                         color: Theme.cfgSuccess
-                        font.family: Theme.fontMono
-                        font.pixelSize: 9
                     }
                     Text {
                         text: I18n.t("wallpapercarouselcard.current")
@@ -254,7 +172,6 @@ Item {
                         font.family: Theme.fontMono
                         font.pixelSize: 8
                         font.bold: true
-                        font.letterSpacing: 0.6
                     }
                 }
             }

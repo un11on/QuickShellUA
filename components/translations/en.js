@@ -1603,6 +1603,7 @@ var dict = {
             "limit_2000": " · limit 2000",
             "no_wallpaper_folder_selected_yet": "No wallpaper folder selected yet",
             "choose_folder": "Choose folder",
+            "dialog_tool_missing": "No system folder dialog found (install zenity, kdialog, or yad) — paste or type the path above and press Apply or Enter.",
             "scanning": "Scanning: ",
             "supported_png_jpg_jpeg_webp_bmp": "Supported: png, jpg, jpeg, webp, bmp",
             "only_the_selected_folder_is_scanned_no_subfo": ". Only the selected folder is scanned (no subfolders).",

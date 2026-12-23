@@ -50,19 +50,19 @@ Item {
 
     Rectangle {
         x: rail.trackX
-        y: rail.railY - 2
+        y: rail.railY - 1
         width: rail.trackWidth
-        height: 4
-        radius: 2
+        height: 2
+        radius: 1
         color: rail.trackColor
     }
 
     Rectangle {
         x: rail.trackX
-        y: rail.railY - 2
+        y: rail.railY - 1
         width: Math.max(0, rail.knobX - rail.trackX)
-        height: 4
-        radius: 2
+        height: 2
+        radius: 1
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: rail.accentSecondary }
@@ -80,25 +80,25 @@ Item {
             height: 2
             radius: 1
             color: rail.trackColor
-            opacity: 0.9
+            opacity: 0.7
         }
     }
 
     Item {
         id: knob
-        width: 22
-        height: 22
-        x: Math.max(rail.trackX - 11,
-                    Math.min(rail.trackX + rail.trackWidth - 11, rail.knobX - 11))
-        y: rail.railY - 11
+        width: 16
+        height: 16
+        x: Math.max(rail.trackX - 8,
+                    Math.min(rail.trackX + rail.trackWidth - 8, rail.knobX - 8))
+        y: rail.railY - 8
 
         Rectangle {
             anchors.centerIn: parent
-            width: 20
-            height: 20
-            radius: 10
+            width: 14
+            height: 14
+            radius: 7
             color: rail.accentColor
-            opacity: rail.dragging ? 0.30 : (rail.hovered && rail.active ? 0.22 : 0.14)
+            opacity: rail.dragging ? 0.28 : (rail.hovered && rail.active ? 0.20 : 0.10)
             scale: rail.dragging ? 1.25 : (rail.hovered && rail.active ? 1.1 : 1.0)
 
             Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
@@ -109,11 +109,11 @@ Item {
 
         Rectangle {
             anchors.centerIn: parent
-            width: 9
-            height: 9
-            radius: 5
+            width: 7
+            height: 7
+            radius: 3.5
             color: rail.accentColor
-            border.width: 1.5
+            border.width: 1
             border.color: rail.textColor
             opacity: rail.active ? 1 : 0.4
         }

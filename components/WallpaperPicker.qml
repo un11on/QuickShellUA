@@ -172,17 +172,28 @@ PanelWindow {
                 ? Hyprland.focusedMonitor.name : ""))
                || Quickshell.screens[0])
 
-    anchors {
-        top: true
-        left: true
-        right: true
-        bottom: true
-    }
+    readonly property int _screenW: picker.screen && picker.screen.width > 0 ? picker.screen.width : 1440
+    readonly property int _screenH: picker.screen && picker.screen.height > 0 ? picker.screen.height : 900
+
+    // Компактне центроване вікно без розтягування на весь екран (ніякого
+    // повноекранного блюру чи затемнення навколо).
+    implicitWidth: Math.max(760, Math.min(1040, Math.round(_screenW * 0.74), _screenW - 48))
+    implicitHeight: Math.max(480, Math.min(610, Math.round(_screenH * 0.63), _screenH - 48))
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-wallpaper"
     WlrLayershell.keyboardFocus: picker.shown
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+    HyprlandFocusGrab {
+        id: focusGrab
+        windows: [picker]
+        active: picker.shown && !picker.closing && !Config.screenshotMode
+        onCleared: {
+            if (picker.shown && !picker.closing && !Config.screenshotMode)
+                picker.close()
+        }
+    }
 
     // ================= LIFECYCLE =================
     function open() {
@@ -1037,34 +1048,12 @@ PanelWindow {
             }
         }
 
-        // ================= BACKDROP =================
-        Rectangle {
-            anchors.fill: parent
-            color: Qt.rgba(Theme.cfgBg.r * 0.12, Theme.cfgBg.g * 0.12,
-                           Theme.cfgBg.b * 0.12, 0.80)
-            opacity: picker.opened ? 1 : 0
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: picker.openCloseDur
-                    easing.type: Theme.easingStandard
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: if (!Config.screenshotMode) picker.close()
-            }
-        }
-
         // ================= PANEL =================
         Rectangle {
             id: panel
 
-            anchors.centerIn: parent
-            width: Math.min(1540, parent.width - 40)
-            height: Math.min(960, parent.height - 40)
-            radius: 26
+            anchors.fill: parent
+            radius: 20
             color: "transparent"
             clip: true
             opacity: picker.opened ? 1 : 0
@@ -1194,71 +1183,60 @@ PanelWindow {
             // ================= CONTENT =================
             ColumnLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 22
-                anchors.rightMargin: 22
-                anchors.topMargin: 16
-                anchors.bottomMargin: 14
-                spacing: 8
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
+                anchors.topMargin: 12
+                anchors.bottomMargin: 10
+                spacing: 6
 
                 // ---------- TOP BAR ----------
                 Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 46
+                    Layout.preferredHeight: 36
 
                     RowLayout {
                         anchors.fill: parent
-                        spacing: 10
+                        spacing: 8
 
                         RowLayout {
-                            spacing: 10
+                            spacing: 8
 
                             Rectangle {
-                                Layout.preferredWidth: 38
-                                Layout.preferredHeight: 38
-                                radius: 12
+                                Layout.preferredWidth: 30
+                                Layout.preferredHeight: 30
+                                radius: 9
                                 color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.13)
                                 border.width: 1
-                                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.42)
+                                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.38)
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: "󰸉"
                                     color: Theme.accent
                                     font.family: Theme.fontMono
-                                    font.pixelSize: 18
+                                    font.pixelSize: 15
                                 }
                             }
 
-                            ColumnLayout {
-                                spacing: 0
+                            Text {
+                                text: I18n.t("wallpaperpicker.wallpaper_studio")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 14
+                                font.bold: true
+                                font.letterSpacing: 0.6
                                 Layout.alignment: Qt.AlignVCenter
-
-                                Text {
-                                    text: I18n.t("wallpaperpicker.wallpaper_studio")
-                                    color: Theme.text
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 15
-                                    font.bold: true
-                                    font.letterSpacing: 1.8
-                                }
-                                Text {
-                                    text: I18n.t("wallpaperpicker.wallpaper_gallery")
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                    font.letterSpacing: 1.4
-                                }
                             }
                         }
 
                         // Чип поточної папки з налаштувань (лише перегляд/перехід до налаштувань).
                         Rectangle {
                             id: folderChip
-                            Layout.preferredWidth: Math.min(360, Math.max(170, panel.width * 0.22))
-                            Layout.preferredHeight: 34
-                            Layout.leftMargin: 4
-                            radius: 12
-                            color: Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.38)
+                            Layout.preferredWidth: Math.min(240, Math.max(130, panel.width * 0.22))
+                            Layout.preferredHeight: 30
+                            Layout.leftMargin: 2
+                            radius: 10
+                            color: Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.35)
                             border.width: 1
                             border.color: folderMouse.containsMouse ? Theme.glassBorderHover : Theme.softBorder
 
@@ -1266,15 +1244,15 @@ PanelWindow {
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 11
-                                anchors.rightMargin: 10
-                                spacing: 8
+                                anchors.leftMargin: 9
+                                anchors.rightMargin: 8
+                                spacing: 6
 
                                 Text {
                                     text: "󰉋"
                                     color: Theme.accent
                                     font.family: Theme.fontMono
-                                    font.pixelSize: 13
+                                    font.pixelSize: 12
                                     Layout.alignment: Qt.AlignVCenter
                                 }
                                 Text {
@@ -1288,9 +1266,9 @@ PanelWindow {
                                     Layout.alignment: Qt.AlignVCenter
                                 }
                                 Rectangle {
-                                    implicitWidth: countLabel.implicitWidth + 12
-                                    implicitHeight: 20
-                                    radius: 10
+                                    implicitWidth: countLabel.implicitWidth + 10
+                                    implicitHeight: 18
+                                    radius: 9
                                     color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
                                     border.width: 1
                                     border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.25)
@@ -1331,14 +1309,16 @@ PanelWindow {
 
                         StudioSearchField {
                             id: searchField
-                            Layout.preferredWidth: Math.min(230, Math.max(150, panel.width * 0.16))
-                            Layout.preferredHeight: 36
+                            Layout.preferredWidth: Math.min(190, Math.max(125, panel.width * 0.18))
+                            Layout.preferredHeight: 30
                             onTextEdited: function(value) { picker.setSearch(value) }
                             onFocusReturnRequested: keyScope.forceActiveFocus()
                             onCloseRequested: picker.close()
                         }
 
                         StudioIconButton {
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 30
                             glyph: "󰒓"
                             tip: I18n.t("wallpaperpicker.wallpaper_settings")
                             onClicked: {
@@ -1348,6 +1328,8 @@ PanelWindow {
                         }
 
                         StudioIconButton {
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 30
                             glyph: "✕"
                             tip: I18n.t("wallpaperpicker.close_esc")
                             danger: true
@@ -1361,14 +1343,14 @@ PanelWindow {
                     id: stage
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.minimumHeight: 180
+                    Layout.minimumHeight: 160
 
-                    readonly property real cardW: Math.max(220, Math.min(
-                            width * 0.42,
-                            height * 0.80 * picker.previewAspect,
-                            880))
+                    readonly property real cardW: Math.max(200, Math.min(
+                            width * 0.44,
+                            height * 0.86 * picker.previewAspect,
+                            520))
                     readonly property real cardH: cardW / Math.max(0.2, picker.previewAspect)
-                    readonly property real stepPx: Math.max(100, cardW * 0.56)
+                    readonly property real stepPx: Math.max(92, cardW * 0.56)
                     readonly property real centerX: width * 0.5
                     readonly property real centerY: height * 0.5
 
@@ -1399,34 +1381,6 @@ PanelWindow {
                         var t = Math.max(0, Math.min(1, (3.0 - a) / 0.85))
                         var edge = t * t * (3 - 2 * t)
                         return base * edge
-                    }
-
-                    // М'яка акцентна підсвітка «підлоги» під центральною карткою.
-                    Rectangle {
-                        z: 1
-                        x: stage.centerX - width * 0.5
-                        y: stage.centerY + stage.cardH * 0.5 + 4
-                        width: stage.cardW * 0.86
-                        height: 96
-                        color: "transparent"
-                        opacity: picker.opened && picker.filtered.length > 0 ? 1 : 0
-                        gradient: Gradient {
-                            GradientStop {
-                                position: 0.0
-                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.0)
-                            }
-                            GradientStop {
-                                position: 0.38
-                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
-                            }
-                            GradientStop {
-                                position: 1.0
-                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.0)
-                            }
-                        }
-                        Behavior on opacity {
-                            NumberAnimation { duration: picker.openCloseDur; easing.type: Theme.easingStandard }
-                        }
                     }
 
                     // Фон сцени: порожній простір навколо карток (drag / wheel).
@@ -1535,9 +1489,9 @@ PanelWindow {
                         anchors.leftMargin: 2
                         anchors.verticalCenter: parent.verticalCenter
                         visible: picker.filtered.length > 1 && !WallpaperService.loading
-                        width: 42
-                        height: 42
-                        radius: 21
+                        width: 34
+                        height: 34
+                        radius: 17
                         color: prevMa.containsMouse
                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
                                 : Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b, 0.55)
@@ -1557,7 +1511,7 @@ PanelWindow {
                             text: "‹"
                             color: prevMa.containsMouse ? Theme.accent : Theme.textSub
                             font.family: Theme.fontUi
-                            font.pixelSize: 30
+                            font.pixelSize: 24
                             font.bold: true
                         }
 
@@ -1578,9 +1532,9 @@ PanelWindow {
                         anchors.rightMargin: 2
                         anchors.verticalCenter: parent.verticalCenter
                         visible: picker.filtered.length > 1 && !WallpaperService.loading
-                        width: 42
-                        height: 42
-                        radius: 21
+                        width: 34
+                        height: 34
+                        radius: 17
                         color: nextMa.containsMouse
                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
                                 : Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b, 0.55)
@@ -1600,7 +1554,7 @@ PanelWindow {
                             text: "›"
                             color: nextMa.containsMouse ? Theme.accent : Theme.textSub
                             font.family: Theme.fontUi
-                            font.pixelSize: 30
+                            font.pixelSize: 24
                             font.bold: true
                         }
 
@@ -1755,9 +1709,16 @@ PanelWindow {
                                     onClicked: WallpaperService.refresh()
                                 }
                                 StudioButton {
+                                    visible: picker.folderFullPath() === "" && !picker.searchHidesAll()
+                                    label: I18n.t("settings.wallpaperpage.choose_folder")
+                                    glyph: "󰉋"
+                                    primary: true
+                                    onClicked: WallpaperService.pickFolder()
+                                }
+                                StudioButton {
                                     label: picker.emptySettingsLabel()
                                     glyph: "󰒓"
-                                    primary: picker.emptyCanOpenSettings()
+                                    primary: picker.emptyCanOpenSettings() && picker.folderFullPath() !== ""
                                     onClicked: {
                                         picker.close()
                                         picker.settingsRequested()
@@ -1771,17 +1732,17 @@ PanelWindow {
                 // ---------- INFO PANEL ----------
                 Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 68
+                    Layout.preferredHeight: 40
 
                     Column {
                         id: infoContent
                         anchors.centerIn: parent
-                        width: Math.min(panel.width * 0.78, parent.width)
-                        spacing: 7
+                        width: Math.min(panel.width * 0.80, parent.width)
+                        spacing: 3
 
                         Item {
                             width: parent.width
-                            height: 27
+                            height: 20
 
                             Text {
                                 id: infoName
@@ -1791,7 +1752,7 @@ PanelWindow {
                                 text: picker.infoTitleText()
                                 color: Theme.text
                                 font.family: Theme.fontUi
-                                font.pixelSize: 19
+                                font.pixelSize: 15
                                 font.bold: true
                                 elide: Text.ElideMiddle
                                 maximumLineCount: 1
@@ -1811,40 +1772,30 @@ PanelWindow {
                                           ? picker.selectedEntry.name : ""
                         }
 
-                        Row {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            spacing: 8
+                        Text {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
                             visible: picker.selectedEntry !== null
-
-                            StudioBadge {
-                                text: picker.entryFormat(picker.selectedEntry)
-                                tone: Theme.textSub
+                            text: {
+                                if (!picker.selectedEntry)
+                                    return ""
+                                var parts = []
+                                var res = picker.entryResolution(picker.selectedEntry)
+                                if (res && res !== "—")
+                                    parts.push(res.replace(/\s*×\s*/g, "×"))
+                                var sz = picker.entrySize(picker.selectedEntry)
+                                if (sz && sz !== "—")
+                                    parts.push(sz)
+                                parts.push((picker.selectedIndex + 1) + " / " + picker.filtered.length)
+                                if (WallpaperService.currentPath === picker.selectedEntry.path)
+                                    parts.push(I18n.t("wallpapercarouselcard.current"))
+                                return parts.join(" · ")
                             }
-                            StudioBadge {
-                                visible: text !== "—"
-                                text: picker.entryResolution(picker.selectedEntry)
-                                tone: Theme.textSub
-                            }
-                            StudioBadge {
-                                visible: text !== "—"
-                                text: picker.entryAspect(picker.selectedEntry)
-                                tone: Theme.textSub
-                            }
-                            StudioBadge {
-                                visible: text !== "—"
-                                text: picker.entrySize(picker.selectedEntry)
-                                tone: Theme.textSub
-                            }
-                            StudioBadge {
-                                text: (picker.selectedIndex + 1) + " / " + picker.filtered.length
-                                tone: Theme.accent
-                            }
-                            StudioBadge {
-                                visible: picker.selectedEntry !== null
-                                         && WallpaperService.currentPath === picker.selectedEntry.path
-                                text: I18n.t("wallpapercarouselcard.current")
-                                tone: Theme.cfgSuccess
-                            }
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                            elide: Text.ElideMiddle
+                            maximumLineCount: 1
                         }
                     }
                 }
@@ -1853,7 +1804,7 @@ PanelWindow {
                 WallpaperPositionRail {
                     id: rail
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 36
+                    Layout.preferredHeight: 24
                     opacity: picker.filtered.length > 1 && !WallpaperService.loading ? 1 : 0
                     enabled: picker.filtered.length > 1 && !WallpaperService.loading
                     count: picker.filtered.length
@@ -1873,23 +1824,23 @@ PanelWindow {
                 // ---------- CONTROLS ----------
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 46
+                    Layout.preferredHeight: 36
                     spacing: 10
 
                     RowLayout {
-                        spacing: 8
+                        spacing: 6
 
                         Text {
                             text: I18n.t("wallpaperpicker.monitor_2")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 8
+                            font.pixelSize: 9
                             font.bold: true
-                            font.letterSpacing: 1.1
                         }
                         StudioCombo {
                             id: monitorCombo
-                            Layout.preferredWidth: Math.min(190, Math.max(126, panel.width * 0.115))
+                            Layout.preferredWidth: Math.min(150, Math.max(110, panel.width * 0.14))
+                            Layout.preferredHeight: 32
                             model: picker.monitorOptionsModel
                             currentIndex: picker.monitorIndexValue
                             onActivated: function(index) {
@@ -1899,19 +1850,19 @@ PanelWindow {
                     }
 
                     RowLayout {
-                        spacing: 8
+                        spacing: 6
 
                         Text {
                             text: I18n.t("wallpaperpicker.mode")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
-                            font.pixelSize: 8
+                            font.pixelSize: 9
                             font.bold: true
-                            font.letterSpacing: 1.1
                         }
                         StudioCombo {
                             id: modeCombo
-                            Layout.preferredWidth: Math.min(140, Math.max(104, panel.width * 0.085))
+                            Layout.preferredWidth: Math.min(118, Math.max(92, panel.width * 0.10))
+                            Layout.preferredHeight: 32
                             model: picker.modeLabels
                             currentIndex: picker.modeIndexValue
                             onActivated: function(index) {
@@ -1931,9 +1882,9 @@ PanelWindow {
                                 && !WallpaperService.loading
                                 && !busy
 
-                        Layout.preferredWidth: applyRow.implicitWidth + 46
-                        Layout.preferredHeight: 46
-                        radius: 14
+                        Layout.preferredWidth: applyRow.implicitWidth + 28
+                        Layout.preferredHeight: 34
+                        radius: 10
                         color: busy
                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
                                 : ready
@@ -1957,7 +1908,7 @@ PanelWindow {
                         Row {
                             id: applyRow
                             anchors.centerIn: parent
-                            spacing: 10
+                            spacing: 7
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1966,7 +1917,7 @@ PanelWindow {
                                         ? Theme.accent
                                         : (applyBtn.ready ? Theme.textDark : Theme.textMuted)
                                 font.family: Theme.fontMono
-                                font.pixelSize: 16
+                                font.pixelSize: 14
 
                                 RotationAnimator on rotation {
                                     from: 0
@@ -1980,14 +1931,13 @@ PanelWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: applyBtn.busy
                                       ? I18n.t("wallpaperpicker.applying")
-                                      : I18n.t("wallpaperpicker.apply_wallpaper")
+                                      : I18n.t("settings.colorpickerpopup.apply")
                                 color: applyBtn.busy
                                         ? Theme.accent
                                         : (applyBtn.ready ? Theme.textDark : Theme.textMuted)
-                                font.family: Theme.fontMono
-                                font.pixelSize: 11
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
                                 font.bold: true
-                                font.letterSpacing: 1.1
                             }
                         }
 
@@ -2002,18 +1952,21 @@ PanelWindow {
                     }
                 }
 
-                // ---------- APPLY STATUS ----------
+                // ---------- APPLY STATUS (лише коли є повідомлення або ліміт) ----------
                 Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 18
+                    readonly property string msg: picker.statusLine() !== ""
+                        ? picker.statusLine()
+                        : (WallpaperService.truncated ? I18n.t("wallpaperpicker.showing_first_2000_files") : "")
+                    visible: msg !== ""
+                    Layout.preferredHeight: visible ? 14 : 0
 
                     Text {
                         anchors.centerIn: parent
-                        width: Math.min(panel.width * 0.8, parent.width)
+                        width: Math.min(panel.width * 0.85, parent.width)
                         horizontalAlignment: Text.AlignHCenter
-                        visible: text !== ""
-                        text: picker.statusLine()
-                        color: picker.statusTone()
+                        text: parent.msg
+                        color: picker.statusLine() !== "" ? picker.statusTone() : Theme.cfgWarning
                         font.family: Theme.fontMono
                         font.pixelSize: 9
                         font.bold: true
@@ -2021,34 +1974,6 @@ PanelWindow {
                         maximumLineCount: 1
 
                         Behavior on color { ColorAnimation { duration: Math.max(1, Theme.animFast) } }
-                    }
-                }
-
-                // ---------- FOOTER HINTS ----------
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 14
-
-                    RowLayout {
-                        anchors.fill: parent
-                        spacing: 12
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: I18n.t("wallpaperpicker.wheel_browse_search_enter_apply_esc_close")
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 8
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                        }
-                        Text {
-                            visible: WallpaperService.truncated
-                            text: I18n.t("wallpaperpicker.showing_first_2000_files")
-                            color: Theme.cfgWarning
-                            font.family: Theme.fontMono
-                            font.pixelSize: 8
-                        }
                     }
                 }
             }

@@ -1073,6 +1073,54 @@ QtObject {
                             true)
     }
 
+    property bool pickingFolder: false
+    property bool folderPickerMissing: false
+
+    function pickFolder() {
+        if (folderPickerProc.running)
+            return
+        root.folderPickerMissing = false
+        var startDir = root.expandPath(root.folder)
+        if (startDir === "")
+            startDir = Quickshell.env("HOME") || "/"
+        var title = I18n.t("settings.wallpaperpage.choose_a_wallpaper_folder")
+        folderPickerProc.command = [
+            "sh", "-c",
+            "start=\"${1:-$HOME}\"; [ -d \"$start\" ] || start=\"$HOME\"; " +
+            "title=\"${2:-Choose wallpaper folder}\"; " +
+            "if command -v zenity >/dev/null 2>&1; then " +
+            "  exec zenity --file-selection --directory --title=\"$title\" --filename=\"${start%/}/\" 2>/dev/null; " +
+            "elif command -v kdialog >/dev/null 2>&1; then " +
+            "  exec kdialog --getexistingdirectory \"$start\" --title \"$title\" 2>/dev/null; " +
+            "elif command -v yad >/dev/null 2>&1; then " +
+            "  exec yad --file --directory --title=\"$title\" --filename=\"${start%/}/\" 2>/dev/null; " +
+            "else exit 127; fi",
+            "sh", startDir, title
+        ]
+        root.pickingFolder = true
+        folderPickerProc.running = true
+    }
+
+    property Process folderPickerProc: Process {
+        id: folderPickerProc
+        stdout: StdioCollector {
+            id: folderPickerOut
+            waitForEnd: true
+        }
+        onExited: function(code, status) {
+            root.pickingFolder = false
+            if (code === 127) {
+                root.folderPickerMissing = true
+                return
+            }
+            if (code !== 0)
+                return
+            var chosen = String(folderPickerOut.text || "").trim()
+            if (chosen.length > 0)
+                root.setFolder(chosen)
+        }
+    }
+
     Component.onCompleted: {
         // Lazy: initialize() викликається з shell.qml, щоб не сканувати
         // колекцію під час старту без потреби.
