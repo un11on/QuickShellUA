@@ -16,7 +16,8 @@
 ### Control Center
 
 <p align="center">
-  <img src="assets/screenshots/control-center-monitoring.jpg" alt="QuickShellUA Control Center monitoring tab" width="74%">
+  <img src="assets/screenshots/
+photo_2026-12-23_15-23-45.jpg" alt="QuickShellUA Control Center monitoring tab" width="74%">
 </p>
 
 ### System Monitor
