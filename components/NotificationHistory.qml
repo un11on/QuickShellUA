@@ -50,7 +50,7 @@ PopupWindow {
 
     // ---------- Пряме керування видимістю (як у DashboardMenu) ----------
     visible: false
-    grabFocus: true
+    grabFocus: !Config.screenshotMode
     color: "transparent"
 
     // ---------- Стан групування / розгортання ----------

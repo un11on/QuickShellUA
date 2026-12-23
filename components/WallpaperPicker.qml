@@ -1053,7 +1053,7 @@ PanelWindow {
 
             MouseArea {
                 anchors.fill: parent
-                onClicked: picker.close()
+                onClicked: if (!Config.screenshotMode) picker.close()
             }
         }
 

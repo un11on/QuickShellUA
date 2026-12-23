@@ -120,7 +120,7 @@ PopupWindow {
     implicitWidth: 368
     implicitHeight: contentCol.implicitHeight + 24
     color: "transparent"
-    grabFocus: true
+    grabFocus: !Config.screenshotMode
     visible: false
 
     // ------------------------------------------------------------------

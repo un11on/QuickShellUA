@@ -12,7 +12,7 @@ PopupWindow {
     implicitWidth: 320
     implicitHeight: 290
     visible: false
-    grabFocus: true
+    grabFocus: !Config.screenshotMode
     color: "transparent"
 
     // --- Гучність ---

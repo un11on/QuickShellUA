@@ -24,7 +24,7 @@ PopupWindow {
     implicitWidth: 430
     implicitHeight: 620
     visible: false
-    grabFocus: true
+    grabFocus: !Config.screenshotMode
     color: "transparent"
 
     // ---------- View state ----------

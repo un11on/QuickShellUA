@@ -262,11 +262,14 @@ PanelWindow {
         obj.anchor.rect.y = Qt.binding(function() {
             return barWindow.popupAnchor(anchorItem, obj.implicitWidth, obj.implicitHeight, 6).y
         })
+        obj.grabFocus = Qt.binding(function() {
+            return !barWindow._testNoGrab && !Config.screenshotMode
+        })
     }
 
     function _createDashboard() {
         if (systemMenu) return
-        var obj = dashboardComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        var obj = dashboardComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         systemMenu = obj
         _configurePopup(obj, barWindow.clockAnchorItem || centerZone, true)
@@ -279,10 +282,13 @@ PanelWindow {
     }
     function _createHistory() {
         if (notificationHistory) return
-        var obj = notificationHistoryComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        var obj = notificationHistoryComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         notificationHistory = obj
-        _configurePopup(obj, barWindow.notifAnchorItem || rightZone, false)
+        var anchor = (barWindow.notifAnchorItem && barWindow.notifAnchorItem.visible && barWindow.notifAnchorItem.width > 0)
+            ? barWindow.notifAnchorItem
+            : ((rightZone && rightZone.visible && rightZone.width > 0) ? rightZone : topRightFallbackAnchor)
+        _configurePopup(obj, anchor, false)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.notificationHistoryOpen) barWindow.notificationHistoryOpen = false
         })
@@ -293,7 +299,7 @@ PanelWindow {
             mediaPanel.openPanel()
             return
         }
-        var obj = mediaComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        var obj = mediaComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         mediaPanel = obj
         _configurePopup(obj, barWindow.mediaAnchorItem || centerZone, false)
@@ -308,12 +314,20 @@ PanelWindow {
         // working; only hide it. (MPRIS itself lives in MediaService.)
         if (mediaPanel) mediaPanel.closePanel()
     }
+    function _popupAnchorTarget(preferredItem) {
+        if (preferredItem && preferredItem.visible && preferredItem.width > 0 && preferredItem.height > 0)
+            return preferredItem
+        if (barWindow.clockAnchorItem && barWindow.clockAnchorItem.visible && barWindow.clockAnchorItem.width > 0)
+            return barWindow.clockAnchorItem
+        return barContent
+    }
+
     function _createWifi() {
         if (wifiMenu) return
-        var obj = wifiComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        var obj = wifiComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         wifiMenu = obj
-        _configurePopup(obj, barWindow.wifiAnchorItem || rightZone, false)
+        _configurePopup(obj, _popupAnchorTarget(barWindow.wifiAnchorItem || rightZone), false)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.wifiOpen) barWindow.wifiOpen = false
         })
@@ -321,10 +335,10 @@ PanelWindow {
     }
     function _createBluetooth() {
         if (bluetoothMenu) return
-        var obj = bluetoothComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        var obj = bluetoothComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         bluetoothMenu = obj
-        _configurePopup(obj, barWindow.btAnchorItem || rightZone, false)
+        _configurePopup(obj, _popupAnchorTarget(barWindow.btAnchorItem || rightZone), false)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.bluetoothOpen) barWindow.bluetoothOpen = false
         })
@@ -332,10 +346,10 @@ PanelWindow {
     }
     function _createAudio() {
         if (audioMenu) return
-        var obj = audioComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab })
+        var obj = audioComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         audioMenu = obj
-        _configurePopup(obj, barWindow.soundAnchorItem || rightZone, true)
+        _configurePopup(obj, _popupAnchorTarget(barWindow.soundAnchorItem || rightZone), true)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.audioOpen) barWindow.audioOpen = false
         })
@@ -392,6 +406,58 @@ PanelWindow {
     }
     function toggleAudioMenu() {
         if (audioOpen) closeAllPopups(); else openPopup("audio")
+    }
+
+    function openWifiMenu() {
+        if (Config.screenshotMode) {
+            if (notificationHistoryOpen) notificationHistoryOpen = false
+            if (mediaOpen) mediaOpen = false
+            if (bluetoothOpen) bluetoothOpen = false
+            if (audioOpen) audioOpen = false
+            wifiOpen = true
+        } else {
+            openPopup("wifi")
+        }
+    }
+
+    function openBluetoothMenu() {
+        if (Config.screenshotMode) {
+            if (notificationHistoryOpen) notificationHistoryOpen = false
+            if (mediaOpen) mediaOpen = false
+            if (wifiOpen) wifiOpen = false
+            if (audioOpen) audioOpen = false
+            bluetoothOpen = true
+        } else {
+            openPopup("bluetooth")
+        }
+    }
+
+    function openAudioMenu(tab) {
+        if (tab === "output" || tab === "input" || tab === "streams")
+            AudioService.lastTab = tab
+        if (Config.screenshotMode) {
+            if (notificationHistoryOpen) notificationHistoryOpen = false
+            if (mediaOpen) mediaOpen = false
+            if (wifiOpen) wifiOpen = false
+            if (bluetoothOpen) bluetoothOpen = false
+            audioOpen = true
+        } else {
+            openPopup("audio")
+        }
+        if (audioMenu && (tab === "output" || tab === "input" || tab === "streams"))
+            audioMenu.currentTab = tab
+    }
+
+    function openNotificationHistory() {
+        if (Config.screenshotMode) {
+            if (mediaOpen) mediaOpen = false
+            if (wifiOpen) wifiOpen = false
+            if (bluetoothOpen) bluetoothOpen = false
+            if (audioOpen) audioOpen = false
+            notificationHistoryOpen = true
+        } else {
+            openPopup("notifications")
+        }
     }
 
     function openPowerPanel() {
@@ -490,6 +556,15 @@ PanelWindow {
     Item {
         id: barContent
         anchors.fill: parent
+
+        // Fallback-якорь у правого верхнего края панели (если правая зона/модуль пусты)
+        Item {
+            id: topRightFallbackAnchor
+            anchors.right: parent.right
+            anchors.top: parent.top
+            width: 1
+            height: parent.height
+        }
         opacity: barWindow.autoHideVisible ? 1 : 0
         Behavior on opacity {
             NumberAnimation {
@@ -543,6 +618,10 @@ PanelWindow {
             id: dashboardComponent
             DashboardMenu {
                 onOpenControlCenter: barWindow.openControlCenterRequested()
+                onOpenWifiRequested: barWindow.openWifiMenu()
+                onOpenBluetoothRequested: barWindow.openBluetoothMenu()
+                onOpenAudioRequested: function(tab) { barWindow.openAudioMenu(tab) }
+                onOpenNotificationHistoryRequested: barWindow.openNotificationHistory()
             }
         }
 

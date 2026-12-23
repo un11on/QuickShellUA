@@ -1695,7 +1695,10 @@ var dict = {
             "error_network": "Немає з’єднання з GitHub або запит заблоковано.",
             "error_http": "GitHub API повернув помилку HTTP {status}.",
             "error_invalid_response": "GitHub API повернув некоректну відповідь.",
-            "error_no_stable_release": "Опублікованих стабільних релізів QuickShellUA не знайдено."
+            "error_no_stable_release": "Опублікованих стабільних релізів QuickShellUA не знайдено.",
+            "screenshot_mode_section": "РЕЖИМ СКРІНШОТІВ",
+            "screenshot_mode_title": "Не закривати при скріншотах",
+            "screenshot_mode_desc": "Запобігає автозакриттю вікон і меню при втраті фокусу (наприклад, під час роботи slurp / hyprshot). Закриття по кліку на хрестик або Esc залишається активним."
         }
     },
     "system": {

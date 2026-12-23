@@ -17,7 +17,7 @@ PopupWindow {
     implicitHeight: Theme.solarWindowHeight
 
     visible: false
-    grabFocus: true
+    grabFocus: !Config.screenshotMode
     color: "transparent"
 
     // ---------- Bluetooth state ----------

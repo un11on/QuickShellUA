@@ -72,7 +72,7 @@ PanelWindow {
     // только ловит клик мимо панельки
     MouseArea {
         anchors.fill: parent
-        onClicked: ccWindow.close()
+        onClicked: if (!Config.screenshotMode) ccWindow.close()
     }
 
     // --- Основное окно ---

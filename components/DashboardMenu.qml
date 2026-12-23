@@ -16,12 +16,16 @@ PopupWindow {
     id: root
 
     signal openControlCenter()
+    signal openWifiRequested()
+    signal openBluetoothRequested()
+    signal openAudioRequested(string tab)
+    signal openNotificationHistoryRequested()
 
     // --- Компактне вікно: ширина фіксована, висота — за вмістом ---
     implicitWidth: 472
     implicitHeight: contentCol.implicitHeight + 24
 
-    grabFocus: true
+    grabFocus: !Config.screenshotMode
     color: "transparent"
 
     // ---------- Відкриття/закриття: пряме керування видимістю ----------
@@ -306,6 +310,7 @@ PopupWindow {
                                 : I18n.t("dashboardmenu.disabled")
                             active: root.wifiOn
                             onClicked: root.toggleWifi()
+                            onRightClicked: root.openWifiRequested()
                         }
                         QuickTile {
                             icon: "󰂯"
@@ -317,6 +322,7 @@ PopupWindow {
                                 if (Bluetooth.defaultAdapter)
                                     Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled
                             }
+                            onRightClicked: root.openBluetoothRequested()
                         }
                         QuickTile {
                             icon: root.micMuted ? "󰍭" : "󰍬"
@@ -327,14 +333,16 @@ PopupWindow {
                                 if (root.source && root.source.audio)
                                     root.source.audio.muted = !root.source.audio.muted
                             }
+                            onRightClicked: root.openAudioRequested("input")
                         }
-                        // DND — справжній перемикач режиму «Не турбувати»
+                        // DND — справжній перемикач режиму «Не турбувати» (ПКМ → Історія сповіщень)
                         QuickTile {
                             icon: root.dnd ? "󰂛" : "󰂚"
                             title: I18n.t("dashboardmenu.do_not_disturb")
                             subtitle: root.dnd ? I18n.t("dashboardmenu.enabled_toasts_hidden") : I18n.t("dashboardmenu.disabled")
                             active: root.dnd
                             onClicked: root.toggleDnd()
+                            onRightClicked: root.openNotificationHistoryRequested()
                         }
                     }
 
@@ -343,13 +351,19 @@ PopupWindow {
                         Layout.fillWidth: true
                         spacing: root.gap
 
-                        // Гучність: Pipewire; клік по іконці — mute
+                        // Гучність: Pipewire; ЛКМ по іконці — mute, ПКМ по картці/іконці — меню «Звук» (Вивід)
                         Card {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.preferredHeight: 74
                             radius: Theme.radiusLg
                             clip: true
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                onClicked: root.openAudioRequested("output")
+                            }
 
                             ColumnLayout {
                                 anchors.fill: parent
@@ -391,10 +405,14 @@ PopupWindow {
                                             id: volIconMa
                                             anchors.fill: parent
                                             hoverEnabled: true
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (root.sink && root.sink.audio)
+                                            onClicked: function(mouse) {
+                                                if (mouse.button === Qt.RightButton) {
+                                                    root.openAudioRequested("output")
+                                                } else if (root.sink && root.sink.audio) {
                                                     root.sink.audio.muted = !root.sink.audio.muted
+                                                }
                                             }
                                         }
                                     }
@@ -667,6 +685,7 @@ PopupWindow {
         property bool active: false
 
         signal clicked()
+        signal rightClicked()
 
         Layout.fillWidth: true
         Layout.preferredWidth: 1
@@ -754,8 +773,14 @@ PopupWindow {
             id: tileMa
             anchors.fill: parent
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
-            onClicked: tile.clicked()
+            onClicked: function(mouse) {
+                if (mouse.button === Qt.RightButton)
+                    tile.rightClicked()
+                else
+                    tile.clicked()
+            }
         }
     }
 
@@ -764,6 +789,7 @@ PopupWindow {
         id: sb
 
         signal clicked()
+        signal rightClicked()
 
         implicitHeight: 44
         radius: Theme.radiusLg

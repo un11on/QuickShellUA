@@ -231,6 +231,8 @@ Item {
         property string title: ""
 
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 0
         implicitHeight: cardColumn.implicitHeight + 30
         radius: Theme.radiusLg
         color: Theme.glassCard
@@ -439,6 +441,80 @@ Item {
                     }
 
                     Item { Layout.fillWidth: true }
+                }
+            }
+
+            InfoCard {
+                title: I18n.t("settings.aboutpage.screenshot_mode_section")
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    implicitHeight: Math.max(screenshotTextCol.implicitHeight, screenshotToggle.height)
+
+                    Column {
+                        id: screenshotTextCol
+                        anchors.left: parent.left
+                        anchors.right: screenshotToggle.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        Text {
+                            width: parent.width
+                            text: I18n.t("settings.aboutpage.screenshot_mode_title")
+                            color: Theme.text
+                            font.family: Theme.fontUi
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: I18n.t("settings.aboutpage.screenshot_mode_desc")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: screenshotToggle
+                        anchors.right: parent.right
+                        anchors.rightMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        z: 5
+                        color: Config.screenshotMode ? Theme.accent : Theme.bgSurface
+                        border.color: Config.screenshotMode
+                            ? Theme.accent
+                            : (screenshotMa.containsMouse ? Theme.accent : Theme.glassBorderHover)
+                        border.width: 1
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                        Rectangle {
+                            x: Config.screenshotMode ? parent.width - width - 3 : 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: Config.screenshotMode ? Theme.bgBase : Theme.textSub
+                            Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+                        }
+
+                        MouseArea {
+                            id: screenshotMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.setProp("Interface.screenshotMode", !Config.screenshotMode)
+                        }
+                    }
                 }
             }
         }

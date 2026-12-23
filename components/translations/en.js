@@ -1661,7 +1661,10 @@ var dict = {
             "error_network": "No connection to GitHub or the request was blocked.",
             "error_http": "GitHub API returned HTTP error {status}.",
             "error_invalid_response": "GitHub API returned an invalid response.",
-            "error_no_stable_release": "No published stable QuickShellUA releases were found."
+            "error_no_stable_release": "No published stable QuickShellUA releases were found.",
+            "screenshot_mode_section": "SCREENSHOT MODE",
+            "screenshot_mode_title": "Keep open during screenshots",
+            "screenshot_mode_desc": "Prevents windows and popups from auto-closing on focus loss (e.g. during slurp / hyprshot). Closing via × or Esc remains active."
         }
     },
     "system": {

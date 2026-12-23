@@ -1706,7 +1706,7 @@ PanelWindow {
         }
         MouseArea {
             anchors.fill: parent
-            onClicked: paletteRoot.requestClose()
+            onClicked: if (!Config.screenshotMode) paletteRoot.requestClose()
         }
     }
 

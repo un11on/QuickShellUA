@@ -959,7 +959,7 @@ PanelWindow {
     // popup при кліку поза карткою.
     MouseArea {
         anchors.fill: parent
-        onClicked: root.requestClose()
+        onClicked: if (!Config.screenshotMode) root.requestClose()
     }
 
     Rectangle {

@@ -13,7 +13,9 @@ QtObject {
         "Interface": {
             // Мова інтерфейсу QuickShellUA ("uk" | "en").
             // Не впливає на розкладки клавіатури (секція Keyboard).
-            "language": "uk"
+            "language": "uk",
+            // Режим скріншотів: не закривати вікна та popup-меню при втраті фокусу.
+            "screenshotMode": false
         },
         "Panel": {
             "height": 40,
@@ -750,6 +752,8 @@ QtObject {
     }
 
     // ----- Expose leaf properties for direct binding -----
+    // Interface
+    property bool screenshotMode: (settings && settings.Interface && settings.Interface.screenshotMode === true) ? true : false
     // Panel
     property int panelHeight: settings.Panel.height
     property int panelMargin: settings.Panel.margin
