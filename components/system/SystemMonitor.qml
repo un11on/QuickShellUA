@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import "MonitorParsers.js" as P
 import ".."
@@ -30,9 +31,11 @@ QtObject {
         if (on && !has) {
             root._consumers[key] = true
             root.subscriberCount = root.subscriberCount + 1
+            root._syncDaemonMode()
         } else if (!on && has) {
             delete root._consumers[key]
             root.subscriberCount = Math.max(0, root.subscriberCount - 1)
+            root._syncDaemonMode()
         }
     }
 
@@ -331,6 +334,7 @@ QtObject {
 
     function _activate() {
         root._resetRuntime()
+        root._syncDaemonMode()
         if (root.discoveryReady) {
             if (!root._cpuInfoLoaded)
                 root.cpuinfoFile.reload()
@@ -352,6 +356,7 @@ QtObject {
     }
 
     function _deactivate() {
+        root._syncDaemonMode()
         root._discoveryGen++
         root._discoveryInFlight = false
         root._rediscoveryRequested = false
@@ -2931,18 +2936,195 @@ QtObject {
         }
     }
 
+    // ------------------------------------------------------------------ Native sysmon-d daemon
+    readonly property string sysmonDaemonPath: Quickshell.shellDir + "/bin/sysmon-d"
+    property bool _daemonUnavailable: false
+    property bool _daemonActive: false
+    property string _daemonLastMode: ""
+    property int _daemonLastInterval: 0
+    property bool _daemonLastPaused: true
+
+    function _needsFullDaemonMode() {
+        return root._consumers["cc-monitoring"] === true
+            || root._consumers["dashboard-monitor"] === true
+            || root.cpuManagerActive
+            || root.gpuManagerActive
+    }
+
+    function _sendDaemonCmd(cmd) {
+        if (!root.sysmonDaemonProc.running)
+            return
+        try {
+            root.sysmonDaemonProc.write(cmd + "\n")
+        } catch (e) {}
+    }
+
+    function _ensureDaemonStarted() {
+        if (root._daemonUnavailable || root.sysmonDaemonProc.running)
+            return
+        root.sysmonDaemonProc.command = [
+            "sh", "-c",
+            "if [ -x \"$1\" ]; then exec \"$1\" --mode bar --interval 2500 --paused; else exit 127; fi",
+            "sh", root.sysmonDaemonPath
+        ]
+        root._daemonLastMode = "bar"
+        root._daemonLastInterval = 2500
+        root._daemonLastPaused = true
+        root.sysmonDaemonProc.running = true
+    }
+
+    function _syncDaemonMode() {
+        if (root._daemonUnavailable)
+            return
+        if (root.active && !root.sysmonDaemonProc.running) {
+            root._ensureDaemonStarted()
+        }
+        if (!root.sysmonDaemonProc.running)
+            return
+        if (!root.active) {
+            if (!root._daemonLastPaused) {
+                root._sendDaemonCmd("pause")
+                root._daemonLastPaused = true
+            }
+            return
+        }
+        var wantMode = root._needsFullDaemonMode() ? "full" : "bar"
+        var wantInterval = wantMode === "full" ? 1000 : 2500
+        if (wantMode !== root._daemonLastMode) {
+            root._sendDaemonCmd("mode " + wantMode)
+            root._daemonLastMode = wantMode
+        }
+        if (wantInterval !== root._daemonLastInterval) {
+            root._sendDaemonCmd("interval " + wantInterval)
+            root._daemonLastInterval = wantInterval
+        }
+        if (root._daemonLastPaused) {
+            root._sendDaemonCmd("resume")
+            root._daemonLastPaused = false
+        }
+    }
+
+    function _onDaemonLine(raw) {
+        var line = String(raw || "").trim()
+        if (line.length === 0 || line.charAt(0) !== "{")
+            return
+        if (!root._daemonActive)
+            root._daemonActive = true
+        var d
+        try {
+            d = JSON.parse(line)
+        } catch (e) {
+            return
+        }
+        if (!d || typeof d !== "object")
+            return
+
+        if (d.uptimeSec !== undefined)
+            root.uptimeSeconds = Number(d.uptimeSec) || 0
+
+        if (d.cpu) {
+            if (d.cpu.usage !== undefined)
+                root._cpuUsage = P.clamp(Number(d.cpu.usage) || 0, 0, 1)
+            if (Array.isArray(d.cpu.perCore) && d.cpu.perCore.length > 0) {
+                root._cpuPerCore = d.cpu.perCore
+                if (root.cpuCount === 0)
+                    root.cpuCount = d.cpu.perCore.length
+            }
+            if (d.cpu.freqMhz !== null && d.cpu.freqMhz !== undefined)
+                root.cpuFrequencyMhz = Number(d.cpu.freqMhz)
+            if (d.cpu.load1 !== undefined) root.load1 = Number(d.cpu.load1) || 0
+            if (d.cpu.load5 !== undefined) root.load5 = Number(d.cpu.load5) || 0
+            if (d.cpu.load15 !== undefined) root.load15 = Number(d.cpu.load15) || 0
+            if (d.cpu.tempC !== null && d.cpu.tempC !== undefined) {
+                var tc = Number(d.cpu.tempC)
+                root.cpuTempC = tc
+                root._cpuTempLabel = String(d.cpu.tempLabel || "CPU")
+                root.tempPrimaryC = tc
+                root.tempPrimaryLabel = root._cpuTempLabel
+            }
+        }
+
+        if (d.mem && Number(d.mem.totalBytes) > 0) {
+            root.memory = {
+                totalBytes: Number(d.mem.totalBytes) || 0,
+                availableBytes: Number(d.mem.availableBytes) || 0,
+                usedBytes: Number(d.mem.usedBytes) || 0,
+                usage: P.clamp(Number(d.mem.usage) || 0, 0, 1),
+                totalGiB: Number(d.mem.totalGiB) || 0,
+                usedGiB: Number(d.mem.usedGiB) || 0,
+                availableGiB: Number(d.mem.availableGiB) || 0,
+                cacheGiB: Number(d.mem.cacheGiB) || 0,
+                buffersGiB: Number(d.mem.buffersGiB) || 0,
+                sharedGiB: Number(d.mem.sharedGiB) || 0,
+                swapTotalGiB: Number(d.mem.swapTotalGiB) || 0,
+                swapUsedGiB: Number(d.mem.swapUsedGiB) || 0,
+                swapUsage: P.clamp(Number(d.mem.swapUsage) || 0, 0, 1)
+            }
+        }
+
+        if (d.net) {
+            if (d.net.iface && String(d.net.iface).length > 0 && root.activeInterface === "")
+                root.activeInterface = String(d.net.iface)
+            root.downloadSpeed = Math.max(0, Number(d.net.rxBps) || 0)
+            root.uploadSpeed = Math.max(0, Number(d.net.txBps) || 0)
+        }
+
+        if (Array.isArray(d.temps) && d.temps.length > 0) {
+            var maxT = null
+            var maxLbl = ""
+            var tList = []
+            for (var ti = 0; ti < d.temps.length; ++ti) {
+                var tItem = d.temps[ti]
+                var val = Number(tItem.tempC)
+                if (!isFinite(val)) continue
+                tList.push({ label: String(tItem.label || ""), tempC: val, chip: String(tItem.chip || "") })
+                if (maxT === null || val > maxT) {
+                    maxT = val
+                    maxLbl = String(tItem.label || "")
+                }
+            }
+            if (tList.length > 0) {
+                root.temperatures = tList
+                root.maxTempC = maxT
+                root._maxTempLabel = maxLbl
+            }
+        }
+
+        if (root.active)
+            root._pushHistories()
+    }
+
+    property Process sysmonDaemonProc: Process {
+        stdinEnabled: true
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(data) { root._onDaemonLine(data) }
+        }
+        onStarted: {
+            root._syncDaemonMode()
+        }
+        onExited: function(code, status) {
+            root._daemonActive = false
+            root._daemonLastPaused = true
+            if (code === 127 || code === 126) {
+                // Binary absent: permanently fall back to legacy QML FileView timers.
+                root._daemonUnavailable = true
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Timers (all stop when inactive)
     property Timer fastTimer: Timer {
         interval: 1000
         repeat: true
-        running: root.active && root.discoveryReady
+        running: root.active && root.discoveryReady && !root._daemonActive
         triggeredOnStart: true
         onTriggered: root._onFastTick()
     }
     property Timer sysTimer: Timer {
         interval: 2000
         repeat: true
-        running: root.active && root.discoveryReady
+        running: root.active && root.discoveryReady && !root._daemonActive
         triggeredOnStart: true
         onTriggered: root._enqueueTemps()
     }

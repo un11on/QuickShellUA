@@ -36,7 +36,7 @@ Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps] [--no-nativ
 Installs QuickShellUA source files into ${config_display}/quickshell.
 Supports Arch Linux and CachyOS. Automatically installs quickshell and missing
 runtime dependencies (Qt6 modules, Hyprland tools, fonts) unless --no-deps is
-passed, and builds the native Rust wallpaper backend (wall-ctl) unless
+passed, and builds the native Rust backends (wall-ctl + sysmon-d) unless
 --no-native is passed. Prompts to configure Hyprland autostart (disabling
 conflicting bars and notification daemons) and launch QuickShellUA immediately
 unless --no-autostart / --no-launch is passed (--yes accepts prompts
@@ -419,57 +419,65 @@ ask_yes_no() {
     esac
 }
 
-build_native_wall_ctl() {
-    local manifest="$SRC_DIR/native/wall-ctl/Cargo.toml"
+build_native_backends() {
+    local wall_manifest="$SRC_DIR/native/wall-ctl/Cargo.toml"
+    local sysmon_manifest="$SRC_DIR/native/sysmon-d/Cargo.toml"
     if [ "$NO_NATIVE" -eq 1 ]; then
-        say "Skipping native wall-ctl build (--no-native); Wallpaper Studio will use the built-in fallback."
+        say "Skipping native Rust backends (--no-native); Wallpaper Studio and System Monitor will use built-in fallbacks."
         return 0
     fi
-    if [ ! -f "$manifest" ]; then
+    if [ ! -f "$wall_manifest" ] && [ ! -f "$sysmon_manifest" ]; then
         return 0
     fi
 
     if ! command -v cargo >/dev/null 2>&1; then
         if [ "$NO_DEPS" -eq 1 ] || [ "$IS_ARCH" -eq 0 ] || ! command -v pacman >/dev/null 2>&1; then
-            say "cargo not found; skipping native wall-ctl build (Wallpaper Studio will use built-in find/magick/hyprctl fallback)."
+            say "cargo not found; skipping native Rust backends (wall-ctl, sysmon-d). Built-in fallbacks will be used."
             return 0
         fi
-        say "Optional native Rust wallpaper engine (wall-ctl) speeds up folder scanning and caches thumbnails."
-        if ask_yes_no "cargo is not installed. Install rust via pacman and build wall-ctl?"; then
+        say "Optional native Rust backends (wall-ctl + sysmon-d) provide fast cached wallpaper scanning and zero-spawn system monitoring (0% idle CPU)."
+        if ask_yes_no "cargo is not installed. Install rust via pacman and build wall-ctl + sysmon-d?"; then
             if ! sudo pacman -S --needed rust; then
-                warn "Failed to install rust; continuing without wall-ctl (built-in fallback will be used)."
+                warn "Failed to install rust; continuing without native backends (built-in fallbacks will be used)."
                 return 0
             fi
         else
-            say "Skipping wall-ctl build; Wallpaper Studio will work via built-in fallback (find/magick/hyprctl)."
+            say "Skipping native Rust backends; built-in fallbacks will be used without loss of functionality."
             return 0
         fi
     fi
 
     if ! command -v cargo >/dev/null 2>&1; then
-        warn "cargo still not in PATH; continuing without wall-ctl (built-in fallback will be used)."
+        warn "cargo still not in PATH; continuing without native backends (built-in fallbacks will be used)."
         return 0
     fi
 
-    local build_dir="/tmp/quickshellua-wall-ctl-target"
+    local build_dir="/tmp/quickshellua-native-target"
     rm -rf -- "$build_dir"
-    say "Building native wallpaper backend (wall-ctl) in $build_dir..."
-    if CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$manifest"; then
-        if [ -f "$build_dir/release/wall-ctl" ]; then
-            mkdir -p -- "$TARGET/bin"
-            cp -f -- "$build_dir/release/wall-ctl" "$TARGET/bin/wall-ctl"
-            chmod 755 -- "$TARGET/bin/wall-ctl"
-            say "Installed native wallpaper backend: $TARGET/bin/wall-ctl"
+    mkdir -p -- "$TARGET/bin"
+
+    local bin_name="" manifest=""
+    for bin_name in wall-ctl sysmon-d; do
+        manifest="$SRC_DIR/native/$bin_name/Cargo.toml"
+        [ -f "$manifest" ] || continue
+        say "Building native Rust backend ($bin_name) in $build_dir..."
+        if CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$manifest"; then
+            if [ -f "$build_dir/release/$bin_name" ]; then
+                cp -f -- "$build_dir/release/$bin_name" "$TARGET/bin/$bin_name"
+                chmod 755 -- "$TARGET/bin/$bin_name"
+                say "Installed native backend: $TARGET/bin/$bin_name"
+            else
+                warn "$bin_name binary not found after build; built-in fallback will be used."
+            fi
         else
-            warn "wall-ctl binary not found after build; Wallpaper Studio will use built-in fallback."
+            warn "$bin_name build failed (offline or toolchain issue); continuing with built-in fallback."
         fi
-    else
-        warn "wall-ctl build failed (offline or toolchain issue); continuing installation with built-in fallback."
-    fi
+    done
+
     rm -rf -- "$build_dir"
 }
 
-build_native_wall_ctl
+build_native_backends
 
 configure_hyprland_autostart() {
     local hypr_dir="$XDG_CONFIG_CANON/hypr"

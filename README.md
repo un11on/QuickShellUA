@@ -51,9 +51,9 @@
 - **Notification Center** — built-in notification daemon with history, Do Not Disturb, actions and toast styles.
 - **Clipboard Manager** — searchable `cliphist` history with text and image filters.
 - **Workspace Overview** — full-screen workspace switcher with window previews.
-- **System Monitor** — CPU, GPU, memory, network, battery and storage information, plus a package manager.
+- **System Monitor + Native Rust Daemon (`sysmon-d`)** — CPU, GPU (hybrid dGPU sleep-aware), memory, network, battery and storage information, plus a package manager. Backed by a lightweight zero-spawn Rust daemon (`sysmon-d`) reading `/proc` and `/sys` directly over NDJSON stdio with smart sleep modes (`mode full`, `mode bar`, and `pause` at 0% idle CPU) and automatic fallback.
 - **Display Manager** — monitor layout, resolution, refresh rate, scaling and orientation with rollback confirmation.
-- **Minimalist Wallpaper Studio + Native Rust Backend (`wall-ctl`)** — compact blur-free carousel overlay to browse, preview and apply wallpapers per monitor, backed by a multi-threaded Rust CLI (`wall-ctl`) for instant cached scanning and thumbnail generation (with a reliable Wayland folder picker via `zenity` / `kdialog` / `yad` and editable path input). `./install.sh` builds `wall-ctl` automatically when `cargo` is present, offers to install `rust` if missing, and falls back gracefully to built-in `find`/`magick`/`hyprctl` if skipped.
+- **Minimalist Wallpaper Studio + Native Rust Backend (`wall-ctl`)** — compact blur-free carousel overlay to browse, preview and apply wallpapers per monitor, backed by a multi-threaded Rust CLI (`wall-ctl`) for instant cached scanning and thumbnail generation (with a reliable Wayland folder picker via `zenity` / `kdialog` / `yad` and editable path input). `./install.sh` builds both native Rust backends (`wall-ctl` + `sysmon-d`) automatically when `cargo` is present, offers to install `rust` once if missing, and falls back gracefully if skipped.
 - **Audio, MPRIS and Lyrics** — audio controls, media player popup and Lyrics 2.0 with synced lyrics.
 - **Keyboard Layouts** — XKB layout switching, bar indicator and hotkey management.
 - **Widgets and Customization** — desktop widgets, themes, gradients, visual effects and animations.
