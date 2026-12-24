@@ -72,7 +72,7 @@
 
 QuickShellUA pairs a clean QML UI with a **single unified multi-call Rust binary (`qsua`)** built from a pure-Rust Cargo Workspace (`native/`, zero `clang`/`bindgen`/`openssl-sys` build deps) and precompiled **Qt 6 GLSL shaders** (`shaders/`) for **0% idle CPU**:
 
-- **`qsua wall`** — parallel wallpaper scanner with thumbnail cache, `hyprpaper` applier, and `< 50 ms` dominant-color theme palette generator with WCAG contrast pairs (`qsua wall palette`).
+- **`qsua wall`** — parallel wallpaper scanner with thumbnail cache and an **OKLab / OKLCH k-means++ palette engine** (`qsua wall palette`, `< 10 ms`) featuring 5 scheme modes (`fidelity`, `vibrant`, `tonal`, `expressive`, `monochrome`), 6–8 clickable extracted wallpaper accent swatches (`--seed`), adjustable surface tint (`--surface-tint`) & vibrancy (`--vibrancy`), and strict WCAG 2.1 contrast guarantees (`text >= 7.0`, `accent/onAccent >= 4.5`).
 - **`qsua sysmon`** — direct `/proc` & `/sys` monitoring daemon over NDJSON stdio with smart sleep modes (`mode full`, `mode bar`, `pause`) and hybrid dGPU wake protection.
 - **`qsua search`** — cached XDG/Flatpak `.desktop` indexer, native detached app launcher (`hyprctl dispatch exec` / `setsid`), frecency ranking, Latin/Cyrillic fuzzy search, and fast `cliphist` clipboard listing/filtering.
 - **`qsua ctrl`** — unified System D-Bus daemon (`zbus`) for NetworkManager Wi-Fi, BlueZ Bluetooth (including `org.bluez.Battery1` headphone charge), UPower/hadess Power Profiles, and `inotify` + `systemd-logind` backlight control with zero `nmcli`/`bluetoothctl`/`brightnessctl` polling.

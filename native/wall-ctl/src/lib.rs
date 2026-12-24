@@ -1,3 +1,5 @@
+mod palette;
+
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{GenericImageView, Rgb, RgbImage};
@@ -33,26 +35,6 @@ struct ApplyResult {
     applied: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
-}
-
-#[derive(Serialize)]
-struct PaletteResult {
-    ok: bool,
-    mode: String,
-    background: String,
-    surface: String,
-    accent: String,
-    #[serde(rename = "secondaryAccent")]
-    secondary_accent: String,
-    text: String,
-    #[serde(rename = "secondaryText")]
-    secondary_text: String,
-    border: String,
-    success: String,
-    warning: String,
-    error: String,
-    #[serde(rename = "syncedTargets")]
-    synced_targets: Vec<String>,
 }
 
 fn expand_tilde(raw: &str) -> PathBuf {
@@ -299,7 +281,7 @@ fn cmd_scan(args: &[String]) -> i32 {
         })
         .collect();
 
-    entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    entries.sort_by_key(|a| a.name.to_lowercase());
 
     match serde_json::to_string(&entries) {
         Ok(json) => {
@@ -518,90 +500,6 @@ fn cmd_apply(args: &[String]) -> i32 {
     0
 }
 
-fn rgb_to_hsl(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
-    let rf = r as f64 / 255.0;
-    let gf = g as f64 / 255.0;
-    let bf = b as f64 / 255.0;
-    let max = rf.max(gf).max(bf);
-    let min = rf.min(gf).min(bf);
-    let l = (max + min) * 0.5;
-    let d = max - min;
-    if d < 1e-6 {
-        return (0.0, 0.0, l);
-    }
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
-    let mut h = if (max - rf).abs() < 1e-6 {
-        (gf - bf) / d + if gf < bf { 6.0 } else { 0.0 }
-    } else if (max - gf).abs() < 1e-6 {
-        (bf - rf) / d + 2.0
-    } else {
-        (rf - gf) / d + 4.0
-    };
-    h *= 60.0;
-    (h, s, l)
-}
-
-fn hue_to_rgb(p: f64, q: f64, mut t: f64) -> f64 {
-    if t < 0.0 { t += 1.0; }
-    if t > 1.0 { t -= 1.0; }
-    if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t; }
-    if t < 0.5 { return q; }
-    if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0; }
-    p
-}
-
-fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
-    let h_norm = ((h % 360.0) + 360.0) % 360.0 / 360.0;
-    let s = s.clamp(0.0, 1.0);
-    let l = l.clamp(0.0, 1.0);
-    if s < 1e-6 {
-        let v = (l * 255.0).round().clamp(0.0, 255.0) as u8;
-        return (v, v, v);
-    }
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
-    let p = 2.0 * l - q;
-    let r = (hue_to_rgb(p, q, h_norm + 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
-    let g = (hue_to_rgb(p, q, h_norm) * 255.0).round().clamp(0.0, 255.0) as u8;
-    let b = (hue_to_rgb(p, q, h_norm - 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
-    (r, g, b)
-}
-
-fn rgb_hex(c: (u8, u8, u8)) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)
-}
-
-fn rel_luminance(c: (u8, u8, u8)) -> f64 {
-    fn chan(v: u8) -> f64 {
-        let x = v as f64 / 255.0;
-        if x <= 0.03928 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
-    }
-    0.2126 * chan(c.0) + 0.7152 * chan(c.1) + 0.0722 * chan(c.2)
-}
-
-fn wcag_contrast(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
-    let la = rel_luminance(a);
-    let lb = rel_luminance(b);
-    let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
-    (hi + 0.05) / (lo + 0.05)
-}
-
-fn ensure_contrast(h: f64, s: f64, mut l: f64, bg: (u8, u8, u8), min_ratio: f64, light_mode: bool) -> (u8, u8, u8) {
-    let step = if light_mode { -0.025 } else { 0.025 };
-    for _ in 0..32 {
-        let cand = hsl_to_rgb(h, s, l);
-        if wcag_contrast(cand, bg) >= min_ratio {
-            return cand;
-        }
-        l = (l + step).clamp(0.05, 0.96);
-    }
-    hsl_to_rgb(h, s, l)
-}
-
-fn hue_distance(a: f64, b: f64) -> f64 {
-    let d = ((a - b).abs()) % 360.0;
-    if d > 180.0 { 360.0 - d } else { d }
-}
-
 fn hex_bare(hex: &str) -> &str {
     hex.strip_prefix('#').unwrap_or(hex)
 }
@@ -684,7 +582,7 @@ fn ensure_gtk_import(gtk_css: &Path, target_css: &Path) -> bool {
     fs::write(gtk_css, next).is_ok()
 }
 
-fn sync_system_colors(pal: &PaletteResult) -> Vec<String> {
+fn sync_system_colors(pal: &palette::PaletteOutput) -> Vec<String> {
     let mut synced = Vec::new();
     let cache_dir = theme_cache_dir();
     if fs::create_dir_all(&cache_dir).is_err() {
@@ -692,10 +590,18 @@ fn sync_system_colors(pal: &PaletteResult) -> Vec<String> {
     }
     let cfg_dir = config_home_dir();
 
+    // 0. Write full palette.json into ~/.cache/quickshell-theme/ (for wave, gradients, external tools)
+    if let Ok(json) = serde_json::to_string_pretty(pal) {
+        if fs::write(cache_dir.join("palette.json"), json).is_ok() {
+            synced.push("cache-palette".to_string());
+        }
+    }
+
     let bg = &pal.background;
     let surf = &pal.surface;
     let acc = &pal.accent;
     let acc2 = &pal.secondary_accent;
+    let acc3 = &pal.tertiary;
     let txt = &pal.text;
     let sub = &pal.secondary_text;
     let brd = &pal.border;
@@ -710,6 +616,7 @@ fn sync_system_colors(pal: &PaletteResult) -> Vec<String> {
          $qsua_surface = rgb({})\n\
          $qsua_accent = rgb({})\n\
          $qsua_accent2 = rgb({})\n\
+         $qsua_accent3 = rgb({})\n\
          $qsua_border = rgb({})\n\
          $qsua_text = rgb({})\n\
          \n\
@@ -717,7 +624,7 @@ fn sync_system_colors(pal: &PaletteResult) -> Vec<String> {
              col.active_border = rgba({}ee) rgba({}ee) 45deg\n\
              col.inactive_border = rgba({}aa)\n\
          }}\n",
-        hex_bare(bg), hex_bare(surf), hex_bare(acc), hex_bare(acc2),
+        hex_bare(bg), hex_bare(surf), hex_bare(acc), hex_bare(acc2), hex_bare(acc3),
         hex_bare(brd), hex_bare(txt),
         hex_bare(acc), hex_bare(acc2), hex_bare(brd)
     );
@@ -887,7 +794,7 @@ fn sync_system_colors(pal: &PaletteResult) -> Vec<String> {
                  gradient = 1\n\
                  gradient_color_1 = '{acc}'\n\
                  gradient_color_2 = '{acc2}'\n\
-                 gradient_color_3 = '{txt}'\n"
+                 gradient_color_3 = '{acc3}'\n"
             );
             if fs::write(themes_dir.join("quickshell"), cava_theme).is_ok() {
                 signal_processes_by_comm("cava", libc::SIGUSR2);
@@ -902,6 +809,10 @@ fn sync_system_colors(pal: &PaletteResult) -> Vec<String> {
 fn cmd_palette(args: &[String]) -> i32 {
     let mut path_arg: Option<String> = None;
     let mut mode_arg = "dark".to_string();
+    let mut scheme_arg = "fidelity".to_string();
+    let mut seed_arg: Option<String> = None;
+    let mut surface_tint: f64 = 0.35;
+    let mut vibrancy: f64 = 1.0;
     let mut cache_dir = default_cache_dir();
     let mut sync_system = false;
 
@@ -912,6 +823,38 @@ fn cmd_palette(args: &[String]) -> i32 {
                 i += 1;
                 if i < args.len() {
                     mode_arg = args[i].to_ascii_lowercase();
+                }
+            }
+            "--scheme" => {
+                i += 1;
+                if i < args.len() {
+                    scheme_arg = args[i].to_ascii_lowercase();
+                }
+            }
+            "--seed" => {
+                i += 1;
+                if i < args.len() && !args[i].trim().is_empty() {
+                    seed_arg = Some(args[i].trim().to_string());
+                }
+            }
+            "--surface-tint" => {
+                i += 1;
+                if i < args.len() {
+                    if let Ok(v) = args[i].parse::<f64>() {
+                        if v.is_finite() {
+                            surface_tint = v.clamp(0.0, 1.0);
+                        }
+                    }
+                }
+            }
+            "--vibrancy" => {
+                i += 1;
+                if i < args.len() {
+                    if let Ok(v) = args[i].parse::<f64>() {
+                        if v.is_finite() {
+                            vibrancy = v.clamp(0.5, 1.5);
+                        }
+                    }
                 }
             }
             "--cache-dir" => {
@@ -934,7 +877,7 @@ fn cmd_palette(args: &[String]) -> i32 {
     let raw_path = match path_arg {
         Some(p) if !p.trim().is_empty() => p,
         _ => {
-            eprintln!("Usage: wall-ctl palette <image_path> [--mode dark|light]");
+            eprintln!("Usage: qsua wall palette <image_path> [--mode dark|light] [--scheme fidelity|vibrant|tonal|expressive|monochrome] [--seed #RRGGBB] [--surface-tint 0.0..1.0] [--vibrancy 0.5..1.5] [--sync-system]");
             return 2;
         }
     };
@@ -944,7 +887,7 @@ fn cmd_palette(args: &[String]) -> i32 {
         return print_apply_err(&format!("file not found: {}", src_path.display()), 44);
     }
 
-    // Fast path: reuse existing 560px cached thumbnail if present so palette extraction stays < 15 ms!
+    // Fast path: reuse existing 560px cached thumbnail if present so palette extraction stays <= 20 ms!
     let mut decode_path = src_path.clone();
     if let (Ok(canon), Ok(meta)) = (fs::canonicalize(&src_path), fs::metadata(&src_path)) {
         let mtime_ns = meta
@@ -971,112 +914,18 @@ fn cmd_palette(args: &[String]) -> i32 {
         Err(e) => return print_apply_err(&format!("decode failed: {e}"), 1),
     };
 
-    // Downscale to 96x96 using Nearest for sub-10ms quantization
-    let small = img.resize_exact(96, 96, FilterType::Nearest).to_rgb8();
+    // Downscale to 192x192 using Triangle for accurate, fast (<= 30ms) OKLab k-means++ quantization
+    let small = img.resize_exact(192, 192, FilterType::Triangle).to_rgb8();
 
-    // 36 hue buckets (10 deg each) weighted by saturation & mid-lightness to filter out muddy greys
-    let mut buckets = [(0.0f64, 0.0f64, 0.0f64, 0.0f64); 36]; // (weight, r_sum, g_sum, b_sum)
-    let mut all_r = 0.0f64;
-    let mut all_g = 0.0f64;
-    let mut all_b = 0.0f64;
-    let mut all_n = 0.0f64;
-
-    for p in small.pixels() {
-        let [r, g, b] = p.0;
-        all_r += r as f64;
-        all_g += g as f64;
-        all_b += b as f64;
-        all_n += 1.0;
-
-        let (h, s, l) = rgb_to_hsl(r, g, b);
-        if s < 0.16 || l < 0.10 || l > 0.90 {
-            continue;
-        }
-        let idx = (((h / 10.0).floor() as usize) % 36).min(35);
-        // Favor saturated, mid-luminance hues
-        let l_weight = 1.0 - (l - 0.5).abs() * 1.4;
-        let w = (s * s) * l_weight.max(0.15);
-        buckets[idx].0 += w;
-        buckets[idx].1 += r as f64 * w;
-        buckets[idx].2 += g as f64 * w;
-        buckets[idx].3 += b as f64 * w;
-    }
-
-    let mut ranked: Vec<(f64, f64, f64, f64)> = Vec::new(); // (weight, h, s, l)
-    for (w, rs, gs, bs) in buckets {
-        if w > 0.01 {
-            let r = (rs / w).round().clamp(0.0, 255.0) as u8;
-            let g = (gs / w).round().clamp(0.0, 255.0) as u8;
-            let b = (bs / w).round().clamp(0.0, 255.0) as u8;
-            let (h, s, l) = rgb_to_hsl(r, g, b);
-            ranked.push((w, h, s, l));
-        }
-    }
-    ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-
-    // Dominant accent hue (fallback to cool blue if image is pure greyscale)
-    let (primary_h, primary_s) = if let Some(&(_, h, s, _)) = ranked.first() {
-        (h, s.clamp(0.48, 0.88))
-    } else {
-        let avg_r = (all_r / all_n.max(1.0)).round() as u8;
-        let avg_g = (all_g / all_n.max(1.0)).round() as u8;
-        let avg_b = (all_b / all_n.max(1.0)).round() as u8;
-        let (h, s, _) = rgb_to_hsl(avg_r, avg_g, avg_b);
-        if s > 0.08 { (h, 0.55) } else { (215.0, 0.65) }
+    let opts = palette::PaletteOptions {
+        light_mode: mode_arg == "light",
+        scheme: palette::PaletteScheme::parse(&scheme_arg),
+        seed_rgb: seed_arg.as_deref().and_then(palette::parse_hex_rgb),
+        surface_tint,
+        vibrancy,
     };
 
-    // Secondary accent: pick strongest distinct hue >= 38 deg away, or analogous +45 deg shift
-    let (secondary_h, secondary_s) = ranked
-        .iter()
-        .skip(1)
-        .find(|&&(_, h, _, _)| hue_distance(h, primary_h) >= 38.0)
-        .map(|&(_, h, s, _)| (h, s.clamp(0.45, 0.85)))
-        .unwrap_or(((primary_h + 45.0) % 360.0, (primary_s * 0.92).clamp(0.42, 0.82)));
-
-    let light_mode = mode_arg == "light";
-    let bg_sat = (primary_s * 0.28).clamp(0.08, 0.22);
-
-    let (bg, surf, border, text, text_sub, accent, accent2, success, warning, error) = if light_mode {
-        let bg = hsl_to_rgb(primary_h, bg_sat, 0.96);
-        let surf = hsl_to_rgb(primary_h, bg_sat * 0.9, 0.90);
-        let border = hsl_to_rgb(primary_h, bg_sat * 0.85, 0.78);
-        let text = ensure_contrast(primary_h, bg_sat * 0.6, 0.14, bg, 10.0, true);
-        let text_sub = ensure_contrast(primary_h, bg_sat * 0.5, 0.35, bg, 4.8, true);
-        let accent = ensure_contrast(primary_h, primary_s.clamp(0.55, 0.88), 0.42, bg, 4.6, true);
-        let accent2 = ensure_contrast(secondary_h, secondary_s.clamp(0.50, 0.85), 0.44, bg, 4.5, true);
-        let success = ensure_contrast(145.0, 0.55, 0.36, bg, 4.5, true);
-        let warning = ensure_contrast(36.0, 0.72, 0.38, bg, 4.5, true);
-        let error = ensure_contrast(350.0, 0.68, 0.44, bg, 4.5, true);
-        (bg, surf, border, text, text_sub, accent, accent2, success, warning, error)
-    } else {
-        let bg = hsl_to_rgb(primary_h, bg_sat, 0.085);
-        let surf = hsl_to_rgb(primary_h, bg_sat * 0.95, 0.155);
-        let border = hsl_to_rgb(primary_h, bg_sat * 0.9, 0.28);
-        let text = ensure_contrast(primary_h, bg_sat * 0.5, 0.91, bg, 10.0, false);
-        let text_sub = ensure_contrast(primary_h, bg_sat * 0.45, 0.70, bg, 5.0, false);
-        let accent = ensure_contrast(primary_h, primary_s.clamp(0.55, 0.90), 0.68, surf, 4.6, false);
-        let accent2 = ensure_contrast(secondary_h, secondary_s.clamp(0.50, 0.86), 0.72, surf, 4.5, false);
-        let success = ensure_contrast(142.0, 0.55, 0.68, surf, 4.5, false);
-        let warning = ensure_contrast(40.0, 0.78, 0.72, surf, 4.5, false);
-        let error = ensure_contrast(350.0, 0.76, 0.68, surf, 4.5, false);
-        (bg, surf, border, text, text_sub, accent, accent2, success, warning, error)
-    };
-
-    let mut res = PaletteResult {
-        ok: true,
-        mode: if light_mode { "light".to_string() } else { "dark".to_string() },
-        background: rgb_hex(bg),
-        surface: rgb_hex(surf),
-        accent: rgb_hex(accent),
-        secondary_accent: rgb_hex(accent2),
-        text: rgb_hex(text),
-        secondary_text: rgb_hex(text_sub),
-        border: rgb_hex(border),
-        success: rgb_hex(success),
-        warning: rgb_hex(warning),
-        error: rgb_hex(error),
-        synced_targets: Vec::new(),
-    };
+    let mut res = palette::generate_palette(&small, &opts);
     if sync_system {
         res.synced_targets = sync_system_colors(&res);
     }

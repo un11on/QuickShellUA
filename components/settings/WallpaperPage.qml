@@ -902,6 +902,261 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    // ================= WALLPAPER PALETTE STUDIO CARD =================
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: paletteTuningCol.implicitHeight + 24
+                        radius: Theme.radiusMd
+                        color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
+                        border.width: 1
+                        border.color: Theme.softBorder
+
+                        Timer {
+                            id: paletteDebounceTimer
+                            interval: 120
+                            repeat: false
+                            onTriggered: WallpaperService.reapplyPalette()
+                        }
+
+                        ColumnLayout {
+                            id: paletteTuningCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 10
+
+                            // Extracted candidates row + Auto reset
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("settings.wallpaperpage.palette_candidates_title")
+                                    color: Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+
+                                Rectangle {
+                                    visible: Config.wallpaperSeedColor !== "" || WallpaperService.extractedCandidates.length > 0
+                                    implicitWidth: autoSeedLabel.implicitWidth + 16
+                                    implicitHeight: 22
+                                    radius: 11
+                                    color: Config.wallpaperSeedColor === ""
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                        : (autoSeedMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
+                                    border.width: 1
+                                    border.color: Config.wallpaperSeedColor === "" ? Theme.glassBorderFocus : Theme.softBorder
+
+                                    Text {
+                                        id: autoSeedLabel
+                                        anchors.centerIn: parent
+                                        text: I18n.t("settings.wallpaperpage.palette_seed_auto")
+                                        color: Config.wallpaperSeedColor === "" ? Theme.text : Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                        font.bold: Config.wallpaperSeedColor === ""
+                                    }
+
+                                    MouseArea {
+                                        id: autoSeedMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            Config.setProp("Wallpaper.seedColor", "")
+                                            WallpaperService.reapplyPalette()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Repeater {
+                                    model: WallpaperService.extractedCandidates
+
+                                    delegate: Rectangle {
+                                        id: swatchItem
+                                        required property var modelData
+                                        readonly property string hexStr: String(modelData || "")
+                                        readonly property bool selected: Config.wallpaperSeedColor.toLowerCase() === hexStr.toLowerCase()
+                                        width: 26
+                                        height: 26
+                                        radius: 13
+                                        color: hexStr
+                                        border.width: selected ? 2.5 : (swatchMa.containsMouse ? 1.5 : 1)
+                                        border.color: selected ? Theme.text : (swatchMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder)
+                                        scale: swatchMa.containsMouse ? 1.12 : 1.0
+                                        Behavior on scale { NumberAnimation { duration: Theme.animFast } }
+
+                                        MouseArea {
+                                            id: swatchMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                Config.setProp("Wallpaper.seedColor", swatchItem.hexStr)
+                                                WallpaperService.reapplyPalette()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: WallpaperService.extractedCandidates.length === 0
+                                    text: I18n.t("settings.wallpaperpage.palette_candidates_empty")
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                }
+                            }
+
+                            // 5 Scheme Mode Pills
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 5
+
+                                Text {
+                                    text: I18n.t("settings.wallpaperpage.palette_scheme_title")
+                                    color: Theme.textSub
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                }
+
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Repeater {
+                                        model: [
+                                            { id: "fidelity",   label: I18n.t("settings.wallpaperpage.scheme_fidelity") },
+                                            { id: "vibrant",    label: I18n.t("settings.wallpaperpage.scheme_vibrant") },
+                                            { id: "tonal",      label: I18n.t("settings.wallpaperpage.scheme_tonal") },
+                                            { id: "expressive", label: I18n.t("settings.wallpaperpage.scheme_expressive") },
+                                            { id: "monochrome", label: I18n.t("settings.wallpaperpage.scheme_monochrome") }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            id: schemePill
+                                            required property var modelData
+                                            readonly property bool active: Config.wallpaperPaletteScheme === modelData.id
+                                            implicitWidth: schemeLabel.implicitWidth + 18
+                                            implicitHeight: 26
+                                            radius: 13
+                                            color: active
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                                : (schemeMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
+                                            border.width: 1
+                                            border.color: active ? Theme.glassBorderFocus : Theme.softBorder
+
+                                            Text {
+                                                id: schemeLabel
+                                                anchors.centerIn: parent
+                                                text: schemePill.modelData.label
+                                                color: schemePill.active ? Theme.text : Theme.textSub
+                                                font.family: Theme.fontUi
+                                                font.pixelSize: 10
+                                                font.bold: schemePill.active
+                                            }
+
+                                            MouseArea {
+                                                id: schemeMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    Config.setProp("Wallpaper.paletteScheme", schemePill.modelData.id)
+                                                    WallpaperService.reapplyPalette()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Surface Tint Slider (0.0 .. 1.0)
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: I18n.t("settings.wallpaperpage.palette_surface_tint")
+                                        color: Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                    }
+                                    Text {
+                                        text: Math.round(tintSlider.value * 100) + "%"
+                                        color: Theme.accent
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                    }
+                                }
+
+                                Slider {
+                                    id: tintSlider
+                                    Layout.fillWidth: true
+                                    from: 0.0
+                                    to: 1.0
+                                    stepSize: 0.05
+                                    value: Config.wallpaperSurfaceTint
+                                    onMoved: {
+                                        Config.setProp("Wallpaper.surfaceTint", Math.round(value * 100) / 100)
+                                        paletteDebounceTimer.restart()
+                                    }
+                                }
+                            }
+
+                            // Vibrancy Slider (0.5 .. 1.5)
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: I18n.t("settings.wallpaperpage.palette_vibrancy")
+                                        color: Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                    }
+                                    Text {
+                                        text: Math.round(vibSlider.value * 100) + "%"
+                                        color: Theme.accent
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                    }
+                                }
+
+                                Slider {
+                                    id: vibSlider
+                                    Layout.fillWidth: true
+                                    from: 0.5
+                                    to: 1.5
+                                    stepSize: 0.05
+                                    value: Config.wallpaperPaletteVibrancy
+                                    onMoved: {
+                                        Config.setProp("Wallpaper.paletteVibrancy", Math.round(value * 100) / 100)
+                                        paletteDebounceTimer.restart()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 1

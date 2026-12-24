@@ -230,6 +230,10 @@ QtObject {
             "openOnStartup": false,
             "autoColors": false,
             "syncSystemColors": true,
+            "paletteScheme": "fidelity",
+            "surfaceTint": 0.35,
+            "paletteVibrancy": 1.0,
+            "seedColor": "",
             "nativeEnabled": true,
             "transitionStyle": "circle",
             "transitionDuration": 650,
@@ -989,6 +993,14 @@ QtObject {
     property bool   wallpaperOpenOnStartup: settings.Wallpaper.openOnStartup
     property bool   wallpaperAutoColors: settings.Wallpaper.autoColors === true
     property bool   wallpaperSyncSystemColors: settings.Wallpaper.syncSystemColors !== false
+    property string wallpaperPaletteScheme: (settings && settings.Wallpaper && settings.Wallpaper.paletteScheme)
+        ? String(settings.Wallpaper.paletteScheme) : "fidelity"
+    property real   wallpaperSurfaceTint: (settings && settings.Wallpaper && settings.Wallpaper.surfaceTint !== undefined)
+        ? Math.max(0.0, Math.min(1.0, Number(settings.Wallpaper.surfaceTint))) : 0.35
+    property real   wallpaperPaletteVibrancy: (settings && settings.Wallpaper && settings.Wallpaper.paletteVibrancy !== undefined)
+        ? Math.max(0.5, Math.min(1.5, Number(settings.Wallpaper.paletteVibrancy))) : 1.0
+    property string wallpaperSeedColor: (settings && settings.Wallpaper && settings.Wallpaper.seedColor)
+        ? String(settings.Wallpaper.seedColor) : ""
     property bool   nativeWallpaperEnabled: (settings && settings.Wallpaper && settings.Wallpaper.nativeEnabled !== undefined)
         ? settings.Wallpaper.nativeEnabled === true : true
     property string wallpaperTransitionStyle: (settings && settings.Wallpaper && settings.Wallpaper.transitionStyle)

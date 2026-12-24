@@ -727,6 +727,10 @@ QtObject {
             root._failApply("wallpaperservice.path_contains_comma", ({}), true)
             return
         }
+        // Reset manual seed when switching to a different wallpaper so it auto-picks its best accent
+        if (silent !== true && p !== root.currentPath && Config.wallpaperSeedColor !== "") {
+            Config.setProp("Wallpaper.seedColor", "")
+        }
 
         var mons = root.targetMonitors(monitor)
         if (mons.length === 0) {
@@ -1189,10 +1193,32 @@ QtObject {
     property bool pickingFolder: false
     property bool folderPickerMissing: false
     property bool extractingPalette: false
+    property var extractedCandidates: []
+    property string extractedSecondary: ""
+    property string extractedTertiary: ""
+    property string extractedSurfaceElevated: ""
+    property string extractedOnAccent: ""
+    property string extractedBorder: ""
+    property string extractedDominantBg: ""
+    property string extractedScheme: "fidelity"
+    property bool _paletteQueued: false
+
+    function reapplyPalette() {
+        var target = String(root.currentPath || Config.wallpaperCurrentPath || "")
+        if (target === "")
+            return
+        if (paletteProc.running) {
+            root._paletteQueued = true
+            return
+        }
+        root.applyColorsFromWallpaper(target)
+    }
 
     function applyColorsFromWallpaper(path, mode) {
-        if (paletteProc.running)
+        if (paletteProc.running) {
+            root._paletteQueued = true
             return
+        }
         var raw = String(path || root.currentPath || "")
         if (raw.indexOf("file://") === 0)
             raw = root.urlToPath(raw)
@@ -1202,15 +1228,30 @@ QtObject {
         var m = (mode === "light" || mode === "dark")
             ? mode
             : (Theme.isLightTheme ? "light" : "dark")
+        var scheme = String(Config.wallpaperPaletteScheme || "fidelity")
+        var tint = String(Number(Config.wallpaperSurfaceTint).toFixed(2))
+        var vib = String(Number(Config.wallpaperPaletteVibrancy).toFixed(2))
+        var seed = String(Config.wallpaperSeedColor || "").trim()
+
         root.extractingPalette = true
         root.applyErrorKey = ""
         root.applyErrorParams = ({})
-        var syncArg = Config.wallpaperSyncSystemColors ? "--sync-system" : ""
-        paletteProc.command = [
-            "sh", "-c",
-            "if [ -x \"$1\" ]; then if [ -n \"$4\" ]; then exec \"$1\" wall palette \"$2\" --mode \"$3\" \"$4\"; else exec \"$1\" wall palette \"$2\" --mode \"$3\"; fi; else exit 127; fi",
-            "sh", root.wallCtlPath, p, m, syncArg
+
+        var cmd = [
+            root.wallCtlPath, "wall", "palette", p,
+            "--mode", m,
+            "--scheme", scheme,
+            "--surface-tint", tint,
+            "--vibrancy", vib
         ]
+        if (seed !== "") {
+            cmd.push("--seed")
+            cmd.push(seed)
+        }
+        if (Config.wallpaperSyncSystemColors)
+            cmd.push("--sync-system")
+
+        paletteProc.command = cmd
         paletteProc.running = true
     }
 
@@ -1222,6 +1263,8 @@ QtObject {
         }
         onExited: function(code, status) {
             root.extractingPalette = false
+            var requeue = root._paletteQueued
+            root._paletteQueued = false
             if (code === 127) {
                 root.applyErrorKey = "wallpaperpicker.palette_unavailable"
                 root.applyErrorParams = ({})
@@ -1236,10 +1279,20 @@ QtObject {
                 var pal = JSON.parse(String(paletteOut.text || "").trim())
                 if (!pal || !pal.ok)
                     return
+                if (Array.isArray(pal.candidates))
+                    root.extractedCandidates = pal.candidates
+                root.extractedSecondary = String(pal.secondary || pal.secondaryAccent || "")
+                root.extractedTertiary = String(pal.tertiary || "")
+                root.extractedSurfaceElevated = String(pal.surfaceElevated || "")
+                root.extractedOnAccent = String(pal.onAccent || "")
+                root.extractedBorder = String(pal.border || "")
+                root.extractedDominantBg = String(pal.dominantBg || "")
+                root.extractedScheme = String(pal.scheme || Config.wallpaperPaletteScheme || "fidelity")
+
                 Config.setProp("Theme.background", String(pal.background))
                 Config.setProp("Theme.surface", String(pal.surface))
                 Config.setProp("Theme.accent", String(pal.accent))
-                Config.setProp("Theme.secondaryAccent", String(pal.secondaryAccent))
+                Config.setProp("Theme.secondaryAccent", String(pal.secondaryAccent || pal.secondary))
                 Config.setProp("Theme.text", String(pal.text))
                 Config.setProp("Theme.secondaryText", String(pal.secondaryText))
                 Config.setProp("Theme.border", String(pal.border))
@@ -1253,6 +1306,8 @@ QtObject {
                 root.applyErrorKey = "wallpaperpicker.palette_failed"
                 root.applyErrorParams = ({})
             }
+            if (requeue)
+                root.reapplyPalette()
         }
     }
 
