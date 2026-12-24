@@ -206,7 +206,9 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: I18n.t("settings.wallpaperpage.wallpaper_studio_local_collection_and_hyprpa")
+                            text: Config.nativeWallpaperEnabled
+                                ? I18n.t("settings.wallpaperpage.subtitle_native")
+                                : I18n.t("settings.wallpaperpage.wallpaper_studio_local_collection_and_hyprpa")
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 11
@@ -555,7 +557,7 @@ Item {
                                 sourceSize.width: 380
                                 sourceSize.height: 220
                                 asynchronous: true
-                                cache: true
+                                cache: false
                                 fillMode: Image.PreserveAspectCrop
                                 visible: Config.wallpaperCurrentPath !== ""
                                          && status !== Image.Error
@@ -812,6 +814,90 @@ Item {
                         font.family: Theme.fontUi
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: Theme.softBorder
+                    }
+
+                    // Native QuickShell Wallpaper Layer & GPU Transition Style
+                    WidgetSwitch {
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.wallpaperpage.native_layer_title")
+                        checked: Config.nativeWallpaperEnabled
+                        onToggled: Config.setProp("Wallpaper.nativeEnabled", checked)
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.wallpaperpage.native_layer_desc")
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        wrapMode: Text.WordWrap
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        opacity: Config.nativeWallpaperEnabled ? 1.0 : 0.45
+                        enabled: Config.nativeWallpaperEnabled
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.t("settings.wallpaperpage.transition_style_label")
+                            color: Theme.text
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                            font.bold: true
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { id: "circle", label: I18n.t("settings.wallpaperpage.transition_circle") },
+                                    { id: "wipe",   label: I18n.t("settings.wallpaperpage.transition_wipe") },
+                                    { id: "fade",   label: I18n.t("settings.wallpaperpage.transition_fade") },
+                                    { id: "none",   label: I18n.t("settings.wallpaperpage.transition_none") }
+                                ]
+                                delegate: Rectangle {
+                                    id: transPill
+                                    required property var modelData
+                                    readonly property bool active: Config.wallpaperTransitionStyle === modelData.id
+                                    height: 28
+                                    width: transLabel.implicitWidth + 18
+                                    radius: Theme.radiusSm
+                                    color: active
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
+                                        : (transMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
+                                    border.color: active ? Theme.accent : Theme.softBorder
+                                    border.width: 1
+
+                                    Text {
+                                        id: transLabel
+                                        anchors.centerIn: parent
+                                        text: transPill.modelData.label
+                                        color: transPill.active ? Theme.text : Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                        font.bold: transPill.active
+                                    }
+
+                                    MouseArea {
+                                        id: transMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.setProp("Wallpaper.transitionStyle", transPill.modelData.id)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Rectangle {

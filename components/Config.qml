@@ -85,7 +85,7 @@ QtObject {
             "success": "#a6e3a1",
             "warning": "#f9e2af",
             "error": "#f38ba8",
-            "opacity": 0.8,
+            "opacity": 0.92,
             "gradientEnabled": false,
             "gradientColor1": "#11111b",
             "gradientColor2": "#313244",
@@ -229,13 +229,38 @@ QtObject {
             "restoreOnStartup": true,
             "openOnStartup": false,
             "autoColors": false,
-            "syncSystemColors": true
+            "syncSystemColors": true,
+            "nativeEnabled": true,
+            "transitionStyle": "circle",
+            "transitionDuration": 650,
+            "monitorPaths": ({})
         },
         "LockScreen": {
             "enabled": true,
             "timeoutSec": 300,
             "lockOnSuspend": true,
             "inhibitFullscreen": true
+        },
+        // Multi-provider AI (Intelligence). API keys are NEVER stored here —
+        // they live in a separate ai_secrets.json (chmod 600).
+        "Ai": {
+            "provider": "openrouter",
+            "temperature": 0.5,
+            "systemPrompt": "",
+            "localBaseUrl": "http://127.0.0.1:1234/v1",
+            "customProviders": [],
+            "customActive": "",
+            "favorites": [],
+            "models": ({})
+        },
+        "SidePanel": {
+            "lastTab": "intelligence",
+            "weatherCity": "Kyiv",
+            "weatherResolvedCity": "",
+            "weatherLabel": "",
+            "weatherLat": 0.0,
+            "weatherLon": 0.0,
+            "weatherUnit": "celsius"
         }
     })
 
@@ -964,6 +989,14 @@ QtObject {
     property bool   wallpaperOpenOnStartup: settings.Wallpaper.openOnStartup
     property bool   wallpaperAutoColors: settings.Wallpaper.autoColors === true
     property bool   wallpaperSyncSystemColors: settings.Wallpaper.syncSystemColors !== false
+    property bool   nativeWallpaperEnabled: (settings && settings.Wallpaper && settings.Wallpaper.nativeEnabled !== undefined)
+        ? settings.Wallpaper.nativeEnabled === true : true
+    property string wallpaperTransitionStyle: (settings && settings.Wallpaper && settings.Wallpaper.transitionStyle)
+        ? String(settings.Wallpaper.transitionStyle) : "circle"
+    property int    wallpaperTransitionDuration: (settings && settings.Wallpaper && settings.Wallpaper.transitionDuration !== undefined)
+        ? Math.max(0, Number(settings.Wallpaper.transitionDuration)) : 650
+    property var    wallpaperMonitorPaths: (settings && settings.Wallpaper && settings.Wallpaper.monitorPaths && typeof settings.Wallpaper.monitorPaths === "object")
+        ? settings.Wallpaper.monitorPaths : ({})
     // Lock Screen
     property bool   lockScreenEnabled: (settings && settings.LockScreen && settings.LockScreen.enabled !== undefined)
         ? settings.LockScreen.enabled === true : true

@@ -41,7 +41,7 @@ Item {
             : (zoneGrid.implicitWidth + Config.panelIslandPadH * 2)
         implicitHeight: PanelController.isVertical
             ? (zoneGrid.implicitHeight + Config.panelIslandPadH * 2)
-            : Config.panelHeight
+            : (island.flat ? Math.max(20, Config.panelHeight - 6) : Config.panelHeight)
 
         GridLayout {
             id: zoneGrid

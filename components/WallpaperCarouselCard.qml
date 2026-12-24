@@ -120,7 +120,7 @@ Item {
                 sourceSize.width: 560
                 sourceSize.height: 420
                 asynchronous: true
-                cache: true
+                cache: false
                 smooth: true
                 autoTransform: true
 

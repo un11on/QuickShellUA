@@ -134,7 +134,7 @@ QtObject {
 
     // === FROSTED GLASS & ACRYLIC (Alpha для Hyprland blur) ===
     // Альфи масштабуються glassOpacity; opacity=1 дає точні "мучні" (Mocha) значення
-    readonly property color glassBg:        Qt.rgba(mixBgSurfLight.r, mixBgSurfLight.g, mixBgSurfLight.b, 0.72 * glassOpacity)
+    readonly property color glassBg:        Qt.rgba(mixBgSurfLight.r, mixBgSurfLight.g, mixBgSurfLight.b, Math.min(1, 0.92 * glassOpacity))
     readonly property color glassBgHover:   Qt.rgba(mixBgSurfFull.r, mixBgSurfFull.g, mixBgSurfFull.b, 0.82 * glassOpacity)
     readonly property color glassBgActive:  Qt.rgba(surfaceLiftS.r, surfaceLiftS.g, surfaceLiftS.b, 0.90 * glassOpacity)
 

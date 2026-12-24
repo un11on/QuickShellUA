@@ -144,154 +144,172 @@ Item {
     }
 
     // ================= 2. WINTER CORNER FROST CRYSTALS (STATIC, GPU-CACHED) =================
-    Canvas {
-        id: frostCanvas
+    Loader {
+        id: frostLoader
         anchors.fill: parent
-        visible: root.isWinter && root.showWinterFrost
-        renderTarget: Canvas.Image
-        layer.enabled: visible
-        layer.smooth: true
-        opacity: Math.min(1.0, 0.85 * Theme.effectsIntensity)
+        active: root.isWinter && root.showWinterFrost
+        sourceComponent: Component {
+        Canvas {
+            id: frostCanvas
+            anchors.fill: parent
+            visible: root.isWinter && root.showWinterFrost
+            renderTarget: Canvas.Image
+            layer.enabled: visible
+            layer.smooth: true
+            opacity: Math.min(1.0, 0.85 * Theme.effectsIntensity)
 
-        onVisibleChanged: if (visible) requestPaint()
-        onWidthChanged: if (visible) requestPaint()
-        onHeightChanged: if (visible) requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
+            onWidthChanged: if (visible) requestPaint()
+            onHeightChanged: if (visible) requestPaint()
 
-        Connections {
-            target: Theme
-            function onIsLightThemeChanged() { if (frostCanvas.visible) frostCanvas.requestPaint() }
-            function onActiveEffectChanged() { if (frostCanvas.visible) frostCanvas.requestPaint() }
-        }
+            Connections {
+                target: Theme
+                function onIsLightThemeChanged() { if (frostCanvas.visible) frostCanvas.requestPaint() }
+                function onActiveEffectChanged() { if (frostCanvas.visible) frostCanvas.requestPaint() }
+            }
 
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            if (!visible || width < 40 || height < 40) return
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                if (!visible || width < 40 || height < 40) return
 
-            var isLight = Theme.isLightTheme
-            var col = isLight ? "rgba(45, 108, 162, 0.24)" : "rgba(210, 240, 255, 0.28)"
-            var glowCol = isLight ? "rgba(95, 160, 215, 0.14)" : "rgba(165, 225, 255, 0.14)"
-            var reach = Math.min(54, Math.min(width, height) * 0.28)
+                var isLight = Theme.isLightTheme
+                var col = isLight ? "rgba(45, 108, 162, 0.24)" : "rgba(210, 240, 255, 0.28)"
+                var glowCol = isLight ? "rgba(95, 160, 215, 0.14)" : "rgba(165, 225, 255, 0.14)"
+                var reach = Math.min(54, Math.min(width, height) * 0.28)
 
-            function drawBranch(x, y, ang, len, depth) {
-                if (depth <= 0 || len < 4) return
-                var ex = x + Math.cos(ang) * len
-                var ey = y + Math.sin(ang) * len
-                ctx.beginPath()
-                ctx.moveTo(x, y)
-                ctx.lineTo(ex, ey)
-                ctx.stroke()
-                if (depth > 1) {
-                    var mx = x + (ex - x) * 0.55
-                    var my = y + (ey - y) * 0.55
-                    drawBranch(mx, my, ang + 0.52, len * 0.48, depth - 1)
-                    drawBranch(mx, my, ang - 0.52, len * 0.48, depth - 1)
+                function drawBranch(x, y, ang, len, depth) {
+                    if (depth <= 0 || len < 4) return
+                    var ex = x + Math.cos(ang) * len
+                    var ey = y + Math.sin(ang) * len
+                    ctx.beginPath()
+                    ctx.moveTo(x, y)
+                    ctx.lineTo(ex, ey)
+                    ctx.stroke()
+                    if (depth > 1) {
+                        var mx = x + (ex - x) * 0.55
+                        var my = y + (ey - y) * 0.55
+                        drawBranch(mx, my, ang + 0.52, len * 0.48, depth - 1)
+                        drawBranch(mx, my, ang - 0.52, len * 0.48, depth - 1)
+                    }
+                }
+
+                function drawCorner(cx, cy, baseAng) {
+                    var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, reach)
+                    grad.addColorStop(0, glowCol)
+                    grad.addColorStop(1, "rgba(0,0,0,0)")
+                    ctx.fillStyle = grad
+                    ctx.beginPath()
+                    ctx.arc(cx, cy, reach, 0, Math.PI * 2)
+                    ctx.fill()
+
+                    ctx.strokeStyle = col
+                    ctx.lineWidth = 1.0
+                    drawBranch(cx, cy, baseAng - 0.35, reach * 0.78, 3)
+                    drawBranch(cx, cy, baseAng, reach * 0.92, 3)
+                    drawBranch(cx, cy, baseAng + 0.35, reach * 0.72, 3)
+                }
+
+                drawCorner(4, 4, Math.PI * 0.25)
+                drawCorner(width - 4, 4, Math.PI * 0.75)
+                if (height >= 120) {
+                    drawCorner(4, height - 4, -Math.PI * 0.25)
+                    drawCorner(width - 4, height - 4, -Math.PI * 0.75)
                 }
             }
+        }
 
-            function drawCorner(cx, cy, baseAng) {
-                var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, reach)
-                grad.addColorStop(0, glowCol)
-                grad.addColorStop(1, "rgba(0,0,0,0)")
-                ctx.fillStyle = grad
-                ctx.beginPath()
-                ctx.arc(cx, cy, reach, 0, Math.PI * 2)
-                ctx.fill()
-
-                ctx.strokeStyle = col
-                ctx.lineWidth = 1.0
-                drawBranch(cx, cy, baseAng - 0.35, reach * 0.78, 3)
-                drawBranch(cx, cy, baseAng, reach * 0.92, 3)
-                drawBranch(cx, cy, baseAng + 0.35, reach * 0.72, 3)
-            }
-
-            drawCorner(4, 4, Math.PI * 0.25)
-            drawCorner(width - 4, 4, Math.PI * 0.75)
-            if (height >= 120) {
-                drawCorner(4, height - 4, -Math.PI * 0.25)
-                drawCorner(width - 4, height - 4, -Math.PI * 0.75)
-            }
+        // ================= 3. WINTER TOP SNOW CAP & ICICLES (STATIC, GPU-CACHED) =================
         }
     }
 
-    // ================= 3. WINTER TOP SNOW CAP & ICICLES (STATIC, GPU-CACHED) =================
-    Canvas {
-        id: snowCapCanvas
+    Loader {
+        id: snowCapLoader
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         height: Math.min(28, Math.max(18, root.height * 0.28))
-        visible: root.isWinter && root.showWinterCap
-        renderTarget: Canvas.Image
-        layer.enabled: visible
-        layer.smooth: true
-        opacity: Math.min(1.0, 0.9 * Theme.effectsIntensity)
+        active: root.isWinter && root.showWinterCap
+        sourceComponent: Component {
+        Canvas {
+            id: snowCapCanvas
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: Math.min(28, Math.max(18, root.height * 0.28))
+            visible: root.isWinter && root.showWinterCap
+            renderTarget: Canvas.Image
+            layer.enabled: visible
+            layer.smooth: true
+            opacity: Math.min(1.0, 0.9 * Theme.effectsIntensity)
 
-        onVisibleChanged: if (visible) requestPaint()
-        onWidthChanged: if (visible) requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
+            onWidthChanged: if (visible) requestPaint()
 
-        Connections {
-            target: Theme
-            function onIsLightThemeChanged() { if (snowCapCanvas.visible) snowCapCanvas.requestPaint() }
-            function onActiveEffectChanged() { if (snowCapCanvas.visible) snowCapCanvas.requestPaint() }
-        }
+            Connections {
+                target: Theme
+                function onIsLightThemeChanged() { if (snowCapCanvas.visible) snowCapCanvas.requestPaint() }
+                function onActiveEffectChanged() { if (snowCapCanvas.visible) snowCapCanvas.requestPaint() }
+            }
 
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            if (!visible || width < 60) return
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                if (!visible || width < 60) return
 
-            var isLight = Theme.isLightTheme
-            var compact = root.height < 100
-            var capH = compact ? 4.5 : 6.5
-            var pad = Math.min(root.radius * 0.6, 14)
+                var isLight = Theme.isLightTheme
+                var compact = root.height < 100
+                var capH = compact ? 4.5 : 6.5
+                var pad = Math.min(root.radius * 0.6, 14)
 
-            var icicleStep = compact ? 38 : 44
-            for (var ix = pad + 18; ix < width - pad - 18; ix += icicleStep) {
-                var seed = Math.abs(Math.sin(ix * 0.13))
-                var iLen = (compact ? 5 : 7) + seed * (compact ? 5 : 9)
-                var iW = 2.0 + seed * 1.8
-                var grad = ctx.createLinearGradient(ix, capH - 1, ix, capH + iLen)
-                if (isLight) {
-                    grad.addColorStop(0, "rgba(130, 185, 225, 0.42)")
-                    grad.addColorStop(1, "rgba(130, 185, 225, 0.04)")
-                } else {
-                    grad.addColorStop(0, "rgba(205, 240, 255, 0.42)")
-                    grad.addColorStop(1, "rgba(160, 220, 255, 0.04)")
+                var icicleStep = compact ? 38 : 44
+                for (var ix = pad + 18; ix < width - pad - 18; ix += icicleStep) {
+                    var seed = Math.abs(Math.sin(ix * 0.13))
+                    var iLen = (compact ? 5 : 7) + seed * (compact ? 5 : 9)
+                    var iW = 2.0 + seed * 1.8
+                    var grad = ctx.createLinearGradient(ix, capH - 1, ix, capH + iLen)
+                    if (isLight) {
+                        grad.addColorStop(0, "rgba(130, 185, 225, 0.42)")
+                        grad.addColorStop(1, "rgba(130, 185, 225, 0.04)")
+                    } else {
+                        grad.addColorStop(0, "rgba(205, 240, 255, 0.42)")
+                        grad.addColorStop(1, "rgba(160, 220, 255, 0.04)")
+                    }
+                    ctx.fillStyle = grad
+                    ctx.beginPath()
+                    ctx.moveTo(ix - iW, capH - 1)
+                    ctx.lineTo(ix + iW, capH - 1)
+                    ctx.lineTo(ix, capH + iLen)
+                    ctx.closePath()
+                    ctx.fill()
                 }
-                ctx.fillStyle = grad
+
                 ctx.beginPath()
-                ctx.moveTo(ix - iW, capH - 1)
-                ctx.lineTo(ix + iW, capH - 1)
-                ctx.lineTo(ix, capH + iLen)
+                ctx.moveTo(pad, 0)
+                ctx.lineTo(width - pad, 0)
+                var waveCount = Math.max(4, Math.round((width - pad * 2) / 56))
+                var segW = (width - pad * 2) / waveCount
+                ctx.lineTo(width - pad, capH * 0.7)
+                for (var w = waveCount - 1; w >= 0; w--) {
+                    var x1 = pad + (w + 0.5) * segW
+                    var x0 = pad + w * segW
+                    var dip = capH * (0.75 + 0.35 * ((w % 2 === 0) ? 1 : 0.45))
+                    ctx.quadraticCurveTo(x1, dip, x0, capH * 0.65)
+                }
                 ctx.closePath()
+
+                if (isLight) {
+                    ctx.strokeStyle = "rgba(55, 115, 165, 0.24)"
+                    ctx.lineWidth = 1.0
+                    ctx.stroke()
+                }
+                var snowGrad = ctx.createLinearGradient(0, 0, 0, capH + 2)
+                snowGrad.addColorStop(0, isLight ? "rgba(255, 255, 255, 0.88)" : "rgba(235, 248, 255, 0.55)")
+                snowGrad.addColorStop(1, isLight ? "rgba(225, 242, 255, 0.52)" : "rgba(190, 230, 255, 0.16)")
+                ctx.fillStyle = snowGrad
                 ctx.fill()
             }
-
-            ctx.beginPath()
-            ctx.moveTo(pad, 0)
-            ctx.lineTo(width - pad, 0)
-            var waveCount = Math.max(4, Math.round((width - pad * 2) / 56))
-            var segW = (width - pad * 2) / waveCount
-            ctx.lineTo(width - pad, capH * 0.7)
-            for (var w = waveCount - 1; w >= 0; w--) {
-                var x1 = pad + (w + 0.5) * segW
-                var x0 = pad + w * segW
-                var dip = capH * (0.75 + 0.35 * ((w % 2 === 0) ? 1 : 0.45))
-                ctx.quadraticCurveTo(x1, dip, x0, capH * 0.65)
-            }
-            ctx.closePath()
-
-            if (isLight) {
-                ctx.strokeStyle = "rgba(55, 115, 165, 0.24)"
-                ctx.lineWidth = 1.0
-                ctx.stroke()
-            }
-            var snowGrad = ctx.createLinearGradient(0, 0, 0, capH + 2)
-            snowGrad.addColorStop(0, isLight ? "rgba(255, 255, 255, 0.88)" : "rgba(235, 248, 255, 0.55)")
-            snowGrad.addColorStop(1, isLight ? "rgba(225, 242, 255, 0.52)" : "rgba(190, 230, 255, 0.16)")
-            ctx.fillStyle = snowGrad
-            ctx.fill()
+        }
         }
     }
 

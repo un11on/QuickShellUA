@@ -318,32 +318,23 @@ fn check_hyprland(checks: &mut Vec<CheckItem>, running: &HashSet<String>) {
         });
     }
 
-    if find_in_path("hyprpaper").is_some() {
-        let is_up = running.contains("hyprpaper");
+    if running.contains("hyprpaper") {
         checks.push(CheckItem {
-            id: "hyprland.hyprpaper".into(),
+            id: "hyprland.wallpaper".into(),
             category: "Hyprland & Wayland".into(),
-            status: if is_up { Status::Ok } else { Status::Warn },
-            title: "hyprpaper daemon".into(),
-            detail: if is_up {
-                "Installed and running".into()
-            } else {
-                "Installed, but not currently running (wallpapers won't apply until started)".into()
-            },
-            fix: if is_up {
-                None
-            } else {
-                Some("hyprpaper & disown  # or add 'exec-once = hyprpaper' to hyprland.conf".into())
-            },
+            status: Status::Warn,
+            title: "Wallpaper backend".into(),
+            detail: "hyprpaper is running in background alongside native QuickShell wallpapers, using extra RAM".into(),
+            fix: Some("pkill hyprpaper  # and remove 'exec-once = hyprpaper' from hyprland.conf".into()),
         });
     } else {
         checks.push(CheckItem {
-            id: "hyprland.hyprpaper".into(),
+            id: "hyprland.wallpaper".into(),
             category: "Hyprland & Wayland".into(),
-            status: Status::Warn,
-            title: "hyprpaper daemon".into(),
-            detail: "hyprpaper not installed (Wallpaper Studio apply disabled)".into(),
-            fix: Some("sudo pacman -S --needed hyprpaper".into()),
+            status: Status::Ok,
+            title: "Wallpaper backend".into(),
+            detail: "Native QuickShell wallpaper layer active (hyprpaper not required)".into(),
+            fix: None,
         });
     }
 }
@@ -605,7 +596,11 @@ fn check_assets_and_tools(checks: &mut Vec<CheckItem>) {
             shader_dir = Some(cand);
         }
     }
-    let required_shaders = ["theme_effects.frag.qsb", "audio_visualizer.frag.qsb"];
+    let required_shaders = [
+        "theme_effects.frag.qsb",
+        "audio_visualizer.frag.qsb",
+        "wallpaper_transition.frag.qsb",
+    ];
     let mut found_shaders = Vec::new();
     let mut missing_shaders = Vec::new();
     for s in required_shaders {
@@ -638,10 +633,7 @@ fn check_assets_and_tools(checks: &mut Vec<CheckItem>) {
                     .unwrap_or_default()
             )
         } else {
-            format!(
-                "Missing {} (will use fallback)",
-                missing_shaders.join(", ")
-            )
+            format!("Missing {} (will use fallback)", missing_shaders.join(", "))
         },
         fix: None,
     });

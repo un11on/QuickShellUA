@@ -52,12 +52,22 @@ QtObject {
     }
 
     property var activePaths: ({})
+    property var monitorPaths: Config.wallpaperMonitorPaths
     property string currentPath: Config.wallpaperCurrentPath
+    property int wallpaperRevision: 0
     // Останній переглянутий у Studio файл (лише runtime, не зберігається в
     // settings.json). Дозволяє відновити позицію каруселі після закриття.
     property string lastPreviewPath: ""
     property string currentMonitorName: ""
     property int monitorRevision: 0
+
+    // Повертає актуальний шлях шпалер для конкретного монітора (або глобальний).
+    function wallpaperForScreen(screenName) {
+        var name = String(screenName || "")
+        if (name !== "" && root.monitorPaths && root.monitorPaths[name])
+            return String(root.monitorPaths[name])
+        return String(root.currentPath || "")
+    }
 
     // ================= APPLY STATE =================
     property bool applying: false
@@ -623,6 +633,20 @@ QtObject {
 
     // ================= CURRENT WALLPAPER =================
     function refreshCurrent() {
+        if (Config.nativeWallpaperEnabled) {
+            root.backendReady = true
+            root.backendErrorKey = ""
+            root.backendErrorParams = ({})
+            var map = {}
+            var mons = root.monitorNames
+            for (var i = 0; i < mons.length; ++i) {
+                var p = root.wallpaperForScreen(mons[i])
+                if (p !== "")
+                    map[mons[i]] = p
+            }
+            root.activePaths = map
+            return
+        }
         if (!currentProc.running)
             currentProc.running = true
     }
@@ -713,6 +737,49 @@ QtObject {
         var modeKey = String(mode || "fill").toLowerCase()
         if (["fill", "fit", "stretch", "center"].indexOf(modeKey) < 0)
             modeKey = "fill"
+
+        // Native QuickShell wallpaper layer: instant reactive update without spawning hyprpaper
+        if (Config.nativeWallpaperEnabled) {
+            var monTarget = String(monitor || "All")
+            var nextMap = {}
+            if (monTarget !== "All") {
+                var prev = root.monitorPaths || ({})
+                var prevKeys = Object.keys(prev)
+                for (var k = 0; k < prevKeys.length; ++k)
+                    nextMap[prevKeys[k]] = prev[prevKeys[k]]
+                nextMap[monTarget] = p
+            }
+            root.monitorPaths = nextMap
+            root.currentPath = p
+            root.lastPreviewPath = p
+            root.currentMonitorName = monTarget === "All" ? "" : monTarget
+            root.wallpaperRevision++
+            root.applying = false
+            root.lastApplyOk = true
+            root.applyErrorKey = ""
+            root.applyErrorParams = ({})
+            root.backendReady = true
+            root.backendErrorKey = ""
+            root.backendErrorParams = ({})
+            if (silent === true) {
+                root._setApplyStatus("")
+            } else if (monTarget === "All") {
+                root._setApplyStatus("wallpaperservice.wallpaper_applied_to_all_monitors")
+            } else {
+                root._setApplyStatus("wallpaperservice.wallpaper_applied_to_monitor",
+                                     { monitor: monTarget })
+            }
+            Config.setProp("Wallpaper.monitorPaths", nextMap)
+            Config.setProp("Wallpaper.currentPath", p)
+            Config.setProp("Wallpaper.currentMonitor", monTarget)
+            Config.setProp("Wallpaper.fillMode", modeKey)
+            Config.save()
+            root.refreshCurrent()
+            if (Config.wallpaperAutoColors && p)
+                root.applyColorsFromWallpaper(p)
+            root.applyFinished(true)
+            return
+        }
 
         root.applyGeneration++
         var gen = root.applyGeneration
@@ -1072,6 +1139,11 @@ QtObject {
     }
 
     function _tryRestore() {
+        if (Config.nativeWallpaperEnabled) {
+            root.backendReady = true
+            root.restorePending = false
+            return
+        }
         if (!Config.wallpaperRestoreOnStartup)
             return
         var saved = Config.wallpaperCurrentPath

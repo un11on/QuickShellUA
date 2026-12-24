@@ -12,7 +12,7 @@ Rectangle {
     // Вертикальний режим: ширина = висота панелі, висота = висота вмісту.
     implicitHeight: PanelController.isVertical
         ? (contentItem ? contentItem.implicitHeight : Config.panelHeight)
-        : Config.panelHeight
+        : (flat ? Math.max(20, Config.panelHeight - 6) : Config.panelHeight)
     implicitWidth: PanelController.isVertical
         ? (contentItem ? contentItem.implicitWidth : Config.panelHeight)
         : (contentItem ? contentItem.implicitWidth : Config.panelHeight * 2)
@@ -27,7 +27,8 @@ Rectangle {
     GradientBg {
         anchors.fill: parent
         radius: root.radius
-        enabled: !flat && Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf
+        visible: !root.flat && Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf
+        enabled: !root.flat && Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf
         intensity: Theme.cfgGradientIntensity
         target: "surf"
         solidColor: Theme.glassBg

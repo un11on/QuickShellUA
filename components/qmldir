@@ -12,13 +12,18 @@ singleton AudioService 1.0 AudioService.qml
 singleton MediaService 1.0 MediaService.qml
 singleton BrightnessService 1.0 BrightnessService.qml
 singleton LockService 1.0 LockService.qml
+singleton AiService 1.0 AiService.qml
+singleton WeatherForecastService 1.0 WeatherForecastService.qml
+singleton NotesService 1.0 NotesService.qml
+singleton TimerService 1.0 TimerService.qml
 LockScreen 1.0 LockScreen.qml
+WallpaperLayer 1.0 WallpaperLayer.qml
 GradientBg 1.0 GradientBg.qml
 SolarSwitch 1.0 SolarSwitch.qml
 SolarBackdrop 1.0 SolarBackdrop.qml
 TopBar 1.0 TopBar.qml
 singleton CursorManager 1.0 cursor/CursorManager.qml
-AiSidebar 1.0 AiSidebar.qml
+SidePanel 1.0 SidePanel.qml
 BluetoothMenu 1.0 BluetoothMenu.qml
 Card 1.0 Card.qml
 ControlCenter 1.0 ControlCenter.qml

@@ -40,7 +40,7 @@ Rectangle {
         sourceSize.width: 420
         sourceSize.height: 300
         asynchronous: true
-        cache: true
+        cache: false
         smooth: true
         fillMode: Image.PreserveAspectCrop
         visible: source !== "" && status !== Image.Error

@@ -224,10 +224,15 @@ Scope {
                 Image {
                     id: wallImg
                     anchors.fill: parent
-                    source: WallpaperService.currentPath ? ("file://" + WallpaperService.currentPath) : ""
+                    // Decode only while locked and only to the physical surface size:
+                    // the source wallpaper may be 16000x10000 (~165 MB decoded RGBA).
+                    source: LockService.locked && WallpaperService.currentPath
+                            ? ("file://" + WallpaperService.currentPath) : ""
+                    sourceSize.width: Math.max(1, Math.round(width * Screen.devicePixelRatio))
+                    sourceSize.height: Math.max(1, Math.round(height * Screen.devicePixelRatio))
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    cache: true
+                    cache: false
                     smooth: true
                     visible: false
                 }
@@ -633,8 +638,11 @@ Scope {
                                         Image {
                                             anchors.fill: parent
                                             source: MediaService.artUrl || ""
+                                            sourceSize.width: 84
+                                            sourceSize.height: 84
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
+                                            cache: false
                                             visible: status === Image.Ready
                                         }
                                         Text {

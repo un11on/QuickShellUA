@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import ".."
 
@@ -45,11 +46,11 @@ Item {
 
             Text {
                 visible: root.modDisplay !== "text"
-                text: "󰚩"
+                text: "✦"
                 color: root.aiActive ? Theme.accentSecondary
                     : (aiMa.containsMouse ? Theme.accentSecondary : Theme.accent)
-                font.family: Theme.fontMono
-                font.pixelSize: Math.max(14, Math.round(root.h * 0.52))
+                font.family: Theme.fontUi
+                font.pixelSize: Math.max(14, Math.round(root.h * 0.54))
                 rotation: aiMa.containsMouse || root.aiActive ? 15 : 0
                 Behavior on rotation {
                     NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingSpring }
@@ -79,5 +80,9 @@ Item {
                     barWindow.toggleAiRequested()
             }
         }
+
+        ToolTip.visible: aiMa.containsMouse
+        ToolTip.delay: 450
+        ToolTip.text: I18n.t("bar.barai.tooltip")
     }
 }

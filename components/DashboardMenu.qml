@@ -562,11 +562,11 @@ PopupWindow {
                     SettingsBtn {
                         Layout.fillWidth: true
                         onClicked: {
-                            // Emit first: closing the popup schedules its lazy
-                            // destruction in TopBar, so the signal must be
-                            // delivered while this Dashboard instance is alive.
-                            root.openControlCenter()
+                            // Close the popup first to release its Wayland grab,
+                            // then emit synchronously while this Dashboard instance
+                            // is still alive (destroy() is deferred by 280 ms).
                             root.closePanel()
+                            root.openControlCenter()
                         }
                     }
                 }

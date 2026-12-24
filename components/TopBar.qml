@@ -12,6 +12,7 @@ PanelWindow {
     id: barWindow
 
     signal toggleAiRequested()
+    signal openSidebarTabRequested(string tab)
     signal openControlCenterRequested()
 
     // Активний стан AI-панелі (керується з shell.qml).
@@ -240,16 +241,86 @@ PanelWindow {
     onBluetoothOpenChanged: bluetoothOpen ? _createBluetooth() : _destroyPopup(bluetoothMenu, "bluetooth")
     onAudioOpenChanged: audioOpen ? _createAudio() : _destroyPopup(audioMenu, "audio")
 
+    // Delayed popup disposal: keep the instance alive ~280 ms so a quick reopen
+    // reuses it (no flicker), then destroy it and run gc() to release textures.
+    Timer {
+        id: dashboardUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: barWindow._unloadPopup("dashboard")
+    }
+    Timer {
+        id: notificationsUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: barWindow._unloadPopup("notifications")
+    }
+    Timer {
+        id: wifiUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: barWindow._unloadPopup("wifi")
+    }
+    Timer {
+        id: bluetoothUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: barWindow._unloadPopup("bluetooth")
+    }
+    Timer {
+        id: audioUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: barWindow._unloadPopup("audio")
+    }
+
+    function _popupByName(name) {
+        if (name === "dashboard") return systemMenu
+        if (name === "notifications") return notificationHistory
+        if (name === "wifi") return wifiMenu
+        if (name === "bluetooth") return bluetoothMenu
+        if (name === "audio") return audioMenu
+        return null
+    }
+    function _popupUnloadTimer(name) {
+        if (name === "dashboard") return dashboardUnloadTimer
+        if (name === "notifications") return notificationsUnloadTimer
+        if (name === "wifi") return wifiUnloadTimer
+        if (name === "bluetooth") return bluetoothUnloadTimer
+        if (name === "audio") return audioUnloadTimer
+        return null
+    }
+    function _popupOpenFlag(name) {
+        if (name === "dashboard") return dashboardOpen
+        if (name === "notifications") return notificationHistoryOpen
+        if (name === "wifi") return wifiOpen
+        if (name === "bluetooth") return bluetoothOpen
+        if (name === "audio") return audioOpen
+        return false
+    }
+    function _stopPopupUnload(name) {
+        var t = _popupUnloadTimer(name)
+        if (t) t.stop()
+    }
     function _destroyPopup(obj, name) {
+        if (!obj) return
+        // Release the Wayland popup grab immediately; QML destroy() is deferred.
+        try { obj.grabFocus = false; obj.visible = false } catch (e) {}
+        var t = _popupUnloadTimer(name)
+        if (t) t.restart()
+    }
+    function _unloadPopup(name) {
+        if (_popupOpenFlag(name)) return
+        var obj = _popupByName(name)
         if (!obj) return
         if (name === "dashboard" && systemMenu === obj) systemMenu = null
         if (name === "notifications" && notificationHistory === obj) notificationHistory = null
         if (name === "wifi" && wifiMenu === obj) wifiMenu = null
         if (name === "bluetooth" && bluetoothMenu === obj) bluetoothMenu = null
         if (name === "audio" && audioMenu === obj) audioMenu = null
-        // Release the Wayland popup grab immediately; QML destroy() is deferred.
         try { obj.grabFocus = false; obj.visible = false } catch (e) {}
         obj.destroy()
+        Qt.callLater(gc)
     }
 
     function _configurePopup(obj, anchorItem, xOnly) {
@@ -274,7 +345,12 @@ PanelWindow {
     }
 
     function _createDashboard() {
-        if (systemMenu) return
+        dashboardUnloadTimer.stop()
+        if (systemMenu) {
+            // Do not pre-set visible: openPanel() returns early when already visible.
+            systemMenu.openPanel()
+            return
+        }
         var obj = dashboardComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         systemMenu = obj
@@ -287,7 +363,11 @@ PanelWindow {
         obj.openPanel()
     }
     function _createHistory() {
-        if (notificationHistory) return
+        notificationsUnloadTimer.stop()
+        if (notificationHistory) {
+            notificationHistory.openHistory()
+            return
+        }
         var obj = notificationHistoryComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         notificationHistory = obj
@@ -300,7 +380,25 @@ PanelWindow {
         })
         obj.openHistory()
     }
+    Timer {
+        id: mediaUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: {
+            if (!barWindow.mediaOpen && barWindow.mediaPanel) {
+                var obj = barWindow.mediaPanel
+                barWindow.mediaPanel = null
+                if (PanelController.mediaPanel === obj)
+                    PanelController.mediaPanel = null
+                try { obj.grabFocus = false; obj.visible = false } catch (e) {}
+                obj.destroy()
+                Qt.callLater(gc)
+            }
+        }
+    }
+
     function _createMedia() {
+        mediaUnloadTimer.stop()
         if (mediaPanel) {
             mediaPanel.openPanel()
             return
@@ -316,9 +414,10 @@ PanelWindow {
         obj.openPanel()
     }
     function _destroyMedia() {
-        // Kept loaded after first open so Lyrics state and MediaPlayerPage keep
-        // working; only hide it. (MPRIS itself lives in MediaService.)
-        if (mediaPanel) mediaPanel.closePanel()
+        if (mediaPanel) {
+            mediaPanel.closePanel()
+            mediaUnloadTimer.restart()
+        }
     }
     function _popupAnchorTarget(preferredItem) {
         if (preferredItem && preferredItem.visible && preferredItem.width > 0 && preferredItem.height > 0)
@@ -329,7 +428,8 @@ PanelWindow {
     }
 
     function _createWifi() {
-        if (wifiMenu) return
+        wifiUnloadTimer.stop()
+        if (wifiMenu) { wifiMenu.visible = true; return }
         var obj = wifiComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         wifiMenu = obj
@@ -340,7 +440,8 @@ PanelWindow {
         obj.visible = true
     }
     function _createBluetooth() {
-        if (bluetoothMenu) return
+        bluetoothUnloadTimer.stop()
+        if (bluetoothMenu) { bluetoothMenu.visible = true; return }
         var obj = bluetoothComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         bluetoothMenu = obj
@@ -351,7 +452,8 @@ PanelWindow {
         obj.visible = true
     }
     function _createAudio() {
-        if (audioMenu) return
+        audioUnloadTimer.stop()
+        if (audioMenu) { audioMenu.visible = true; return }
         var obj = audioComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         audioMenu = obj
@@ -542,6 +644,7 @@ PanelWindow {
 
         GradientBg {
             anchors.fill: parent
+            visible: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
             enabled: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
             intensity: Theme.cfgGradientIntensity
             target: "bg"
@@ -605,6 +708,10 @@ PanelWindow {
         // LOGICAL ZONES (LEGO Конструктор)
         // ============================================================
 
+        readonly property int solidEdgePad: (barWindow.isSolidBar && !barWindow.isFlushSolidBar)
+            ? Math.max(4, Math.round(Math.min(Config.panelRadius, barWindow.height / 2) * 0.35))
+            : 0
+
         // --- LeftZone ---
         BarZone {
             id: leftZone
@@ -612,7 +719,9 @@ PanelWindow {
             modules: Config.panelLayout.left
             barWindow: barWindow
             anchors.left: PanelController.isHorizontal ? parent.left : undefined
+            anchors.leftMargin: PanelController.isHorizontal ? barContent.solidEdgePad : 0
             anchors.top: PanelController.isVertical ? parent.top : undefined
+            anchors.topMargin: PanelController.isVertical ? barContent.solidEdgePad : 0
             anchors.verticalCenter: PanelController.isHorizontal ? parent.verticalCenter : undefined
             anchors.horizontalCenter: PanelController.isVertical ? parent.horizontalCenter : undefined
         }
@@ -629,6 +738,59 @@ PanelWindow {
             anchors.topMargin: PanelController.isVertical ? Config.panelBlockSpacing : 0
         }
 
+        // --- Active Timer / Stopwatch Pill (when SidePanel is closed) ---
+        Rectangle {
+            id: barTimerBadge
+            visible: TimerService.hasActiveClock && !barWindow.aiActive
+            height: barWindow.btnSize
+            width: visible ? (timerBadgeRow.implicitWidth + 18) : 0
+            radius: height / 2
+            anchors.right: PanelController.isHorizontal ? rightZone.left : undefined
+            anchors.rightMargin: PanelController.isHorizontal ? 8 : 0
+            anchors.bottom: PanelController.isVertical ? rightZone.top : undefined
+            anchors.bottomMargin: PanelController.isVertical ? 8 : 0
+            anchors.verticalCenter: PanelController.isHorizontal ? parent.verticalCenter : undefined
+            anchors.horizontalCenter: PanelController.isVertical ? parent.horizontalCenter : undefined
+
+            color: TimerService.alarmRinging
+                ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.25)
+                : (timerBadgeMa.containsMouse ? Theme.glassBgHover : (barWindow.isSolidBar ? "transparent" : Theme.glassBg))
+            border.color: TimerService.alarmRinging
+                ? Theme.accentRed
+                : (timerBadgeMa.containsMouse ? Theme.glassBorderFocus : (barWindow.isSolidBar ? "transparent" : Theme.glassBorderFocus))
+            border.width: 1
+
+            Row {
+                id: timerBadgeRow
+                anchors.centerIn: parent
+                spacing: 5
+
+                Text {
+                    text: TimerService.barBadgeIcon
+                    color: TimerService.alarmRinging ? Theme.accentRed : Theme.accent
+                    font.family: Theme.fontMono
+                    font.pixelSize: 13
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: TimerService.barBadgeText
+                    color: TimerService.alarmRinging ? Theme.accentRed : Theme.text
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
+                    font.bold: true
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            MouseArea {
+                id: timerBadgeMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: barWindow.openSidebarTabRequested("timer")
+            }
+        }
+
         // --- RightZone ---
         BarZone {
             id: rightZone
@@ -636,7 +798,9 @@ PanelWindow {
             modules: Config.panelLayout.right
             barWindow: barWindow
             anchors.right: PanelController.isHorizontal ? parent.right : undefined
+            anchors.rightMargin: PanelController.isHorizontal ? barContent.solidEdgePad : 0
             anchors.bottom: PanelController.isVertical ? parent.bottom : undefined
+            anchors.bottomMargin: PanelController.isVertical ? barContent.solidEdgePad : 0
             anchors.verticalCenter: PanelController.isHorizontal ? parent.verticalCenter : undefined
             anchors.horizontalCenter: PanelController.isVertical ? parent.horizontalCenter : undefined
         }

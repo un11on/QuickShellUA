@@ -85,6 +85,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-notifications"
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     // Разумні обмеження ширини (екран, панель, відступ) і висоти стосу.
     readonly property int maxAvailableWidth: {

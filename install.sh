@@ -168,7 +168,6 @@ install_dependencies() {
         qt6-imageformats
         qt6-shadertools
         qt6-5compat
-        hyprpaper
         brightnessctl
         wireplumber
         networkmanager
@@ -312,7 +311,7 @@ list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
             install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
-            settings.json|widgets.json|widgets.json.bak|palette.json|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+            settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
         esac
@@ -340,7 +339,7 @@ if [ -d "$TARGET" ]; then
         while IFS= read -r -d '' p; do
             b=$(basename -- "$p")
             case "$b" in
-                settings.json|widgets.json|widgets.json.bak|palette.json|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+                settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
                 *) RUNTIME_ONLY=0; break ;;
             esac
         done < <(find "$TARGET" -mindepth 1 -maxdepth 1 -print0)
@@ -581,7 +580,24 @@ configure_hyprland_autostart() {
     if [ "$TARGET" != "$XDG_CONFIG_CANON/quickshell" ]; then
         exec_path="$TARGET/shell.qml"
     fi
-    local exec_line="exec-once = quickshell -p $exec_path"
+    local env_prefix="MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
+    # On hybrid-GPU laptops (Intel/AMD iGPU + NVIDIA dGPU), keep QuickShell on Mesa EGL
+    # so the discrete NVIDIA GPU stays in D3cold sleep. Never set on NVIDIA-only desktops.
+    if [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
+        local has_igpu=0 has_nvidia=0 vfile="" vendor=""
+        for vfile in /sys/bus/pci/devices/*/vendor; do
+            [ -r "$vfile" ] || continue
+            IFS= read -r vendor < "$vfile" || continue
+            case "$vendor" in
+                0x8086|0x1002) has_igpu=1 ;;
+                0x10de) has_nvidia=1 ;;
+            esac
+        done
+        if [ "$has_igpu" -eq 1 ] && [ "$has_nvidia" -eq 1 ]; then
+            env_prefix="__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json $env_prefix"
+        fi
+    fi
+    local exec_line="exec-once = env $env_prefix quickshell -p $exec_path"
 
     python3 - "$main_conf" "$exec_line" <<'PYEOF'
 import glob, os, re, shutil, sys
@@ -762,6 +778,7 @@ if [ "$NO_LAUNCH" -eq 0 ]; then
 fi
 
 say "Start: quickshell -p \"$TARGET/shell.qml\""
+say "Recommended Hyprland keybinds: Super+S (quickshell ipc call sidebar toggle), Super+L (quickshell ipc call lock lock), Super+A (wallpaper toggle), Super+Esc (power toggle)"
 say "Optional Hyprland OSD keybinds (volume, mic, brightness, CapsLock/NumLock): see docs/hyprland-osd-binds.conf"
 
 if [ -x "$TARGET/bin/qsua" ]; then

@@ -42,8 +42,9 @@ Item {
         id: winCard
         anchors.fill: parent
         radius: height / 2
-        color: winMa.containsMouse ? Theme.glassBgHover : Theme.glassCard
-        border.color: winMa.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
+        readonly property bool isSolidBar: Config.panelBarStyle === "solid"
+        color: winMa.containsMouse ? Theme.glassBgHover : (isSolidBar ? "transparent" : Theme.glassCard)
+        border.color: winMa.containsMouse ? Theme.glassBorderHover : (isSolidBar ? "transparent" : Theme.glassBorder)
         border.width: 1
         clip: true
 

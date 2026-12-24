@@ -49,12 +49,13 @@ Item {
     readonly property int controlSpacing: compact ? 1 : 2
     readonly property int controlsWidth: controlSize * 3 + controlSpacing * 2
     readonly property int coverSize: {
-        var auto = compact ? Math.max(18, h - 8)
-            : (expanded ? h : Math.max(22, h - 4))
+        var maxCover = Math.max(16, h - 4)
+        var auto = compact ? Math.max(16, h - 8)
+            : (expanded ? maxCover : Math.max(18, h - 6))
         var n = config && config.coverSize !== undefined ? Number(config.coverSize) : 0
         if (!isFinite(n) || n <= 0)
             return auto
-        return Math.max(16, Math.min(64, Math.round(n)))
+        return Math.max(16, Math.min(maxCover, Math.round(n)))
     }
     readonly property int titleWidth: {
         var auto = compact ? 84 : (expanded ? 172 : 118)
@@ -72,9 +73,9 @@ Item {
     readonly property var player: MediaService.player
 
     readonly property bool hasPlayer: MediaService.hasPlayer
-    readonly property bool playing: hasPlayer
+    readonly property bool playing: hasPlayer && player
         && (player.isPlaying === true || player.playbackState === MprisPlaybackState.Playing)
-    readonly property bool canToggle: hasPlayer
+    readonly property bool canToggle: hasPlayer && player
         && (player.canTogglePlaying || player.canPlay || player.canPause)
 
     // "music" | "video" для MediaPlayerPanel. Визначається один раз тут —
@@ -148,7 +149,7 @@ Item {
     }
 
     readonly property string trackTitle: {
-        if (!hasPlayer)
+        if (!hasPlayer || !player)
             return ""
         var t = String(player.trackTitle || "").trim()
         if (t.length === 0)
@@ -156,7 +157,7 @@ Item {
         return t.length > 0 ? t : I18n.t("mediaplayerpanel.unknown_track")
     }
     readonly property string trackArtist: {
-        if (!hasPlayer)
+        if (!hasPlayer || !player)
             return ""
         var a = String(player.trackArtist || "").trim()
         if (a.length === 0)
@@ -164,7 +165,7 @@ Item {
         return a
     }
     readonly property string artUrl:
-        hasPlayer && player.trackArtUrl ? String(player.trackArtUrl) : ""
+        hasPlayer && player && player.trackArtUrl ? String(player.trackArtUrl) : ""
 
     readonly property bool showText: modDisplay !== "icon" && root.showTitle
     readonly property bool showLead: modDisplay !== "text"
@@ -285,7 +286,7 @@ Item {
                 sourceSize.height: root.coverSize * 2
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                cache: true
+                cache: false
                 opacity: (root.showArt && status === Image.Ready) ? 1 : 0
 
                 Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
@@ -352,7 +353,7 @@ Item {
                 icon: "󰒮"
                 iconSize: root.controlIconSize
                 size: root.controlSize
-                usable: root.hasPlayer && root.player.canGoPrevious
+                usable: root.hasPlayer && root.player ? root.player.canGoPrevious : false
                 onClicked: root.goPrevious()
             }
 
@@ -398,7 +399,7 @@ Item {
                 icon: "󰒭"
                 iconSize: root.controlIconSize
                 size: root.controlSize
-                usable: root.hasPlayer && root.player.canGoNext
+                usable: root.hasPlayer && root.player ? root.player.canGoNext : false
                 onClicked: root.goNext()
             }
         }

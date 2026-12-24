@@ -29,14 +29,14 @@ PopupWindow {
 
     readonly property bool hasPlayer: player !== null && player !== undefined
     readonly property bool isVideo: mediaType === "video"
-    readonly property bool playing: hasPlayer
+    readonly property bool playing: hasPlayer && player
         && (player.isPlaying === true || player.playbackState === MprisPlaybackState.Playing)
 
-    readonly property bool canToggle: hasPlayer
+    readonly property bool canToggle: hasPlayer && player
         && (player.canTogglePlaying || player.canPlay || player.canPause)
 
     readonly property string trackTitle: {
-        if (!hasPlayer)
+        if (!hasPlayer || !player)
             return ""
         var t = String(player.trackTitle || "").trim()
         if (t.length > 0)
@@ -44,18 +44,18 @@ PopupWindow {
         return isVideo ? I18n.t("mediaplayerpanel.video") : I18n.t("mediaplayerpanel.unknown_track")
     }
     readonly property string trackArtist: {
-        if (!hasPlayer || isVideo)
+        if (!hasPlayer || !player || isVideo)
             return ""
         var a = String(player.trackArtist || "").trim()
         if (a.length === 0)
             a = String(player.trackAlbumArtist || "").trim()
         return a
     }
-    readonly property string trackAlbum: hasPlayer && !isVideo
+    readonly property string trackAlbum: hasPlayer && player && !isVideo
         ? String(player.trackAlbum || "").trim() : ""
-    readonly property string appName: hasPlayer
+    readonly property string appName: hasPlayer && player
         ? String(player.identity || player.desktopEntry || "").trim() : ""
-    readonly property string artUrl: hasPlayer && player.trackArtUrl
+    readonly property string artUrl: hasPlayer && player && player.trackArtUrl
         ? String(player.trackArtUrl) : ""
     readonly property string mediaIcon: isVideo ? "󰕧" : "󰝚"
 
@@ -845,7 +845,7 @@ PopupWindow {
                         sourceSize.height: 168
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
-                        cache: true
+                        cache: false
                         opacity: status === Image.Ready ? 1 : 0
 
                         Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }

@@ -39,9 +39,6 @@ ShellRoot {
 
     onConfiguredPrimaryNameChanged: Qt.callLater(root.reconcileScreens)
 
-    // Глобальне состояние видимості ІІ-панелі
-    property bool aiSidebarVisible: false
-
     function screenByName(name) {
         if (!name)
             return null
@@ -268,8 +265,7 @@ ShellRoot {
     WidgetEngine {
         id: widgetEngine
         onOpenSettingsRequested: {
-            controlCenter.currentPage = "widgets"
-            controlCenter.open()
+            root.openControlCenter("widgets")
         }
     }
 
@@ -418,11 +414,36 @@ ShellRoot {
         }
 
         function cc(action: string, page: string): string {
-            if (page && page.length > 0) controlCenter.currentPage = page
-            if (action === "open") controlCenter.open()
-            else if (action === "close") controlCenter.close()
-            else controlCenter.toggle()
+            if (action === "open") root.openControlCenter(page && page.length > 0 ? page : undefined)
+            else if (action === "close") root.closeControlCenter()
+            else root.toggleControlCenter()
             return JSON.stringify({ visible: controlCenter.visible, page: controlCenter.currentPage })
+        }
+
+        // Тест точного шляху кнопки «Налаштування» з DashboardMenu:
+        // closePanel() + emit openControlCenter (як SettingsBtn.onClicked).
+        function dashboardSettings(): string {
+            if (!topBar.systemMenu) return "no-dashboard"
+            topBar.systemMenu.closePanel()
+            topBar.systemMenu.openControlCenter()
+            return JSON.stringify({ visible: controlCenter.visible, page: controlCenter.currentPage, active: topBar.activePopup })
+        }
+
+        // Имитация закрытия изнутри окна (Esc / × / клик вне окна).
+        function ccDirectClose(): string {
+            if (ccLoader.item) ccLoader.item.close()
+            return JSON.stringify({ visible: controlCenter.visible, wantOpen: controlCenter._wantOpen })
+        }
+
+        function ccStatus(): string {
+            return JSON.stringify({
+                visible: controlCenter.visible,
+                loaded: ccLoader.item !== null,
+                active: ccLoader.active,
+                wantOpen: controlCenter._wantOpen,
+                pendingOpen: root.ccPendingOpen,
+                page: controlCenter.currentPage
+            })
         }
 
         function notif(): string {
@@ -474,27 +495,214 @@ ShellRoot {
         targetScreen: root.hostScreen
         targetScreenName: root.hostScreenName
         screenReady: !root.hostTransitioning && root.hostScreen !== null
-        aiActive: aiSidebarVisible
-        // Відкриття — миттєве; закриття — плавне (AiSidebar вміє анімувати свій виїзд)
-    onToggleAiRequested: {
-        if (aiSidebar.visible)
-            aiSidebar.closeWithAnimation()
+        aiActive: sidePanel.opened
+        onToggleAiRequested: sidePanel.toggle()
+        onOpenSidebarTabRequested: function(tab) { sidePanel.open(tab) }
+        onOpenControlCenterRequested: root.openControlCenter()
+    }
+
+    // Висувна бічна панель (Intelligence + Погода + Нотатки + Таймер) — ліниве завантаження + вивантаження
+    Component {
+        id: sidePanelComponent
+        SidePanel {}
+    }
+    Loader {
+        id: sidePanelLoader
+        active: false
+        sourceComponent: sidePanelComponent
+        onLoaded: {
+            item.shownChanged.connect(sidePanel._sync)
+            item.closingChanged.connect(sidePanel._sync)
+            sidePanel._apply()
+        }
+        onStatusChanged: {
+            if (status === Loader.Null)
+                Qt.callLater(gc)
+        }
+    }
+    Timer {
+        id: sidePanelUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: {
+            if (!sidePanel._wantOpen && (!sidePanelLoader.item || (!sidePanelLoader.item.shown && !sidePanelLoader.item.closing))) {
+                sidePanelLoader.active = false
+            }
+        }
+    }
+    QtObject {
+        id: sidePanel
+        property bool _wantOpen: false
+        property string _pendingTab: ""
+        readonly property bool opened: sidePanelLoader.item ? sidePanelLoader.item.opened : false
+        readonly property bool loaded: sidePanelLoader.status === Loader.Ready
+        function _apply() {
+            if (!sidePanelLoader.item) return
+            if (_wantOpen) {
+                var tab = _pendingTab
+                _pendingTab = ""
+                sidePanelLoader.item.open(tab)
+            } else {
+                sidePanelLoader.item.close()
+            }
+        }
+        function _sync() {
+            if (!sidePanelLoader.item) return
+            if (!sidePanelLoader.item.shown && !sidePanelLoader.item.closing && !_wantOpen)
+                sidePanelUnloadTimer.restart()
+        }
+        function open(tab) {
+            sidePanelUnloadTimer.stop()
+            _pendingTab = (tab !== undefined && tab !== null) ? String(tab) : ""
+            _wantOpen = true
+            sidePanelLoader.active = true
+            _apply()
+        }
+        function close() {
+            _wantOpen = false
+            if (sidePanelLoader.item)
+                sidePanelLoader.item.close()
+            sidePanelUnloadTimer.restart()
+        }
+        function toggle() {
+            if (opened || _wantOpen) close()
+            else open("")
+        }
+    }
+    IpcHandler {
+        target: "sidebar"
+        function toggle(): void { sidePanel.toggle() }
+        function open(tab: string): void { sidePanel.open(tab) }
+        function close(): void { sidePanel.close() }
+        function status(): string {
+            return JSON.stringify({
+                loaded: sidePanel.loaded,
+                loaderStatus: sidePanelLoader.status,
+                opened: sidePanel.opened,
+                activeTab: sidePanelLoader.item ? sidePanelLoader.item.activeTab : ""
+            })
+        }
+    }
+
+    // Спливаючі тости сповіщень (реєструється в NotificationService.registerToastHost)
+    NotificationPopup {
+        id: notificationPopup
+    }
+
+    // Control Center — вікно налаштувань (ліниве завантаження + вивантаження)
+    property bool ccPendingOpen: false
+    property string ccPendingPage: ""
+
+    // Єдина надійна точка відкриття: строго open (ніколи не toggle).
+    function openControlCenter(tabOrPage) {
+        ccUnloadTimer.stop()
+        var page = (tabOrPage === undefined || tabOrPage === null) ? "" : String(tabOrPage)
+        ccPendingOpen = true
+        if (page !== "") {
+            ccPendingPage = page
+            controlCenter.currentPage = page
+        }
+        if (ccLoader.item) {
+            if (ccPendingPage !== "" && ccLoader.item.currentPage !== ccPendingPage)
+                ccLoader.item.currentPage = ccPendingPage
+            controlCenter._wantOpen = true
+            ccPendingOpen = false
+            ccPendingPage = ""
+            ccLoader.item.open()
+        } else {
+            ccLoader.active = true
+        }
+    }
+
+    // Єдина точка закриття: закриває вікно й запускає 280 мс таймер вивантаження.
+    function closeControlCenter() {
+        ccPendingOpen = false
+        ccPendingPage = ""
+        controlCenter._wantOpen = false
+        if (ccLoader.item)
+            ccLoader.item.close()
+        ccUnloadTimer.restart()
+    }
+
+    function toggleControlCenter() {
+        if (controlCenter.visible || controlCenter._wantOpen || ccPendingOpen)
+            closeControlCenter()
         else
-            aiSidebarVisible = true
-    }
-        onOpenControlCenterRequested: controlCenter.toggle()
+            openControlCenter()
     }
 
-    // Бокова панель ІІ-агента
-    AiSidebar {
-        id: aiSidebar
-        visible: aiSidebarVisible
-        onCloseRequested: aiSidebarVisible = false
+    Component {
+        id: controlCenterComponent
+        ControlCenter {}
     }
-
-    // Control Center — вікно налаштувань
-    ControlCenter {
+    Loader {
+        id: ccLoader
+        active: false
+        sourceComponent: controlCenterComponent
+        onLoaded: {
+            if (controlCenter.currentPage !== "" && item.currentPage !== controlCenter.currentPage)
+                item.currentPage = controlCenter.currentPage
+            item.visibleChanged.connect(controlCenter._sync)
+            item.currentPageChanged.connect(function() {
+                if (ccLoader.item)
+                    controlCenter.currentPage = ccLoader.item.currentPage
+            })
+            if (root.ccPendingOpen) {
+                if (root.ccPendingPage !== "" && item.currentPage !== root.ccPendingPage)
+                    item.currentPage = root.ccPendingPage
+                root.ccPendingOpen = false
+                root.ccPendingPage = ""
+                controlCenter._wantOpen = true
+                item.open()
+            } else if (controlCenter._wantOpen) {
+                item.open()
+            } else {
+                item.close()
+            }
+        }
+        onStatusChanged: {
+            if (status === Loader.Null)
+                Qt.callLater(gc)
+        }
+    }
+    Timer {
+        id: ccUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: {
+            if (!root.ccPendingOpen && !controlCenter._wantOpen
+                    && (!ccLoader.item || !ccLoader.item.visible)) {
+                ccLoader.active = false
+            }
+        }
+    }
+    QtObject {
         id: controlCenter
+        property bool _wantOpen: false
+        property string currentPage: "monitors"
+        readonly property bool visible: ccLoader.item ? ccLoader.item.visible : false
+        onCurrentPageChanged: {
+            if (ccLoader.item && ccLoader.item.currentPage !== currentPage)
+                ccLoader.item.currentPage = currentPage
+        }
+        function _sync() {
+            if (!ccLoader.item) return
+            if (ccLoader.item.visible) {
+                _wantOpen = true
+                root.ccPendingOpen = false
+                root.ccPendingPage = ""
+                ccUnloadTimer.stop()
+            } else {
+                // Будь-який спосіб закриття (×, Esc, клік поза вікном, IPC)
+                // синхронізує зовнішній флаг і запускає вивантаження.
+                _wantOpen = false
+                root.ccPendingOpen = false
+                ccUnloadTimer.restart()
+            }
+        }
+        function open(page) { root.openControlCenter(page) }
+        function close() { root.closeControlCenter() }
+        function toggle() { root.toggleControlCenter() }
     }
 
     // ============================================================
@@ -504,8 +712,7 @@ ShellRoot {
         id: wallpaperPickerComponent
         WallpaperPicker {
             onSettingsRequested: {
-                controlCenter.currentPage = "wallpaper"
-                controlCenter.open()
+                root.openControlCenter("wallpaper")
             }
         }
     }
@@ -517,6 +724,10 @@ ShellRoot {
             item.shownChanged.connect(wallpaperPicker._sync)
             item.closingChanged.connect(wallpaperPicker._sync)
             wallpaperPicker._apply()
+        }
+        onStatusChanged: {
+            if (status === Loader.Null)
+                Qt.callLater(gc)
         }
     }
     QtObject {
@@ -553,7 +764,7 @@ ShellRoot {
             if (shown && !closing) close(); else open()
         }
         property Timer unloadTimer: Timer {
-            interval: 100
+            interval: 280
             repeat: false
             onTriggered: {
                 if (wallpaperPickerLoader.item && !wallpaperPickerLoader.item.shown
@@ -579,6 +790,10 @@ ShellRoot {
             item.shownChanged.connect(workspaceOverview._sync)
             item.closingChanged.connect(workspaceOverview._sync)
             workspaceOverview._apply()
+        }
+        onStatusChanged: {
+            if (status === Loader.Null)
+                Qt.callLater(gc)
         }
     }
     QtObject {
@@ -635,6 +850,10 @@ ShellRoot {
             item.closingChanged.connect(commandPalette._sync)
             commandPalette._apply()
         }
+        onStatusChanged: {
+            if (status === Loader.Null)
+                Qt.callLater(gc)
+        }
     }
     QtObject {
         id: commandPalette
@@ -688,6 +907,10 @@ ShellRoot {
             item.shownChanged.connect(powerOverlay._sync)
             item.closingChanged.connect(powerOverlay._sync)
             powerOverlay._apply()
+        }
+        onStatusChanged: {
+            if (status === Loader.Null)
+                Qt.callLater(gc)
         }
     }
     QtObject {
@@ -763,7 +986,7 @@ ShellRoot {
         function apply(path: string, monitor: string, mode: string): string {
             WallpaperService.applyWallpaper(path, monitor, mode, false); return "started"
         }
-        function settings(): void { controlCenter.currentPage = "wallpaper"; controlCenter.open() }
+        function settings(): void { root.openControlCenter("wallpaper") }
         function state(): string {
             return JSON.stringify({
                 shown: wallpaperPicker.shown,
@@ -791,12 +1014,68 @@ ShellRoot {
     }
 
     // Clipboard Manager — історія буфера обміну на базі cliphist (Super + C).
-    // Окремий компонент components/clipboard/ClipboardManager.qml; не створює
-    // власного сховища й не запускає додаткових wl-paste слухачів.
-    ClipboardManager {
+    // Ліниве завантаження + повне вивантаження UI після закриття (+ gc()).
+    Component {
+        id: clipboardComponent
+        ClipboardManager {}
+    }
+    Loader {
+        id: clipboardLoader
+        active: false
+        sourceComponent: clipboardComponent
+        onLoaded: {
+            item.topBar = topBar
+            item.palette = commandPalette
+            item.shownChanged.connect(clipboardManager._sync)
+            item.closingChanged.connect(clipboardManager._sync)
+            clipboardManager._apply()
+        }
+        onStatusChanged: {
+            if (status === Loader.Null)
+                Qt.callLater(gc)
+        }
+    }
+    Timer {
+        id: clipboardUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: {
+            if (!clipboardManager._wantOpen && (!clipboardLoader.item || (!clipboardLoader.item.shown && !clipboardLoader.item.closing))) {
+                clipboardLoader.active = false
+            }
+        }
+    }
+    QtObject {
         id: clipboardManager
-        topBar: topBar
-        palette: commandPalette
+        property bool _wantOpen: false
+        readonly property bool shown: clipboardLoader.item ? clipboardLoader.item.shown : false
+        readonly property bool closing: clipboardLoader.item ? clipboardLoader.item.closing : false
+        function _apply() {
+            if (!clipboardLoader.item) return
+            if (_wantOpen) clipboardLoader.item.open()
+            else clipboardLoader.item.close()
+        }
+        function _sync() {
+            if (!clipboardLoader.item) return
+            if (!clipboardLoader.item.shown && !clipboardLoader.item.closing && !_wantOpen)
+                clipboardUnloadTimer.restart()
+        }
+        function open() {
+            clipboardUnloadTimer.stop()
+            _wantOpen = true
+            clipboardLoader.active = true
+            _apply()
+        }
+        function close() {
+            _wantOpen = false
+            if (clipboardLoader.item)
+                clipboardLoader.item.close()
+            clipboardUnloadTimer.restart()
+        }
+        function toggle() {
+            if (shown || _wantOpen) close()
+            else open()
+        }
     }
 
     // IPC для Clipboard Manager: quickshell ipc call clipboard toggle|open|close
@@ -885,6 +1164,11 @@ ShellRoot {
                 return "unavailable"
             return w.iconsVisible ? "visible" : "hidden"
         }
+    }
+
+    // Нативний фоновий шар шпалер QuickShellUA (WlrLayer.Background + GPU-переходи)
+    WallpaperLayer {
+        id: wallpaperLayer
     }
 
     // Нативний екран блокування QuickShellUA (WlSessionLock + IdleMonitor)

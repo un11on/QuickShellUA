@@ -43,6 +43,12 @@
 ## Features
 
 - **Customizable Top Bar and Dashboard Popup** — modular bar zones with **Islands** and **Solid** bar styles, workspaces with automatic `DesktopEntries` app icon resolution, media, network, audio, right-click quick popups from Control Center and quick controls.
+- **Overlay Side Panel (`Super + S`)** — floats cleanly over active Hyprland windows without shifting tiling (`ExclusionMode.Ignore`, Pin toggle) with 4 lazy-loaded tabs:
+  - **Intelligence** — multi-provider AI chat (**OpenRouter**, **Gemini**, **Local** LM Studio/Ollama, **Custom** OpenAI-compatible) with live model loading (`Free` filter & favorites), SSE streaming, Markdown rendering, and isolated `chmod 600` key storage in `ai_secrets.json`.
+  - **Weather** — 24-hour and 7-day Open-Meteo forecast with metrics grid (wind, humidity, pressure, UV, sunrise/sunset) and 20-minute cache (`0%` idle CPU).
+  - **Notes (Mini-Word)** — 2-row Word-style formatting Ribbon (`B`/`I`/`U`/`S`, styles, font size, lists, tables, Undo/Redo, `.md` export), interactive clickable checkboxes in Preview, and a left-docked **Markdown Templates Drawer** (4 document layouts + 6 blocks), stored in `~/.local/share/quickshell/notes/`.
+  - **Timer & Stopwatch** — wall-clock `Date.now()` countdown (Pomodoro/presets, circular progress, sound & `notify-send`) and stopwatch with fastest/slowest lap highlights + compact `TopBar` badge (`0%` idle CPU).
+- **Native GPU Wallpaper Layer (No `hyprpaper` Required)** — renders wallpapers directly on `WlrLayer.Background` for every monitor with single-pass GLSL transitions (**Circle**, **Wipe**, **Fade**, **None** via `shaders/wallpaper_transition.frag.qsb`), freeing ~140 MB RAM and dropping to `0%` GPU/CPU after transitions.
 - **Built-in Native Lock Screen (`Super + L`)** — Wayland `WlSessionLock` multi-monitor lock screen styled with your live theme & blurred wallpaper + GPU theme shader, mini media player with GPU visualizer, keyboard layout & CapsLock indicators, automatic `IdleMonitor` (`ext-idle-notify-v1`) timer with fullscreen inhibit, suspend/lid-close auto-lock (`PrepareForSleep`), and zero-build-dep PAM authentication (`qsua auth` via `dlopen`). Configurable in **Settings → Displays → Lock Screen**.
 - **Power Overlay (`Super + Esc`)** — lazy-loaded, blur-free power menu with keyboard navigation (`←/→`, `1–5`, `Enter`, `Esc`), live system uptime, instant Lock, and a 5-second cancellable countdown for Suspend, Reboot, Shutdown and Logout.
 - **Native On-Screen Display (OSD)** — click-through Wayland layer-shell overlay on the focused Hyprland monitor for output volume (including >100% overdrive and mute), microphone, screen brightness (auto-detecting laptop `eDP`/`LVDS`/`DSI`/`raw` backlights), keyboard layout changes, CapsLock/NumLock, and power profiles (`power-saver`, `balanced`, `performance`).
@@ -136,8 +142,12 @@ wave --style mirror --fps 60
 Example shell overlay bindings for `~/.config/hypr/hyprland.conf`:
 
 ```conf
+bind = SUPER, S,      exec, quickshell ipc call sidebar toggle
 bind = SUPER, L,      exec, quickshell ipc call lock lock
 bind = SUPER, Escape, exec, quickshell ipc call power toggle
+```
+
+> **Hybrid-GPU Laptop Tip (dGPU `D3cold` sleep & low RAM):** `./install.sh` automatically configures `MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072` in Hyprland autostart, and on hybrid Intel/AMD + NVIDIA laptops adds `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` so QuickShell stays on the iGPU and lets the discrete NVIDIA GPU remain in `D3cold` sleep. Heavy overlays (`SidePanel`, `ControlCenter`, `ClipboardManager`, `MediaPlayerPanel`) are lazy-loaded and unloaded with `gc()` after closing.
 bind = SUPER, Z,      exec, quickshell ipc call dashboard toggle
 bind = SUPER, D,      exec, quickshell ipc call palette toggle
 bind = SUPER, C,      exec, quickshell ipc call clipboard toggle
