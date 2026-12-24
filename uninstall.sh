@@ -143,36 +143,54 @@ fi
 
 restore_hyprland_config() {
     local hypr_dir="$XDG_CONFIG_CANON/hypr"
+    local main_lua="$hypr_dir/hyprland.lua"
+    local qsua_lua="$hypr_dir/quickshellua.lua"
     local main_conf="$hypr_dir/hyprland.conf"
     local qsua_conf="$hypr_dir/quickshellua.conf"
     [ -d "$hypr_dir" ] || return 0
 
     if [ "$DRY" -eq 1 ]; then
+        [ ! -f "$qsua_lua" ] || say "Dry run: would remove $qsua_lua"
+        [ ! -f "$main_lua" ] || say "Dry run: would remove 'pcall(require, \"quickshellua\")' and restore '-- [disabled by QuickShellUA]' lines under $hypr_dir"
         [ ! -f "$qsua_conf" ] || say "Dry run: would remove $qsua_conf"
         [ ! -f "$main_conf" ] || say "Dry run: would remove 'source = ~/.config/hypr/quickshellua.conf' and restore '# [disabled by QuickShellUA]' lines under $hypr_dir"
         return 0
     fi
 
+    if [ -f "$qsua_lua" ]; then
+        rm -f -- "$qsua_lua"
+        say "Removed $qsua_lua"
+    fi
     if [ -f "$qsua_conf" ]; then
         rm -f -- "$qsua_conf"
         say "Removed $qsua_conf"
     fi
 
     if command -v python3 >/dev/null 2>&1; then
-        python3 - "$hypr_dir" "$main_conf" <<'PYEOF'
-import os, re, sys
+        python3 - "$hypr_dir" "$main_lua" "$main_conf" <<'PYEOF'
+import os, re, shutil, subprocess, sys
 
 hypr_dir = os.path.abspath(sys.argv[1])
-main_conf = os.path.abspath(sys.argv[2])
+main_lua = os.path.abspath(sys.argv[2])
+main_conf = os.path.abspath(sys.argv[3])
+has_luac = shutil.which("luac") is not None
 
-disabled_re = re.compile(r"^#\s*(?:\[disabled by QuickShellUA\]|disabled by QuickShellUA:)\s?")
-source_re = re.compile(r"^\s*source\s*=\s*.*quickshellua\.conf\s*(?:#.*)?$", re.IGNORECASE)
-header_re = re.compile(r"^\s*#\s*QuickShellUA\b")
+lua_disabled_re = re.compile(r"^--\s*\[disabled by QuickShellUA\]\s?")
+lua_require_re = re.compile(
+    r"^\s*(?:pcall\s*\(\s*require\s*,\s*[\"']quickshellua[\"']\s*\)|require\s*\(?\s*[\"']quickshellua[\"']\s*\)?)\s*(?:--.*)?$"
+)
+lua_header_re = re.compile(r"^\s*--\s*QuickShellUA\b")
+
+conf_disabled_re = re.compile(r"^#\s*(?:\[disabled by QuickShellUA\]|disabled by QuickShellUA:)\s?")
+conf_source_re = re.compile(r"^\s*source\s*=\s*.*quickshellua\.conf\s*(?:#.*)?$", re.IGNORECASE)
+conf_header_re = re.compile(r"^\s*#\s*QuickShellUA\b")
 
 restored_files = []
 for root_dir, _dirs, files in os.walk(hypr_dir):
     for name in sorted(files):
-        if not name.endswith(".conf"):
+        is_lua = name.endswith(".lua")
+        is_conf = name.endswith(".conf")
+        if not (is_lua or is_conf):
             continue
         fp = os.path.abspath(os.path.join(root_dir, name))
         try:
@@ -183,27 +201,42 @@ for root_dir, _dirs, files in os.walk(hypr_dir):
 
         new_lines = []
         changed = False
-        i = 0
-        while i < len(lines):
-            line = lines[i]
-            if fp == main_conf and source_re.match(line):
-                # Drop preceding QuickShellUA comment header if present
-                if new_lines and header_re.match(new_lines[-1]):
-                    new_lines.pop()
-                changed = True
-                i += 1
-                continue
-            m = disabled_re.match(line)
-            if m:
-                new_lines.append(line[m.end():])
-                changed = True
+        for line in lines:
+            if is_lua:
+                if fp == main_lua and lua_require_re.match(line):
+                    if new_lines and lua_header_re.match(new_lines[-1]):
+                        new_lines.pop()
+                    changed = True
+                    continue
+                m = lua_disabled_re.match(line)
+                if m:
+                    new_lines.append(line[m.end():])
+                    changed = True
+                else:
+                    new_lines.append(line)
             else:
-                new_lines.append(line)
-            i += 1
+                if fp == main_conf and conf_source_re.match(line):
+                    if new_lines and conf_header_re.match(new_lines[-1]):
+                        new_lines.pop()
+                    changed = True
+                    continue
+                m = conf_disabled_re.match(line)
+                if m:
+                    new_lines.append(line[m.end():])
+                    changed = True
+                else:
+                    new_lines.append(line)
 
         if changed:
+            prev_content = "".join(lines)
             with open(fp, "w", encoding="utf-8") as f:
                 f.writelines(new_lines)
+            if is_lua and has_luac:
+                res = subprocess.run(["luac", "-p", fp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if res.returncode != 0:
+                    with open(fp, "w", encoding="utf-8") as f:
+                        f.write(prev_content)
+                    continue
             restored_files.append(fp)
 
 for fp in restored_files:
