@@ -1301,6 +1301,229 @@ QtObject {
         }
     }
 
+    // ================= ONLINE OFFICIAL PACK =================
+    readonly property string onlineRepo: "un11on/QuickShellUA-wallpapers"
+    readonly property string onlineBranch: "main"
+    readonly property string onlineRawBase: "https://raw.githubusercontent.com/un11on/QuickShellUA-wallpapers/main/"
+    readonly property string onlineManifestUrl: onlineRawBase + "manifest.json"
+    readonly property string onlineTarballUrl: "https://github.com/un11on/QuickShellUA-wallpapers/archive/refs/heads/main.tar.gz"
+
+    property bool onlineLoaded: false
+    property bool onlineLoading: false
+    property string onlineError: ""
+    property var onlineItems: []
+    property int onlineCount: 0
+    property real onlineTotalSizeBytes: 0
+    property string downloadingId: ""
+    property bool downloadingPack: false
+    property string packStatusText: ""
+    property int localIndexRev: 0
+
+    readonly property var _localNameMap: {
+        root.localIndexRev
+        var m = {}
+        var list = root.images || []
+        for (var i = 0; i < list.length; ++i) {
+            var p = String(list[i].path || "")
+            if (p !== "")
+                m[root.baseName(p)] = p
+        }
+        return m
+    }
+
+    function onlineThumbUrl(item) {
+        if (!item || !item.thumb)
+            return ""
+        return root.onlineRawBase + String(item.thumb)
+    }
+
+    function onlineFileUrl(item) {
+        if (!item || !item.file)
+            return ""
+        return root.onlineRawBase + String(item.file)
+    }
+
+    function isOnlineItemDownloaded(item) {
+        if (!item || !item.file)
+            return false
+        var bn = root.baseName(String(item.file))
+        return !!root._localNameMap[bn]
+    }
+
+    function _resolveDownloadDir() {
+        var dir = root.expandPath(Config.wallpaperFolder)
+        if (dir === "") {
+            var home = String(Quickshell.env("HOME") || "")
+            dir = home + "/Pictures/Wallpapers"
+        }
+        return dir
+    }
+
+    function _ensureConfiguredFolder(dir) {
+        if (String(Config.wallpaperFolder || "").trim() === "") {
+            root._settingFolder = true
+            Config.setProp("Wallpaper.folder", dir)
+            Config.save()
+            root._settingFolder = false
+        }
+    }
+
+    function ensureOnlineCatalog() {
+        if (root.onlineLoaded || root.onlineLoading)
+            return
+        root.refreshOnlineCatalog()
+    }
+
+    function refreshOnlineCatalog() {
+        if (onlineManifestProc.running)
+            return
+        root.onlineLoading = true
+        root.onlineError = ""
+        onlineManifestProc.command = [
+            "curl", "-fsSL", "--connect-timeout", "10", "--max-time", "25",
+            root.onlineManifestUrl
+        ]
+        onlineManifestProc.running = true
+    }
+
+    property Process onlineManifestProc: Process {
+        id: onlineManifestProc
+        stdout: StdioCollector {
+            id: onlineManifestOut
+            waitForEnd: true
+        }
+        onExited: function(code, status) {
+            root.onlineLoading = false
+            if (code !== 0) {
+                root.onlineError = I18n.t("settings.wallpaperpage.online_load_failed")
+                return
+            }
+            try {
+                var parsed = JSON.parse(String(onlineManifestOut.text || "").trim())
+                var arr = parsed && Array.isArray(parsed.wallpapers) ? parsed.wallpapers : []
+                root.onlineItems = arr
+                root.onlineCount = arr.length
+                var total = Number(parsed && parsed.totalSizeBytes) || 0
+                if (total <= 0) {
+                    for (var i = 0; i < arr.length; ++i)
+                        total += Number(arr[i].sizeBytes) || 0
+                }
+                root.onlineTotalSizeBytes = total
+                root.onlineLoaded = true
+                root.onlineError = ""
+            } catch (e) {
+                root.onlineError = I18n.t("settings.wallpaperpage.online_load_failed")
+            }
+        }
+    }
+
+    function downloadAndApply(item) {
+        if (!item || !item.file)
+            return
+        var bn = root.baseName(String(item.file))
+        var existing = root._localNameMap[bn]
+        if (existing) {
+            root.applyWallpaper(existing, Config.wallpaperMonitor, Config.wallpaperFillMode)
+            return
+        }
+        if (onlineSingleProc.running)
+            return
+        var dir = root._resolveDownloadDir()
+        var dest = dir + "/" + bn
+        var url = root.onlineFileUrl(item)
+        root.downloadingId = String(item.id || bn)
+        root.onlineError = ""
+        onlineSingleProc.targetDir = dir
+        onlineSingleProc.targetPath = dest
+        onlineSingleProc.command = [
+            "sh", "-c",
+            "mkdir -p -- \"$1\" && curl -fsSL --connect-timeout 15 --max-time 120 -o \"$2.tmp\" \"$3\" && mv -f -- \"$2.tmp\" \"$2\"",
+            "sh", dir, dest, url
+        ]
+        onlineSingleProc.running = true
+    }
+
+    property Process onlineSingleProc: Process {
+        id: onlineSingleProc
+        property string targetDir: ""
+        property string targetPath: ""
+        onExited: function(code, status) {
+            var dir = onlineSingleProc.targetDir
+            var dest = onlineSingleProc.targetPath
+            root.downloadingId = ""
+            if (code !== 0) {
+                root.onlineError = I18n.t("settings.wallpaperpage.online_download_failed")
+                return
+            }
+            root._ensureConfiguredFolder(dir)
+            root.applyWallpaper(dest, Config.wallpaperMonitor, Config.wallpaperFillMode)
+            root.scan()
+            root.localIndexRev++
+        }
+    }
+
+    function downloadPack() {
+        if (onlinePackProc.running)
+            return
+        var dir = root._resolveDownloadDir()
+        root.downloadingPack = true
+        root.onlineError = ""
+        root.packStatusText = I18n.t("settings.wallpaperpage.online_pack_downloading")
+        onlinePackProc.targetDir = dir
+        onlinePackProc.command = [
+            "sh", "-c",
+            "mkdir -p -- \"$1\" && curl -fsSL --connect-timeout 15 \"$2\" | tar -xzf - --strip-components=2 -C \"$1\" --wildcards '*/wallpapers/*'",
+            "sh", dir, root.onlineTarballUrl
+        ]
+        onlinePackProc.running = true
+    }
+
+    function cancelPackDownload() {
+        if (onlinePackProc.running) {
+            onlinePackProc.running = false
+            root.downloadingPack = false
+            root.packStatusText = ""
+        }
+    }
+
+    property Process onlinePackProc: Process {
+        id: onlinePackProc
+        property string targetDir: ""
+        onExited: function(code, status) {
+            var wasRunning = root.downloadingPack
+            var dir = onlinePackProc.targetDir
+            root.downloadingPack = false
+            if (!wasRunning)
+                return
+            if (code !== 0) {
+                root.packStatusText = ""
+                root.onlineError = I18n.t("settings.wallpaperpage.online_download_failed")
+                return
+            }
+            root._ensureConfiguredFolder(dir)
+            root.packStatusText = I18n.t("settings.wallpaperpage.online_pack_done")
+            root._applyFirstAfterPack = (String(Config.wallpaperCurrentPath || "").trim() === "")
+            root.scan()
+            root.localIndexRev++
+        }
+    }
+
+    property bool _applyFirstAfterPack: false
+    property Connections _packScanConn: Connections {
+        target: root
+        function onScanFinished() {
+            root.localIndexRev++
+            if (root._applyFirstAfterPack) {
+                root._applyFirstAfterPack = false
+                if (root.images && root.images.length > 0 && root.images[0].path) {
+                    root.applyWallpaper(root.images[0].path,
+                                        Config.wallpaperMonitor,
+                                        Config.wallpaperFillMode)
+                }
+            }
+        }
+    }
+
     Component.onCompleted: {
         // Lazy: initialize() викликається з shell.qml, щоб не сканувати
         // колекцію під час старту без потреби.

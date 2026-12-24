@@ -61,7 +61,7 @@
 - **Workspace Overview** — full-screen workspace switcher with window previews.
 - **System Monitor (`sysmon-d`)** — CPU, GPU (hybrid dGPU sleep-aware), memory, network, battery, storage and package management.
 - **Display Manager** — monitor layout, resolution, refresh rate, scaling and orientation with rollback confirmation.
-- **Minimalist Wallpaper Studio (`wall-ctl`)** — compact blur-free carousel overlay to browse, preview, apply wallpapers per monitor, and extract WCAG-contrasted theme palettes directly from any wallpaper (`Colors from wallpaper`), with a reliable Wayland folder picker (`zenity` / `kdialog` / `yad`) and editable path input.
+- **Minimalist Wallpaper Studio (`wall-ctl`) & Official Online Pack** — compact blur-free carousel overlay to browse, preview, apply wallpapers per monitor, and extract WCAG-contrasted theme palettes directly from any wallpaper (`Colors from wallpaper`), plus a built-in **Official Pack** gallery in Settings → Wallpapers ([`un11on/QuickShellUA-wallpapers`](https://github.com/un11on/QuickShellUA-wallpapers)) with lightweight WebP previews, one-click download & instant apply, or full-pack download.
 - **Audio, MPRIS and Lyrics** — audio controls, media player popup and Lyrics 2.0 with synced lyrics.
 - **Keyboard Layouts** — XKB layout switching, bar indicator and hotkey management.
 - **Widgets, GPU Theme Shaders & Customization** — desktop widgets, themes, gradients, single-pass GLSL `ShaderEffect` visual effects and animations.

@@ -18,6 +18,17 @@ Item {
         ? I18n.t(page.bindingDetailKey, page.bindingDetailParams)
         : page.bindingDetailRaw
     property string selectedPath: ""
+    property string activeSection: "local" // "local" | "online"
+
+    function formatPackSize(bytes) {
+        var b = Number(bytes) || 0
+        if (b <= 0) return ""
+        if (b >= 1024 * 1024 * 1024)
+            return (b / (1024 * 1024 * 1024)).toFixed(2) + " GB"
+        if (b >= 1024 * 1024)
+            return (b / (1024 * 1024)).toFixed(0) + " MB"
+        return Math.max(1, Math.round(b / 1024)) + " KB"
+    }
 
     readonly property var modeValues: ["fill", "fit", "stretch", "center"]
     readonly property var modeLabels: [
@@ -255,7 +266,82 @@ Item {
                         onClicked: WallpaperService.requestOpenPicker()
                     }
                 }
+
+                // ================= SECTION PILL SWITCHER =================
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: pageColumn.width
+                    implicitHeight: 36
+                    radius: 18
+                    color: Theme.glassCard
+                    border.width: 1
+                    border.color: Theme.softBorder
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 3
+                        spacing: 4
+
+                        Repeater {
+                            model: [
+                                { id: "local",  label: I18n.t("settings.wallpaperpage.tab_my_wallpapers") },
+                                { id: "online", label: I18n.t("settings.wallpaperpage.tab_official_pack") }
+                            ]
+
+                            delegate: Rectangle {
+                                id: secPill
+                                required property var modelData
+                                readonly property bool active: page.activeSection === modelData.id
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: 15
+                                color: active
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                    : (secMa.containsMouse ? Theme.glassBgHover : "transparent")
+                                border.width: active ? 1 : 0
+                                border.color: active ? Theme.glassBorderFocus : "transparent"
+
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: secPill.modelData.label
+                                    color: secPill.active ? Theme.text : Theme.textSub
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.bold: secPill.active
+                                }
+
+                                MouseArea {
+                                    id: secMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: page.activeSection = secPill.modelData.id
+                                }
+                            }
+                        }
+                    }
+                }
             }
+
+            // ================= OFFICIAL ONLINE PACK (LAZY LOADER) =================
+            Loader {
+                id: onlinePackLoader
+                Layout.fillWidth: true
+                Layout.maximumWidth: pageColumn.width
+                active: page.activeSection === "online"
+                visible: active
+                sourceComponent: onlinePackComp
+            }
+
+            // ================= LOCAL WALLPAPERS SECTION =================
+            ColumnLayout {
+                id: localSection
+                visible: page.activeSection === "local"
+                Layout.fillWidth: true
+                Layout.maximumWidth: pageColumn.width
+                spacing: 14
 
             // ================= COLLECTION =================
             Rectangle {
@@ -930,8 +1016,293 @@ Item {
                     }
                 }
             }
+            } // end localSection
 
             Item { Layout.fillHeight: true }
+        }
+    }
+
+    // ================= OFFICIAL ONLINE PACK COMPONENT =================
+    Component {
+        id: onlinePackComp
+
+        ColumnLayout {
+            id: onlineRoot
+            spacing: 12
+
+            Component.onCompleted: WallpaperService.ensureOnlineCatalog()
+
+            // Header / Summary Card
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: onlineHeaderCol.implicitHeight + 24
+                radius: Theme.radiusLg
+                color: Theme.glassCard
+                border.width: 1
+                border.color: Theme.softBorder
+
+                ColumnLayout {
+                    id: onlineHeaderCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 12
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.wallpaperpage.online_pack_title")
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 13
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: WallpaperService.onlineLoading
+                                    ? I18n.t("settings.wallpaperpage.online_loading")
+                                    : (WallpaperService.onlineCount > 0
+                                        ? (I18n.plural("settings.wallpaperpage.images_count", WallpaperService.onlineCount)
+                                           + (WallpaperService.onlineTotalSizeBytes > 0
+                                              ? (" · " + page.formatPackSize(WallpaperService.onlineTotalSizeBytes)) : ""))
+                                        : I18n.t("settings.wallpaperpage.online_pack_subtitle"))
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        WidgetButton {
+                            text: I18n.t("settings.wallpaperpage.refresh")
+                            enabled: !WallpaperService.onlineLoading && !WallpaperService.downloadingPack
+                            onClicked: WallpaperService.refreshOnlineCatalog()
+                        }
+
+                        WidgetButton {
+                            text: WallpaperService.downloadingPack
+                                ? I18n.t("settings.wallpaperpage.online_cancel")
+                                : I18n.t("settings.wallpaperpage.online_download_all")
+                            tone: WallpaperService.downloadingPack ? "danger" : "accent"
+                            enabled: WallpaperService.onlineCount > 0 || WallpaperService.downloadingPack
+                            onClicked: {
+                                if (WallpaperService.downloadingPack)
+                                    WallpaperService.cancelPackDownload()
+                                else
+                                    WallpaperService.downloadPack()
+                            }
+                        }
+                    }
+
+                    // Pack download progress / status
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: WallpaperService.downloadingPack || WallpaperService.packStatusText !== ""
+                        spacing: 4
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: WallpaperService.packStatusText
+                            color: WallpaperService.downloadingPack ? Theme.accent : Theme.wpSuccess
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
+                        }
+
+                        Rectangle {
+                            visible: WallpaperService.downloadingPack
+                            Layout.fillWidth: true
+                            height: 4
+                            radius: 2
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
+                            clip: true
+
+                            Rectangle {
+                                id: indBar
+                                width: parent.width * 0.35
+                                height: parent.height
+                                radius: 2
+                                color: Theme.accent
+                                x: 0
+
+                                SequentialAnimation on x {
+                                    running: WallpaperService.downloadingPack
+                                    loops: Animation.Infinite
+                                    NumberAnimation { from: -indBar.width; to: indBar.parent ? indBar.parent.width : 300; duration: 1200; easing.type: Easing.InOutSine }
+                                }
+                            }
+                        }
+                    }
+
+                    // Error banner
+                    Text {
+                        visible: WallpaperService.onlineError !== ""
+                        Layout.fillWidth: true
+                        text: WallpaperService.onlineError
+                        color: Theme.wpError
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            // Virtualized GridView of online thumbnails
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 460
+                radius: Theme.radiusLg
+                color: Theme.glassCard
+                border.width: 1
+                border.color: Theme.softBorder
+                clip: true
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: WallpaperService.onlineLoading && WallpaperService.onlineCount === 0
+                    text: I18n.t("settings.wallpaperpage.online_loading")
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
+                }
+
+                GridView {
+                    id: onlineGrid
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    readonly property int cols: Math.max(2, Math.min(4, Math.floor(width / 170)))
+                    cellWidth: Math.floor(width / cols)
+                    cellHeight: Math.round(cellWidth * 0.60) + 26
+                    model: WallpaperService.onlineItems
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                        contentItem: Rectangle {
+                            implicitWidth: 4
+                            radius: 2
+                            color: Theme.textMuted
+                            opacity: 0.45
+                        }
+                    }
+
+                    delegate: Item {
+                        id: cardWrap
+                        required property var modelData
+                        width: onlineGrid.cellWidth
+                        height: onlineGrid.cellHeight
+
+                        readonly property bool isDownloaded: WallpaperService.isOnlineItemDownloaded(modelData)
+                        readonly property bool isDownloading: WallpaperService.downloadingId === String(modelData.id || "")
+
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: 4
+                            radius: Theme.radiusMd
+                            color: Theme.bgSurface
+                            border.width: cardMa.containsMouse ? 1.5 : 1
+                            border.color: cardWrap.isDownloading
+                                ? Theme.accent
+                                : (cardMa.containsMouse ? Theme.glassBorderFocus : Theme.softBorder)
+                            clip: true
+
+                            Image {
+                                id: thumbImg
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.bottom: nameBar.top
+                                source: WallpaperService.onlineThumbUrl(cardWrap.modelData)
+                                asynchronous: true
+                                cache: false
+                                sourceSize.width: 320
+                                sourceSize.height: 200
+                                fillMode: Image.PreserveAspectCrop
+                            }
+
+                            // Downloaded badge
+                            Rectangle {
+                                visible: cardWrap.isDownloaded && !cardWrap.isDownloading
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: 6
+                                height: 18
+                                width: dlBadgeTxt.implicitWidth + 10
+                                radius: 9
+                                color: Qt.rgba(Theme.wpSuccess.r, Theme.wpSuccess.g, Theme.wpSuccess.b, 0.88)
+
+                                Text {
+                                    id: dlBadgeTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.t("settings.wallpaperpage.online_downloaded")
+                                    color: Theme.textDark
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 9
+                                    font.bold: true
+                                }
+                            }
+
+                            // Downloading overlay
+                            Rectangle {
+                                visible: cardWrap.isDownloading
+                                anchors.fill: thumbImg
+                                color: Qt.rgba(0, 0, 0, 0.55)
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: I18n.t("settings.wallpaperpage.online_downloading_one")
+                                    color: Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                }
+                            }
+
+                            Rectangle {
+                                id: nameBar
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 22
+                                color: Theme.glassBg
+
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 6
+                                    anchors.rightMargin: 6
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: String(cardWrap.modelData.name || cardWrap.modelData.id || "")
+                                    color: Theme.textSub
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 9
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: cardMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                enabled: !WallpaperService.downloadingPack
+                                onClicked: WallpaperService.downloadAndApply(cardWrap.modelData)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
