@@ -636,29 +636,34 @@ disable_conflicting_user_services() {
         return 0
     fi
     command -v systemctl >/dev/null 2>&1 || return 0
-    local -a CONFLICT_UNITS=(
-        caelestia.service
-        caelestia-shell.service
-        quickshell.service
-        waybar.service
-        swaync.service
-        dunst.service
-        mako.service
-        ags.service
-        hyprpanel.service
-        hyprpaper.service
-        noctalia.service
-        dms.service
-    )
-    local disabled=()
+
+    local pattern='(caelestia|noctalia|dms|quickshell|waybar|ags|hyprpanel|swaync|dunst|mako|hyprpaper)'
+    local -a matched_units=()
     local unit=""
-    for unit in "${CONFLICT_UNITS[@]}"; do
+
+    while IFS= read -r unit; do
+        [ -n "$unit" ] || continue
+        # Skip bare template definitions like quickshell@.service (only concrete/instantiated units)
+        case "$unit" in
+            *@.service) continue ;;
+        esac
+        matched_units+=("$unit")
+    done < <(
+        {
+            systemctl --user list-unit-files --no-legend --no-pager --type=service 2>/dev/null | awk '{print $1}'
+            systemctl --user list-units --state=running,activating --no-legend --no-pager --type=service 2>/dev/null | awk '{print $1}'
+        } | grep -iE "$pattern" | sort -u
+    )
+
+    local disabled=()
+    for unit in "${matched_units[@]}"; do
         if systemctl --user is-active --quiet "$unit" 2>/dev/null \
                 || systemctl --user is-enabled --quiet "$unit" 2>/dev/null; then
             if [ "$DRY" -eq 1 ]; then
                 disabled+=("$unit")
             else
                 systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+                systemctl --user stop "$unit" >/dev/null 2>&1 || true
                 disabled+=("$unit")
             fi
         fi
@@ -672,6 +677,47 @@ disable_conflicting_user_services() {
     fi
 }
 
+disable_conflicting_xdg_autostart() {
+    if [ "$KEEP_EXISTING_SHELL" -eq 1 ]; then
+        return 0
+    fi
+    local autostart_dir="$XDG_CONFIG_CANON/autostart"
+    [ -d "$autostart_dir" ] || return 0
+
+    local backup_dir="$STATE_BASE/autostart-disabled"
+    local pattern='(caelestia|noctalia|dms|quickshell|qs[[:space:]]+-c|waybar|ags|astal|hyprpanel|swaync|dunst|mako|eww|hyprpaper|swww-daemon)'
+    local moved=()
+    local f="" bn="" exec_line=""
+
+    for f in "$autostart_dir"/*.desktop; do
+        [ -f "$f" ] || continue
+        bn=$(basename -- "$f")
+        exec_line=$(grep -i '^Exec=' "$f" 2>/dev/null || true)
+        # Never disable a desktop entry pointing to our own shell.qml
+        case "$exec_line" in
+            *"$TARGET/shell.qml"*) continue ;;
+        esac
+        if printf '%s\n%s\n' "$bn" "$exec_line" | grep -iqE "$pattern"; then
+            if [ "$DRY" -eq 1 ]; then
+                moved+=("$bn")
+            else
+                mkdir -p -- "$backup_dir"
+                chmod 700 -- "$STATE_BASE" 2>/dev/null || true
+                mv -- "$f" "$backup_dir/$bn"
+                moved+=("$bn")
+            fi
+        fi
+    done
+
+    if [ "${#moved[@]}" -gt 0 ]; then
+        if [ "$DRY" -eq 1 ]; then
+            say "Dry run: would move conflicting XDG autostart entries to $backup_dir: ${moved[*]}"
+        else
+            say "Disabled conflicting XDG autostart entries (backed up in $backup_dir): ${moved[*]}"
+        fi
+    fi
+}
+
 stop_conflicting_processes() {
     local include_own_qs="${1:-0}"
     if [ "$KEEP_EXISTING_SHELL" -eq 1 ] && [ "$include_own_qs" -eq 0 ]; then
@@ -679,6 +725,9 @@ stop_conflicting_processes() {
     fi
     local -a CONFLICT_PROCS=(
         caelestia
+        dms
+        noctalia-shell
+        noctalia
         waybar
         ags
         astal
@@ -708,11 +757,18 @@ stop_conflicting_processes() {
             pkill -f 'gjs.*(ags|hyprpanel)' 2>/dev/null || true
             stopped+=("gjs(ags/hyprpanel)")
         fi
-        # Stop foreign quickshell/qs instances (not running our $TARGET/shell.qml)
-        local pid="" cmd=""
-        while IFS= read -r pid; do
-            [ -n "$pid" ] && [ -r "/proc/$pid/cmdline" ] || continue
-            cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+        # Stop ALL foreign qs/quickshell instances via /proc/[0-9]*/cmdline
+        local pdir="" pid="" comm="" cmd=""
+        for pdir in /proc/[0-9]*; do
+            pid="${pdir#/proc/}"
+            [ "$pid" != "$$" ] || continue
+            [ -r "$pdir/comm" ] && [ -r "$pdir/cmdline" ] || continue
+            IFS= read -r comm < "$pdir/comm" 2>/dev/null || continue
+            case "$comm" in
+                quickshell|qs|quickshell-*) ;;
+                *) continue ;;
+            esac
+            cmd=$(tr '\0' ' ' < "$pdir/cmdline" 2>/dev/null || true)
             case "$cmd" in
                 *"$TARGET/shell.qml"*)
                     if [ "$include_own_qs" -eq 1 ]; then
@@ -722,10 +778,10 @@ stop_conflicting_processes() {
                     ;;
                 *)
                     kill "$pid" 2>/dev/null || true
-                    stopped+=("quickshell/qs(foreign:$pid)")
+                    stopped+=("${comm}(foreign:${pid})")
                     ;;
             esac
-        done < <(pgrep -x 'quickshell|qs' 2>/dev/null || true)
+        done
     elif [ "$include_own_qs" -eq 1 ]; then
         if pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1; then
             pkill -f "$TARGET/shell.qml" 2>/dev/null || true
@@ -1192,6 +1248,7 @@ if [ "$NO_AUTOSTART" -eq 0 ]; then
     if [ -f "$XDG_CONFIG_CANON/hypr/hyprland.lua" ] || [ -f "$XDG_CONFIG_CANON/hypr/hyprland.conf" ]; then
         if ask_yes_no "Configure QuickShellUA in Hyprland (quickshellua.lua / legacy .conf: autostart, keybinds, OSD) and disable conflicting shells/daemons?"; then
             disable_conflicting_user_services
+            disable_conflicting_xdg_autostart
             while IFS= read -r line; do
                 case "$line" in
                     GENERATED:*)

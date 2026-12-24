@@ -245,10 +245,40 @@ PYEOF
     fi
 }
 
+restore_xdg_autostart() {
+    local backup_dir="$STATE_BASE/autostart-disabled"
+    local autostart_dir="$XDG_CONFIG_CANON/autostart"
+    [ -d "$backup_dir" ] || return 0
+
+    local restored=()
+    local f="" bn=""
+    for f in "$backup_dir"/*.desktop; do
+        [ -f "$f" ] || continue
+        bn=$(basename -- "$f")
+        if [ "$DRY" -eq 1 ]; then
+            restored+=("$bn")
+        else
+            mkdir -p -- "$autostart_dir"
+            mv -- "$f" "$autostart_dir/$bn"
+            restored+=("$bn")
+        fi
+    done
+
+    if [ "${#restored[@]}" -gt 0 ]; then
+        if [ "$DRY" -eq 1 ]; then
+            say "Dry run: would restore XDG autostart entries: ${restored[*]}"
+        else
+            say "Restored XDG autostart entries: ${restored[*]}"
+            rmdir -- "$backup_dir" 2>/dev/null || true
+        fi
+    fi
+}
+
 if [ "$DRY" -eq 1 ]; then
     say "Dry run: ${#REMOVE[@]} files would be removed from $TARGET"
     [ "$PURGE" -eq 1 ] && say "User runtime data would also be removed (--purge)."
     restore_hyprland_config
+    restore_xdg_autostart
     exit 0
 fi
 if [ "$PURGE" -eq 1 ] && [ "$YES" -eq 0 ]; then
@@ -280,3 +310,4 @@ while IFS= read -r line; do
         *) [ -z "$line" ] || printf '%s\n' "$line" ;;
     esac
 done < <(restore_hyprland_config)
+restore_xdg_autostart
