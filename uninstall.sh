@@ -141,9 +141,81 @@ fi
 # The manifest belongs to the installation and is removed on any uninstall.
 [ ! -f "$MANIFEST" ] || REMOVE+=("$MANIFEST")
 
+restore_hyprland_config() {
+    local hypr_dir="$XDG_CONFIG_CANON/hypr"
+    local main_conf="$hypr_dir/hyprland.conf"
+    local qsua_conf="$hypr_dir/quickshellua.conf"
+    [ -d "$hypr_dir" ] || return 0
+
+    if [ "$DRY" -eq 1 ]; then
+        [ ! -f "$qsua_conf" ] || say "Dry run: would remove $qsua_conf"
+        [ ! -f "$main_conf" ] || say "Dry run: would remove 'source = ~/.config/hypr/quickshellua.conf' and restore '# [disabled by QuickShellUA]' lines under $hypr_dir"
+        return 0
+    fi
+
+    if [ -f "$qsua_conf" ]; then
+        rm -f -- "$qsua_conf"
+        say "Removed $qsua_conf"
+    fi
+
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$hypr_dir" "$main_conf" <<'PYEOF'
+import os, re, sys
+
+hypr_dir = os.path.abspath(sys.argv[1])
+main_conf = os.path.abspath(sys.argv[2])
+
+disabled_re = re.compile(r"^#\s*(?:\[disabled by QuickShellUA\]|disabled by QuickShellUA:)\s?")
+source_re = re.compile(r"^\s*source\s*=\s*.*quickshellua\.conf\s*(?:#.*)?$", re.IGNORECASE)
+header_re = re.compile(r"^\s*#\s*QuickShellUA\b")
+
+restored_files = []
+for root_dir, _dirs, files in os.walk(hypr_dir):
+    for name in sorted(files):
+        if not name.endswith(".conf"):
+            continue
+        fp = os.path.abspath(os.path.join(root_dir, name))
+        try:
+            with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()
+        except OSError:
+            continue
+
+        new_lines = []
+        changed = False
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if fp == main_conf and source_re.match(line):
+                # Drop preceding QuickShellUA comment header if present
+                if new_lines and header_re.match(new_lines[-1]):
+                    new_lines.pop()
+                changed = True
+                i += 1
+                continue
+            m = disabled_re.match(line)
+            if m:
+                new_lines.append(line[m.end():])
+                changed = True
+            else:
+                new_lines.append(line)
+            i += 1
+
+        if changed:
+            with open(fp, "w", encoding="utf-8") as f:
+                f.writelines(new_lines)
+            restored_files.append(fp)
+
+for fp in restored_files:
+    print("RESTORED:" + fp)
+PYEOF
+    fi
+}
+
 if [ "$DRY" -eq 1 ]; then
     say "Dry run: ${#REMOVE[@]} files would be removed from $TARGET"
     [ "$PURGE" -eq 1 ] && say "User runtime data would also be removed (--purge)."
+    restore_hyprland_config
     exit 0
 fi
 if [ "$PURGE" -eq 1 ] && [ "$YES" -eq 0 ]; then
@@ -168,3 +240,10 @@ if [ "$PURGE" -eq 1 ]; then
 else
     say "User runtime files were preserved."
 fi
+
+while IFS= read -r line; do
+    case "$line" in
+        RESTORED:*) say "Restored Hyprland config: ${line#RESTORED:}" ;;
+        *) [ -z "$line" ] || printf '%s\n' "$line" ;;
+    esac
+done < <(restore_hyprland_config)

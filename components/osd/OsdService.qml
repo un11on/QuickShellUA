@@ -104,13 +104,18 @@ QtObject {
         var hyprKey = kind === "capslock" ? "capsLock" : "numLock"
         lockProc.command = [
             "sh", "-c",
-            "found=0; on=0; " +
-            "for f in /sys/class/leds/*" + kind + "*/brightness; do " +
-            "  [ -r \"$f\" ] || continue; found=1; " +
+            "on=0; " +
+            "for f in /sys/class/leds/*::" + kind + "/brightness /sys/class/leds/*" + kind + "*/brightness; do " +
+            "  [ -r \"$f\" ] || continue; " +
             "  v=$(cat \"$f\" 2>/dev/null); [ \"$v\" = \"1\" ] && on=1; " +
             "done; " +
-            "if [ \"$found\" = \"0\" ]; then " +
-            "  hyprctl devices -j 2>/dev/null | grep -Eq '\"" + hyprKey + "\"[[:space:]]*:[[:space:]]*true' && on=1; " +
+            "if [ \"$on\" = \"0\" ] && command -v hyprctl >/dev/null 2>&1; then " +
+            "  if command -v jq >/dev/null 2>&1; then " +
+            "    hv=$(hyprctl devices -j 2>/dev/null | jq -r '(.keyboards | map(select(.main == true)) | .[0]." + hyprKey + ") // (.keyboards | any(." + hyprKey + " == true))' 2>/dev/null); " +
+            "    [ \"$hv\" = \"true\" ] && on=1; " +
+            "  else " +
+            "    hyprctl devices -j 2>/dev/null | grep -Eq '\"" + hyprKey + "\"[[:space:]]*:[[:space:]]*true' && on=1; " +
+            "  fi; " +
             "fi; " +
             "printf '%s' \"$on\""
         ]
@@ -382,14 +387,22 @@ QtObject {
         })
     }
 
-    // ---------- Одноразові процеси для sysfs / powerprofilesctl ----------
+    // ---------- Одноразові процеси для sysfs / brightnessctl / powerprofilesctl ----------
     property Process _brightnessIpcProc: Process {
         id: brightnessIpcProc
         command: [
             "sh", "-c",
+            "if command -v brightnessctl >/dev/null 2>&1; then " +
+            "  m=$(brightnessctl -m 2>/dev/null | head -n1); " +
+            "  cur=$(printf '%s' \"$m\" | cut -d, -f3); " +
+            "  max=$(printf '%s' \"$m\" | cut -d, -f5); " +
+            "  if [ -n \"$cur\" ] && [ -n \"$max\" ] && [ \"$max\" != \"0\" ]; then " +
+            "    printf '%s %s' \"$cur\" \"$max\"; exit 0; " +
+            "  fi; " +
+            "fi; " +
             "d=\"" + BrightnessService.device.replace(/"/g, "") + "\"; " +
             "if [ -z \"$d\" ]; then " +
-            "  for x in /sys/class/backlight/*; do readlink -f \"$x\" 2>/dev/null | grep -q eDP && { d=$(basename \"$x\"); break; }; done; " +
+            "  for x in /sys/class/backlight/*; do [ -e \"$x\" ] || continue; readlink -f \"$x\" 2>/dev/null | grep -q eDP && { d=$(basename \"$x\"); break; }; done; " +
             "  [ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1); " +
             "fi; " +
             "if [ -n \"$d\" ]; then printf '%s %s' \"$(cat /sys/class/backlight/$d/brightness 2>/dev/null)\" \"$(cat /sys/class/backlight/$d/max_brightness 2>/dev/null)\"; fi"
@@ -506,14 +519,13 @@ QtObject {
 
     function showBrightness() {
         if (!Config.osdEnabled || !Config.osdShowBrightness) return "disabled"
-        if (CtrlService.active && CtrlService.brightnessAvailable) {
+        if (!brightnessIpcProc.running)
+            brightnessIpcProc.running = true
+        else if (CtrlService.active && CtrlService.brightnessAvailable) {
             var v = Number(CtrlService.brightnessValue) || 0
             root._lastBrightness = v
             root.presentBrightness(v)
-            return "ok"
         }
-        if (!brightnessIpcProc.running)
-            brightnessIpcProc.running = true
         return "ok"
     }
 
