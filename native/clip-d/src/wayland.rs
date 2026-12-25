@@ -52,6 +52,8 @@ pub struct IpcRequest {
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
     pub limit: Option<usize>,
     #[serde(default)]
     pub query: Option<String>,
@@ -723,6 +725,43 @@ fn handle_ipc_request(
                     )
                 }
                 Ok(None) => (IpcResponse::err("empty or oversized payload"), false),
+                Err(e) => (IpcResponse::err(format!("store error: {e}")), false),
+            }
+        }
+        "set_image" | "set-image" => {
+            let Some(ref p) = req.path else {
+                return (IpcResponse::err("missing path"), false);
+            };
+            let bytes = match fs::read(p) {
+                Ok(b) if !b.is_empty() => b,
+                Ok(_) => return (IpcResponse::err("empty image file"), false),
+                Err(e) => return (IpcResponse::err(format!("read image error: {e}")), false),
+            };
+            let mime = if req.mime.trim().is_empty() {
+                "image/png".to_string()
+            } else {
+                req.mime
+            };
+            match store.store_payload(&mime, &bytes, None) {
+                Ok(Some(entry)) => {
+                    if let Err(e) = state.set_selection(qh, &entry.mime, bytes) {
+                        return (IpcResponse::err(e), true);
+                    }
+                    (
+                        IpcResponse {
+                            ok: true,
+                            error: None,
+                            protocol: None,
+                            socket: None,
+                            total: Some(store.entries().len()),
+                            pinned: None,
+                            entry: Some(entry),
+                            items: None,
+                        },
+                        true,
+                    )
+                }
+                Ok(None) => (IpcResponse::err("empty or oversized image"), false),
                 Err(e) => (IpcResponse::err(format!("store error: {e}")), false),
             }
         }

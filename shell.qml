@@ -387,6 +387,27 @@ ShellRoot {
                 }
             }
         })
+
+        SurfaceRouter.register({
+            id: "shot",
+            aliases: ["screenshot", "picker", "qr"],
+            exclusiveGroup: "modal",
+            open: function(params) {
+                var m = (typeof params === "string" && params.length > 0) ? params : "region"
+                shotStudio._openDirect(m)
+            },
+            close: function() { shotStudio._closeDirect() },
+            isOpen: function() { return shotStudio.shown || shotStudio._wantOpen },
+            forceUnload: function() { shotLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: shotLoader.loaded,
+                    keepAlive: shotLoader.keepAlive,
+                    warmCached: shotLoader.warmCached,
+                    mode: shotStudio._pendingMode
+                }
+            }
+        })
     }
 
     // Background notification server must exist even without any window open.
@@ -691,7 +712,7 @@ ShellRoot {
         id: sidePanelLoader
         sourceUrl: "components/SidePanel.qml"
         unloadDelay: 40000
-        isItemIdle: function(it) { return !it.shown && !it.closing }
+        isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: sidePanel._apply()
     }
     Connections {
@@ -881,7 +902,7 @@ ShellRoot {
         id: wallpaperPickerLoader
         sourceUrl: "components/WallpaperPicker.qml"
         unloadDelay: 40000
-        isItemIdle: function(it) { return !it.shown && !it.closing }
+        isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: wallpaperPicker._apply()
     }
     Connections {
@@ -934,7 +955,7 @@ ShellRoot {
         id: workspaceOverviewLoader
         sourceUrl: "components/WorkspaceOverview.qml"
         unloadDelay: 40000
-        isItemIdle: function(it) { return !it.shown && !it.closing }
+        isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: workspaceOverview._apply()
     }
     Connections {
@@ -1040,7 +1061,7 @@ ShellRoot {
         id: powerOverlayLoader
         sourceUrl: "components/PowerOverlay.qml"
         unloadDelay: 40000
-        isItemIdle: function(it) { return !it.shown && !it.closing }
+        isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: powerOverlay._apply()
     }
     Connections {
@@ -1152,7 +1173,7 @@ ShellRoot {
         id: clipboardLoader
         sourceUrl: "components/clipboard/ClipboardManager.qml"
         unloadDelay: 40000
-        isItemIdle: function(it) { return !it.shown && !it.closing }
+        isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: function(item) {
             item.topBar = topBar
             item.palette = commandPalette
@@ -1297,6 +1318,150 @@ ShellRoot {
     // Нативний екран блокування QuickShellUA (WlSessionLock + IdleMonitor)
     LockScreen {
         id: lockScreen
+    }
+
+    // Студія скріншотів, піпетки, QR та пінів (qsua shot) — IdleLazyLoader (12 с)
+    ShotPinOverlay {
+        id: shotPinOverlay
+        onToastRequested: function(icon, title, subtitle) {
+            shotToast.showMessage(icon, title, subtitle)
+        }
+    }
+    ShotToast {
+        id: shotToast
+        onPinRequested: function(imagePath, lw, lh) {
+            shotPinOverlay.addPin(imagePath, lw, lh, -1, -1)
+        }
+    }
+    IdleLazyLoader {
+        id: shotLoader
+        sourceUrl: "components/shot/ShotOverlay.qml"
+        unloadDelay: 12000
+        isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
+        onItemLoaded: shotStudio._apply()
+    }
+    Connections {
+        target: shotLoader.item
+        function onShownChanged() { shotStudio._sync() }
+        function onExported(info) {
+            if (info && info.action === "pin" && info.pinPath) {
+                shotPinOverlay.addPin(info.pinPath, info.logicalW, info.logicalH, info.selX, info.selY)
+            }
+            shotToast.showShot(info)
+        }
+        function onColorPicked(hex, formatted) {
+            shotToast.showColor(hex, formatted)
+        }
+        function onQrCopied(payload) {
+            shotToast.showMessage("󰐲", I18n.t("shot.qr_copied"), payload)
+        }
+    }
+    Timer {
+        id: shotDelayTimer
+        interval: 95
+        repeat: false
+        onTriggered: shotStudio._launchNow()
+    }
+    QtObject {
+        id: shotStudio
+        property bool _wantOpen: false
+        property string _pendingMode: "region"
+        readonly property bool shown: shotLoader.item ? shotLoader.item.shown : false
+
+        function _apply() {
+            if (!shotLoader.item) return
+            if (_wantOpen) shotLoader.item.open(_pendingMode)
+            else shotLoader.item.close()
+        }
+        function _sync() {
+            if (!shotLoader.item) return
+            if (!shotLoader.item.shown && !shotLoader.item.closing && !shotLoader.item.capturing) {
+                _wantOpen = false
+                shotLoader.wanted = false
+                SurfaceRouter.notifyClosed("shot")
+            }
+        }
+        function _launchNow() {
+            if (!_wantOpen) return
+            shotLoader.wanted = true
+            if (shotLoader.item)
+                _apply()
+        }
+        function _openDirect(mode) {
+            shotDelayTimer.stop()
+            _pendingMode = (mode && String(mode).length > 0) ? String(mode) : "region"
+            var preserve = !!Config.screenshotMode
+            if (preserve) {
+                _wantOpen = true
+                _launchNow()
+                return
+            }
+            var hadPopup = topBar && topBar.activePopup !== "none"
+            if (topBar && typeof topBar.closeAllPopups === "function")
+                topBar.closeAllPopups()
+            _wantOpen = true
+            if (hadPopup)
+                shotDelayTimer.restart()
+            else
+                _launchNow()
+        }
+        function _closeDirect() {
+            shotDelayTimer.stop()
+            _wantOpen = false
+            shotLoader.wanted = false
+            if (shotLoader.item)
+                shotLoader.item.close()
+        }
+        function open(mode) {
+            var targetMode = (mode && String(mode).length > 0) ? String(mode) : "region"
+            if (Config.screenshotMode) {
+                SurfaceRouter.open("shot", targetMode, { preserveOverlays: true })
+                return
+            }
+            var hadSurface = (SurfaceRouter.activeSurface !== "" && SurfaceRouter.activeSurface !== "shot")
+                || (topBar && topBar.activePopup !== "none")
+            if (hadSurface) {
+                SurfaceRouter.closeAll("shot")
+                if (topBar && typeof topBar.closeAllPopups === "function")
+                    topBar.closeAllPopups()
+                _pendingMode = targetMode
+                _wantOpen = true
+                SurfaceRouter.activeSurface = "shot"
+                shotDelayTimer.restart()
+            } else {
+                SurfaceRouter.open("shot", targetMode)
+            }
+        }
+        function close() { SurfaceRouter.close("shot") }
+        function toggle() {
+            if (shown || _wantOpen) close()
+            else open("region")
+        }
+    }
+
+    // IPC для студії скріншотів: quickshell ipc call shot open|toggle|close|clearPins
+    IpcHandler {
+        target: "shot"
+
+        function open(mode: string): string {
+            shotStudio.open(mode && mode.length > 0 ? mode : "region")
+            return "opening"
+        }
+
+        function toggle(): string {
+            shotStudio.toggle()
+            return shotStudio._wantOpen ? "opening" : "closed"
+        }
+
+        function close(): string {
+            shotStudio.close()
+            return "closed"
+        }
+
+        function clearPins(): string {
+            shotPinOverlay.clearPins()
+            return "cleared"
+        }
     }
 
     // IPC для нативного OSD: quickshell ipc call osd <method>

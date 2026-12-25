@@ -40,6 +40,13 @@ qsua_bind("SUPER + Escape", ipc .. "power toggle")
 qsua_bind("SUPER + L",      ipc .. "lock lock")
 qsua_bind("SUPER + Tab",    ipc .. "workspaceoverview toggle")
 
+-- --- Native Screenshot Studio (`qsua shot`: region, screen, color picker, QR) ---
+qsua_bind("Print",           ipc .. "shot open region")
+qsua_bind("SHIFT + Print",   ipc .. "shot open screen")
+qsua_bind("SUPER + SHIFT + S", ipc .. "shot open region")
+qsua_bind("SUPER + SHIFT + C", ipc .. "shot open picker")
+qsua_bind("SUPER + SHIFT + Q", ipc .. "shot open qr")
+
 -- --- Native OSD: Audio Output (PipeWire / WirePlumber, overdrive up to 150%) ---
 qsua_bind("XF86AudioRaiseVolume", "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && " .. ipc .. "osd showVolume", { repeating = true, locked = true })
 qsua_bind("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && " .. ipc .. "osd showVolume",        { repeating = true, locked = true })

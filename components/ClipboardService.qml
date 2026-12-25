@@ -36,6 +36,16 @@ QtObject {
         })
     }
 
+    function setImage(path, mime) {
+        var p = String(path || "").trim()
+        if (p.length === 0) return false
+        return _sendCmd({
+            cmd: "set_image",
+            path: p,
+            mime: mime ? String(mime) : "image/png"
+        })
+    }
+
     function deleteItem(id) {
         var s = String(id || "").trim()
         if (s.length === 0) return false

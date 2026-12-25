@@ -48,6 +48,9 @@ ACTIONS = [
     { key: "controlcenter", title: I18nCore.t("palette.palettedata.open_control_center"), subtitle: I18nCore.t("palette.palettedata.quickshellua_settings_center"), icon: "󰒓", keywords: "control center controlcenter налаштування настройки settings", handler: "openControlCenter" },
     { key: "overview", title: I18nCore.t("palette.palettedata.workspace_overview"), subtitle: I18nCore.t("palette.palettedata.all_workspaces_and_windows_on_one_screen"), icon: "󰧨", keywords: "overview workspace overview огляд столи вікна", handler: "openWorkspaceOverview" },
     { key: "wallpaper", title: I18nCore.t("palette.palettedata.open_wallpaper_picker"), subtitle: I18nCore.t("palette.palettedata.wallpaper_picker"), icon: "󰸉", keywords: "wallpaper обої шпалери фон picker", handler: "openWallpaper" },
+    { key: "shot.region", title: I18nCore.t("shot.palette_screenshot"), subtitle: I18nCore.t("shot.palette_screenshot_desc"), icon: "󰄀", keywords: "screenshot shot скріншот знімок екрана capture region", handler: "shotRegion" },
+    { key: "shot.picker", title: I18nCore.t("shot.palette_picker"), subtitle: I18nCore.t("shot.palette_picker_desc"), icon: "󰈊", keywords: "color picker піпетка колір hex oklch rgb eyedropper", handler: "shotPicker" },
+    { key: "shot.qr",     title: I18nCore.t("shot.palette_qr"), subtitle: I18nCore.t("shot.palette_qr_desc"), icon: "󰐲", keywords: "qr code scanner сканер qr-код barcode", handler: "shotQr" },
 
     { key: "wifi.menu", title: I18nCore.t("palette.palettedata.open_wi_fi_menu"), subtitle: I18nCore.t("palette.palettedata.networks_scanning_and_connection"), icon: "󰖩", keywords: "wifi wi-fi вайфай вай-фай мережа network wireless", handler: "wifiMenu" },
     { key: "wifi.on",   title: I18nCore.t("palette.palettedata.turn_wi_fi_on"), subtitle: I18nCore.t("palette.palettedata.wi_fi_radio"), icon: "󰖩", keywords: "wifi on увімкнути включити вайфай", handler: "wifiOn" },

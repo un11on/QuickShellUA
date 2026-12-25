@@ -19,7 +19,8 @@ fn print_help() {
     println!("  qsua theme <apply|status|reset ...>      Matugen-style system theme templater (Hyprland, GTK, Qt, terminals, editor)");
     println!("  qsua sysmon                              Direct /proc & /sys monitoring daemon (NDJSON stdio)");
     println!("  qsua search <apps|launch|record|clipboard ...>  XDG app indexer, launcher, frecency & clipboard helper");
-    println!("  qsua clip <daemon|list|set|copy|delete|pin|clear|status>  Native Wayland clipboard daemon & store");
+    println!("  qsua clip <daemon|list|set|set-image|copy|delete|pin|clear|status>  Native Wayland clipboard daemon & store");
+    println!("  qsua shot <session|capture|qr-file ...>  Native Wayland screenshot studio, color picker & QR scanner");
     println!("  qsua ctrl                                System D-Bus daemon (Wi-Fi, Bluetooth, PowerProfiles, Brightness)");
     println!("  qsua media                               PipeWire-Pulse, MPRIS D-Bus & multi-source Lyrics daemon");
     println!("  qsua wave [flags]                        Terminal TrueColor audio spectrum visualizer (also via 'wave' symlink)");
@@ -44,6 +45,7 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
         "sysmon" | "sysmon-d" => sysmon_d::run(args),
         "search" | "search-ctl" => search_ctl::run(args),
         "clip" | "clip-d" => clip_d::run(args),
+        "shot" | "shot-ctl" => shot_ctl::run(args),
         "ctrl" | "ctrl-d" => ctrl_d::run(args),
         "media" | "media-d" => media_d::run(args),
         "wave" => media_d::run_wave(args),

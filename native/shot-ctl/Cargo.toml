@@ -1,0 +1,18 @@
+[package]
+name = "shot-ctl"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Native Wayland screenshot studio, HiDPI pixel picker, QR scanner and annotation renderer for QuickShellUA"
+
+[dependencies]
+clip-d = { path = "../clip-d" }
+hypr-ipc = { path = "../hypr-ipc" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+libc = "0.2"
+rqrr = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }

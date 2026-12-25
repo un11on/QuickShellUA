@@ -120,7 +120,7 @@ QtObject {
             router.activeSurface = ""
     }
 
-    function open(idOrAlias, params) {
+    function open(idOrAlias, params, options) {
         var id = router.resolveId(idOrAlias)
         if (id === "")
             return false
@@ -128,11 +128,13 @@ QtObject {
         if (!entry || !entry.openFn)
             return false
 
-        if (entry.exclusiveGroup !== "")
+        var preserve = !!(options && options.preserveOverlays)
+        if (!preserve && entry.exclusiveGroup !== "")
             router.closeGroup(entry.exclusiveGroup, id)
 
         entry.openFn(params)
-        router.activeSurface = id
+        if (!preserve)
+            router.activeSurface = id
         router.surfaceOpened(id)
         return true
     }

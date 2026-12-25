@@ -20,3 +20,4 @@ hypr-d = { path = "../hypr-d" }
 cursor-ctl = { path = "../cursor-ctl" }
 pkg-ctl = { path = "../pkg-ctl" }
 clip-d = { path = "../clip-d" }
+shot-ctl = { path = "../shot-ctl" }

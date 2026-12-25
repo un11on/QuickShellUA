@@ -71,3 +71,6 @@ singleton ClipboardService 1.0 ClipboardService.qml
 singleton SurfaceRouter 1.0 SurfaceRouter.qml
 IdleLazyLoader 1.0 IdleLazyLoader.qml
 ShellOverlayWindow 1.0 ShellOverlayWindow.qml
+ShotOverlay 1.0 shot/ShotOverlay.qml
+ShotPinOverlay 1.0 shot/ShotPinOverlay.qml
+ShotToast 1.0 shot/ShotToast.qml

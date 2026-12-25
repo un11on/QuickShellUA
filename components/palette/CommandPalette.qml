@@ -1718,6 +1718,12 @@ ShellOverlayWindow {
             if (paletteRoot.workspaceOverview) paletteRoot.workspaceOverview.open()
         } else if (handler === "openWallpaper") {
             if (paletteRoot.wallpaperPicker) paletteRoot.wallpaperPicker.open()
+        } else if (handler === "shotRegion") {
+            SurfaceRouter.open("shot", "region")
+        } else if (handler === "shotPicker") {
+            SurfaceRouter.open("shot", "picker")
+        } else if (handler === "shotQr") {
+            SurfaceRouter.open("shot", "qr")
         } else if (handler === "wifiMenu") {
             if (paletteRoot.topBar) paletteRoot.topBar.openPopup("wifi")
         } else if (handler === "wifiOn" || handler === "wifiOff") {

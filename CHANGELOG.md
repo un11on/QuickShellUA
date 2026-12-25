@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-25
+
+### Added
+
+- **Native Wayland Screenshot Studio (`qsua shot` / `native/shot-ctl`)** —
+  zero-dependency screenshot, annotation, color picker and QR scanner studio
+  powered by `zwlr_screencopy_manager_v1` (replaces `grim`, `slurp`, `satty`
+  and `zbar`):
+  - instant freeze-frame capture with Hyprland window auto-snap and HiDPI
+    physical-resolution cropping;
+  - full annotation toolbar: freehand **Brush** (`B`, round caps/joins, 3
+    stroke widths, smooth preview), arrows, rectangles, highlighter, inline
+    text, blur/pixelate redaction, Undo (`Ctrl+Z`) and Clear;
+  - **8× magnifier & screen color picker** (`HEX` / `RGB` / `OKLCH`);
+  - pure-Rust **QR scanner** (`rqrr`) with one-click copy/open;
+  - **screen pins (`ShotPinOverlay`)** floating above windows and compact
+    preview toasts (`ShotToast`).
+- **Direct PNG clipboard ingestion (`clip-d`)** — added `qsua clip set-image`
+  CLI and Unix-socket IPC (`image/png`) for zero-spawn screenshot copying.
+
+### Fixed
+
+- **Screenshot Mode in `Settings → About`** — `SurfaceRouter.open` now
+  supports `preserveOverlays`, and `ShotOverlay` stays hidden with
+  `WlrKeyboardFocus.None` until `qsua shot session` emits `ready`, allowing
+  you to capture open QuickShell overlays and popups without them closing
+  before the freeze-frame is taken.
+
 ## [2.1.0] - 2026-12-25
 
 ### Added

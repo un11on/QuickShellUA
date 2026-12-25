@@ -44,6 +44,7 @@ pub fn run(args: &[String]) -> i32 {
         },
         "list" => cmd_list(&args[1..]),
         "set" => cmd_set(&args[1..]),
+        "set-image" | "set_image" => cmd_set_image(&args[1..]),
         "copy" => cmd_copy(&args[1..]),
         "delete" => cmd_delete(&args[1..]),
         "pin" => cmd_pin(&args[1..]),
@@ -65,6 +66,7 @@ fn print_usage() {
     println!("  qsua clip daemon");
     println!("  qsua clip list [--query <q>] [--limit <N>]");
     println!("  qsua clip set [--mime <mime>] [text | stdin]");
+    println!("  qsua clip set-image [--mime <mime>] <png_path>");
     println!("  qsua clip copy <id>");
     println!("  qsua clip delete <id>");
     println!("  qsua clip pin <id>");
@@ -123,6 +125,62 @@ fn cmd_list(args: &[String]) -> i32 {
         })
     );
     0
+}
+
+/// Direct helper for other crates (e.g. `shot-ctl`) to push an image file into `clip-d`.
+pub fn set_image_from_path(path: &str, mime: &str) -> Result<serde_json::Value, String> {
+    let m = if mime.trim().is_empty() {
+        "image/png"
+    } else {
+        mime
+    };
+    let resp = wayland::send_ipc(&json!({
+        "cmd": "set_image",
+        "path": path,
+        "mime": m,
+    }))?;
+    let val: serde_json::Value =
+        serde_json::from_str(&resp).map_err(|e| format!("invalid clip-d response: {e}"))?;
+    if val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+        Ok(val)
+    } else {
+        Err(val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("clip-d set_image failed")
+            .to_string())
+    }
+}
+
+fn cmd_set_image(args: &[String]) -> i32 {
+    let mut mime = "image/png".to_string();
+    let mut path = String::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--mime" {
+            i += 1;
+            if i < args.len() {
+                mime = args[i].clone();
+            }
+        } else if path.is_empty() {
+            path = args[i].clone();
+        }
+        i += 1;
+    }
+    if path.is_empty() {
+        eprintln!("clip-d: set-image requires <png_path>");
+        return 2;
+    }
+    match set_image_from_path(&path, &mime) {
+        Ok(val) => {
+            println!("{val}");
+            0
+        }
+        Err(e) => {
+            println!("{}", json!({ "ok": false, "error": e }));
+            1
+        }
+    }
 }
 
 fn cmd_set(args: &[String]) -> i32 {
