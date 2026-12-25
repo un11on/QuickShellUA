@@ -19,15 +19,19 @@ Item {
     property var levels: []
     property bool cavaAvailable: true
 
-    readonly property string cavaConfigPath: Quickshell.shellDir + "/widget-cava-" + instanceId + ".conf"
+    readonly property string cavaConfigPath: root.instanceId.trim() !== ""
+        ? (Quickshell.cacheDir + "/widget-cava-" + root.instanceId.trim() + ".conf")
+        : ""
 
-    // Generate per-instance cava config only when falling back to external cava
+    // Generate per-instance cava config only when mounted with a real instanceId and falling back to external cava
     Component.onCompleted: {
-        if (!root.previewMode && !root.useNative)
+        if (!root.previewMode && !root.useNative && root.cavaConfigPath !== "")
             writeCavaConfig()
     }
 
     function writeCavaConfig() {
+        if (root.cavaConfigPath === "")
+            return
         cavaConfigFile.setText(
             "[general]\n" +
             "bars = " + root.barCount + "\n" +
@@ -65,7 +69,7 @@ Item {
 
     Process {
         id: cavaProc
-        running: root.animEnabled && !root.previewMode && !root.useNative
+        running: root.animEnabled && !root.previewMode && !root.useNative && root.cavaConfigPath !== ""
         command: ["cava", "-p", root.cavaConfigPath]
         stdout: SplitParser {
             splitMarker: "\n"
@@ -74,7 +78,7 @@ Item {
         onExited: function(exitCode, exitStatus) {
             if (exitCode === 127 || exitCode === -1) {
                 root.cavaAvailable = false
-            } else if (root.animEnabled && !root.previewMode && !root.useNative) {
+            } else if (root.animEnabled && !root.previewMode && !root.useNative && root.cavaConfigPath !== "") {
                 restartTimer.restart()
             }
         }
@@ -85,7 +89,7 @@ Item {
         interval: 2000
         repeat: false
         onTriggered: {
-            if (root.animEnabled && !root.previewMode && !root.useNative)
+            if (root.animEnabled && !root.previewMode && !root.useNative && root.cavaConfigPath !== "")
                 cavaProc.running = true
         }
     }

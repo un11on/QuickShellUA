@@ -118,8 +118,7 @@ fn strip_bracketed_noise(input: &str) -> String {
     ];
     let mut s = input.to_string();
     for (open, close) in [('(', ')'), ('[', ']'), ('<', '>'), ('【', '】')] {
-        loop {
-            let Some(start) = s.find(open) else { break };
+        while let Some(start) = s.find(open) {
             let Some(rel_end) = s[start + open.len_utf8()..].find(close) else { break };
             let end = start + open.len_utf8() + rel_end;
             let inner = s[start + open.len_utf8()..end].to_lowercase();

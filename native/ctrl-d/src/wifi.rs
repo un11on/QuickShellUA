@@ -28,7 +28,7 @@ pub struct WifiNetwork {
     pub ap_path: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiState {
     pub available: bool,
@@ -43,25 +43,6 @@ pub struct WifiState {
     pub connection_type: String,
     pub saved_names: Vec<String>,
     pub networks: Vec<WifiNetwork>,
-}
-
-impl Default for WifiState {
-    fn default() -> Self {
-        Self {
-            available: false,
-            has_adapter: false,
-            wifi_on: false,
-            device: String::new(),
-            device_path: String::new(),
-            active_ssid: String::new(),
-            connected_ssid: String::new(),
-            connected_signal: 0,
-            ip_address: String::new(),
-            connection_type: String::new(),
-            saved_names: Vec::new(),
-            networks: Vec::new(),
-        }
-    }
 }
 
 fn get_prop<T>(conn: &Connection, path: &str, iface: &str, prop: &str) -> Option<T>

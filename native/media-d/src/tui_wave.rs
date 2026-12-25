@@ -232,7 +232,6 @@ impl ThemeColors {
                 self.mid = a;
                 self.top = s;
                 self.peak = Rgb::lerp(s, Rgb(255, 255, 255), 0.45);
-                return;
             }
         }
     }

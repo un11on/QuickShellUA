@@ -56,8 +56,36 @@ QtObject {
         0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0
     ]
-    property int _vizRefCount: 0
+    property var _vizSubscribers: ({})
+    property int _vizNextId: 1
+    property bool _vizSubscribed: false
     property bool _vizLowPower: false
+    property bool _needsVizResubscribe: true
+
+    function _zeroSpectrum() {
+        return [
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0
+        ]
+    }
+
+    function nextVizSubscriberId() {
+        return root._vizNextId++
+    }
+
+    function vizState() {
+        var ids = Object.keys(root._vizSubscribers || ({}))
+        return {
+            active: root.active,
+            daemonRunning: root.daemonRunning,
+            subscribed: root._vizSubscribed,
+            lowPower: root._vizLowPower,
+            subscriberCount: ids.length,
+            subscribers: ids
+        }
+    }
 
     signal snapshotReceived()
     signal audioUpdated()
@@ -105,16 +133,15 @@ QtObject {
             return
 
         if (msg.type === "snapshot") {
+            var wasActive = root.active
             root._applyAudio(msg.audio)
             root._applyMedia(msg.media)
             root.active = true
             root._restartAttempts = 0
-            if (root._vizRefCount > 0) {
-                root.sendCommand("viz.subscribe", {
-                    bars: 32,
-                    fps: root._vizLowPower ? 30 : 60,
-                    low_power: root._vizLowPower
-                })
+            // Resubscribe at most once after daemon start/reconnect, and only if subscribers exist.
+            if (!wasActive || root._needsVizResubscribe) {
+                root._needsVizResubscribe = false
+                root._syncVizSubscription()
             }
             root.snapshotReceived()
         } else if (msg.type === "audio") {
@@ -249,28 +276,72 @@ QtObject {
     }
 
     // ---------------- Audio Spectrum Visualizer commands ----------------
-    function acquireVisualizer(lowPower) {
-        if (lowPower === true)
-            root._vizLowPower = true
-        root._vizRefCount++
-        if (root._vizRefCount === 1 && root.active) {
-            root.sendCommand("viz.subscribe", {
-                bars: 32,
-                fps: root._vizLowPower ? 30 : 60,
-                low_power: root._vizLowPower
-            })
+    function _syncVizSubscription() {
+        var subs = root._vizSubscribers || ({})
+        var ids = Object.keys(subs)
+        if (ids.length > 0) {
+            var wantLowPower = false
+            for (var i = 0; i < ids.length; ++i) {
+                if (subs[ids[i]] && subs[ids[i]].lowPower === true) {
+                    wantLowPower = true
+                    break
+                }
+            }
+            if (root.active && (!root._vizSubscribed || root._vizLowPower !== wantLowPower)) {
+                root._vizLowPower = wantLowPower
+                root._vizSubscribed = true
+                root.sendCommand("viz.subscribe", {
+                    bars: 32,
+                    fps: wantLowPower ? 30 : 60,
+                    low_power: wantLowPower
+                })
+            }
+        } else {
+            root._vizLowPower = false
+            if (root._vizSubscribed) {
+                root._vizSubscribed = false
+                if (root.active)
+                    root.sendCommand("viz.unsubscribe", {})
+            }
+            root.spectrumBars = root._zeroSpectrum()
         }
     }
 
-    function releaseVisualizer() {
-        if (root._vizRefCount <= 0)
+    function acquireViz(subscriberId, lowPower) {
+        var id = String(subscriberId || "").trim()
+        if (id === "")
             return
-        root._vizRefCount--
-        if (root._vizRefCount === 0) {
-            root._vizLowPower = false
-            if (root.active)
-                root.sendCommand("viz.unsubscribe", {})
-        }
+        if (!root._vizSubscribers || typeof root._vizSubscribers !== "object")
+            root._vizSubscribers = ({})
+        root._vizSubscribers[id] = { lowPower: lowPower === true }
+        root._syncVizSubscription()
+    }
+
+    function releaseViz(subscriberId) {
+        var id = String(subscriberId || "").trim()
+        if (id === "" || !root._vizSubscribers || !(id in root._vizSubscribers))
+            return
+        delete root._vizSubscribers[id]
+        root._syncVizSubscription()
+    }
+
+    function clearVizSubscribers() {
+        var hadSub = root._vizSubscribed
+        root._vizSubscribers = ({})
+        root._vizLowPower = false
+        root._vizSubscribed = false
+        if (hadSub && root.active)
+            root.sendCommand("viz.unsubscribe", {})
+        root.spectrumBars = root._zeroSpectrum()
+    }
+
+    // Legacy wrappers routed through a single idempotent subscriber key
+    function acquireVisualizer(lowPower) {
+        root.acquireViz("legacy", lowPower)
+    }
+
+    function releaseVisualizer() {
+        root.releaseViz("legacy")
     }
 
     property Process daemonProc: Process {
@@ -284,6 +355,11 @@ QtObject {
         onExited: function(code) {
             root.daemonRunning = false
             root.active = false
+            root._vizSubscribed = false
+            root._vizLowPower = false
+            root._vizSubscribers = ({})
+            root._needsVizResubscribe = true
+            root.spectrumBars = root._zeroSpectrum()
             root._failAllPending("media-d exited (" + code + ")")
             if (code === 127)
                 return

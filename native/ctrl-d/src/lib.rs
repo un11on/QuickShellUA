@@ -13,6 +13,7 @@ use zbus::blocking::Connection;
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 enum OutEvent {
     Snapshot {
         wifi: wifi::WifiState,

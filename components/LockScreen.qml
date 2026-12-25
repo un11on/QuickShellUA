@@ -105,7 +105,7 @@ Scope {
                 lockRoot.errorText = ""
                 LockService.unlock()
             } else {
-                lockRoot.errorText = errMsg !== "" ? I18n.t("lockscreen.wrong_password") : I18n.t("lockscreen.wrong_password")
+                lockRoot.errorText = errMsg !== "" ? errMsg : I18n.t("lockscreen.wrong_password")
                 lockRoot.shakeNonce++
             }
         }

@@ -42,10 +42,10 @@ QtObject {
     function _syncNative() {
         if (root.nativeStreaming && !root._nativeAcquired) {
             root._nativeAcquired = true
-            MediaAudioService.acquireVisualizer(EffectGovernor.lowPower)
+            MediaAudioService.acquireViz("cava-service", EffectGovernor.lowPower)
         } else if (!root.nativeStreaming && root._nativeAcquired) {
             root._nativeAcquired = false
-            MediaAudioService.releaseVisualizer()
+            MediaAudioService.releaseViz("cava-service")
         }
     }
 
@@ -90,10 +90,8 @@ QtObject {
     }
 
     Component.onDestruction: {
-        if (root._nativeAcquired) {
-            root._nativeAcquired = false
-            MediaAudioService.releaseVisualizer()
-        }
+        root._nativeAcquired = false
+        MediaAudioService.releaseViz("cava-service")
     }
 
     property Process cavaProc: Process {

@@ -5,11 +5,11 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct ActiveWindowState {
     address: String,
@@ -19,36 +19,13 @@ struct ActiveWindowState {
     fullscreen: bool,
 }
 
-impl Default for ActiveWindowState {
-    fn default() -> Self {
-        Self {
-            address: String::new(),
-            class: String::new(),
-            title: String::new(),
-            workspace_id: 0,
-            fullscreen: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct LayoutState {
     keyboard: String,
     keymap: String,
     layout_string: String,
     active_index: i64,
-}
-
-impl Default for LayoutState {
-    fn default() -> Self {
-        Self {
-            keyboard: String::new(),
-            keymap: String::new(),
-            layout_string: String::new(),
-            active_index: 0,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -198,8 +175,7 @@ fn read_active_window() -> ActiveWindowState {
     }
 }
 
-fn read_layout_and_device_leds() -> (LayoutState, Option<LedsState>) {
-    let devs = hypr_json("j/devices");
+fn parse_layout_and_device_leds(devs: &JsonValue) -> (LayoutState, Option<LedsState>) {
     let Some(kbs) = devs.get("keyboards").and_then(|k| k.as_array()) else {
         return (LayoutState::default(), None);
     };
@@ -238,6 +214,11 @@ fn read_layout_and_device_leds() -> (LayoutState, Option<LedsState>) {
     )
 }
 
+fn read_layout_and_device_leds() -> (LayoutState, Option<LedsState>) {
+    let devs = hypr_json("j/devices");
+    parse_layout_and_device_leds(&devs)
+}
+
 fn read_sysfs_led(kind: &str) -> Option<bool> {
     let Ok(rd) = fs::read_dir("/sys/class/leds") else {
         return None;
@@ -260,7 +241,7 @@ fn read_sysfs_led(kind: &str) -> Option<bool> {
     found.then_some(on)
 }
 
-fn read_leds() -> LedsState {
+fn read_leds_with_fallback(dev_leds: Option<LedsState>) -> LedsState {
     let sys_caps = read_sysfs_led("capslock");
     let sys_num = read_sysfs_led("numlock");
     if let (Some(c), Some(n)) = (sys_caps, sys_num) {
@@ -269,15 +250,20 @@ fn read_leds() -> LedsState {
             num_lock: n,
         };
     }
-    let (_, dev_leds) = read_layout_and_device_leds();
-    let fb = dev_leds.unwrap_or(LedsState {
-        caps_lock: false,
-        num_lock: false,
-    });
+    let fb = dev_leds
+        .or_else(|| read_layout_and_device_leds().1)
+        .unwrap_or(LedsState {
+            caps_lock: false,
+            num_lock: false,
+        });
     LedsState {
         caps_lock: sys_caps.unwrap_or(fb.caps_lock),
         num_lock: sys_num.unwrap_or(fb.num_lock),
     }
+}
+
+fn read_leds() -> LedsState {
+    read_leds_with_fallback(None)
 }
 
 fn build_snapshot() -> OutEvent {
@@ -299,8 +285,8 @@ fn build_snapshot() -> OutEvent {
     let active_workspace = hypr_json("j/activeworkspace");
     let active_window = read_active_window();
     let fullscreen = active_window.fullscreen;
-    let (layout, _) = read_layout_and_device_leds();
-    let leds = read_leds();
+    let (layout, dev_leds) = read_layout_and_device_leds();
+    let leds = read_leds_with_fallback(dev_leds);
 
     OutEvent::Snapshot {
         available: true,
@@ -314,7 +300,29 @@ fn build_snapshot() -> OutEvent {
     }
 }
 
+#[derive(Default)]
+struct PendingHyprEvents {
+    workspaces: bool,
+    active_window: bool,
+    monitors: bool,
+    layout: Option<(String, String)>,
+    fullscreen: Option<bool>,
+    closed: bool,
+}
+
+impl PendingHyprEvents {
+    fn has_any(&self) -> bool {
+        self.workspaces
+            || self.active_window
+            || self.monitors
+            || self.layout.is_some()
+            || self.fullscreen.is_some()
+    }
+}
+
 fn spawn_socket2_watcher(emitter: Emitter) {
+    const COALESCE_WINDOW: Duration = Duration::from_millis(30);
+
     thread::spawn(move || loop {
         let Some(dir) = hypr_dir() else {
             thread::sleep(Duration::from_secs(3));
@@ -325,38 +333,77 @@ fn spawn_socket2_watcher(emitter: Emitter) {
             thread::sleep(Duration::from_secs(2));
             continue;
         };
-        let reader = BufReader::new(stream);
-        let mut last_fs = read_active_window().fullscreen;
 
-        for line_res in reader.lines() {
-            let Ok(line) = line_res else { break };
-            let Some((ev_name, ev_data)) = line.split_once(">>") else {
-                continue;
-            };
-            match ev_name {
-                "workspace" | "workspacev2" | "focusedmon" | "createworkspace"
-                | "destroyworkspace" | "moveworkspace" => {
-                    emitter.emit(&OutEvent::Workspaces {
+        let pending = Arc::new((Mutex::new(PendingHyprEvents::default()), Condvar::new()));
+        let flush_pending = pending.clone();
+        let flush_emitter = emitter.clone();
+
+        let flusher = thread::spawn(move || {
+            let mut last_fs = read_active_window().fullscreen;
+            loop {
+                let (lock, cvar) = &*flush_pending;
+                let mut guard = match lock.lock() {
+                    Ok(g) => g,
+                    Err(_) => break,
+                };
+                while !guard.has_any() && !guard.closed {
+                    guard = match cvar.wait(guard) {
+                        Ok(g) => g,
+                        Err(_) => return,
+                    };
+                }
+                if guard.closed && !guard.has_any() {
+                    break;
+                }
+                drop(guard);
+
+                // Coalesce bursts of workspace/window/resize events within a 30ms window.
+                thread::sleep(COALESCE_WINDOW);
+
+                let batch = {
+                    let mut guard = match lock.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    let closed = guard.closed;
+                    let taken = PendingHyprEvents {
+                        workspaces: guard.workspaces,
+                        active_window: guard.active_window,
+                        monitors: guard.monitors,
+                        layout: guard.layout.take(),
+                        fullscreen: guard.fullscreen.take(),
+                        closed,
+                    };
+                    guard.workspaces = false;
+                    guard.active_window = false;
+                    guard.monitors = false;
+                    taken
+                };
+
+                if batch.workspaces {
+                    flush_emitter.emit(&OutEvent::Workspaces {
                         workspaces: hypr_json("j/workspaces"),
                         active_workspace: hypr_json("j/activeworkspace"),
                     });
+                }
+
+                if batch.active_window || batch.workspaces {
                     let aw = read_active_window();
                     if aw.fullscreen != last_fs {
                         last_fs = aw.fullscreen;
-                        emitter.emit(&OutEvent::Fullscreen { active: last_fs });
+                        flush_emitter.emit(&OutEvent::Fullscreen { active: last_fs });
+                    }
+                    if batch.active_window {
+                        flush_emitter.emit(&OutEvent::Activewindow { data: aw });
+                    }
+                } else if let Some(active) = batch.fullscreen {
+                    if active != last_fs {
+                        last_fs = active;
+                        flush_emitter.emit(&OutEvent::Fullscreen { active });
                     }
                 }
-                "activewindow" | "activewindowv2" | "openwindow" | "closewindow"
-                | "movewindow" => {
-                    let aw = read_active_window();
-                    if aw.fullscreen != last_fs {
-                        last_fs = aw.fullscreen;
-                        emitter.emit(&OutEvent::Fullscreen { active: last_fs });
-                    }
-                    emitter.emit(&OutEvent::Activewindow { data: aw });
-                }
-                "activelayout" => {
-                    let (kb_raw, km_raw) = ev_data.split_once(',').unwrap_or(("", ev_data));
+
+                if let Some((kb_raw, km_raw)) = batch.layout {
                     let (mut layout, _) = read_layout_and_device_leds();
                     if !km_raw.trim().is_empty() {
                         layout.keymap = km_raw.trim().to_string();
@@ -364,22 +411,66 @@ fn spawn_socket2_watcher(emitter: Emitter) {
                     if !kb_raw.trim().is_empty() && layout.keyboard.is_empty() {
                         layout.keyboard = kb_raw.trim().to_string();
                     }
-                    emitter.emit(&OutEvent::Layout { data: layout });
+                    flush_emitter.emit(&OutEvent::Layout { data: layout });
                 }
-                "monitoradded" | "monitorremoved" | "monitoraddedv2" | "monitorremovedv2" => {
-                    emitter.emit(&OutEvent::Monitors {
+
+                if batch.monitors {
+                    flush_emitter.emit(&OutEvent::Monitors {
                         data: hypr_json("j/monitors all"),
                     });
+                }
+
+                if batch.closed {
+                    break;
+                }
+            }
+        });
+
+        let reader = BufReader::new(stream);
+        for line_res in reader.lines() {
+            let Ok(line) = line_res else { break };
+            let Some((ev_name, ev_data)) = line.split_once(">>") else {
+                continue;
+            };
+            let (lock, cvar) = &*pending;
+            let Ok(mut guard) = lock.lock() else { break };
+            let mut dirty = true;
+            match ev_name {
+                "workspace" | "workspacev2" | "focusedmon" | "createworkspace"
+                | "destroyworkspace" | "moveworkspace" => {
+                    guard.workspaces = true;
+                }
+                "activewindow" | "activewindowv2" | "openwindow" | "closewindow"
+                | "movewindow" => {
+                    guard.active_window = true;
+                }
+                "activelayout" => {
+                    let (kb_raw, km_raw) = ev_data.split_once(',').unwrap_or(("", ev_data));
+                    guard.layout = Some((kb_raw.to_string(), km_raw.to_string()));
+                }
+                "monitoradded" | "monitorremoved" | "monitoraddedv2" | "monitorremovedv2" => {
+                    guard.monitors = true;
                 }
                 "fullscreen" => {
                     let d = ev_data.trim();
                     let active = d == "1" || d == "2" || d.eq_ignore_ascii_case("true");
-                    last_fs = active;
-                    emitter.emit(&OutEvent::Fullscreen { active });
+                    guard.fullscreen = Some(active);
                 }
-                _ => {}
+                _ => {
+                    dirty = false;
+                }
+            }
+            if dirty {
+                cvar.notify_one();
             }
         }
+
+        let (lock, cvar) = &*pending;
+        if let Ok(mut guard) = lock.lock() {
+            guard.closed = true;
+            cvar.notify_one();
+        }
+        let _ = flusher.join();
         thread::sleep(Duration::from_secs(1));
     });
 }
@@ -446,7 +537,7 @@ pub fn run(_args: &[String]) -> i32 {
                     match hypr_request(q) {
                         Ok(raw) => {
                             let parsed = serde_json::from_str::<JsonValue>(&raw)
-                                .unwrap_or_else(|_| JsonValue::String(raw));
+                                .unwrap_or(JsonValue::String(raw));
                             reply_ok(&emitter, cmd.id, Some(parsed));
                         }
                         Err(e) => reply_err(&emitter, cmd.id, e),

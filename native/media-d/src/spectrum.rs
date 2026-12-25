@@ -29,8 +29,8 @@ impl RingBuffer {
     fn push_i16_le(&mut self, bytes: &[u8]) {
         let len = self.data.len();
         let mut pos = self.write_pos;
-        for chunk in bytes.chunks_exact(2) {
-            let s = i16::from_le_bytes([chunk[0], chunk[1]]) as f32 / 32768.0;
+        for chunk in bytes.as_chunks::<2>().0 {
+            let s = i16::from_le_bytes(*chunk) as f32 / 32768.0;
             self.data[pos] = s;
             pos += 1;
             if pos >= len {
@@ -157,7 +157,7 @@ impl SpectrumEngine {
         let mut frame_max = 0.001_f32;
         let mut raw = vec![0.0_f32; n];
 
-        for i in 0..n {
+        for (i, slot) in raw.iter_mut().enumerate().take(n) {
             let t0 = i as f32 / n as f32;
             let t1 = (i + 1) as f32 / n as f32;
             let f0 = min_freq * ratio.powf(t0);
@@ -167,8 +167,7 @@ impl SpectrumEngine {
 
             let mut sum = 0.0_f32;
             let mut peak_bin = 0.0_f32;
-            for b in b0..b1 {
-                let m = self.magnitudes[b];
+            for &m in &self.magnitudes[b0..b1] {
                 sum += m;
                 if m > peak_bin {
                     peak_bin = m;
@@ -180,7 +179,7 @@ impl SpectrumEngine {
             // Gentle perceptual treble tilt so highs remain visible alongside bass.
             let tilt = 0.75 + 2.4 * t0.powf(0.85);
             let val = (combined * tilt).powf(0.68);
-            raw[i] = val;
+            *slot = val;
             if val > frame_max {
                 frame_max = val;
             }

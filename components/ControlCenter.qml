@@ -4,7 +4,6 @@ import QtQuick.Layouts 1.15
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import Quickshell.Io
 
 PanelWindow {
     id: ccWindow
@@ -18,6 +17,10 @@ PanelWindow {
     }
     function toggle() {
         visible = !visible
+    }
+    function unloadPage() {
+        pageLoader.active = false
+        pageLoader.setSource("")
     }
 
     // Все всплывающие окна закрыты при запуске — открывается только по действию пользователя
@@ -47,18 +50,9 @@ PanelWindow {
     property bool _openedOnce: false
     onVisibleChanged: if (visible) _openedOnce = true
 
-    // The settings Loader uses URL strings, so these gallery sources are not
-    // in QuickShell's startup watch list. Reload the JS library and QML together.
-    Timer { id: galleryReload; interval: 250; onTriggered: Quickshell.reload(true) }
-    FileView {
-        path: Quickshell.shellDir + "/components/settings/ThemePresets.js"
-        watchChanges: Quickshell.watchFiles
-        onFileChanged: galleryReload.restart()
-    }
-    FileView {
-        path: Quickshell.shellDir + "/components/settings/AppearancePage.qml"
-        watchChanges: Quickshell.watchFiles
-        onFileChanged: galleryReload.restart()
+    Component.onDestruction: {
+        pageLoader.active = false
+        pageLoader.setSource("")
     }
 
     Shortcut {
@@ -175,6 +169,10 @@ PanelWindow {
                                 return ccWindow.visible && ccWindow.currentPage === pageKey
                             })
                         }
+                    }
+                    onStatusChanged: {
+                        if (status === Loader.Null)
+                            Qt.callLater(gc)
                     }
 
                     source: {

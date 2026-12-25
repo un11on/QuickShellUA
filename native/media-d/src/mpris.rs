@@ -34,24 +34,13 @@ pub struct PlayerInfo {
     pub media_type: String, // "music" | "video"
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaState {
     pub available: bool,
     pub active_bus: String,
     pub active: Option<PlayerInfo>,
     pub players: Vec<PlayerInfo>,
-}
-
-impl Default for MediaState {
-    fn default() -> Self {
-        Self {
-            available: false,
-            active_bus: String::new(),
-            active: None,
-            players: Vec::new(),
-        }
-    }
 }
 
 fn get_all_props(conn: &Connection, dest: &str, iface: &str) -> HashMap<String, OwnedValue> {

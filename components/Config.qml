@@ -269,8 +269,14 @@ QtObject {
         }
     })
 
-    // Live configuration (starts with defaults, will be merged with saved values)
-    property var settings: defaults
+    function _deepClone(value) {
+        if (value === null || value === undefined || typeof value !== "object")
+            return value
+        return JSON.parse(JSON.stringify(value))
+    }
+
+    // Live configuration (starts with deep clone of defaults, will be merged with saved values)
+    property var settings: JSON.parse(JSON.stringify(defaults))
 
     // Внутренняя защита: true, если UI уже менял настройки раньше,
     // чем асинхронная подгрузка файла завершилась (не даём load-моменту
@@ -288,7 +294,7 @@ QtObject {
                     console.warn("Config: file empty but live changes exist – keeping them")
                 } else {
                     setText(JSON.stringify(root.defaults, null, 4))
-                    root.settings = root.defaults
+                    root.settings = root._deepClone(root.defaults)
                 }
             } else {
                 try {
@@ -301,7 +307,7 @@ QtObject {
                 } catch (e) {
                     console.warn("Config: malformed JSON – " + e + ", using defaults")
                     if (!root._dirty)
-                        root.settings = root.defaults
+                        root.settings = root._deepClone(root.defaults)
                 }
             }
         }
@@ -312,10 +318,7 @@ QtObject {
                 return
             }
             setText(JSON.stringify(root.defaults, null, 4))
-            root.settings = root.defaults
-        }
-        onSaved: {
-            console.log("Config: saved successfully")
+            root.settings = root._deepClone(root.defaults)
         }
         onSaveFailed: {
             console.error("Config: saveFailed")
@@ -661,24 +664,26 @@ QtObject {
         updated.Widgets.ai = !!activeIds["ai"]
     }
 
-    // ----- Helper: deep merge -----
+    // ----- Helper: deep merge (never aliases defaults branches) -----
     function mergeDefaults(source, def) {
         var result = {}
         // 1. Сохраняем все существующие ключи из source (пользовательские данные не теряются)
-        if (source) {
+        if (source && typeof source === "object") {
             for (var key in source) {
                 if (!source.hasOwnProperty(key)) continue
-                result[key] = source[key]
+                result[key] = root._deepClone(source[key])
             }
         }
-        // 2. Дополняем отсутствующие ключи из defaults; рекурсивно объединяем вложенные объекты
-        for (var key in def) {
-            if (!def.hasOwnProperty(key)) continue
-            if (!(key in result)) {
-                result[key] = def[key]
-            } else if (typeof def[key] === "object" && def[key] !== null && !Array.isArray(def[key])
-                       && typeof result[key] === "object" && result[key] !== null && !Array.isArray(result[key])) {
-                result[key] = mergeDefaults(result[key], def[key])
+        // 2. Дополняем отсутствующие ключи из defaults (deep clone); рекурсивно объединяем вложенные объекты
+        if (def && typeof def === "object") {
+            for (var dKey in def) {
+                if (!def.hasOwnProperty(dKey)) continue
+                if (!(dKey in result) || result[dKey] === undefined) {
+                    result[dKey] = root._deepClone(def[dKey])
+                } else if (typeof def[dKey] === "object" && def[dKey] !== null && !Array.isArray(def[dKey])
+                           && typeof result[dKey] === "object" && result[dKey] !== null && !Array.isArray(result[dKey])) {
+                    result[dKey] = mergeDefaults(result[dKey], def[dKey])
+                }
             }
         }
         return result
@@ -953,28 +958,47 @@ QtObject {
             && settings.Keyboard.indicatorEnabled !== undefined)
         ? settings.Keyboard.indicatorEnabled !== false : true
     // Widgets
-    property bool   widgetWorkspaces: settings.Widgets.workspaces
-    property bool   widgetClock: settings.Widgets.clock
-    property bool   widgetVolume: settings.Widgets.volume
-    property bool   widgetBluetooth: settings.Widgets.bluetooth
-    property bool   widgetAI: settings.Widgets.ai
+    property bool   widgetWorkspaces: (settings && settings.Widgets && settings.Widgets.workspaces !== undefined)
+        ? settings.Widgets.workspaces === true : defaults.Widgets.workspaces
+    property bool   widgetClock: (settings && settings.Widgets && settings.Widgets.clock !== undefined)
+        ? settings.Widgets.clock === true : defaults.Widgets.clock
+    property bool   widgetVolume: (settings && settings.Widgets && settings.Widgets.volume !== undefined)
+        ? settings.Widgets.volume === true : defaults.Widgets.volume
+    property bool   widgetBluetooth: (settings && settings.Widgets && settings.Widgets.bluetooth !== undefined)
+        ? settings.Widgets.bluetooth === true : defaults.Widgets.bluetooth
+    property bool   widgetAI: (settings && settings.Widgets && settings.Widgets.ai !== undefined)
+        ? settings.Widgets.ai === true : defaults.Widgets.ai
     // Monitors
-    property bool   monitorsMultiMonitorMode: settings.Monitors.multiMonitorMode
-    property string monitorsPrimary: settings.Monitors.primary
+    property bool   monitorsMultiMonitorMode: (settings && settings.Monitors && settings.Monitors.multiMonitorMode !== undefined)
+        ? settings.Monitors.multiMonitorMode === true : defaults.Monitors.multiMonitorMode
+    property string monitorsPrimary: (settings && settings.Monitors && settings.Monitors.primary !== undefined)
+        ? String(settings.Monitors.primary) : defaults.Monitors.primary
     // Media Player Studio (popup geometry is fixed in MediaPlayerPanel)
-    property bool   mediaPlayerLyricsEnabled: settings.MediaPlayer.lyricsEnabled
-    property bool   mediaPlayerLyricsAutoFetch: settings.MediaPlayer.lyricsAutoFetch
-    property int    mediaPlayerLyricsHeight: settings.MediaPlayer.lyricsHeight
+    property bool   mediaPlayerLyricsEnabled: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsEnabled !== undefined)
+        ? settings.MediaPlayer.lyricsEnabled === true : defaults.MediaPlayer.lyricsEnabled
+    property bool   mediaPlayerLyricsAutoFetch: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsAutoFetch !== undefined)
+        ? settings.MediaPlayer.lyricsAutoFetch === true : defaults.MediaPlayer.lyricsAutoFetch
+    property int    mediaPlayerLyricsHeight: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsHeight !== undefined)
+        ? Number(settings.MediaPlayer.lyricsHeight) : defaults.MediaPlayer.lyricsHeight
     // Lyrics Presets (оформлення тексту)
-    property string mediaPlayerLyricsPreset: settings.MediaPlayer.lyricsPreset
-    property int    mediaPlayerLyricsFontSize: settings.MediaPlayer.lyricsFontSize
-    property string mediaPlayerLyricsTextColor: settings.MediaPlayer.lyricsTextColor
-    property string mediaPlayerLyricsActiveColor: settings.MediaPlayer.lyricsActiveColor
-    property real   mediaPlayerLyricsBgOpacity: settings.MediaPlayer.lyricsBgOpacity
-    property string mediaPlayerLyricsAlign: settings.MediaPlayer.lyricsAlign
-    property real   mediaPlayerLyricsLineSpacing: settings.MediaPlayer.lyricsLineSpacing
-    property bool   mediaPlayerOpenOnClick: settings.MediaPlayer.openOnClick
-    property bool   mediaPlayerCloseOnEscape: settings.MediaPlayer.closeOnEscape
+    property string mediaPlayerLyricsPreset: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsPreset !== undefined)
+        ? String(settings.MediaPlayer.lyricsPreset) : defaults.MediaPlayer.lyricsPreset
+    property int    mediaPlayerLyricsFontSize: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsFontSize !== undefined)
+        ? Number(settings.MediaPlayer.lyricsFontSize) : defaults.MediaPlayer.lyricsFontSize
+    property string mediaPlayerLyricsTextColor: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsTextColor !== undefined)
+        ? String(settings.MediaPlayer.lyricsTextColor) : defaults.MediaPlayer.lyricsTextColor
+    property string mediaPlayerLyricsActiveColor: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsActiveColor !== undefined)
+        ? String(settings.MediaPlayer.lyricsActiveColor) : defaults.MediaPlayer.lyricsActiveColor
+    property real   mediaPlayerLyricsBgOpacity: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsBgOpacity !== undefined)
+        ? Number(settings.MediaPlayer.lyricsBgOpacity) : defaults.MediaPlayer.lyricsBgOpacity
+    property string mediaPlayerLyricsAlign: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsAlign !== undefined)
+        ? String(settings.MediaPlayer.lyricsAlign) : defaults.MediaPlayer.lyricsAlign
+    property real   mediaPlayerLyricsLineSpacing: (settings && settings.MediaPlayer && settings.MediaPlayer.lyricsLineSpacing !== undefined)
+        ? Number(settings.MediaPlayer.lyricsLineSpacing) : defaults.MediaPlayer.lyricsLineSpacing
+    property bool   mediaPlayerOpenOnClick: (settings && settings.MediaPlayer && settings.MediaPlayer.openOnClick !== undefined)
+        ? settings.MediaPlayer.openOnClick === true : defaults.MediaPlayer.openOnClick
+    property bool   mediaPlayerCloseOnEscape: (settings && settings.MediaPlayer && settings.MediaPlayer.closeOnEscape !== undefined)
+        ? settings.MediaPlayer.closeOnEscape === true : defaults.MediaPlayer.closeOnEscape
     property string mediaPlayerVisualizerStyle: (settings && settings.MediaPlayer && settings.MediaPlayer.visualizerStyle)
         ? String(settings.MediaPlayer.visualizerStyle) : "bars"
     // Local AI (LM Studio, OpenAI-compatible endpoint)
@@ -985,14 +1009,22 @@ QtObject {
     property int    aiTimeoutMs: (settings && settings.LocalAI && settings.LocalAI.timeoutMs !== undefined)
         ? Number(settings.LocalAI.timeoutMs) : defaults.LocalAI.timeoutMs
     // Wallpaper Studio
-    property string wallpaperFolder: settings.Wallpaper.folder
-    property string wallpaperMonitor: settings.Wallpaper.monitor
-    property string wallpaperFillMode: settings.Wallpaper.fillMode
-    property string wallpaperCurrentPath: settings.Wallpaper.currentPath
-    property string wallpaperCurrentMonitor: settings.Wallpaper.currentMonitor
-    property bool   wallpaperRestoreOnStartup: settings.Wallpaper.restoreOnStartup
-    property bool   wallpaperOpenOnStartup: settings.Wallpaper.openOnStartup
-    property bool   wallpaperAutoColors: settings.Wallpaper.autoColors === true
+    property string wallpaperFolder: (settings && settings.Wallpaper && settings.Wallpaper.folder !== undefined)
+        ? String(settings.Wallpaper.folder) : defaults.Wallpaper.folder
+    property string wallpaperMonitor: (settings && settings.Wallpaper && settings.Wallpaper.monitor !== undefined)
+        ? String(settings.Wallpaper.monitor) : defaults.Wallpaper.monitor
+    property string wallpaperFillMode: (settings && settings.Wallpaper && settings.Wallpaper.fillMode !== undefined)
+        ? String(settings.Wallpaper.fillMode) : defaults.Wallpaper.fillMode
+    property string wallpaperCurrentPath: (settings && settings.Wallpaper && settings.Wallpaper.currentPath !== undefined)
+        ? String(settings.Wallpaper.currentPath) : defaults.Wallpaper.currentPath
+    property string wallpaperCurrentMonitor: (settings && settings.Wallpaper && settings.Wallpaper.currentMonitor !== undefined)
+        ? String(settings.Wallpaper.currentMonitor) : defaults.Wallpaper.currentMonitor
+    property bool   wallpaperRestoreOnStartup: (settings && settings.Wallpaper && settings.Wallpaper.restoreOnStartup !== undefined)
+        ? settings.Wallpaper.restoreOnStartup === true : defaults.Wallpaper.restoreOnStartup
+    property bool   wallpaperOpenOnStartup: (settings && settings.Wallpaper && settings.Wallpaper.openOnStartup !== undefined)
+        ? settings.Wallpaper.openOnStartup === true : defaults.Wallpaper.openOnStartup
+    property bool   wallpaperAutoColors: (settings && settings.Wallpaper && settings.Wallpaper.autoColors !== undefined)
+        ? settings.Wallpaper.autoColors === true : defaults.Wallpaper.autoColors
     property bool   systemThemeSync: (settings && settings.Wallpaper && settings.Wallpaper.systemThemeSync !== undefined)
         ? settings.Wallpaper.systemThemeSync === true : false
     property var    systemThemeTargets: (settings && settings.Wallpaper && Array.isArray(settings.Wallpaper.systemThemeTargets))

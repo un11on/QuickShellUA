@@ -259,7 +259,7 @@ fn find_latest_qs_qt_warning() -> Option<String> {
     if let Some(pos) = text.find(needle) {
         let slice = &text[pos..];
         let end = slice
-            .find(|c: char| c == '\n' || c == '\r' || c == '\0')
+            .find(['\n', '\r', '\0'])
             .unwrap_or(slice.len());
         let msg = slice[..end].trim();
         if !msg.is_empty() {

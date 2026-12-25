@@ -234,10 +234,7 @@ impl<'a> TagReader<'a> {
             return None;
         }
         let mut map = HashMap::new();
-        loop {
-            let Some(k) = self.get_string()? else {
-                break;
-            };
+        while let Some(k) = self.get_string()? {
             let _len = self.get_u32()?;
             if self.read_u8_raw()? != b'x' {
                 return None;

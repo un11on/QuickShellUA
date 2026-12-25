@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 
 // ============================================================================
@@ -6,9 +7,9 @@ import Quickshell
 // (`shaders/audio_visualizer.frag.qsb`) и нативного движка `qsua media`
 // (`spectrum.rs`).
 //
-// Автоматически управляет подпиской `MediaAudioService.acquireVisualizer()` /
-// `releaseVisualizer()` строго по условию:
-//   visible && running && !EffectGovernor.fullscreenActive
+// Автоматически управляет подпиской `MediaAudioService.acquireViz(id)` /
+// `releaseViz(id)` строго по условию:
+//   visible && windowVisible && running && !EffectGovernor.fullscreenActive
 // ============================================================================
 Item {
     id: root
@@ -22,7 +23,11 @@ Item {
     // Optional external bars array (falls back to MediaAudioService.spectrumBars)
     property var externalBars: null
 
+    readonly property string _vizId: "viz-" + MediaAudioService.nextVizSubscriberId()
+    readonly property bool _windowVisible: Window.window ? Window.window.visible : true
+
     readonly property bool shouldStream: root.visible
+        && root._windowVisible
         && root.running
         && !EffectGovernor.fullscreenActive
         && MediaAudioService.active
@@ -34,20 +39,22 @@ Item {
         var want = root.shouldStream
         if (want && !root._acquired) {
             root._acquired = true
-            MediaAudioService.acquireVisualizer(root.lowPower)
+            MediaAudioService.acquireViz(root._vizId, root.lowPower)
         } else if (!want && root._acquired) {
             root._acquired = false
-            MediaAudioService.releaseVisualizer()
+            MediaAudioService.releaseViz(root._vizId)
         }
     }
 
     onShouldStreamChanged: _syncSubscription()
+    onLowPowerChanged: {
+        if (root._acquired)
+            MediaAudioService.acquireViz(root._vizId, root.lowPower)
+    }
     Component.onCompleted: _syncSubscription()
     Component.onDestruction: {
-        if (root._acquired) {
-            root._acquired = false
-            MediaAudioService.releaseVisualizer()
-        }
+        root._acquired = false
+        MediaAudioService.releaseViz(root._vizId)
     }
 
     readonly property var _bars: {

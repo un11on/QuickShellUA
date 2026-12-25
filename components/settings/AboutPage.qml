@@ -1,6 +1,7 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
+import Quickshell.Io
 import ".."
 import "../VersionUtil.js" as VersionUtil
 
@@ -20,7 +21,7 @@ Item {
     property string errorDetail: ""
     property bool checking: false
 
-    property var _request: null
+    property int _updateReqGen: 0
 
     readonly property string currentVersionText: AppVersion.displayVersion
     readonly property string latestVersionText: root.latestVersion !== "" ? root.latestVersion : "—"
@@ -121,63 +122,34 @@ Item {
         })
     }
 
-    function _releaseRequest() {
-        if (!root._request)
-            return null
-        var xhr = root._request
-        root._request = null
-        try {
-            xhr.onreadystatechange = null
-            xhr.ontimeout = null
-            xhr.onerror = null
-        } catch (e) {}
-        return xhr
-    }
+    Process {
+        id: updateCurlProc
+        property int reqGen: 0
+        property string outBuf: ""
 
-    function checkForUpdates(manual) {
-        if (root.checking)
-            return
-        if (AppVersion.version === "") {
-            root.state = "error"
-            root.errorDetail = I18n.t("settings.aboutpage.error_version")
-            return
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(line) {
+                updateCurlProc.outBuf += String(line || "")
+            }
         }
-        root.checking = true
-        root.state = "checking"
-        root.errorDetail = ""
-        var xhr = new XMLHttpRequest()
-        root._request = xhr
-        xhr.open("GET", root.apiUrl, true)
-        xhr.timeout = 15000
-        try {
-            xhr.setRequestHeader("Accept", "application/vnd.github+json")
-            xhr.setRequestHeader("X-GitHub-Api-Version", "2022-11-28")
-        } catch (e) {}
-        xhr.ontimeout = function() {
-            if (root._request !== xhr)
+
+        onExited: function(code, status) {
+            var body = updateCurlProc.outBuf
+            updateCurlProc.outBuf = ""
+            if (updateCurlProc.reqGen !== root._updateReqGen)
                 return
-            root._releaseRequest()
-            root._finishError(I18n.t("settings.aboutpage.error_timeout"))
-        }
-        xhr.onerror = function() {
-            if (root._request !== xhr)
+            if (code === 28) {
+                root._finishError(I18n.t("settings.aboutpage.error_timeout"))
                 return
-            root._releaseRequest()
-            root._finishError(I18n.t("settings.aboutpage.error_network"))
-        }
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE || root._request !== xhr)
-                return
-            root._releaseRequest()
-            if (xhr.status !== 200) {
-                root._finishError(I18n.t("settings.aboutpage.error_http", {
-                    status: xhr.status > 0 ? String(xhr.status) : "?"
-                }))
+            }
+            if (code !== 0) {
+                root._finishError(I18n.t("settings.aboutpage.error_network"))
                 return
             }
             var releases = null
             try {
-                releases = JSON.parse(String(xhr.responseText || ""))
+                releases = JSON.parse(String(body || ""))
             } catch (e) {
                 releases = null
             }
@@ -192,7 +164,32 @@ Item {
             }
             root._finishSuccess(latest)
         }
-        xhr.send()
+    }
+
+    function checkForUpdates(manual) {
+        if (root.checking)
+            return
+        if (AppVersion.version === "") {
+            root.state = "error"
+            root.errorDetail = I18n.t("settings.aboutpage.error_version")
+            return
+        }
+        root.checking = true
+        root.state = "checking"
+        root.errorDetail = ""
+        root._updateReqGen++
+        if (updateCurlProc.running)
+            updateCurlProc.running = false
+        updateCurlProc.reqGen = root._updateReqGen
+        updateCurlProc.outBuf = ""
+        updateCurlProc.command = [
+            "curl", "-fsSL", "--max-time", "8",
+            "-H", "Accept: application/vnd.github+json",
+            "-H", "X-GitHub-Api-Version: 2022-11-28",
+            "-H", "User-Agent: QuickShellUA",
+            root.apiUrl
+        ]
+        updateCurlProc.running = true
     }
 
     Component.onCompleted: root._maybeAutoCheck()
@@ -210,10 +207,9 @@ Item {
     }
 
     Component.onDestruction: {
-        var xhr = root._releaseRequest()
-        if (xhr) {
-            try { xhr.abort() } catch (e) {}
-        }
+        root._updateReqGen++
+        if (updateCurlProc.running)
+            updateCurlProc.running = false
         root.checking = false
     }
 

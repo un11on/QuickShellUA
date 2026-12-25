@@ -3,24 +3,13 @@ use std::collections::HashMap;
 use zbus::blocking::Connection;
 use zbus::zvariant::OwnedValue;
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PowerState {
     pub available: bool,
     pub active_profile: String,
     pub profiles: Vec<String>,
     pub backend: String,
-}
-
-impl Default for PowerState {
-    fn default() -> Self {
-        Self {
-            available: false,
-            active_profile: String::new(),
-            profiles: Vec::new(),
-            backend: String::new(),
-        }
-    }
 }
 
 const BACKENDS: [(&str, &str, &str); 2] = [

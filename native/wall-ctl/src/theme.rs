@@ -529,15 +529,32 @@ fn hyprctl_apply_borders(active: &str, secondary: &str, inactive: &str, shadow: 
         .unwrap_or(false)
 }
 
+fn process_matches_uid(proc_dir: &Path, my_euid: u32) -> bool {
+    let Ok(status) = fs::read_to_string(proc_dir.join("status")) else {
+        return false;
+    };
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("Uid:") {
+            let mut parts = rest.split_whitespace();
+            let real_uid = parts.next().and_then(|s| s.parse::<u32>().ok());
+            let eff_uid = parts.next().and_then(|s| s.parse::<u32>().ok());
+            return eff_uid == Some(my_euid) || real_uid == Some(my_euid);
+        }
+    }
+    false
+}
+
 fn signal_processes_by_comm(target_comm: &str, sig: i32) -> bool {
     let Ok(entries) = fs::read_dir("/proc") else { return false };
+    let my_euid = unsafe { libc::geteuid() };
     let mut sent = false;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(pid_str) = name.to_str() else { continue };
         let Ok(pid) = pid_str.parse::<i32>() else { continue };
-        if let Ok(comm) = fs::read_to_string(entry.path().join("comm")) {
-            if comm.trim() == target_comm {
+        let proc_dir = entry.path();
+        if let Ok(comm) = fs::read_to_string(proc_dir.join("comm")) {
+            if comm.trim() == target_comm && process_matches_uid(&proc_dir, my_euid) {
                 unsafe {
                     if libc::kill(pid, sig) == 0 {
                         sent = true;

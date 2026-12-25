@@ -24,7 +24,7 @@ pub struct BtDevice {
     pub rssi: Option<i16>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BluetoothState {
     pub available: bool,
@@ -36,22 +36,6 @@ pub struct BluetoothState {
     pub discovering: bool,
     pub discoverable: bool,
     pub devices: Vec<BtDevice>,
-}
-
-impl Default for BluetoothState {
-    fn default() -> Self {
-        Self {
-            available: false,
-            has_adapter: false,
-            adapter_path: String::new(),
-            adapter_name: String::new(),
-            enabled: false,
-            blocked: false,
-            discovering: false,
-            discoverable: false,
-            devices: Vec::new(),
-        }
-    }
 }
 
 fn is_rfkill_bluetooth_blocked() -> bool {

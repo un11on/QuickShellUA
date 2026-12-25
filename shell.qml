@@ -446,6 +446,10 @@ ShellRoot {
             })
         }
 
+        function vizState(): string {
+            return JSON.stringify(MediaAudioService.vizState())
+        }
+
         function notif(): string {
             var n = 0
             for (var k in NotificationService.notifTimes) n++
@@ -501,24 +505,32 @@ ShellRoot {
         onOpenControlCenterRequested: root.openControlCenter()
     }
 
-    // Висувна бічна панель (Intelligence + Погода + Нотатки + Таймер) — ліниве завантаження + вивантаження
-    Component {
-        id: sidePanelComponent
-        SidePanel {}
+    // Спільний відкладений GC після deferred-знищення вивантажених PanelWindow.
+    Timer {
+        id: lazyGcTimer
+        interval: 600
+        repeat: false
+        onTriggered: gc()
     }
+
+    // Висувна бічна панель (Intelligence + Погода + Нотатки + Таймер) — ліниве завантаження + вивантаження
     Loader {
         id: sidePanelLoader
         active: false
-        sourceComponent: sidePanelComponent
         onLoaded: {
-            item.shownChanged.connect(sidePanel._sync)
-            item.closingChanged.connect(sidePanel._sync)
             sidePanel._apply()
         }
         onStatusChanged: {
-            if (status === Loader.Null)
+            if (status === Loader.Null) {
                 Qt.callLater(gc)
+                lazyGcTimer.restart()
+            }
         }
+    }
+    Connections {
+        target: sidePanelLoader.item
+        function onShownChanged() { sidePanel._sync() }
+        function onClosingChanged() { sidePanel._sync() }
     }
     Timer {
         id: sidePanelUnloadTimer
@@ -527,6 +539,9 @@ ShellRoot {
         onTriggered: {
             if (!sidePanel._wantOpen && (!sidePanelLoader.item || (!sidePanelLoader.item.shown && !sidePanelLoader.item.closing))) {
                 sidePanelLoader.active = false
+                sidePanelLoader.setSource("")
+                Qt.callLater(gc)
+                lazyGcTimer.restart()
             }
         }
     }
@@ -548,15 +563,21 @@ ShellRoot {
         }
         function _sync() {
             if (!sidePanelLoader.item) return
-            if (!sidePanelLoader.item.shown && !sidePanelLoader.item.closing && !_wantOpen)
+            if (!sidePanelLoader.item.shown && !sidePanelLoader.item.closing) {
+                _wantOpen = false
                 sidePanelUnloadTimer.restart()
+            }
         }
         function open(tab) {
             sidePanelUnloadTimer.stop()
             _pendingTab = (tab !== undefined && tab !== null) ? String(tab) : ""
             _wantOpen = true
-            sidePanelLoader.active = true
-            _apply()
+            if (sidePanelLoader.item) {
+                _apply()
+            } else {
+                sidePanelLoader.setSource("components/SidePanel.qml")
+                sidePanelLoader.active = true
+            }
         }
         function close() {
             _wantOpen = false
@@ -596,6 +617,7 @@ ShellRoot {
     // Єдина надійна точка відкриття: строго open (ніколи не toggle).
     function openControlCenter(tabOrPage) {
         ccUnloadTimer.stop()
+        ccGcTimer.stop()
         var page = (tabOrPage === undefined || tabOrPage === null) ? "" : String(tabOrPage)
         ccPendingOpen = true
         if (page !== "") {
@@ -610,6 +632,7 @@ ShellRoot {
             ccPendingPage = ""
             ccLoader.item.open()
         } else {
+            ccLoader.setSource("components/ControlCenter.qml")
             ccLoader.active = true
         }
     }
@@ -631,22 +654,12 @@ ShellRoot {
             openControlCenter()
     }
 
-    Component {
-        id: controlCenterComponent
-        ControlCenter {}
-    }
     Loader {
         id: ccLoader
         active: false
-        sourceComponent: controlCenterComponent
         onLoaded: {
             if (controlCenter.currentPage !== "" && item.currentPage !== controlCenter.currentPage)
                 item.currentPage = controlCenter.currentPage
-            item.visibleChanged.connect(controlCenter._sync)
-            item.currentPageChanged.connect(function() {
-                if (ccLoader.item)
-                    controlCenter.currentPage = ccLoader.item.currentPage
-            })
             if (root.ccPendingOpen) {
                 if (root.ccPendingPage !== "" && item.currentPage !== root.ccPendingPage)
                     item.currentPage = root.ccPendingPage
@@ -661,8 +674,20 @@ ShellRoot {
             }
         }
         onStatusChanged: {
-            if (status === Loader.Null)
+            if (status === Loader.Null) {
                 Qt.callLater(gc)
+                ccGcTimer.restart()
+            }
+        }
+    }
+    Connections {
+        target: ccLoader.item
+        function onVisibleChanged() {
+            controlCenter._sync()
+        }
+        function onCurrentPageChanged() {
+            if (ccLoader.item)
+                controlCenter.currentPage = ccLoader.item.currentPage
         }
     }
     Timer {
@@ -672,8 +697,22 @@ ShellRoot {
         onTriggered: {
             if (!root.ccPendingOpen && !controlCenter._wantOpen
                     && (!ccLoader.item || !ccLoader.item.visible)) {
+                if (ccLoader.item && typeof ccLoader.item.unloadPage === "function")
+                    ccLoader.item.unloadPage()
                 ccLoader.active = false
+                ccLoader.setSource("")
+                Qt.callLater(gc)
+                ccGcTimer.restart()
             }
+        }
+    }
+    Timer {
+        id: ccGcTimer
+        interval: 600
+        repeat: false
+        onTriggered: {
+            if (!ccLoader.active && !ccLoader.item)
+                gc()
         }
     }
     QtObject {
@@ -708,27 +747,24 @@ ShellRoot {
     // ============================================================
     // Ленивые окна: WallpaperPicker (Wallpaper Studio), WorkspaceOverview, CommandPalette
     // ============================================================
-    Component {
-        id: wallpaperPickerComponent
-        WallpaperPicker {
-            onSettingsRequested: {
-                root.openControlCenter("wallpaper")
-            }
-        }
-    }
     Loader {
         id: wallpaperPickerLoader
         active: false
-        sourceComponent: wallpaperPickerComponent
         onLoaded: {
-            item.shownChanged.connect(wallpaperPicker._sync)
-            item.closingChanged.connect(wallpaperPicker._sync)
             wallpaperPicker._apply()
         }
         onStatusChanged: {
-            if (status === Loader.Null)
+            if (status === Loader.Null) {
                 Qt.callLater(gc)
+                lazyGcTimer.restart()
+            }
         }
+    }
+    Connections {
+        target: wallpaperPickerLoader.item
+        function onSettingsRequested() { root.openControlCenter("wallpaper") }
+        function onShownChanged() { wallpaperPicker._sync() }
+        function onClosingChanged() { wallpaperPicker._sync() }
     }
     QtObject {
         id: wallpaperPicker
@@ -753,12 +789,17 @@ ShellRoot {
         function open() {
             unloadTimer.stop()
             _wantOpen = true
-            wallpaperPickerLoader.active = true
-            _apply()
+            if (wallpaperPickerLoader.item) {
+                _apply()
+            } else {
+                wallpaperPickerLoader.setSource("components/WallpaperPicker.qml")
+                wallpaperPickerLoader.active = true
+            }
         }
         function close() {
             _wantOpen = false
             if (wallpaperPickerLoader.item) wallpaperPickerLoader.item.close()
+            unloadTimer.restart()
         }
         function toggle() {
             if (shown && !closing) close(); else open()
@@ -767,9 +808,13 @@ ShellRoot {
             interval: 280
             repeat: false
             onTriggered: {
-                if (wallpaperPickerLoader.item && !wallpaperPickerLoader.item.shown
-                        && !wallpaperPickerLoader.item.closing && !wallpaperPicker._wantOpen)
+                if (!wallpaperPicker._wantOpen && (!wallpaperPickerLoader.item
+                        || (!wallpaperPickerLoader.item.shown && !wallpaperPickerLoader.item.closing))) {
                     wallpaperPickerLoader.active = false
+                    wallpaperPickerLoader.setSource("")
+                    Qt.callLater(gc)
+                    lazyGcTimer.restart()
+                }
             }
         }
     }
@@ -778,23 +823,23 @@ ShellRoot {
         function onOpenPickerRequested() { wallpaperPicker.open() }
     }
 
-    Component {
-        id: workspaceOverviewComponent
-        WorkspaceOverview {}
-    }
     Loader {
         id: workspaceOverviewLoader
         active: false
-        sourceComponent: workspaceOverviewComponent
         onLoaded: {
-            item.shownChanged.connect(workspaceOverview._sync)
-            item.closingChanged.connect(workspaceOverview._sync)
             workspaceOverview._apply()
         }
         onStatusChanged: {
-            if (status === Loader.Null)
+            if (status === Loader.Null) {
                 Qt.callLater(gc)
+                lazyGcTimer.restart()
+            }
         }
+    }
+    Connections {
+        target: workspaceOverviewLoader.item
+        function onShownChanged() { workspaceOverview._sync() }
+        function onClosingChanged() { workspaceOverview._sync() }
     }
     QtObject {
         id: workspaceOverview
@@ -809,15 +854,25 @@ ShellRoot {
         }
         function _sync() {
             if (!workspaceOverviewLoader.item) return
-            if (!workspaceOverviewLoader.item.shown && !workspaceOverviewLoader.item.closing && !_wantOpen)
+            if (!workspaceOverviewLoader.item.shown && !workspaceOverviewLoader.item.closing) {
+                _wantOpen = false
                 unloadTimer.restart()
+            }
         }
         function open() {
-            unloadTimer.stop(); _wantOpen = true; workspaceOverviewLoader.active = true; _apply()
+            unloadTimer.stop()
+            _wantOpen = true
+            if (workspaceOverviewLoader.item) {
+                _apply()
+            } else {
+                workspaceOverviewLoader.setSource("components/WorkspaceOverview.qml")
+                workspaceOverviewLoader.active = true
+            }
         }
         function close() {
             _wantOpen = false
             if (workspaceOverviewLoader.item) workspaceOverviewLoader.item.close()
+            unloadTimer.restart()
         }
         function toggle() {
             if (shown && !closing) close(); else open()
@@ -826,34 +881,38 @@ ShellRoot {
             interval: 250
             repeat: false
             onTriggered: {
-                if (workspaceOverviewLoader.item && !workspaceOverviewLoader.item.shown
-                        && !workspaceOverviewLoader.item.closing && !workspaceOverview._wantOpen)
+                if (!workspaceOverview._wantOpen && (!workspaceOverviewLoader.item
+                        || (!workspaceOverviewLoader.item.shown && !workspaceOverviewLoader.item.closing))) {
                     workspaceOverviewLoader.active = false
+                    workspaceOverviewLoader.setSource("")
+                    Qt.callLater(gc)
+                    lazyGcTimer.restart()
+                }
             }
         }
     }
 
-    Component {
-        id: commandPaletteComponent
-        CommandPalette {}
-    }
     Loader {
         id: commandPaletteLoader
         active: false
-        sourceComponent: commandPaletteComponent
         onLoaded: {
             item.topBar = topBar
             item.controlCenter = controlCenter
             item.wallpaperPicker = wallpaperPicker
             item.workspaceOverview = workspaceOverview
-            item.shownChanged.connect(commandPalette._sync)
-            item.closingChanged.connect(commandPalette._sync)
             commandPalette._apply()
         }
         onStatusChanged: {
-            if (status === Loader.Null)
+            if (status === Loader.Null) {
                 Qt.callLater(gc)
+                lazyGcTimer.restart()
+            }
         }
+    }
+    Connections {
+        target: commandPaletteLoader.item
+        function onShownChanged() { commandPalette._sync() }
+        function onClosingChanged() { commandPalette._sync() }
     }
     QtObject {
         id: commandPalette
@@ -868,15 +927,25 @@ ShellRoot {
         function _sync() {
             if (!commandPaletteLoader.item) return
             if (!commandPaletteLoader.item.shown && !commandPaletteLoader.item.closing
-                    && !commandPaletteLoader.item._pending && !_wantOpen)
+                    && !commandPaletteLoader.item._pending) {
+                _wantOpen = false
                 unloadTimer.restart()
+            }
         }
         function open() {
-            unloadTimer.stop(); _wantOpen = true; commandPaletteLoader.active = true; _apply()
+            unloadTimer.stop()
+            _wantOpen = true
+            if (commandPaletteLoader.item) {
+                _apply()
+            } else {
+                commandPaletteLoader.setSource("components/palette/CommandPalette.qml")
+                commandPaletteLoader.active = true
+            }
         }
         function close() {
             _wantOpen = false
             if (commandPaletteLoader.item) commandPaletteLoader.item.close()
+            unloadTimer.restart()
         }
         function toggle() {
             if (shown && !closing) close(); else open()
@@ -885,33 +954,36 @@ ShellRoot {
             interval: 260
             repeat: false
             onTriggered: {
-                if (commandPaletteLoader.item && !commandPaletteLoader.item.shown
-                        && !commandPaletteLoader.item.closing
-                        && !commandPaletteLoader.item._pending
-                        && !commandPalette._wantOpen)
+                if (!commandPalette._wantOpen && (!commandPaletteLoader.item
+                        || (!commandPaletteLoader.item.shown && !commandPaletteLoader.item.closing
+                            && !commandPaletteLoader.item._pending))) {
                     commandPaletteLoader.active = false
+                    commandPaletteLoader.setSource("")
+                    Qt.callLater(gc)
+                    lazyGcTimer.restart()
+                }
             }
         }
     }
 
     // Power Overlay (Super + Esc): ленивый Loader, 0 CPU / 0 RAM в закрытом состоянии.
-    Component {
-        id: powerOverlayComponent
-        PowerOverlay {}
-    }
     Loader {
         id: powerOverlayLoader
         active: false
-        sourceComponent: powerOverlayComponent
         onLoaded: {
-            item.shownChanged.connect(powerOverlay._sync)
-            item.closingChanged.connect(powerOverlay._sync)
             powerOverlay._apply()
         }
         onStatusChanged: {
-            if (status === Loader.Null)
+            if (status === Loader.Null) {
                 Qt.callLater(gc)
+                lazyGcTimer.restart()
+            }
         }
+    }
+    Connections {
+        target: powerOverlayLoader.item
+        function onShownChanged() { powerOverlay._sync() }
+        function onClosingChanged() { powerOverlay._sync() }
     }
     QtObject {
         id: powerOverlay
@@ -933,12 +1005,17 @@ ShellRoot {
         function open() {
             unloadTimer.stop()
             _wantOpen = true
-            powerOverlayLoader.active = true
-            _apply()
+            if (powerOverlayLoader.item) {
+                _apply()
+            } else {
+                powerOverlayLoader.setSource("components/PowerOverlay.qml")
+                powerOverlayLoader.active = true
+            }
         }
         function close() {
             _wantOpen = false
             if (powerOverlayLoader.item) powerOverlayLoader.item.close()
+            unloadTimer.restart()
         }
         function toggle() {
             if (shown && !closing) close(); else open()
@@ -947,9 +1024,13 @@ ShellRoot {
             interval: 240
             repeat: false
             onTriggered: {
-                if (powerOverlayLoader.item && !powerOverlayLoader.item.shown
-                        && !powerOverlayLoader.item.closing && !powerOverlay._wantOpen)
+                if (!powerOverlay._wantOpen && (!powerOverlayLoader.item
+                        || (!powerOverlayLoader.item.shown && !powerOverlayLoader.item.closing))) {
                     powerOverlayLoader.active = false
+                    powerOverlayLoader.setSource("")
+                    Qt.callLater(gc)
+                    lazyGcTimer.restart()
+                }
             }
         }
     }
@@ -1016,25 +1097,25 @@ ShellRoot {
 
     // Clipboard Manager — історія буфера обміну на базі cliphist (Super + C).
     // Ліниве завантаження + повне вивантаження UI після закриття (+ gc()).
-    Component {
-        id: clipboardComponent
-        ClipboardManager {}
-    }
     Loader {
         id: clipboardLoader
         active: false
-        sourceComponent: clipboardComponent
         onLoaded: {
             item.topBar = topBar
             item.palette = commandPalette
-            item.shownChanged.connect(clipboardManager._sync)
-            item.closingChanged.connect(clipboardManager._sync)
             clipboardManager._apply()
         }
         onStatusChanged: {
-            if (status === Loader.Null)
+            if (status === Loader.Null) {
                 Qt.callLater(gc)
+                lazyGcTimer.restart()
+            }
         }
+    }
+    Connections {
+        target: clipboardLoader.item
+        function onShownChanged() { clipboardManager._sync() }
+        function onClosingChanged() { clipboardManager._sync() }
     }
     Timer {
         id: clipboardUnloadTimer
@@ -1043,6 +1124,9 @@ ShellRoot {
         onTriggered: {
             if (!clipboardManager._wantOpen && (!clipboardLoader.item || (!clipboardLoader.item.shown && !clipboardLoader.item.closing))) {
                 clipboardLoader.active = false
+                clipboardLoader.setSource("")
+                Qt.callLater(gc)
+                lazyGcTimer.restart()
             }
         }
     }
@@ -1058,14 +1142,20 @@ ShellRoot {
         }
         function _sync() {
             if (!clipboardLoader.item) return
-            if (!clipboardLoader.item.shown && !clipboardLoader.item.closing && !_wantOpen)
+            if (!clipboardLoader.item.shown && !clipboardLoader.item.closing) {
+                _wantOpen = false
                 clipboardUnloadTimer.restart()
+            }
         }
         function open() {
             clipboardUnloadTimer.stop()
             _wantOpen = true
-            clipboardLoader.active = true
-            _apply()
+            if (clipboardLoader.item) {
+                _apply()
+            } else {
+                clipboardLoader.setSource("components/clipboard/ClipboardManager.qml")
+                clipboardLoader.active = true
+            }
         }
         function close() {
             _wantOpen = false

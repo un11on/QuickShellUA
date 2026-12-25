@@ -230,14 +230,14 @@ impl VizController {
                         emitter.emit(&OutEvent::Spectrum { bars: out_bars });
 
                         // Strict 0% idle CPU: after >1.5s of silence (or paused media), stop parec/pw-cat and sleep.
-                        if last_signal.elapsed() > Duration::from_millis(1500) {
-                            if !media_playing || max_val <= 0.002 {
-                                // Emit one clean zero frame so UI bars settle to 0.
-                                emitter.emit(&OutEvent::Spectrum {
-                                    bars: vec![0.0; num_bars],
-                                });
-                                break;
-                            }
+                        if last_signal.elapsed() > Duration::from_millis(1500)
+                            && (!media_playing || max_val <= 0.002)
+                        {
+                            // Emit one clean zero frame so UI bars settle to 0.
+                            emitter.emit(&OutEvent::Spectrum {
+                                bars: vec![0.0; num_bars],
+                            });
+                            break;
                         }
 
                         let frame_dur = Duration::from_secs_f64(1.0 / fps as f64);
@@ -377,6 +377,201 @@ fn spawn_mpris_watcher(emitter: Emitter, preferred_bus: Arc<Mutex<String>>, viz:
     });
 }
 
+enum PulseTask {
+    Snapshot {
+        id: JsonValue,
+    },
+    SetSinkVolume {
+        id: JsonValue,
+        name: Option<String>,
+        volume: f64,
+    },
+    ToggleSinkMute {
+        id: JsonValue,
+        name: Option<String>,
+        muted: Option<bool>,
+    },
+    SetSourceVolume {
+        id: JsonValue,
+        name: Option<String>,
+        volume: f64,
+    },
+    ToggleSourceMute {
+        id: JsonValue,
+        name: Option<String>,
+        muted: Option<bool>,
+    },
+    SetDefaultSink {
+        id: JsonValue,
+        name: String,
+    },
+    SetDefaultSource {
+        id: JsonValue,
+        name: String,
+    },
+    SetStreamVolume {
+        id: JsonValue,
+        index: u32,
+        volume: f64,
+    },
+    ToggleStreamMute {
+        id: JsonValue,
+        index: u32,
+        muted: Option<bool>,
+    },
+    MoveStream {
+        id: JsonValue,
+        index: u32,
+        sink: String,
+    },
+}
+
+fn spawn_pulse_cmd_worker(
+    rx: mpsc::Receiver<PulseTask>,
+    emitter: Emitter,
+    preferred_bus: Arc<Mutex<String>>,
+) {
+    thread::spawn(move || {
+        let mpris_conn = Connection::session().ok();
+        while let Ok(first) = rx.recv() {
+            // Drain any additional queued Pulse tasks so repeated read_state() calls coalesce.
+            let mut batch = vec![first];
+            while let Ok(more) = rx.try_recv() {
+                batch.push(more);
+            }
+
+            let mut snapshot_ids: Vec<JsonValue> = Vec::new();
+            let mut audio_mutated = false;
+            let mut client: Option<pulse::PulseClient> = None;
+
+            for task in batch {
+                match task {
+                    PulseTask::Snapshot { id } => {
+                        snapshot_ids.push(id);
+                    }
+                    PulseTask::SetSinkVolume { id, name, volume } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_sink_volume(name.as_deref(), volume));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::ToggleSinkMute { id, name, muted } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_sink_mute(name.as_deref(), muted));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::SetSourceVolume { id, name, volume } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_source_volume(name.as_deref(), volume));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::ToggleSourceMute { id, name, muted } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_source_mute(name.as_deref(), muted));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::SetDefaultSink { id, name } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_default_sink(&name));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::SetDefaultSource { id, name } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_default_source(&name));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::SetStreamVolume { id, index, volume } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_stream_volume(index, volume));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::ToggleStreamMute { id, index, muted } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.set_stream_mute(index, muted));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                    PulseTask::MoveStream { id, index, sink } => {
+                        let res = ensure_pulse_client(&mut client)
+                            .and_then(|c| c.move_stream(index, &sink));
+                        if res.is_ok() {
+                            audio_mutated = true;
+                        } else {
+                            client = None;
+                        }
+                        reply(&emitter, id, res);
+                    }
+                }
+            }
+
+            // Coalesce state read once for the entire drained batch.
+            if !snapshot_ids.is_empty() {
+                let a = ensure_pulse_client(&mut client)
+                    .and_then(|c| c.read_state())
+                    .unwrap_or_default();
+                let pbus = preferred_bus.lock().map(|s| s.clone()).unwrap_or_default();
+                let m = mpris_conn
+                    .as_ref()
+                    .map(|c| mpris::read_state(c, Some(pbus.as_str())))
+                    .unwrap_or_default();
+                emitter.emit(&OutEvent::Snapshot { audio: a, media: m });
+                for id in snapshot_ids {
+                    reply(&emitter, id, Ok(()));
+                }
+            } else if audio_mutated {
+                if let Ok(st) = ensure_pulse_client(&mut client).and_then(|c| c.read_state()) {
+                    emitter.emit(&OutEvent::Audio { data: st });
+                }
+            }
+        }
+    });
+}
+
+fn ensure_pulse_client(slot: &mut Option<pulse::PulseClient>) -> Result<&mut pulse::PulseClient, String> {
+    if slot.is_none() {
+        *slot = Some(pulse::PulseClient::connect()?);
+    }
+    slot.as_mut().ok_or_else(|| "pulse client unavailable".to_string())
+}
+
 pub fn run(_args: &[String]) -> i32 {
     let emitter = Emitter::new();
     let preferred_bus = Arc::new(Mutex::new(String::new()));
@@ -401,6 +596,9 @@ pub fn run(_args: &[String]) -> i32 {
         media: initial_media,
     });
 
+    let (pulse_tx, pulse_rx) = mpsc::channel::<PulseTask>();
+    spawn_pulse_cmd_worker(pulse_rx, emitter.clone(), preferred_bus.clone());
+
     viz.spawn_worker(emitter.clone());
     spawn_pulse_watcher(emitter.clone(), viz.clone());
     spawn_mpris_watcher(emitter.clone(), preferred_bus.clone(), viz.clone());
@@ -423,122 +621,131 @@ pub fn run(_args: &[String]) -> i32 {
         let args = &cmd.args;
         match cmd.cmd.as_str() {
             "snapshot" => {
-                let a = pulse::PulseClient::connect()
-                    .and_then(|mut c| c.read_state())
-                    .unwrap_or_default();
-                let pbus = preferred_bus.lock().map(|s| s.clone()).unwrap_or_default();
-                let m = session_conn
-                    .as_ref()
-                    .map(|c| mpris::read_state(c, Some(pbus.as_str())))
-                    .unwrap_or_default();
-                emitter.emit(&OutEvent::Snapshot { audio: a, media: m });
-                reply(&emitter, cmd.id, Ok(()));
+                if pulse_tx.send(PulseTask::Snapshot { id: cmd.id.clone() }).is_err() {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.set_sink_volume" => {
                 let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(0.5);
-                let name = args.get("name").and_then(|v| v.as_str());
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_sink_volume(name, vol)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                let name = args.get("name").and_then(|v| v.as_str()).map(String::from);
+                if pulse_tx
+                    .send(PulseTask::SetSinkVolume {
+                        id: cmd.id.clone(),
+                        name,
+                        volume: vol,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.toggle_sink_mute" => {
-                let name = args.get("name").and_then(|v| v.as_str());
+                let name = args.get("name").and_then(|v| v.as_str()).map(String::from);
                 let muted = args.get("muted").and_then(|v| v.as_bool());
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_sink_mute(name, muted)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                if pulse_tx
+                    .send(PulseTask::ToggleSinkMute {
+                        id: cmd.id.clone(),
+                        name,
+                        muted,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.set_source_volume" => {
                 let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(0.5);
-                let name = args.get("name").and_then(|v| v.as_str());
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_source_volume(name, vol)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                let name = args.get("name").and_then(|v| v.as_str()).map(String::from);
+                if pulse_tx
+                    .send(PulseTask::SetSourceVolume {
+                        id: cmd.id.clone(),
+                        name,
+                        volume: vol,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.toggle_source_mute" => {
-                let name = args.get("name").and_then(|v| v.as_str());
+                let name = args.get("name").and_then(|v| v.as_str()).map(String::from);
                 let muted = args.get("muted").and_then(|v| v.as_bool());
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_source_mute(name, muted)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                if pulse_tx
+                    .send(PulseTask::ToggleSourceMute {
+                        id: cmd.id.clone(),
+                        name,
+                        muted,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.set_default_sink" => {
-                let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_default_sink(name)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if pulse_tx
+                    .send(PulseTask::SetDefaultSink {
+                        id: cmd.id.clone(),
+                        name,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.set_default_source" => {
-                let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_default_source(name)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if pulse_tx
+                    .send(PulseTask::SetDefaultSource {
+                        id: cmd.id.clone(),
+                        name,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.set_stream_volume" => {
                 let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                 let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(1.0);
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_stream_volume(idx, vol)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                if pulse_tx
+                    .send(PulseTask::SetStreamVolume {
+                        id: cmd.id.clone(),
+                        index: idx,
+                        volume: vol,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.toggle_stream_mute" => {
                 let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                 let muted = args.get("muted").and_then(|v| v.as_bool());
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.set_stream_mute(idx, muted)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                if pulse_tx
+                    .send(PulseTask::ToggleStreamMute {
+                        id: cmd.id.clone(),
+                        index: idx,
+                        muted,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "audio.move_stream" => {
                 let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                let sink = args.get("sink").and_then(|v| v.as_str()).unwrap_or("");
-                let res = pulse::PulseClient::connect().and_then(|mut c| {
-                    c.move_stream(idx, sink)?;
-                    if let Ok(st) = c.read_state() {
-                        emitter.emit(&OutEvent::Audio { data: st });
-                    }
-                    Ok(())
-                });
-                reply(&emitter, cmd.id, res);
+                let sink = args.get("sink").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if pulse_tx
+                    .send(PulseTask::MoveStream {
+                        id: cmd.id.clone(),
+                        index: idx,
+                        sink,
+                    })
+                    .is_err()
+                {
+                    reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
+                }
             }
             "media.play_pause" => {
                 let bus = args.get("busName").and_then(|v| v.as_str());
