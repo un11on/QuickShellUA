@@ -1450,7 +1450,7 @@ PanelWindow {
                                 isCenterCard: Math.abs(cardDelegate.offset) < 0.5
                                 centerness: Math.max(0, 1 - Math.abs(cardDelegate.offset))
                                 isCurrent: cardDelegate.entry !== null
-                                        && WallpaperService.currentPath === cardDelegate.entry.path
+                                        && WallpaperService.isCurrent(cardDelegate.entry.path)
                                 fillMode: picker.activeModeKey
                                 imageWidth: cardDelegate.entry !== null
                                         ? Number(cardDelegate.entry.width || 0) : 0
@@ -1788,7 +1788,7 @@ PanelWindow {
                                 if (sz && sz !== "—")
                                     parts.push(sz)
                                 parts.push((picker.selectedIndex + 1) + " / " + picker.filtered.length)
-                                if (WallpaperService.currentPath === picker.selectedEntry.path)
+                                if (WallpaperService.isCurrent(picker.selectedEntry.path))
                                     parts.push(I18n.t("wallpapercarouselcard.current"))
                                 return parts.join(" · ")
                             }

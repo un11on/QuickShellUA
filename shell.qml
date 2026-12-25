@@ -987,6 +987,7 @@ ShellRoot {
             WallpaperService.applyWallpaper(path, monitor, mode, false); return "started"
         }
         function settings(): void { root.openControlCenter("wallpaper") }
+        function layerState(): string { return JSON.stringify(wallpaperLayer.diagState()) }
         function state(): string {
             return JSON.stringify({
                 shown: wallpaperPicker.shown,

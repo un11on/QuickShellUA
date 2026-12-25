@@ -12,11 +12,36 @@ import Quickshell.Wayland
 //   • `ShaderEffect` і буфер `oldImg` активні ЛИШЕ під час переходу (~0.65 с),
 //     після завершення стара текстура звільняється (`oldImg.source = ""`),
 //     залишаючи 1 статичний `Image` і 0.0% CPU/GPU у простої.
+//   • Watchdog-таймер (1400 мс) і коректна обробка швидких кліків / `Image.Error`
+//     унеможливлюють зависання в `transitioning` або `waitingForNew`.
 // ============================================================================
 Scope {
     id: layerRoot
 
+    function diagState() {
+        var out = []
+        for (var i = 0; i < screenVariants.instances.length; ++i) {
+            var w = screenVariants.instances[i]
+            if (!w) continue
+            out.push({
+                screen: w.screenName,
+                targetPath: w.targetPath,
+                targetUrl: w.targetUrl,
+                displayedUrl: w.displayedUrl,
+                pendingUrl: w.pendingUrl,
+                waitingForNew: w.waitingForNew,
+                transitioning: w.transitioning,
+                progress: w.progress,
+                newImgStatus: w.newImgStatus,
+                oldImgStatus: w.oldImgStatus,
+                shaderStatus: w.shaderStatus
+            })
+        }
+        return out
+    }
+
     Variants {
+        id: screenVariants
         model: Config.nativeWallpaperEnabled ? Quickshell.screens : []
 
         PanelWindow {
@@ -47,7 +72,7 @@ Scope {
                 var _map = WallpaperService.monitorPaths
                 return WallpaperService.wallpaperForScreen(wallWin.screenName)
             }
-            readonly property string targetUrl: targetPath !== "" ? ("file://" + targetPath) : ""
+            readonly property string targetUrl: targetPath !== "" ? WallpaperService.toImageUrl(targetPath) : ""
 
             readonly property int imgFillMode: {
                 var m = String(Config.wallpaperFillMode || "fill").toLowerCase()
@@ -65,8 +90,11 @@ Scope {
                 return 0.0
             }
 
-            readonly property int decodedW: Math.max(1, Math.round(wallWin.width * Screen.devicePixelRatio))
-            readonly property int decodedH: Math.max(1, Math.round(wallWin.height * Screen.devicePixelRatio))
+            // Use screen geometry as fallback so initial decode before Wayland configure is never 1x1
+            readonly property real effW: wallWin.width > 1 ? wallWin.width : (modelData && modelData.width > 0 ? modelData.width : 1920)
+            readonly property real effH: wallWin.height > 1 ? wallWin.height : (modelData && modelData.height > 0 ? modelData.height : 1080)
+            readonly property int decodedW: Math.max(1, Math.round(wallWin.effW * Screen.devicePixelRatio))
+            readonly property int decodedH: Math.max(1, Math.round(wallWin.effH * Screen.devicePixelRatio))
 
             property string displayedUrl: ""
             property string pendingUrl: ""
@@ -74,7 +102,13 @@ Scope {
             property bool transitioning: false
             property real progress: 1.0
 
+            readonly property int newImgStatus: newImg.status
+            readonly property int oldImgStatus: oldImg.status
+            readonly property int shaderStatus: transitionShader.status
+            readonly property bool shaderOk: transitionShader.status !== ShaderEffect.Error
+
             function _finishTransition() {
+                transitionWatchdog.stop()
                 transitionAnim.stop()
                 wallWin.transitioning = false
                 wallWin.waitingForNew = false
@@ -101,6 +135,7 @@ Scope {
                 }
                 wallWin.progress = 0.0
                 wallWin.transitioning = true
+                transitionWatchdog.restart()
                 transitionAnim.restart()
             }
 
@@ -111,10 +146,21 @@ Scope {
                     newImg.source = ""
                     return
                 }
-                if (url === wallWin.displayedUrl && !wallWin.waitingForNew && !wallWin.transitioning)
+                if (url === wallWin.displayedUrl && !wallWin.waitingForNew && !wallWin.transitioning && newImg.status === Image.Ready)
                     return
-                if (url === wallWin.pendingUrl)
+                if (url === wallWin.pendingUrl && (wallWin.waitingForNew || wallWin.transitioning))
                     return
+
+                // If a transition was already in progress, commit whatever is ready as the current frame
+                if (wallWin.transitioning || wallWin.waitingForNew) {
+                    transitionAnim.stop()
+                    wallWin.transitioning = false
+                    wallWin.waitingForNew = false
+                    if (wallWin.pendingUrl !== "" && newImg.status === Image.Ready) {
+                        wallWin.displayedUrl = wallWin.pendingUrl
+                    }
+                    wallWin.pendingUrl = ""
+                }
 
                 var noAnim = !allowTransition
                     || wallWin.displayedUrl === ""
@@ -129,12 +175,11 @@ Scope {
                 }
 
                 // Prepare smooth transition: keep current wallpaper in oldImg while newImg decodes
-                transitionAnim.stop()
-                wallWin.transitioning = false
                 wallWin.progress = 0.0
                 oldImg.source = wallWin.displayedUrl
                 wallWin.pendingUrl = url
                 wallWin.waitingForNew = true
+                transitionWatchdog.restart()
                 newImg.source = url
                 wallWin._maybeStartTransition()
             }
@@ -144,6 +189,19 @@ Scope {
             Component.onCompleted: {
                 if (wallWin.targetUrl !== "")
                     _applyTargetUrl(wallWin.targetUrl, false)
+            }
+
+            // Safety watchdog: never allow waitingForNew or transitioning to deadlock
+            Timer {
+                id: transitionWatchdog
+                interval: Math.max(1300, Config.wallpaperTransitionDuration + 700)
+                repeat: false
+                onTriggered: {
+                    if (wallWin.waitingForNew || wallWin.transitioning) {
+                        console.warn("WallpaperLayer: transition watchdog triggered for", wallWin.screenName, wallWin.pendingUrl)
+                        wallWin._finishTransition()
+                    }
+                }
             }
 
             NumberAnimation {
@@ -166,8 +224,8 @@ Scope {
                 smooth: true
                 fillMode: wallWin.imgFillMode
                 sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                visible: (wallWin.waitingForNew || (wallWin.transitioning && transitionShader.status === ShaderEffect.Error)) && source != ""
-                layer.enabled: wallWin.transitioning && transitionShader.status !== ShaderEffect.Error
+                visible: source != "" && (wallWin.waitingForNew || (wallWin.transitioning && !wallWin.shaderOk))
+                layer.enabled: wallWin.transitioning && wallWin.shaderOk
                 layer.smooth: true
                 onStatusChanged: {
                     if (status === Image.Ready || status === Image.Error)
@@ -175,7 +233,7 @@ Scope {
                 }
             }
 
-            // Active / incoming static wallpaper (sole item visible in idle -> 0% GPU/CPU)
+            // Active / incoming static wallpaper (stays visible with opacity 0 while decoding so Qt never stalls upload)
             Image {
                 id: newImg
                 anchors.fill: parent
@@ -184,23 +242,30 @@ Scope {
                 smooth: true
                 fillMode: wallWin.imgFillMode
                 sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                visible: !wallWin.waitingForNew && (!wallWin.transitioning || transitionShader.status === ShaderEffect.Error)
-                opacity: (wallWin.transitioning && transitionShader.status === ShaderEffect.Error) ? wallWin.progress : 1.0
-                layer.enabled: wallWin.transitioning && transitionShader.status !== ShaderEffect.Error
+                visible: source != "" && !(wallWin.transitioning && wallWin.shaderOk)
+                opacity: wallWin.waitingForNew
+                    ? 0.0
+                    : ((wallWin.transitioning && !wallWin.shaderOk) ? wallWin.progress : 1.0)
+                layer.enabled: wallWin.transitioning && wallWin.shaderOk
                 layer.smooth: true
                 onStatusChanged: {
-                    if (status === Image.Ready)
+                    if (status === Image.Ready) {
+                        WallpaperService.reportLayerReady(wallWin.screenName, wallWin.targetPath)
                         wallWin._maybeStartTransition()
-                    else if (status === Image.Error && wallWin.waitingForNew)
-                        wallWin._finishTransition()
+                    } else if (status === Image.Error) {
+                        console.warn("WallpaperLayer: Image.Error for", wallWin.screenName, source)
+                        WallpaperService.reportLayerError(wallWin.screenName, wallWin.targetPath)
+                        if (wallWin.waitingForNew || wallWin.transitioning)
+                            wallWin._finishTransition()
+                    }
                 }
             }
 
-            // GPU Transition ShaderEffect (active ONLY while transitioning === true)
+            // GPU Transition ShaderEffect (active ONLY while transitioning === true and shader compiled)
             ShaderEffect {
                 id: transitionShader
                 anchors.fill: parent
-                visible: wallWin.transitioning && status !== ShaderEffect.Error
+                visible: wallWin.transitioning && wallWin.shaderOk
 
                 property variant oldTex: oldImg
                 property variant newTex: newImg

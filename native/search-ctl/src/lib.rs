@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 
 #[derive(Serialize, Deserialize, Clone)]
 struct AppRecord {
     id: String,
+    #[serde(rename = "desktopPath", default)]
+    desktop_path: String,
     name: String,
     #[serde(rename = "nameDefault")]
     name_default: String,
@@ -324,6 +326,7 @@ fn parse_desktop_file(
 
     Some(AppRecord {
         id: desktop_id.to_string(),
+        desktop_path: path.to_string_lossy().into_owned(),
         name,
         name_default,
         generic_name,
@@ -395,7 +398,7 @@ fn load_or_scan_apps() -> AppsCache {
         }
     }
 
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps.sort_by_key(|a| a.name.to_lowercase());
 
     let cache = AppsCache {
         version: CACHE_VERSION,
@@ -673,9 +676,12 @@ fn parse_desktop_exec(exec: &str) -> Vec<String> {
         tokens.push(cur);
     }
 
-    // Filter / clean FreeDesktop field codes
+    // Filter / clean FreeDesktop field codes & Flatpak @@u / @@ file-forwarding markers
     let mut argv = Vec::with_capacity(tokens.len());
     for tok in tokens {
+        if matches!(tok.as_str(), "@@" | "@@u" | "@@U" | "@@f" | "@@F") {
+            continue;
+        }
         // Standalone field codes like %f, %F, %u, %U, %d, %D, %n, %N, %i, %c, %k, %v, %m
         if tok.len() == 2 && tok.starts_with('%') {
             let code = tok.as_bytes()[1] as char;
@@ -787,6 +793,22 @@ fn shell_quote(arg: &str) -> String {
     format!("'{}'", arg.replace('\'', "'\\''"))
 }
 
+fn lua_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn cmd_launch(args: &[String]) -> i32 {
     let mut dry_run = false;
     let mut target_id = String::new();
@@ -808,21 +830,6 @@ fn cmd_launch(args: &[String]) -> i32 {
         return 1;
     };
 
-    let mut argv = parse_desktop_exec(&app.exec);
-    if argv.is_empty() {
-        eprintln!("search-ctl launch: empty Exec for {}", app.id);
-        return 1;
-    }
-    if app.terminal {
-        match wrap_terminal(argv) {
-            Some(wrapped) => argv = wrapped,
-            None => {
-                eprintln!("search-ctl launch: no terminal emulator found for {}", app.id);
-                return 1;
-            }
-        }
-    }
-
     let cwd = if !app.working_directory.trim().is_empty()
         && Path::new(&app.working_directory).is_dir()
     {
@@ -831,11 +838,65 @@ fn cmd_launch(args: &[String]) -> i32 {
         None
     };
 
+    // Choose launch strategy:
+    // 1) Non-terminal app with real .desktop file + `gio`: `gio launch <path>`
+    //    (natively handles Flatpak `@@u %U @@`, quotes, Path=, DBusActivatable=true, TryExec)
+    // 2) Non-terminal fallback: `gtk-launch <desktop_id>`
+    // 3) Terminal=true or fallback: parsed Exec= (with @@u/@@ stripped) wrapped in terminal if needed
+    let mut use_cwd = true;
+    let (method, argv): (&str, Vec<String>) = if !app.terminal
+        && !app.desktop_path.is_empty()
+        && Path::new(&app.desktop_path).is_file()
+        && find_in_path("gio").is_some()
+    {
+        use_cwd = false;
+        (
+            "gio-launch",
+            vec!["gio".to_string(), "launch".to_string(), app.desktop_path.clone()],
+        )
+    } else if !app.terminal && find_in_path("gtk-launch").is_some() {
+        use_cwd = false;
+        (
+            "gtk-launch",
+            vec!["gtk-launch".to_string(), app.id.clone()],
+        )
+    } else {
+        let mut parsed = parse_desktop_exec(&app.exec);
+        if parsed.is_empty() {
+            eprintln!("search-ctl launch: empty Exec for {}", app.id);
+            return 1;
+        }
+        if app.terminal {
+            match wrap_terminal(parsed) {
+                Some(wrapped) => parsed = wrapped,
+                None => {
+                    eprintln!("search-ctl launch: no terminal emulator found for {}", app.id);
+                    return 1;
+                }
+            }
+        }
+        ("exec", parsed)
+    };
+
+    // Explicitly scrub QuickShell-only env vars so launched apps inherit a clean environment
+    let mut scrubbed_argv = vec![
+        "env".to_string(),
+        "-u".to_string(),
+        "__EGL_VENDOR_LIBRARY_FILENAMES".to_string(),
+        "-u".to_string(),
+        "MALLOC_ARENA_MAX".to_string(),
+        "-u".to_string(),
+        "MALLOC_TRIM_THRESHOLD_".to_string(),
+    ];
+    scrubbed_argv.extend(argv.iter().cloned());
+
     if dry_run {
         let out = serde_json::json!({
             "desktopId": app.id,
-            "argv": argv,
-            "cwd": cwd,
+            "desktopPath": app.desktop_path,
+            "method": method,
+            "argv": scrubbed_argv,
+            "cwd": if use_cwd { &cwd } else { &None },
             "terminal": app.terminal,
         });
         println!("{out}");
@@ -845,17 +906,32 @@ fn cmd_launch(args: &[String]) -> i32 {
     // Update frecency immediately (no separate `search-ctl record` process needed)
     let _ = record_frecency_id(&app.id);
 
-    // 1. Preferred on Hyprland: `hyprctl dispatch exec -- ...` (fully owned by compositor)
+    // 1. Preferred on Hyprland: spawn directly inside Hyprland's clean session
     if env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() && find_in_path("hyprctl").is_some() {
-        let cmd_str = argv
+        let cmd_str = scrubbed_argv
             .iter()
             .map(|a| shell_quote(a))
             .collect::<Vec<_>>()
             .join(" ");
-        let full_cmd = match &cwd {
-            Some(dir) => format!("cd {} && exec {}", shell_quote(dir), cmd_str),
-            None => cmd_str,
+        let full_cmd = match (&cwd, use_cwd) {
+            (Some(dir), true) => format!("cd {} && exec {}", shell_quote(dir), cmd_str),
+            _ => cmd_str,
         };
+
+        // 1a. Hyprland 0.57+ (Lua): `hyprctl eval 'hl.exec_cmd("...")'`
+        let lua_eval = format!("hl.exec_cmd({})", lua_quote(&full_cmd));
+        if let Ok(out) = Command::new("hyprctl")
+            .args(["eval", &lua_eval])
+            .stdin(Stdio::null())
+            .output()
+        {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if out.status.success() && stdout.trim() == "ok" {
+                return 0;
+            }
+        }
+
+        // 1b. Legacy Hyprland <= 0.56: `hyprctl dispatch exec -- ...`
         if let Ok(status) = Command::new("hyprctl")
             .args(["dispatch", "exec", "--", &full_cmd])
             .stdin(Stdio::null())
@@ -869,14 +945,19 @@ fn cmd_launch(args: &[String]) -> i32 {
         }
     }
 
-    // 2. Fallback: fully detached spawn via setsid + /dev/null stdio
+    // 2. Fallback: fully detached spawn via setsid + scrubbed env + /dev/null stdio
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..])
+        .env_remove("__EGL_VENDOR_LIBRARY_FILENAMES")
+        .env_remove("MALLOC_ARENA_MAX")
+        .env_remove("MALLOC_TRIM_THRESHOLD_")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if let Some(ref dir) = cwd {
-        cmd.current_dir(dir);
+    if use_cwd {
+        if let Some(ref dir) = cwd {
+            cmd.current_dir(dir);
+        }
     }
     unsafe {
         cmd.pre_exec(|| {

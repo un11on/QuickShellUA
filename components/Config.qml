@@ -229,7 +229,8 @@ QtObject {
             "restoreOnStartup": true,
             "openOnStartup": false,
             "autoColors": false,
-            "syncSystemColors": true,
+            "systemThemeSync": false,
+            "systemThemeTargets": ["hyprland", "gtk", "qt", "terminal", "editor"],
             "paletteScheme": "fidelity",
             "surfaceTint": 0.35,
             "paletteVibrancy": 1.0,
@@ -992,7 +993,10 @@ QtObject {
     property bool   wallpaperRestoreOnStartup: settings.Wallpaper.restoreOnStartup
     property bool   wallpaperOpenOnStartup: settings.Wallpaper.openOnStartup
     property bool   wallpaperAutoColors: settings.Wallpaper.autoColors === true
-    property bool   wallpaperSyncSystemColors: settings.Wallpaper.syncSystemColors !== false
+    property bool   systemThemeSync: (settings && settings.Wallpaper && settings.Wallpaper.systemThemeSync !== undefined)
+        ? settings.Wallpaper.systemThemeSync === true : false
+    property var    systemThemeTargets: (settings && settings.Wallpaper && Array.isArray(settings.Wallpaper.systemThemeTargets))
+        ? settings.Wallpaper.systemThemeTargets : ["hyprland", "gtk", "qt", "terminal", "editor"]
     property string wallpaperPaletteScheme: (settings && settings.Wallpaper && settings.Wallpaper.paletteScheme)
         ? String(settings.Wallpaper.paletteScheme) : "fidelity"
     property real   wallpaperSurfaceTint: (settings && settings.Wallpaper && settings.Wallpaper.surfaceTint !== undefined)

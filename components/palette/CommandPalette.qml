@@ -1472,9 +1472,20 @@ PanelWindow {
         var id = String(appId || "").trim()
         if (id === "")
             return false
+        // Launch completely detached with QuickShell-only env vars scrubbed;
+        // surface any non-zero launch error via notify-send so failures never vanish silently.
         Quickshell.execDetached([
+            "env",
+            "-u", "__EGL_VENDOR_LIBRARY_FILENAMES",
+            "-u", "MALLOC_ARENA_MAX",
+            "-u", "MALLOC_TRIM_THRESHOLD_",
             "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" search launch \"$2\"; else exec python3 \"$3\" launch \"$2\"; fi",
+            "if [ -x \"$1\" ]; then err=$(\"$1\" search launch \"$2\" 2>&1); rc=$?; " +
+            "else err=$(python3 \"$3\" launch \"$2\" 2>&1); rc=$?; fi; " +
+            "if [ \"$rc\" -ne 0 ]; then " +
+            "  printf 'CommandPalette launch failed (%s, rc=%s): %s\\n' \"$2\" \"$rc\" \"$err\" >&2; " +
+            "  command -v notify-send >/dev/null 2>&1 && notify-send -u normal 'QuickShellUA' \"Failed to launch $2: $err\"; " +
+            "fi",
             "sh", paletteRoot.searchCtlPath, id, paletteRoot.appsHelperPath
         ])
         var existing = paletteRoot._appMap ? paletteRoot._appMap[id] : null

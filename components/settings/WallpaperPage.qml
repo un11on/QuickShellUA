@@ -537,8 +537,8 @@ Item {
                                 path: modelData.path
                                 thumbPath: String(modelData.thumb || "")
                                 name: modelData.name
-                                isCurrent: WallpaperService.currentPath === modelData.path
-                                isSelected: page.selectedPath === modelData.path
+                                isCurrent: WallpaperService.isCurrent(modelData.path)
+                                isSelected: WallpaperService.normalizePath(page.selectedPath) === WallpaperService.normalizePath(modelData.path)
                                 onActivated: page.applyPath(modelData.path)
                             }
                         }
@@ -638,29 +638,30 @@ Item {
                                 id: currentPreview
                                 anchors.fill: parent
                                 anchors.margins: 3
-                                source: Config.wallpaperCurrentPath
-                                        ? WallpaperService.fileUrl(Config.wallpaperCurrentPath) : ""
+                                readonly property string activePath: WallpaperService.normalizePath(WallpaperService.currentPath || Config.wallpaperCurrentPath)
+                                source: activePath !== ""
+                                        ? WallpaperService.toImageUrl(activePath) : ""
                                 sourceSize.width: 380
                                 sourceSize.height: 220
                                 asynchronous: true
                                 cache: false
                                 fillMode: Image.PreserveAspectCrop
-                                visible: Config.wallpaperCurrentPath !== ""
+                                visible: activePath !== ""
                                          && status !== Image.Error
                             }
 
                             Text {
                                 anchors.centerIn: parent
-                                visible: Config.wallpaperCurrentPath === ""
+                                visible: currentPreview.activePath === ""
                                          || currentPreview.status === Image.Error
-                                text: Config.wallpaperCurrentPath !== ""
+                                text: currentPreview.activePath !== ""
                                       ? I18n.t("settings.wallpaperpage.the_file_is_not_available")
                                       : "󰸉"
                                 horizontalAlignment: Text.AlignHCenter
-                                color: Config.wallpaperCurrentPath !== ""
+                                color: currentPreview.activePath !== ""
                                        ? Theme.accentRed : Theme.textMuted
                                 font.family: Theme.fontMono
-                                font.pixelSize: Config.wallpaperCurrentPath !== "" ? 10 : 30
+                                font.pixelSize: currentPreview.activePath !== "" ? 10 : 30
                             }
                         }
 
@@ -670,8 +671,8 @@ Item {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: Config.wallpaperCurrentPath !== ""
-                                      ? WallpaperService.baseName(Config.wallpaperCurrentPath)
+                                text: currentPreview.activePath !== ""
+                                      ? WallpaperService.baseName(currentPreview.activePath)
                                       : I18n.t("settings.wallpaperpage.wallpaper_not_applied_yet")
                                 color: Theme.text
                                 font.family: Theme.fontMono
@@ -682,8 +683,8 @@ Item {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: Config.wallpaperCurrentPath !== ""
-                                      ? Config.wallpaperCurrentPath
+                                text: currentPreview.activePath !== ""
+                                      ? currentPreview.activePath
                                       : I18n.t("settings.wallpaperpage.select_an_image_in_the_collection_or_wallpap")
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
@@ -880,22 +881,6 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: I18n.t("settings.wallpaperpage.auto_colors_desc")
-                        color: Theme.textMuted
-                        font.family: Theme.fontUi
-                        font.pixelSize: 10
-                        wrapMode: Text.WordWrap
-                    }
-
-                    WidgetSwitch {
-                        Layout.fillWidth: true
-                        text: I18n.t("settings.wallpaperpage.sync_system_title")
-                        checked: Config.wallpaperSyncSystemColors
-                        onToggled: Config.setProp("Wallpaper.syncSystemColors", checked)
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: I18n.t("settings.wallpaperpage.sync_system_desc")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
                         font.pixelSize: 10
@@ -1151,6 +1136,234 @@ Item {
                                     onMoved: {
                                         Config.setProp("Wallpaper.paletteVibrancy", Math.round(value * 100) / 100)
                                         paletteDebounceTimer.restart()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ================= SYSTEM THEME SYNC CARD (MATUGEN-STYLE) =================
+                    Rectangle {
+                        id: sysThemeCard
+                        Layout.fillWidth: true
+                        implicitHeight: sysThemeCol.implicitHeight + 24
+                        radius: Theme.radiusMd
+                        color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
+                        border.width: 1
+                        border.color: Theme.softBorder
+
+                        property bool showSetupHint: false
+
+                        Component.onCompleted: WallpaperService.refreshSystemThemeStatus()
+
+                        ColumnLayout {
+                            id: sysThemeCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 10
+
+                            WidgetSwitch {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.wallpaperpage.sys_theme_title")
+                                checked: Config.systemThemeSync
+                                onToggled: {
+                                    Config.setProp("Wallpaper.systemThemeSync", checked)
+                                    Config.save()
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.wallpaperpage.sys_theme_desc")
+                                color: Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Repeater {
+                                    model: [
+                                        { id: "hyprland", label: "Hyprland" },
+                                        { id: "gtk",      label: "GTK 3/4" },
+                                        { id: "qt",       label: "Qt" },
+                                        { id: "terminal", label: I18n.t("settings.wallpaperpage.sys_target_terminal") },
+                                        { id: "editor",   label: I18n.t("settings.wallpaperpage.sys_target_editor") }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: targetChip
+                                        required property var modelData
+                                        readonly property bool enabledTarget: WallpaperService.isSystemTargetEnabled(modelData.id)
+                                        readonly property var stInfo: WallpaperService.systemThemeStatusMap[modelData.id]
+                                        readonly property bool detected: stInfo ? stInfo.available === true : false
+                                        readonly property string detailStr: stInfo && stInfo.detail ? String(stInfo.detail) : ""
+
+                                        implicitWidth: chipRow.implicitWidth + 18
+                                        implicitHeight: 26
+                                        radius: 13
+                                        color: enabledTarget
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                            : (chipMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
+                                        border.width: 1
+                                        border.color: enabledTarget ? Theme.glassBorderFocus : Theme.softBorder
+
+                                        Row {
+                                            id: chipRow
+                                            anchors.centerIn: parent
+                                            spacing: 5
+
+                                            Rectangle {
+                                                width: 6
+                                                height: 6
+                                                radius: 3
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                color: targetChip.detected ? Theme.wpSuccess : Theme.textMuted
+                                                opacity: targetChip.detected ? 0.95 : 0.45
+                                            }
+
+                                            Text {
+                                                text: targetChip.modelData.label
+                                                color: targetChip.enabledTarget ? Theme.text : Theme.textSub
+                                                font.family: Theme.fontUi
+                                                font.pixelSize: 10
+                                                font.bold: targetChip.enabledTarget
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: chipMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: WallpaperService.toggleSystemTarget(targetChip.modelData.id)
+                                        }
+
+                                        ToolTip.visible: chipMa.containsMouse && targetChip.detailStr !== ""
+                                        ToolTip.delay: 350
+                                        ToolTip.text: targetChip.detailStr
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                WidgetButton {
+                                    text: I18n.t("settings.wallpaperpage.sys_theme_apply_now")
+                                    tone: "accent"
+                                    enabled: !WallpaperService.syncingSystemTheme
+                                    onClicked: WallpaperService.applySystemThemeNow()
+                                }
+
+                                WidgetButton {
+                                    text: I18n.t("settings.wallpaperpage.sys_theme_reset")
+                                    enabled: !WallpaperService.syncingSystemTheme
+                                    onClicked: WallpaperService.resetSystemTheme()
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                WidgetButton {
+                                    text: I18n.t("settings.wallpaperpage.sys_theme_how_to")
+                                    onClicked: sysThemeCard.showSetupHint = !sysThemeCard.showSetupHint
+                                }
+                            }
+
+                            Text {
+                                visible: WallpaperService.systemThemeStatusText !== ""
+                                Layout.fillWidth: true
+                                text: WallpaperService.systemThemeStatusText
+                                color: Theme.wpSuccess
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+
+                            // Collapsible "How to connect" one-liner snippets with copy buttons
+                            ColumnLayout {
+                                visible: sysThemeCard.showSetupHint
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Repeater {
+                                    model: [
+                                        { app: "Kitty",     cmd: "include ~/.config/kitty/quickshellua-colors.conf" },
+                                        { app: "Foot",      cmd: "include=~/.config/foot/quickshellua-colors.ini" },
+                                        { app: "Alacritty", cmd: "general.import = [\"~/.config/alacritty/quickshellua-colors.toml\"]" },
+                                        { app: "Neovim",    cmd: "local c = dofile(vim.fn.expand('~/.cache/quickshell-theme/nvim-colors.lua'))" }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: snippetRow
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        implicitHeight: snipLayout.implicitHeight + 10
+                                        radius: Theme.radiusSm
+                                        color: Theme.glassCard
+                                        border.width: 1
+                                        border.color: Theme.softBorder
+
+                                        RowLayout {
+                                            id: snipLayout
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 6
+                                            spacing: 6
+
+                                            Text {
+                                                text: snippetRow.modelData.app + ":"
+                                                color: Theme.accent
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 9
+                                                font.bold: true
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: snippetRow.modelData.cmd
+                                                color: Theme.textSub
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 9
+                                                elide: Text.ElideMiddle
+                                            }
+
+                                            Rectangle {
+                                                implicitWidth: copyLbl.implicitWidth + 12
+                                                implicitHeight: 20
+                                                radius: 10
+                                                color: copyMa.containsMouse ? Theme.glassBgHover : Theme.bgSurface
+                                                border.width: 1
+                                                border.color: Theme.softBorder
+
+                                                Text {
+                                                    id: copyLbl
+                                                    anchors.centerIn: parent
+                                                    text: I18n.t("settings.wallpaperpage.sys_theme_copy")
+                                                    color: Theme.text
+                                                    font.family: Theme.fontUi
+                                                    font.pixelSize: 9
+                                                }
+
+                                                MouseArea {
+                                                    id: copyMa
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: Quickshell.execDetached(["wl-copy", snippetRow.modelData.cmd])
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

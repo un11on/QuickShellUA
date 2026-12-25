@@ -95,6 +95,8 @@ pub struct PaletteOutput {
     pub candidates: Vec<String>,
     #[serde(rename = "syncedTargets", skip_serializing_if = "Vec::is_empty")]
     pub synced_targets: Vec<String>,
+    #[serde(rename = "oscPtys", skip_serializing_if = "Option::is_none")]
+    pub osc_ptys: Option<usize>,
 }
 
 // ============================================================================
@@ -632,7 +634,14 @@ pub fn generate_palette(img: &RgbImage, opts: &PaletteOptions) -> PaletteOutput 
         PaletteScheme::Fidelity => {
             let s = pick_other(30.0, 38.0, None);
             let t = pick_other(50.0, -45.0, Some(s.h));
-            let bh = if dom_lch.c > 0.015 { dom_lch.h } else { primary_lch.h };
+            // When user explicitly picks a --seed swatch, tint surfaces toward the chosen seed
+            let bh = if opts.seed_rgb.is_some() {
+                primary_lch.h
+            } else if dom_lch.c > 0.015 {
+                dom_lch.h
+            } else {
+                primary_lch.h
+            };
             (s, t, 1.05, 1.0, bh)
         }
         PaletteScheme::Vibrant => {
@@ -643,7 +652,13 @@ pub fn generate_palette(img: &RgbImage, opts: &PaletteOptions) -> PaletteOutput 
         PaletteScheme::Tonal => {
             let s = pick_other(25.0, 28.0, None);
             let t = pick_other(45.0, -32.0, Some(s.h));
-            let bh = if dom_lch.c > 0.012 { dom_lch.h } else { primary_lch.h };
+            let bh = if opts.seed_rgb.is_some() {
+                primary_lch.h
+            } else if dom_lch.c > 0.012 {
+                dom_lch.h
+            } else {
+                primary_lch.h
+            };
             (s, t, 0.80, 0.85, bh)
         }
         PaletteScheme::Expressive => {
@@ -737,6 +752,7 @@ pub fn generate_palette(img: &RgbImage, opts: &PaletteOptions) -> PaletteOutput 
         dominant_bg: rgb_hex(oklab_to_rgb(dominant_bg_lab)),
         candidates: candidate_hexes,
         synced_targets: Vec::new(),
+        osc_ptys: None,
     }
 }
 

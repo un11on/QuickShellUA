@@ -211,20 +211,30 @@ QtObject {
     }
 
     // ================= PATH HELPERS =================
-    function expandPath(p) {
-        var s = String(p || "")
+    // Єдина нормалізація: чистий абсолютний файловий шлях без file://,
+    // URL-екранування і зайвих слешів.
+    function normalizePath(p) {
+        var s = String(p || "").trim()
         if (s === "")
             return ""
-        if (s.indexOf("file://") === 0)
+        while (s.indexOf("file://") === 0)
             s = root.urlToPath(s)
         var home = String(Quickshell.env("HOME") || "")
         if (s === "~")
-            return home
-        if (s.indexOf("~/") === 0)
-            return home + s.substring(1)
-        if (s.charAt(0) !== "/")
-            return home + "/" + s
+            s = home
+        else if (s.indexOf("~/") === 0)
+            s = home + s.substring(1)
+        else if (s.charAt(0) !== "/")
+            s = home + "/" + s
+        // Collapse duplicate slashes & strip trailing slash (except root "/")
+        s = s.replace(/\/{2,}/g, "/")
+        while (s.length > 1 && s.charAt(s.length - 1) === "/")
+            s = s.substring(0, s.length - 1)
         return s
+    }
+
+    function expandPath(p) {
+        return root.normalizePath(p)
     }
 
     function urlToPath(u) {
@@ -242,15 +252,15 @@ QtObject {
     }
 
     function baseName(p) {
-        var s = String(p || "")
-        while (s.length > 1 && s.charAt(s.length - 1) === "/")
-            s = s.substring(0, s.length - 1)
+        var s = root.normalizePath(p)
         var idx = s.lastIndexOf("/")
         return idx >= 0 ? s.substring(idx + 1) : s
     }
 
-    function fileUrl(p) {
-        var s = root.expandPath(p)
+    // Безпечне перетворення у file:// URL з коректним екрануванням кирилиці,
+    // пробілів, #, %, ? (ніколи не робить подвійне file:// або %25).
+    function toImageUrl(p) {
+        var s = root.normalizePath(p)
         if (s === "")
             return ""
         var parts = s.split("/")
@@ -259,6 +269,10 @@ QtObject {
         var encoded = parts.join("/")
         return encoded.charAt(0) === "/" ? "file://" + encoded
                                               : "file:///" + encoded
+    }
+
+    function fileUrl(p) {
+        return root.toImageUrl(p)
     }
 
     function dialogStartFolder() {
@@ -276,7 +290,43 @@ QtObject {
     }
 
     function isCurrent(p) {
-        return p && root.currentPath === p
+        var a = root.normalizePath(p)
+        var b = root.normalizePath(root.currentPath)
+        return a !== "" && a === b
+    }
+
+    function isCurrentWallpaper(p) {
+        return root.isCurrent(p)
+    }
+
+    function _stopLegacyWallpaperDaemons() {
+        if (!Config.nativeWallpaperEnabled)
+            return
+        // If hyprpaper is still running on WlrLayer.Background (e.g. via waypaper --restore),
+        // it sits above quickshell-wallpaper and hides native transitions.
+        Quickshell.execDetached(["pkill", "-x", "hyprpaper"])
+    }
+
+    function reportLayerReady(screenName, path) {
+        if (!Config.nativeWallpaperEnabled)
+            return
+        var np = root.normalizePath(path)
+        if (np !== "" && np === root.normalizePath(root.currentPath)) {
+            root.lastApplyOk = true
+            root.applyErrorKey = ""
+            root.applyErrorParams = ({})
+        }
+    }
+
+    function reportLayerError(screenName, path) {
+        if (!Config.nativeWallpaperEnabled)
+            return
+        var np = root.normalizePath(path)
+        if (np !== "" && np === root.normalizePath(root.currentPath)) {
+            root.lastApplyOk = false
+            root.applyErrorKey = "settings.wallpaperpage.the_file_is_not_available"
+            root.applyErrorParams = ({})
+        }
     }
 
     function _isCachePath(p) {
@@ -327,6 +377,7 @@ QtObject {
         root.initialized = true
         root.restoreAttempts = 0
         root.restorePolls = 0
+        root._stopLegacyWallpaperDaemons()
         root._detectAvif()
         root.refreshCurrent()
         restoreTimer.restart()
@@ -744,6 +795,7 @@ QtObject {
 
         // Native QuickShell wallpaper layer: instant reactive update without spawning hyprpaper
         if (Config.nativeWallpaperEnabled) {
+            root._stopLegacyWallpaperDaemons()
             var monTarget = String(monitor || "All")
             var nextMap = {}
             if (monTarget !== "All") {
@@ -779,8 +831,8 @@ QtObject {
             Config.setProp("Wallpaper.fillMode", modeKey)
             Config.save()
             root.refreshCurrent()
-            if (Config.wallpaperAutoColors && p)
-                root.applyColorsFromWallpaper(p)
+            if ((Config.wallpaperAutoColors || Config.systemThemeSync) && p)
+                root.applyColorsFromWallpaper(p, "", false)
             root.applyFinished(true)
             return
         }
@@ -918,8 +970,8 @@ QtObject {
         root.currentPath = pending.path
         root.lastPreviewPath = pending.path
         root.currentMonitorName = pending.monitor === "All" ? "" : pending.monitor
-        if (Config.wallpaperAutoColors && pending.path)
-            root.applyColorsFromWallpaper(pending.path)
+        if ((Config.wallpaperAutoColors || Config.systemThemeSync) && pending.path)
+            root.applyColorsFromWallpaper(pending.path, "", false)
         if (pending.silent) {
             root._setApplyStatus("")
         } else if (pending.monitor === "All") {
@@ -1201,30 +1253,36 @@ QtObject {
     property string extractedBorder: ""
     property string extractedDominantBg: ""
     property string extractedScheme: "fidelity"
-    property bool _paletteQueued: false
+    property bool _pendingPaletteRun: false
+    property string _pendingPalettePath: ""
+    property string _pendingPaletteMode: ""
+    property bool _pendingPaletteApplyToShell: false
+    property bool _paletteApplyToShell: true
 
     function reapplyPalette() {
         var target = String(root.currentPath || Config.wallpaperCurrentPath || "")
         if (target === "")
             return
-        if (paletteProc.running) {
-            root._paletteQueued = true
-            return
-        }
-        root.applyColorsFromWallpaper(target)
+        root.applyColorsFromWallpaper(target, "", true)
     }
 
-    function applyColorsFromWallpaper(path, mode) {
-        if (paletteProc.running) {
-            root._paletteQueued = true
-            return
-        }
+    function applyColorsFromWallpaper(path, mode, applyToShell) {
         var raw = String(path || root.currentPath || "")
         if (raw.indexOf("file://") === 0)
             raw = root.urlToPath(raw)
         var p = root.expandPath(raw)
         if (p === "")
             return
+        var wantShell = (applyToShell === undefined) ? true : (applyToShell === true || Config.wallpaperAutoColors)
+
+        if (paletteProc.running) {
+            root._pendingPaletteRun = true
+            root._pendingPalettePath = p
+            root._pendingPaletteMode = String(mode || "")
+            root._pendingPaletteApplyToShell = root._pendingPaletteApplyToShell || wantShell
+            return
+        }
+
         var m = (mode === "light" || mode === "dark")
             ? mode
             : (Theme.isLightTheme ? "light" : "dark")
@@ -1233,9 +1291,8 @@ QtObject {
         var vib = String(Number(Config.wallpaperPaletteVibrancy).toFixed(2))
         var seed = String(Config.wallpaperSeedColor || "").trim()
 
+        root._paletteApplyToShell = wantShell
         root.extractingPalette = true
-        root.applyErrorKey = ""
-        root.applyErrorParams = ({})
 
         var cmd = [
             root.wallCtlPath, "wall", "palette", p,
@@ -1248,11 +1305,178 @@ QtObject {
             cmd.push("--seed")
             cmd.push(seed)
         }
-        if (Config.wallpaperSyncSystemColors)
+        if (Config.systemThemeSync) {
             cmd.push("--sync-system")
+            var tlist = root._activeTargetsCsv()
+            if (tlist !== "") {
+                cmd.push("--sync-targets")
+                cmd.push(tlist)
+            }
+        }
 
         paletteProc.command = cmd
         paletteProc.running = true
+    }
+
+    // ================= SYSTEM THEME TEMPLATER (qsua theme) =================
+    property bool syncingSystemTheme: false
+    property string systemThemeStatusText: ""
+    property var systemThemeStatusMap: ({})
+
+    function _activeTargetsCsv() {
+        var arr = Config.systemThemeTargets
+        if (!Array.isArray(arr) || arr.length === 0)
+            return ""
+        var out = []
+        for (var i = 0; i < arr.length; ++i) {
+            var s = String(arr[i] || "").trim()
+            if (s !== "")
+                out.push(s)
+        }
+        return out.join(",")
+    }
+
+    function isSystemTargetEnabled(id) {
+        var arr = Config.systemThemeTargets
+        if (!Array.isArray(arr))
+            return false
+        return arr.indexOf(String(id)) >= 0
+    }
+
+    function toggleSystemTarget(id) {
+        var key = String(id || "")
+        if (key === "")
+            return
+        var arr = Array.isArray(Config.systemThemeTargets) ? Config.systemThemeTargets.slice() : []
+        var idx = arr.indexOf(key)
+        if (idx >= 0)
+            arr.splice(idx, 1)
+        else
+            arr.push(key)
+        Config.setProp("Wallpaper.systemThemeTargets", arr)
+        Config.save()
+    }
+
+    function refreshSystemThemeStatus() {
+        if (themeStatusProc.running)
+            return
+        themeStatusProc.command = [root.wallCtlPath, "theme", "status"]
+        themeStatusProc.running = true
+    }
+
+    function applySystemThemeNow() {
+        if (themeApplyProc.running)
+            return
+        var csv = root._activeTargetsCsv()
+        var curWall = root.normalizePath(root.currentPath || Config.wallpaperCurrentPath)
+        root.syncingSystemTheme = true
+        root.systemThemeStatusText = ""
+        if (curWall !== "") {
+            var m = Theme.isLightTheme ? "light" : "dark"
+            var cmd = [
+                root.wallCtlPath, "wall", "palette", curWall,
+                "--mode", m,
+                "--scheme", String(Config.wallpaperPaletteScheme || "fidelity"),
+                "--surface-tint", String(Number(Config.wallpaperSurfaceTint).toFixed(2)),
+                "--vibrancy", String(Number(Config.wallpaperPaletteVibrancy).toFixed(2)),
+                "--sync-system"
+            ]
+            var seed = String(Config.wallpaperSeedColor || "").trim()
+            if (seed !== "") {
+                cmd.push("--seed")
+                cmd.push(seed)
+            }
+            if (csv !== "") {
+                cmd.push("--sync-targets")
+                cmd.push(csv)
+            }
+            themeApplyProc.command = cmd
+            themeApplyProc.running = true
+            return
+        }
+        var fallbackCmd = [root.wallCtlPath, "theme", "apply"]
+        if (csv !== "") {
+            fallbackCmd.push("--targets")
+            fallbackCmd.push(csv)
+        }
+        themeApplyProc.command = fallbackCmd
+        themeApplyProc.running = true
+    }
+
+    function resetSystemTheme() {
+        if (themeResetProc.running)
+            return
+        root.syncingSystemTheme = true
+        root.systemThemeStatusText = ""
+        themeResetProc.command = [root.wallCtlPath, "theme", "reset"]
+        themeResetProc.running = true
+    }
+
+    property Process themeStatusProc: Process {
+        id: themeStatusProc
+        stdout: StdioCollector { id: themeStatusOut; waitForEnd: true }
+        onExited: function(code, status) {
+            if (code !== 0)
+                return
+            try {
+                var parsed = JSON.parse(String(themeStatusOut.text || "").trim())
+                if (parsed && parsed.targets && typeof parsed.targets === "object")
+                    root.systemThemeStatusMap = parsed.targets
+            } catch (e) {}
+        }
+    }
+
+    function _formatSyncedTargets(list) {
+        if (!Array.isArray(list) || list.length === 0)
+            return ""
+        var parts = []
+        for (var i = 0; i < list.length; ++i) {
+            var id = String(list[i])
+            if (id === "hyprland") parts.push("Hyprland ✓")
+            else if (id === "terminal") parts.push(I18n.t("settings.wallpaperpage.sys_target_terminal") + " ✓")
+            else if (id === "gtk") parts.push("GTK ✓ (" + I18n.t("settings.wallpaperpage.sys_theme_reopen_hint") + ")")
+            else if (id === "qt") parts.push("Qt ✓")
+            else if (id === "editor") parts.push(I18n.t("settings.wallpaperpage.sys_target_editor") + " ✓")
+            else if (id === "custom") parts.push("Custom ✓")
+        }
+        return parts.join(" · ")
+    }
+
+    property Process themeApplyProc: Process {
+        id: themeApplyProc
+        stdout: StdioCollector { id: themeApplyOut; waitForEnd: true }
+        onExited: function(code, status) {
+            root.syncingSystemTheme = false
+            if (code !== 0) {
+                root.systemThemeStatusText = I18n.t("settings.wallpaperpage.sys_theme_apply_failed")
+                return
+            }
+            try {
+                var rep = JSON.parse(String(themeApplyOut.text || "").trim())
+                var list = (rep && Array.isArray(rep.applied))
+                    ? rep.applied
+                    : (rep && Array.isArray(rep.syncedTargets) ? rep.syncedTargets : [])
+                var summary = root._formatSyncedTargets(list)
+                root.systemThemeStatusText = summary !== ""
+                    ? summary
+                    : I18n.t("settings.wallpaperpage.sys_theme_applied", { count: 0 })
+            } catch (e) {
+                root.systemThemeStatusText = I18n.t("settings.wallpaperpage.sys_theme_applied", { count: 0 })
+            }
+            root.refreshSystemThemeStatus()
+        }
+    }
+
+    property Process themeResetProc: Process {
+        id: themeResetProc
+        stdout: StdioCollector { id: themeResetOut; waitForEnd: true }
+        onExited: function(code, status) {
+            root.syncingSystemTheme = false
+            root.systemThemeStatusText = (code === 0)
+                ? I18n.t("settings.wallpaperpage.sys_theme_reset_done")
+                : I18n.t("settings.wallpaperpage.sys_theme_apply_failed")
+            root.refreshSystemThemeStatus()
+        }
     }
 
     property Process paletteProc: Process {
@@ -1263,51 +1487,56 @@ QtObject {
         }
         onExited: function(code, status) {
             root.extractingPalette = false
-            var requeue = root._paletteQueued
-            root._paletteQueued = false
-            if (code === 127) {
-                root.applyErrorKey = "wallpaperpicker.palette_unavailable"
-                root.applyErrorParams = ({})
-                return
-            }
-            if (code !== 0) {
-                root.applyErrorKey = "wallpaperpicker.palette_failed"
-                root.applyErrorParams = ({})
-                return
-            }
-            try {
-                var pal = JSON.parse(String(paletteOut.text || "").trim())
-                if (!pal || !pal.ok)
-                    return
-                if (Array.isArray(pal.candidates))
-                    root.extractedCandidates = pal.candidates
-                root.extractedSecondary = String(pal.secondary || pal.secondaryAccent || "")
-                root.extractedTertiary = String(pal.tertiary || "")
-                root.extractedSurfaceElevated = String(pal.surfaceElevated || "")
-                root.extractedOnAccent = String(pal.onAccent || "")
-                root.extractedBorder = String(pal.border || "")
-                root.extractedDominantBg = String(pal.dominantBg || "")
-                root.extractedScheme = String(pal.scheme || Config.wallpaperPaletteScheme || "fidelity")
+            var requeue = root._pendingPaletteRun
+            var nextPath = root._pendingPalettePath
+            var nextMode = root._pendingPaletteMode
+            var nextShell = root._pendingPaletteApplyToShell
+            root._pendingPaletteRun = false
+            root._pendingPalettePath = ""
+            root._pendingPaletteMode = ""
+            root._pendingPaletteApplyToShell = false
 
-                Config.setProp("Theme.background", String(pal.background))
-                Config.setProp("Theme.surface", String(pal.surface))
-                Config.setProp("Theme.accent", String(pal.accent))
-                Config.setProp("Theme.secondaryAccent", String(pal.secondaryAccent || pal.secondary))
-                Config.setProp("Theme.text", String(pal.text))
-                Config.setProp("Theme.secondaryText", String(pal.secondaryText))
-                Config.setProp("Theme.border", String(pal.border))
-                Config.setProp("Theme.success", String(pal.success))
-                Config.setProp("Theme.warning", String(pal.warning))
-                Config.setProp("Theme.error", String(pal.error))
-                Config.setProp("Theme.activeTheme", "")
-                Config.save()
-                root._setApplyStatus("wallpaperpicker.palette_applied")
-            } catch (e) {
-                root.applyErrorKey = "wallpaperpicker.palette_failed"
-                root.applyErrorParams = ({})
+            if (code === 127) {
+                console.warn("WallpaperService: qsua wall palette unavailable")
+            } else if (code !== 0) {
+                console.warn("WallpaperService: qsua wall palette exited with code", code)
+            } else {
+                try {
+                    var pal = JSON.parse(String(paletteOut.text || "").trim())
+                    if (pal && pal.ok) {
+                        if (Array.isArray(pal.candidates))
+                            root.extractedCandidates = pal.candidates
+                        root.extractedSecondary = String(pal.secondary || pal.secondaryAccent || "")
+                        root.extractedTertiary = String(pal.tertiary || "")
+                        root.extractedSurfaceElevated = String(pal.surfaceElevated || "")
+                        root.extractedOnAccent = String(pal.onAccent || "")
+                        root.extractedBorder = String(pal.border || "")
+                        root.extractedDominantBg = String(pal.dominantBg || "")
+                        root.extractedScheme = String(pal.scheme || Config.wallpaperPaletteScheme || "fidelity")
+
+                        if (root._paletteApplyToShell) {
+                            Config.setProp("Theme.background", String(pal.background))
+                            Config.setProp("Theme.surface", String(pal.surface))
+                            Config.setProp("Theme.accent", String(pal.accent))
+                            Config.setProp("Theme.secondaryAccent", String(pal.secondaryAccent || pal.secondary))
+                            Config.setProp("Theme.text", String(pal.text))
+                            Config.setProp("Theme.secondaryText", String(pal.secondaryText))
+                            Config.setProp("Theme.border", String(pal.border))
+                            Config.setProp("Theme.success", String(pal.success))
+                            Config.setProp("Theme.warning", String(pal.warning))
+                            Config.setProp("Theme.error", String(pal.error))
+                            Config.setProp("Theme.activeTheme", "")
+                            Config.save()
+                        }
+                        if (Array.isArray(pal.syncedTargets) && pal.syncedTargets.length > 0)
+                            root.systemThemeStatusText = root._formatSyncedTargets(pal.syncedTargets)
+                    }
+                } catch (e) {
+                    console.warn("WallpaperService: palette JSON parse error", e)
+                }
             }
             if (requeue)
-                root.reapplyPalette()
+                root.applyColorsFromWallpaper(nextPath || root.currentPath, nextMode, nextShell)
         }
     }
 
