@@ -8,7 +8,11 @@
 -- ============================================================================
 
 local home = os.getenv("HOME") or ""
-local shell_path = home .. "/.config/quickshell/shell.qml"
+local xdg_config = os.getenv("XDG_CONFIG_HOME")
+if not xdg_config or xdg_config == "" then
+    xdg_config = home .. "/.config"
+end
+local shell_path = xdg_config .. "/quickshell/shell.qml"
 local ipc = 'quickshell ipc -p "' .. shell_path .. '" call '
 local env_prefix = "MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
 

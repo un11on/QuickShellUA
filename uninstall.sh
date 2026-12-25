@@ -7,7 +7,10 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 TARGET=""
 TARGET_SET=0
 STATE_BASE=""
-DRY=0; PURGE=0; YES=0; RESTORE=""
+STATE_DIR=""
+LOCK_FILE=""
+LOCK_FD=""
+DRY=0; PURGE=0; PURGE_SECRETS=0; YES=0; RESTORE=""
 say(){ printf '==> %s\n' "$*"; }
 warn(){ printf 'WARNING: %s\n' "$*" >&2; }
 die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -23,9 +26,11 @@ usage(){
 Usage: ./uninstall.sh [OPTIONS]
   --target DIR       Target directory (default: ${config_display}/quickshell)
   --dry-run          Show what would be removed/restored; change nothing
-  --purge            Also delete settings.json, widgets.json, palette.json, notes/tasks
-                     and generated cava configs in the target directory
-                     (requires typing PURGE unless --yes is given)
+  --purge            Also delete settings.json, widgets.json, palette.json, notes/tasks,
+                     generated cava configs, and clip-d runtime socket
+                     (requires typing PURGE unless --yes is given; preserves ai_secrets.json
+                     unless --purge-secrets is also passed)
+  --purge-secrets    With --purge, also delete ai_secrets.json (AI API keys)
   --yes              Skip --purge confirmation (use only in trusted automation)
   --restore BACKUP   Restore a directory from an install/uninstall backup.
                      Use "latest" for the newest install-* backup.
@@ -38,6 +43,7 @@ while [ $# -gt 0 ]; do
         --target=*) TARGET="${1#*=}"; TARGET_SET=1; shift ;;
         --dry-run) DRY=1; shift ;;
         --purge) PURGE=1; shift ;;
+        --purge-secrets) PURGE_SECRETS=1; shift ;;
         -y|--yes) YES=1; shift ;;
         --restore) [ $# -ge 2 ] || die "--restore needs a backup directory (or 'latest')"; RESTORE="$2"; shift 2 ;;
         --restore=*) RESTORE="${1#*=}"; shift ;;
@@ -49,6 +55,8 @@ done
 qsua_validate_home
 qsua_init_xdg
 STATE_BASE=$(qsua_resolve_state_base)
+STATE_DIR=$(realpath -m -- "$XDG_STATE_CANON/quickshellua") || die "Could not resolve state directory."
+LOCK_FILE="$STATE_DIR/install.lock"
 if [ "$TARGET_SET" -eq 1 ]; then
     TARGET=$(qsua_canonicalize_path "$TARGET" "Target")
 else
@@ -56,6 +64,24 @@ else
 fi
 qsua_validate_target_safety "$TARGET" "$SCRIPT_DIR" "$STATE_BASE"
 if [ -e "$TARGET" ] && [ ! -d "$TARGET" ]; then die "Target exists and is not a directory: $TARGET"; fi
+
+acquire_lock() {
+    if [ "$DRY" -eq 1 ]; then
+        return 0
+    fi
+    mkdir -p -- "$STATE_DIR"
+    chmod 700 -- "$STATE_DIR" 2>/dev/null || true
+    if command -v flock >/dev/null 2>&1; then
+        exec {LOCK_FD}>"$LOCK_FILE"
+        if ! flock -w 30 "$LOCK_FD"; then
+            die "Could not acquire lock $LOCK_FILE after 30s (another install/uninstall is running)."
+        fi
+    else
+        warn "flock not found; proceeding without concurrency lock."
+    fi
+}
+
+acquire_lock
 
 # ----- Restore from backup -----
 if [ -n "$RESTORE" ]; then
@@ -87,6 +113,7 @@ if [ -n "$RESTORE" ]; then
     R_STAGE=""
     R_SAFETY=""
     R_MOVED=0
+    # shellcheck disable=SC2317 # invoked via trap restore_cleanup EXIT
     restore_cleanup() {
         [ -z "$R_STAGE" ] || [ ! -d "$R_STAGE" ] || rm -rf -- "$R_STAGE"
         if [ "$R_MOVED" -eq 1 ] && [ ! -e "$TARGET" ] && [ -n "$R_SAFETY" ] && [ -d "$R_SAFETY" ]; then
@@ -114,11 +141,30 @@ fi
 
 [ -d "$TARGET" ] || { say "Nothing to uninstall: $TARGET"; exit 0; }
 MANIFEST="$TARGET/.quickshellua-manifest"
-[ -f "$MANIFEST" ] && head -n1 "$MANIFEST" | grep -q '^# QuickShellUA manifest' || die "No QuickShellUA manifest in $TARGET; refusing to guess."
+if [ ! -f "$MANIFEST" ] || ! head -n1 "$MANIFEST" | grep -q '^# QuickShellUA manifest'; then
+    die "No QuickShellUA manifest in $TARGET; refusing to guess."
+fi
 
-RUNTIME_RE='^(settings\.json|widgets\.json|widgets\.json\.bak|palette\.json|widget-notes-.*\.txt|widget-tasks-.*\.json|widget-cava-.*\.conf)$'
+# Read recorded qsua_sha256 from state file as fallback if absent from manifest
+STATE_FILE="$STATE_DIR/state"
+STATE_QSUA_SHA=""
+if [ -r "$STATE_FILE" ]; then
+    while IFS='=' read -r k v; do
+        if [ "$k" = "qsua_sha256" ]; then
+            STATE_QSUA_SHA="$v"
+            break
+        fi
+    done < "$STATE_FILE"
+fi
+
+RUNTIME_RE='^(settings\.json|widgets\.json|widgets\.json\.bak|palette\.json|ai_secrets\.json|ai_secrets\.json\.tmp|widget-notes-.*\.txt|widget-tasks-.*\.json|widget-cava-.*\.conf)$'
 REMOVE=()
+MANIFEST_QSUA_SHA=""
 while IFS= read -r line; do
+    if [[ "$line" =~ ^#\ binary\ \ ([0-9a-f]{64})\ \ bin/qsua$ ]]; then
+        MANIFEST_QSUA_SHA="${BASH_REMATCH[1]}"
+        continue
+    fi
     case "$line" in ''|'#'*) continue ;; esac
     [[ "$line" =~ ^[0-9a-f]{64}\ \ (.+)$ ]] || die "Malformed manifest line: $line"
     rel="${BASH_REMATCH[1]}"
@@ -132,14 +178,148 @@ while IFS= read -r line; do
     REMOVE+=("$TARGET/$rel")
 done < "$MANIFEST"
 
+# Verify bin/qsua SHA256 against manifest/state before scheduling removal.
+EXPECTED_QSUA_SHA="${MANIFEST_QSUA_SHA:-$STATE_QSUA_SHA}"
+REMOVE_QSUA=0
+if [ -f "$TARGET/bin/qsua" ] && [ ! -L "$TARGET/bin/qsua" ]; then
+    if [ -n "$EXPECTED_QSUA_SHA" ] && command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_QSUA_SHA=$(sha256sum -- "$TARGET/bin/qsua" | awk '{print $1}')
+        if [ "$ACTUAL_QSUA_SHA" = "$EXPECTED_QSUA_SHA" ]; then
+            REMOVE_QSUA=1
+            REMOVE+=("$TARGET/bin/qsua")
+        else
+            warn "Keeping $TARGET/bin/qsua: SHA256 mismatch (expected $EXPECTED_QSUA_SHA, got $ACTUAL_QSUA_SHA)."
+        fi
+    else
+        warn "Keeping $TARGET/bin/qsua: no recorded SHA256 in manifest/state."
+    fi
+fi
+
+# Check ~/.local/bin/wave symlink: remove ONLY if readlink -f resolves inside $TARGET.
+WAVE_LINK="$HOME_CANON/.local/bin/wave"
+REMOVE_WAVE=0
+if [ -L "$WAVE_LINK" ]; then
+    WAVE_RESOLVED=$(readlink -f -- "$WAVE_LINK" 2>/dev/null || true)
+    if [ -n "$WAVE_RESOLVED" ] && qsua_path_within "$WAVE_RESOLVED" "$TARGET"; then
+        REMOVE_WAVE=1
+    else
+        warn "Keeping $WAVE_LINK: points outside $TARGET (${WAVE_RESOLVED:-unresolved})."
+    fi
+fi
+
+AI_SECRETS_FOUND=0
+[ -f "$TARGET/ai_secrets.json" ] && AI_SECRETS_FOUND=1
+CLIP_SOCK=""
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/qsua-clip.sock" ]; then
+    CLIP_SOCK="$XDG_RUNTIME_DIR/qsua-clip.sock"
+fi
+
 if [ "$PURGE" -eq 1 ]; then
     while IFS= read -r -d '' f; do REMOVE+=("$f"); done < <(
         find "$TARGET" -maxdepth 1 -type f \( -name 'settings.json' -o -name 'widgets.json' -o -name 'widgets.json.bak' \
             -o -name 'palette.json' -o -name 'widget-notes-*.txt' -o -name 'widget-tasks-*.json' -o -name 'widget-cava-*.conf' \) -print0
     )
+    if [ "$PURGE_SECRETS" -eq 1 ]; then
+        [ ! -f "$TARGET/ai_secrets.json" ] || REMOVE+=("$TARGET/ai_secrets.json")
+        [ ! -f "$TARGET/ai_secrets.json.tmp" ] || REMOVE+=("$TARGET/ai_secrets.json.tmp")
+    fi
 fi
-# The manifest belongs to the installation and is removed on any uninstall.
-[ ! -f "$MANIFEST" ] || REMOVE+=("$MANIFEST")
+
+# Stop ONLY processes belonging strictly to $TARGET ($TARGET/shell.qml or $TARGET/bin/qsua).
+stop_own_processes() {
+    local pdir="" pid="" cmd=""
+    local -a own_pids=()
+    local -a own_desc=()
+    for pdir in /proc/[0-9]*; do
+        pid="${pdir#/proc/}"
+        [ "$pid" != "$$" ] || continue
+        [ -r "$pdir/cmdline" ] || continue
+        cmd=$(tr '\0' ' ' < "$pdir/cmdline" 2>/dev/null || true)
+        case "$cmd" in
+            *"$TARGET/shell.qml"*|*"$TARGET/bin/qsua"*)
+                own_pids+=("$pid")
+                own_desc+=("pid=$pid")
+                ;;
+        esac
+    done
+    if [ "${#own_pids[@]}" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$DRY" -eq 1 ]; then
+        say "Dry run: would stop own QuickShellUA processes for $TARGET: ${own_desc[*]}"
+        return 0
+    fi
+    for pid in "${own_pids[@]}"; do
+        kill "$pid" 2>/dev/null || true
+    done
+    sleep 0.3
+    say "Stopped own QuickShellUA processes for $TARGET: ${own_desc[*]}"
+}
+
+# Pure-awk fallback for restoring Hyprland configs when python3 is unavailable.
+restore_hyprland_config_awk() {
+    local hypr_dir=$1 main_lua=$2 main_conf=$3
+    local fp="" tmp=""
+    while IFS= read -r -d '' fp; do
+        tmp=$(mktemp "$hypr_dir/.qsua-restore.XXXXXX")
+        case "$fp" in
+            *.lua)
+                awk -v is_main="$([ "$fp" = "$main_lua" ] && printf 1 || printf 0)" '
+                    { lines[NR] = $0 }
+                    END {
+                        n = 0
+                        for (i = 1; i <= NR; i++) {
+                            line = lines[i]
+                            if (is_main == 1 && line ~ /^[[:space:]]*(pcall[[:space:]]*\([[:space:]]*require[[:space:]]*,[[:space:]]*["'\'']quickshellua["'\''][[:space:]]*\)|require[[:space:]]*\(?[[:space:]]*["'\'']quickshellua["'\''][[:space:]]*\)?)[[:space:]]*(--.*)?$/) {
+                                if (n > 0 && out[n] ~ /^[[:space:]]*--[[:space:]]*QuickShellUA/) n--
+                                while (n > 0 && out[n] ~ /^[[:space:]]*$/) n--
+                                continue
+                            }
+                            if (is_main == 1 && line ~ /^[[:space:]]*--[[:space:]]*QuickShellUA/ && i < NR && lines[i + 1] ~ /quickshellua/) continue
+                            sub(/^--[[:space:]]*\[disabled by QuickShellUA\][[:space:]]?/, "", line)
+                            out[++n] = line
+                        }
+                        for (i = 1; i <= n; i++) print out[i]
+                    }
+                ' "$fp" > "$tmp"
+                ;;
+            *.conf)
+                awk -v is_main="$([ "$fp" = "$main_conf" ] && printf 1 || printf 0)" '
+                    { lines[NR] = $0 }
+                    END {
+                        n = 0
+                        for (i = 1; i <= NR; i++) {
+                            line = lines[i]
+                            low = tolower(line)
+                            if (is_main == 1 && low ~ /^[[:space:]]*source[[:space:]]*=.*quickshellua\.conf[[:space:]]*(#.*)?$/) {
+                                if (n > 0 && out[n] ~ /^[[:space:]]*#[[:space:]]*QuickShellUA/) n--
+                                while (n > 0 && out[n] ~ /^[[:space:]]*$/) n--
+                                continue
+                            }
+                            if (is_main == 1 && line ~ /^[[:space:]]*#[[:space:]]*QuickShellUA/ && i < NR && tolower(lines[i + 1]) ~ /^[[:space:]]*source[[:space:]]*=.*quickshellua\.conf/) continue
+                            sub(/^#[[:space:]]*(\[disabled by QuickShellUA\]|disabled by QuickShellUA:)[[:space:]]?/, "", line)
+                            out[++n] = line
+                        }
+                        for (i = 1; i <= n; i++) print out[i]
+                    }
+                ' "$fp" > "$tmp"
+                ;;
+        esac
+        if ! cmp -s -- "$fp" "$tmp"; then
+            if [[ "$fp" == *.lua ]] && command -v luac >/dev/null 2>&1; then
+                if ! luac -p "$tmp" >/dev/null 2>&1; then
+                    rm -f -- "$tmp"
+                    continue
+                fi
+            fi
+            mv -- "$tmp" "$fp"
+            printf 'RESTORED:%s\n' "$fp"
+        else
+            rm -f -- "$tmp"
+        fi
+    done < <(find "$hypr_dir" -type f \( -name '*.lua' -o -name '*.conf' \) -print0 | sort -z)
+    return 0
+}
 
 restore_hyprland_config() {
     local hypr_dir="$XDG_CONFIG_CANON/hypr"
@@ -153,7 +333,7 @@ restore_hyprland_config() {
         [ ! -f "$qsua_lua" ] || say "Dry run: would remove $qsua_lua"
         [ ! -f "$main_lua" ] || say "Dry run: would remove 'pcall(require, \"quickshellua\")' and restore '-- [disabled by QuickShellUA]' lines under $hypr_dir"
         [ ! -f "$qsua_conf" ] || say "Dry run: would remove $qsua_conf"
-        [ ! -f "$main_conf" ] || say "Dry run: would remove 'source = ~/.config/hypr/quickshellua.conf' and restore '# [disabled by QuickShellUA]' lines under $hypr_dir"
+        [ ! -f "$main_conf" ] || say "Dry run: would remove 'source = .../quickshellua.conf' and restore '# [disabled by QuickShellUA]' lines under $hypr_dir"
         return 0
     fi
 
@@ -206,6 +386,8 @@ for root_dir, _dirs, files in os.walk(hypr_dir):
                 if fp == main_lua and lua_require_re.match(line):
                     if new_lines and lua_header_re.match(new_lines[-1]):
                         new_lines.pop()
+                        while new_lines and new_lines[-1].strip() == "":
+                            new_lines.pop()
                     changed = True
                     continue
                 m = lua_disabled_re.match(line)
@@ -218,6 +400,8 @@ for root_dir, _dirs, files in os.walk(hypr_dir):
                 if fp == main_conf and conf_source_re.match(line):
                     if new_lines and conf_header_re.match(new_lines[-1]):
                         new_lines.pop()
+                        while new_lines and new_lines[-1].strip() == "":
+                            new_lines.pop()
                     changed = True
                     continue
                 m = conf_disabled_re.match(line)
@@ -242,6 +426,8 @@ for root_dir, _dirs, files in os.walk(hypr_dir):
 for fp in restored_files:
     print("RESTORED:" + fp)
 PYEOF
+    else
+        restore_hyprland_config_awk "$hypr_dir" "$main_lua" "$main_conf"
     fi
 }
 
@@ -275,30 +461,95 @@ restore_xdg_autostart() {
 }
 
 if [ "$DRY" -eq 1 ]; then
-    say "Dry run: ${#REMOVE[@]} files would be removed from $TARGET"
-    [ "$PURGE" -eq 1 ] && say "User runtime data would also be removed (--purge)."
+    stop_own_processes
+    say "Dry run: ${#REMOVE[@]} files (+ manifest) would be removed from $TARGET"
+    [ "$REMOVE_QSUA" -eq 1 ] && say "Dry run: would remove verified binary $TARGET/bin/qsua"
+    [ "$REMOVE_WAVE" -eq 1 ] && say "Dry run: would remove symlink $WAVE_LINK -> $WAVE_RESOLVED"
+    if [ "$PURGE" -eq 1 ]; then
+        say "Dry run: user runtime data would also be removed (--purge)."
+        [ -n "$CLIP_SOCK" ] && say "Dry run: would remove runtime socket $CLIP_SOCK"
+        if [ "$AI_SECRETS_FOUND" -eq 1 ]; then
+            if [ "$PURGE_SECRETS" -eq 1 ]; then
+                say "Dry run: ai_secrets.json (AI API keys) would be deleted (--purge-secrets)."
+            else
+                say "Dry run: ai_secrets.json (AI API keys) would be PRESERVED (pass --purge-secrets to delete)."
+            fi
+        fi
+    fi
     restore_hyprland_config
     restore_xdg_autostart
     exit 0
 fi
+
 if [ "$PURGE" -eq 1 ] && [ "$YES" -eq 0 ]; then
     printf 'Type PURGE to delete settings and widget data: '
     read -r answer; [ "$answer" = "PURGE" ] || die "Cancelled."
 fi
+
+# Stop own processes strictly belonging to $TARGET before removing files.
+stop_own_processes
+
+# Trap during file removal so manifest is guaranteed to be removed strictly last.
+REMOVAL_IN_PROGRESS=1
+uninstall_trap() {
+    if [ "$REMOVAL_IN_PROGRESS" -eq 1 ] && [ -f "$MANIFEST" ]; then
+        warn "Uninstall was interrupted; manifest $MANIFEST was kept intact so you can safely re-run uninstall.sh."
+    fi
+}
+trap uninstall_trap EXIT INT TERM
+
 BACKUP=""
-if [ "${#REMOVE[@]}" -gt 0 ]; then
+if [ "${#REMOVE[@]}" -gt 0 ] || [ -f "$MANIFEST" ]; then
     mkdir -p -- "$STATE_BASE"; chmod 700 -- "$STATE_BASE" 2>/dev/null || true
     BACKUP=$(mktemp -d "$STATE_BASE/uninstall-$(date +%Y%m%d-%H%M%S).XXXXXX")
-    for f in "${REMOVE[@]}"; do rel="${f#"$TARGET"/}"; mkdir -p -- "$BACKUP/$(dirname -- "$rel")"; cp -a -- "$f" "$BACKUP/$rel"; done
-    for f in "${REMOVE[@]}"; do rm -f -- "$f"; done
+    for f in "${REMOVE[@]}"; do
+        rel="${f#"$TARGET"/}"
+        mkdir -p -- "$BACKUP/$(dirname -- "$rel")"
+        cp -a -- "$f" "$BACKUP/$rel"
+    done
+    if [ -f "$MANIFEST" ]; then
+        cp -a -- "$MANIFEST" "$BACKUP/.quickshellua-manifest"
+    fi
+    for f in "${REMOVE[@]}"; do
+        rm -f -- "$f"
+    done
+    # Remove wave symlink if verified to point inside $TARGET
+    if [ "$REMOVE_WAVE" -eq 1 ]; then
+        rm -f -- "$WAVE_LINK"
+        say "Removed symlink: $WAVE_LINK"
+    fi
+    # Remove manifest strictly LAST after all other files are gone
+    if [ -f "$MANIFEST" ]; then
+        rm -f -- "$MANIFEST"
+    fi
+    REMOVAL_IN_PROGRESS=0
     find "$TARGET" -mindepth 1 -type d -empty -delete 2>/dev/null || true
-    say "Removed ${#REMOVE[@]} files. Backup: $BACKUP"
+    say "Removed ${#REMOVE[@]} files (+ manifest). Backup: $BACKUP"
 else
+    REMOVAL_IN_PROGRESS=0
     say "No files to remove."
 fi
-if [ -d "$TARGET" ] && [ -z "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ]; then rmdir -- "$TARGET" 2>/dev/null || true; fi
+trap - EXIT INT TERM
+
+rm -f -- "$STATE_FILE"
+
+if [ -d "$TARGET" ] && [ -z "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+    rmdir -- "$TARGET" 2>/dev/null || true
+fi
+
 if [ "$PURGE" -eq 1 ]; then
+    if [ -n "$CLIP_SOCK" ]; then
+        rm -f -- "$CLIP_SOCK"
+        say "Removed runtime clipboard socket: $CLIP_SOCK"
+    fi
     say "User runtime files in the target directory were removed (--purge)."
+    if [ "$AI_SECRETS_FOUND" -eq 1 ]; then
+        if [ "$PURGE_SECRETS" -eq 1 ]; then
+            say "AI API keys ($TARGET/ai_secrets.json) were REMOVED (--purge-secrets)."
+        else
+            say "AI API keys ($TARGET/ai_secrets.json) were PRESERVED for safety (pass --purge-secrets or delete manually)."
+        fi
+    fi
     say "External state/cache (display-manager.json, palette-apps cache, backups) was left untouched."
 else
     say "User runtime files were preserved."

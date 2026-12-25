@@ -1,0 +1,88 @@
+# Changelog
+
+All notable changes to QuickShellUA are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [2.1.0] - 2026-12-25
+
+### Added
+
+- **Thin QML / Fat Rust architecture** — a single multiplexed `bin/qsua daemon`
+  runs the `hypr`, `ctrl`, `media`, `sysmon` and `clip` services inside one
+  process (2 OS processes total: `quickshell` + `qsua`), with per-service
+  `catch_unwind` supervisor isolation and backoff restart (`200 ms -> 1 s -> 3 s`).
+  The runtime uses zero Python; generated Hyprland integration and uninstall
+  restoration use a pure-awk fallback when `python3` is absent.
+- **Native Wayland clipboard (`clip-d`)** — `ext_data_control_v1` with
+  `zwlr_data_control_v1` fallback, SHA-256 deduplicated storage, password-manager
+  secret filtering, pinned entries and `$XDG_RUNTIME_DIR/qsua-clip.sock` IPC.
+- **Native PipeWire FFI visualizer** — runtime `dlopen("libpipewire-0.3.so.0")`
+  capture with a lock-free ring buffer and 60 fps FFT spectrum, with clean node
+  teardown when idle.
+- **Raycast-grade `search-ctl` engine** — `< 1 ms` recursive-descent calculator,
+  base/unit/currency converter, Markdown notes search, Emoji/Nerd Fonts picker,
+  XDG/Flatpak application indexer with frecency and Latin/Cyrillic fuzzy search.
+- **Native `sysmon-d`** — hybrid Intel P/E-core detection, NVML via `dlopen`
+  with dGPU `D3cold` sleep protection, DRM `fdinfo`, `/proc`/`/sys`, network,
+  battery and per-disk telemetry with zero idle polling.
+- **Direct Hyprland IPC (`hypr-ipc`)** — UNIX-socket clients replacing
+  `hyprctl` subprocesses, including `< 1 ms` CapsLock/NumLock LED updates.
+- **Native HTTP/SSE** — built-in `ureq` client replacing `curl`/XHR at runtime.
+- **UI/UX** — `IdleLazyLoader` (unloads heavy overlays after 40 s of inactivity),
+  `SurfaceRouter` + `ShellOverlayWindow`, a settings tree with subsections and
+  fuzzy search, the horizontal `PanelBuilder`, a unified popup anchor, and the
+  `kwrited` OSC filtering fix.
+- **Cross-distro installer preflight** — `scripts/lib/os_release.sh` parses
+  `os-release` (including quoted values, CRLF and `ID_LIKE`) and detects
+  `pacman`, `dnf`, `apt` or `zypper`; non-Arch systems get exact package
+  commands before any writes.
+- **Fail-closed release manifest** — `manifest.json` (schema 1) records binary
+  and source archive metadata (file, SHA-256, size, `glibc_min`, `qsua_version`);
+  the installer verifies 64-hex SHA-256, size, `glibc` compatibility and a
+  `qsua --version` smoke test before atomically installing `bin/qsua`.
+- **Prebuilt binary baseline** — `qsua-linux-x86_64` is built under
+  `debian:11` against `glibc 2.31`.
+- **One-line installer** — `install/get.sh` resolves the latest release (or a
+  pinned `--version` / `QSUA_VERSION`), verifies the source archive SHA-256
+  against `manifest.json` or `SHA256SUMS.txt` fail-closed, and forwards flags to
+  `install.sh`.
+- **Arch packaging** — AUR `PKGBUILD` templates for stable `quickshellua` and
+  VCS `quickshellua-git`, plus `quickshellua.install` and the
+  `quickshellua-setup` per-user wrapper; the system tree in
+  `/usr/share/quickshellua` stays read-only. `install.sh` verifies and deploys
+  the bundled `bin/qsua` binary from that tree (SHA-256 + smoke test), so
+  per-user deployment works offline without downloading or compiling.
+- **Sandboxed installer tests** — `install/tests/` covers `os-release` parsing,
+  dry-run plans (Arch/Fedora), install/update/uninstall lifecycle, no-Python
+  restoration, fail-closed download rejection, `install/get.sh` bootstrap
+  checksum verification and the read-only bundled system-tree flow, wired into
+  CI.
+- **GPL-3.0-only license** — full `LICENSE` text and SPDX license metadata in
+  the Rust workspace and packaging.
+
+### Changed
+
+- `VERSION` is now the single source of truth for the binary version (injected
+  into `qsua` at build time via `native/qsua/build.rs`), AUR packaging and
+  release tags.
+- `uninstall.sh` removes `bin/qsua` only when its SHA-256 matches the recorded
+  manifest/state digest, removes `~/.local/bin/wave` only when it resolves
+  inside the install target, and stops only processes belonging to that target.
+- `--purge` preserves `ai_secrets.json` unless `--purge-secrets` is explicitly
+  passed; XDG paths are respected when generating Hyprland configuration.
+- Installer dry-run is read-only and prints the complete plan, including
+  cross-distro dependency guidance.
+
+## [2.0.0]
+
+- Unified `qsua` daemon, native Wayland clipboard (`clip-d`), Raycast search,
+  PipeWire FFI visualizer, Thin QML / Fat Rust overhaul, and UI redesign.
+
+## [1.7.0]
+
+- Thin QML / Fat Rust overhaul: direct Hyprland IPC, native HTTP/SSE, zero
+  runtime Python, and native `sysmon-d`.

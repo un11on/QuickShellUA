@@ -3,6 +3,7 @@ name = "pkg-ctl"
 version = "0.1.0"
 edition = "2021"
 description = "Native cross-distro package manager helper for QuickShellUA"
+license.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

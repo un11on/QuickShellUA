@@ -3,6 +3,7 @@ name = "search-ctl"
 version = "0.1.0"
 edition = "2021"
 description = "Fast native XDG application indexer, frecency tracker, fuzzy search and clipboard helper for QuickShellUA"
+license.workspace = true
 
 [dependencies]
 clip-d = { path = "../clip-d" }

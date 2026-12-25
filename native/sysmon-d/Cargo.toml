@@ -3,6 +3,7 @@ name = "sysmon-d"
 version = "0.1.0"
 edition = "2021"
 description = "Zero-spawn native system monitoring daemon (NDJSON over stdio) for QuickShellUA"
+license.workspace = true
 
 [dependencies]
 libc = "0.2"

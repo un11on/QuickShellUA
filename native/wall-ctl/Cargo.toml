@@ -3,6 +3,7 @@ name = "wall-ctl"
 version = "0.1.0"
 edition = "2021"
 description = "Fast native wallpaper scanner, thumbnail generator and hyprpaper controller for QuickShellUA"
+license.workspace = true
 
 [dependencies]
 hypr-ipc = { path = "../hypr-ipc" }

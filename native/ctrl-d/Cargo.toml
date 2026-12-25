@@ -3,6 +3,7 @@ name = "ctrl-d"
 version = "0.1.0"
 edition = "2021"
 description = "Native D-Bus system control daemon for QuickShellUA (Wi-Fi, Bluetooth, Power Profiles, Brightness)"
+license.workspace = true
 
 [dependencies]
 libc = "0.2"

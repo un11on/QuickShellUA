@@ -1,0 +1,77 @@
+# Maintainer: QuickShellUA maintainers
+# VCS PKGBUILD for the latest QuickShellUA development snapshot.
+pkgname=quickshellua-git
+pkgver=2.1.0
+pkgrel=1
+pkgdesc="Customizable desktop shell for Hyprland built with Quickshell and a unified Rust backend (git)"
+arch=('x86_64')
+url="https://github.com/un11on/QuickShellUA"
+license=('GPL-3.0-only')
+depends=(
+  'quickshell'
+  'qt6-declarative'
+  'qt6-wayland'
+  'qt6-multimedia'
+  'qt6-svg'
+  'qt6-shadertools'
+  'qt6-imageformats'
+  'qt6-5compat'
+  'pipewire'
+  'wireplumber'
+  'ttf-jetbrains-mono-nerd'
+)
+makedepends=('cargo' 'rust')
+optdepends=(
+  'hyprland: Wayland compositor required at runtime'
+  'networkmanager: Wi-Fi and network controls'
+  'bluez: Bluetooth controls'
+  'power-profiles-daemon: power profile switching'
+  'smartmontools: SMART disk health'
+  'ffmpeg: embedded audio metadata and media helpers'
+  'zenity: optional graphical dialogs'
+  'polkit: privileged package actions'
+)
+conflicts=('quickshellua')
+provides=('quickshellua')
+source=("git+https://github.com/un11on/QuickShellUA.git")
+sha256sums=('SKIP')
+install=quickshellua.install
+
+pkgver() {
+  cd "$srcdir/QuickShellUA"
+  local ver
+  ver=$(tr -d '[:space:]' < VERSION)
+  printf '%s.r%s.g%s\n' \
+    "$ver" \
+    "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cd "$srcdir/QuickShellUA"
+  cargo build --release --locked --manifest-path native/Cargo.toml -p qsua
+}
+
+package() {
+  cd "$srcdir/QuickShellUA"
+
+  install -Dm755 native/target/release/qsua "$pkgdir/usr/bin/qsua"
+  install -Dm755 native/target/release/qsua "$pkgdir/usr/share/quickshellua/bin/qsua"
+
+  install -dm755 "$pkgdir/usr/share/quickshellua"
+  local item
+  for item in shell.qml components shaders scripts docs VERSION LICENSE; do
+    cp -a -- "$item" "$pkgdir/usr/share/quickshellua/"
+  done
+  install -Dm755 install.sh "$pkgdir/usr/share/quickshellua/install.sh"
+  install -Dm755 uninstall.sh "$pkgdir/usr/share/quickshellua/uninstall.sh"
+  chmod -R a+rX,go-w "$pkgdir/usr/share/quickshellua"
+
+  install -dm755 "$pkgdir/usr/bin"
+  cat > "$pkgdir/usr/bin/quickshellua-setup" <<'EOF'
+#!/bin/sh
+set -eu
+exec /usr/share/quickshellua/install.sh --no-deps "$@"
+EOF
+  chmod 755 "$pkgdir/usr/bin/quickshellua-setup"
+}

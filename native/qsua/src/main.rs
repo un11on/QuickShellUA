@@ -8,7 +8,7 @@ use std::env;
 use std::path::Path;
 use std::process;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const VERSION: &str = env!("QSUA_VERSION");
 
 fn print_help() {
     println!("qsua {VERSION} — unified multi-call native Rust backend for QuickShellUA");

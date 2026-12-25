@@ -50,11 +50,15 @@ pub fn discover_devices() -> (String, Vec<String>) {
             }
         }
     }
-    // Otherwise prefer amdgpu_bl / intel_backlight / acpi_video
-    for prefix in ["amdgpu_bl", "intel_backlight", "acpi_video"] {
+    // Otherwise prefer the well-known backlight device families, then any
+    // generic *_backlight device, before falling back to the first entry.
+    for prefix in ["amdgpu_bl", "acpi_video"] {
         if let Some(found) = all.iter().find(|n| n.starts_with(prefix)) {
             return (found.clone(), all);
         }
+    }
+    if let Some(found) = all.iter().find(|n| n.ends_with("_backlight")) {
+        return (found.clone(), all);
     }
     (all[0].clone(), all)
 }

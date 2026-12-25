@@ -3,6 +3,7 @@ name = "cursor-ctl"
 version = "0.1.0"
 edition = "2021"
 description = "Native cursor theme scanner, Xcursor/Hyprcursor previewer, applier and installer for QuickShellUA"
+license.workspace = true
 
 [dependencies]
 flate2 = "1"

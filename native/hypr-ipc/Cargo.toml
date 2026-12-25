@@ -3,6 +3,7 @@ name = "hypr-ipc"
 version = "0.1.0"
 edition = "2021"
 description = "Direct Hyprland UNIX-socket IPC client for QuickShellUA"
+license.workspace = true
 
 [dependencies]
 libc = "0.2"

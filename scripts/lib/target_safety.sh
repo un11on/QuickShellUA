@@ -66,6 +66,7 @@ qsua_resolve_state_base() {
 # stripped. Symlinked parent directories are resolved via realpath -m.
 qsua_canonicalize_path() {
     local raw=$1 label=${2:-Path} canon
+    # shellcheck disable=SC2088 # literal "~/" prefix match, not home expansion
     case "$raw" in
         "~") raw=$HOME_CANON ;;
         "~/"*) raw="$HOME_CANON/${raw#\~/}" ;;
@@ -148,7 +149,7 @@ qsua_validate_rel_path() {
 
 # Print the first symlinked parent directory of root/rel, if any.
 qsua_first_symlink_parent() {
-    local root=$1 rel=$2 cur=$1 rest=$2 part
+    local cur=$1 rest=$2 part
     while :; do
         case "$rest" in
             */*) part=${rest%%/*}; rest=${rest#*/} ;;

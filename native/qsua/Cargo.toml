@@ -3,6 +3,7 @@ name = "qsua"
 version = "0.1.0"
 edition = "2021"
 description = "Unified multi-call native Rust backend for QuickShellUA"
+license.workspace = true
 
 [dependencies]
 libc = "0.2"

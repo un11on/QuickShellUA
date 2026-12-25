@@ -3,6 +3,9 @@ members = ["hypr-ipc", "wall-ctl", "sysmon-d", "search-ctl", "ctrl-d", "media-d"
 default-members = ["qsua"]
 resolver = "2"
 
+[workspace.package]
+license = "GPL-3.0-only"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

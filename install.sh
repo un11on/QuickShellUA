@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# QuickShellUA installer. Supports Arch Linux and CachyOS (auto-installs
-# quickshell and missing runtime dependencies unless --no-deps is passed).
+# QuickShellUA installer.
+# Supports full automatic dependency setup on Arch Linux / CachyOS / EndeavourOS
+# and structured cross-distro preflight guidance on Fedora / Debian / Ubuntu / openSUSE.
 set -euo pipefail
 export LC_ALL=C
 
@@ -9,6 +10,10 @@ SRC_DIR=$SCRIPT_DIR
 TARGET=""
 TARGET_SET=0
 STATE_BASE=""
+STATE_DIR=""
+LOCK_FILE=""
+LOCK_FD=""
+APP_VERSION=""
 FORCE=0
 DRY=0
 NO_DEPS=0
@@ -16,11 +21,16 @@ NO_NATIVE=0
 BUILD_FROM_SOURCE=0
 NO_AUTOSTART=0
 NO_LAUNCH=0
-KEEP_EXISTING_SHELL=0
+NO_CONFLICTS=0
 AUTO_YES=0
+
 STAGE=""
 OLD=""
 MOVED=0
+TEMP_DIRS=()
+
+QSUA_MODE="absent"
+QSUA_SHA256=""
 
 say()  { printf '==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
@@ -30,25 +40,34 @@ die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [ -r "$SCRIPT_DIR/scripts/lib/target_safety.sh" ] || die "Missing scripts/lib/target_safety.sh next to install.sh."
 . "$SCRIPT_DIR/scripts/lib/target_safety.sh"
 
+# shellcheck source=scripts/lib/os_release.sh
+[ -r "$SCRIPT_DIR/scripts/lib/os_release.sh" ] || die "Missing scripts/lib/os_release.sh next to install.sh."
+. "$SCRIPT_DIR/scripts/lib/os_release.sh"
+
 usage() {
     local home_display="${HOME:-<HOME>}"
     local config_display="${XDG_CONFIG_HOME:-$home_display/.config}"
     cat <<EOF
-Usage: ./install.sh [--target DIR] [--dry-run] [--force] [--no-deps] [--no-native] [--build-from-source] [--no-autostart] [--no-launch] [--keep-existing-shell] [--yes] [--uninstall]
-Installs QuickShellUA source files into ${config_display}/quickshell.
-Supports Arch Linux and CachyOS. Automatically installs quickshell and missing
-runtime dependencies (Qt6 modules, Hyprland tools, brightnessctl, wireplumber,
-fonts) unless --no-deps is passed, and installs the unified native Rust binary
-(qsua) by downloading the prebuilt binary from GitHub Releases (or building
-from source with cargo if --build-from-source is passed or download fails)
-unless --no-native is passed.
-Configures ~/.config/hypr/quickshellua.conf (autostart, keybinds, OSD) and
-disables conflicting shells/daemons (Caelestia, Waybar, AGS, Hyprpanel, SwayNC,
-Dunst, Mako, Hyprpaper, etc.) with backups unless --keep-existing-shell or
---no-autostart is passed (--yes accepts prompts automatically; --uninstall
-invokes uninstall.sh and restores disabled Hyprland lines).
+Usage: ./install.sh [OPTIONS]
+Installs QuickShellUA into ${config_display}/quickshell.
+
+Options:
+  --target DIR           Custom installation target directory
+  --dry-run              Run full preflight and print complete plan; write nothing to disk
+  --force                Back up and replace a non-QuickShellUA target directory
+  --no-deps              Skip automatic package installation
+  --no-native            Skip installing/downloading/building the native Rust binary (bin/qsua)
+  --build-from-source    Compile bin/qsua locally via cargo instead of downloading release
+  --no-autostart         Skip Hyprland config setup (quickshellua.lua / quickshellua.conf)
+  --no-launch            Do not launch QuickShellUA at the end of installation
+  --no-conflicts         Do not stop or disable conflicting shells, services, or autostart entries
+  --keep-existing-shell  Alias for preserving existing shell services and autostart entries
+  -y, --yes              Accept interactive prompts automatically
+  --uninstall            Forward remaining arguments to uninstall.sh
+  -h, --help             Show this help
 EOF
 }
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall)
@@ -64,7 +83,8 @@ while [ $# -gt 0 ]; do
         --build-from-source) BUILD_FROM_SOURCE=1; shift ;;
         --no-autostart) NO_AUTOSTART=1; shift ;;
         --no-launch) NO_LAUNCH=1; shift ;;
-        --keep-existing-shell) KEEP_EXISTING_SHELL=1; shift ;;
+        --no-conflicts) NO_CONFLICTS=1; shift ;;
+        --keep-existing-shell) NO_CONFLICTS=1; shift ;;
         -y|--yes) AUTO_YES=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "Unknown option: $1" ;;
@@ -72,9 +92,18 @@ while [ $# -gt 0 ]; do
 done
 
 [ "${EUID:-$(id -u)}" -ne 0 ] || die "Do not run as root. Run as your normal user."
+if [ ! -f "$SRC_DIR/shell.qml" ] || [ ! -f "$SRC_DIR/components/Config.qml" ]; then
+    die "Run install.sh from a QuickShellUA release tree."
+fi
+[ -r "$SRC_DIR/VERSION" ] || die "Missing VERSION file in $SRC_DIR."
+APP_VERSION=$(tr -d '[:space:]' < "$SRC_DIR/VERSION")
+[ -n "$APP_VERSION" ] || die "VERSION file is empty."
+
 qsua_validate_home
 qsua_init_xdg
 STATE_BASE=$(qsua_resolve_state_base)
+STATE_DIR=$(realpath -m -- "$XDG_STATE_CANON/quickshellua") || die "Could not resolve state directory."
+LOCK_FILE="$STATE_DIR/install.lock"
 if [ "$TARGET_SET" -eq 1 ]; then
     TARGET=$(qsua_canonicalize_path "$TARGET" "Target")
 else
@@ -82,25 +111,426 @@ else
 fi
 qsua_validate_target_safety "$TARGET" "$SRC_DIR" "$STATE_BASE"
 
-# Distribution check: supported on Arch Linux and CachyOS (and Arch derivatives).
-[ -r /etc/os-release ] || die "/etc/os-release not found; cannot determine the distribution."
-OS_ID=""; OS_LIKE=""
-while IFS='=' read -r key value; do
-    value="${value%\"}"; value="${value#\"}"
-    case "$key" in
-        ID) OS_ID="$value" ;;
-        ID_LIKE) OS_LIKE="$value" ;;
+cleanup() {
+    local d=""
+    for d in "${TEMP_DIRS[@]}"; do
+        [ -z "$d" ] || [ ! -d "$d" ] || rm -rf -- "$d"
+    done
+    [ -z "$STAGE" ] || [ ! -d "$STAGE" ] || rm -rf -- "$STAGE"
+    if [ "$MOVED" -eq 1 ] && [ ! -e "$TARGET" ] && [ -n "$OLD" ] && [ -d "$OLD" ]; then
+        mv -- "$OLD" "$TARGET" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+acquire_lock() {
+    if [ "$DRY" -eq 1 ]; then
+        return 0
+    fi
+    mkdir -p -- "$STATE_DIR"
+    chmod 700 -- "$STATE_DIR" 2>/dev/null || true
+    if command -v flock >/dev/null 2>&1; then
+        exec {LOCK_FD}>"$LOCK_FILE"
+        if ! flock -w 30 "$LOCK_FD"; then
+            die "Could not acquire lock $LOCK_FILE after 30s (another install/uninstall is running)."
+        fi
+    else
+        warn "flock not found; proceeding without concurrency lock."
+    fi
+}
+
+ask_yes_no() {
+    local prompt=$1
+    if [ "$AUTO_YES" -eq 1 ]; then
+        return 0
+    fi
+    if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
+        return 1
+    fi
+    local reply=""
+    if [ -t 0 ]; then
+        printf '==> %s [Y/n] ' "$prompt"
+        IFS= read -r reply || return 1
+    else
+        printf '==> %s [Y/n] ' "$prompt" >/dev/tty
+        IFS= read -r reply </dev/tty || return 1
+    fi
+    case "$reply" in
+        ""|[yY]|[yY][eE][sS]) return 0 ;;
+        *) return 1 ;;
     esac
-done < <(grep -E '^(ID|ID_LIKE)=' /etc/os-release)
-IS_ARCH=0
-case " $OS_ID $OS_LIKE " in
-    *" arch "*|*" cachyos "*)
-        IS_ARCH=1
-        say "Distribution: ${OS_ID:-unknown} (Arch-compatible)" ;;
-    *)
-        warn "Unsupported distribution (${OS_ID:-unknown}). QuickShellUA targets Arch Linux and CachyOS; continuing anyway." ;;
-esac
-[ -f "$SRC_DIR/shell.qml" ] && [ -f "$SRC_DIR/components/Config.qml" ] || die "Run install.sh from a release tree."
+}
+
+# ---------------------------------------------------------------------------
+# Phase 1: Unified Preflight (read-only; zero writes to disk)
+# ---------------------------------------------------------------------------
+QUICKSHELL_MIN_VER="0.3.0"
+GLIBC_VER=""
+QS_VER=""
+FREE_KB=0
+REQUIRED_KB=102400
+[ "$BUILD_FROM_SOURCE" -eq 1 ] && REQUIRED_KB=524288
+
+PREFLIGHT_MISSING=()
+CONFLICT_UNITS=()
+CONFLICT_AUTOSTART=()
+CONFLICT_PROCS_FOUND=()
+FOREIGN_QS_FOUND=()
+
+qsua_load_os_release || warn "Could not read /etc/os-release or /usr/lib/os-release."
+PKG_MANAGER=$(detect_pkg_manager)
+
+say "QuickShellUA v${APP_VERSION} installer"
+say "Distribution: ${OS_PRETTY_NAME:-${OS_ID:-unknown}} (pkg manager: $PKG_MANAGER, arch-family: $IS_ARCH_FAMILY)"
+
+# 1. Check glibc version
+GLIBC_VER=$(qsua_detect_glibc_version)
+if [ -n "$GLIBC_VER" ]; then
+    say "Preflight: glibc $GLIBC_VER"
+else
+    warn "Preflight: could not determine glibc version."
+fi
+
+# 2. Check free disk space on the nearest existing ancestor of $TARGET
+disk_probe="$TARGET"
+while [ ! -d "$disk_probe" ] && [ "$disk_probe" != "/" ]; do
+    disk_probe=$(dirname -- "$disk_probe")
+done
+FREE_KB=$(df -Pk -- "$disk_probe" 2>/dev/null | awk 'NR==2 {print $4}' || printf '0')
+if [ "${FREE_KB:-0}" -lt "$REQUIRED_KB" ]; then
+    warn "Preflight: low free disk space on $disk_probe ($((FREE_KB / 1024)) MB free, recommended >= $((REQUIRED_KB / 1024)) MB)."
+else
+    say "Preflight: disk space OK ($((FREE_KB / 1024)) MB free on $disk_probe)."
+fi
+
+# 3. Check quickshell version (>= 0.3.0)
+if command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1; then
+    QS_VER=$(qsua_detect_quickshell_version || true)
+    if [ -n "$QS_VER" ]; then
+        if qsua_version_ge "$QS_VER" "$QUICKSHELL_MIN_VER"; then
+            say "Preflight: quickshell $QS_VER (>= $QUICKSHELL_MIN_VER OK)"
+        else
+            warn "Preflight: quickshell $QS_VER is older than minimum required $QUICKSHELL_MIN_VER."
+            PREFLIGHT_MISSING+=("quickshell >= $QUICKSHELL_MIN_VER (found $QS_VER)")
+        fi
+    else
+        warn "Preflight: quickshell found, but could not parse version from --version."
+    fi
+else
+    PREFLIGHT_MISSING+=("quickshell >= $QUICKSHELL_MIN_VER")
+fi
+
+# 4. Check Hyprland / Wayland
+if ! command -v hyprctl >/dev/null 2>&1; then
+    PREFLIGHT_MISSING+=("hyprland (hyprctl)")
+fi
+if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    say "Preflight: Wayland/Hyprland session detected."
+else
+    warn "Preflight: no Wayland/Hyprland session detected in this shell; installation can continue."
+fi
+
+# 5. Check required utilities BEFORE any writes
+if [ "$NO_NATIVE" -eq 0 ] && [ "$BUILD_FROM_SOURCE" -eq 0 ] && [ ! -x "$SRC_DIR/bin/qsua" ]; then
+    command -v curl >/dev/null 2>&1 || PREFLIGHT_MISSING+=("curl (needed to download prebuilt qsua)")
+fi
+command -v sha256sum >/dev/null 2>&1 || PREFLIGHT_MISSING+=("sha256sum (coreutils)")
+
+HYPR_DIR="$XDG_CONFIG_CANON/hypr"
+HYPR_MAIN_LUA="$HYPR_DIR/hyprland.lua"
+HYPR_MAIN_CONF="$HYPR_DIR/hyprland.conf"
+HYPR_MODE="none"
+if [ -f "$HYPR_MAIN_LUA" ]; then
+    HYPR_MODE="lua"
+elif [ -f "$HYPR_MAIN_CONF" ]; then
+    HYPR_MODE="conf"
+fi
+
+if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        PREFLIGHT_MISSING+=("python3 (needed to safely patch Hyprland config; or pass --no-autostart)")
+    fi
+    if [ "$HYPR_MODE" = "lua" ] && ! command -v luac >/dev/null 2>&1; then
+        warn "Preflight: luac not found; syntax verification of patched hyprland.lua will be skipped."
+    fi
+fi
+
+# 6. Collect project file list
+list_files() {
+    ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
+        case "$f" in
+            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
+            settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+            *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
+            *) printf '%s\n' "$f" ;;
+        esac
+    done )
+}
+mapfile -t FILES < <(list_files)
+[ "${#FILES[@]}" -gt 0 ] || die "No project files found."
+
+# 7. Inspect target directory (runtime-only whitelist allows bin/ containing only bin/qsua)
+is_runtime_only_bin() {
+    local bin_dir=$1 item="" base=""
+    [ -d "$bin_dir" ] && [ ! -L "$bin_dir" ] || return 1
+    while IFS= read -r -d '' item; do
+        base=$(basename -- "$item")
+        case "$base" in
+            qsua) [ -f "$item" ] && [ ! -L "$item" ] || return 1 ;;
+            *) return 1 ;;
+        esac
+    done < <(find "$bin_dir" -mindepth 1 -maxdepth 1 -print0)
+    return 0
+}
+
+STATE="absent"; OWN=0
+if [ -L "$TARGET" ]; then die "Target is a symlink: $TARGET"; fi
+if [ -e "$TARGET" ] && [ ! -d "$TARGET" ]; then die "Target exists and is not a directory: $TARGET"; fi
+if [ -d "$TARGET" ]; then
+    [ -z "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ] && STATE="empty" || STATE="occupied"
+    if [ -f "$TARGET/.quickshellua-manifest" ] && head -n1 "$TARGET/.quickshellua-manifest" | grep -q '^# QuickShellUA manifest'; then
+        OWN=1
+    elif [ -f "$TARGET/shell.qml" ] && [ -f "$TARGET/components/Config.qml" ] \
+            && grep -q 'target: "clipboard"' "$TARGET/shell.qml" 2>/dev/null \
+            && grep -q 'target: "workspaceoverview"' "$TARGET/shell.qml" 2>/dev/null; then
+        OWN=1
+        warn "Existing QuickShellUA installation has no manifest; updating and preserving runtime data."
+    elif [ -n "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        # Reinstall after uninstall: only known QuickShellUA runtime files (and optional bin/qsua) remain.
+        RUNTIME_ONLY=1
+        while IFS= read -r -d '' p; do
+            b=$(basename -- "$p")
+            case "$b" in
+                settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+                bin)
+                    if ! is_runtime_only_bin "$p"; then
+                        RUNTIME_ONLY=0
+                        break
+                    fi
+                    ;;
+                *) RUNTIME_ONLY=0; break ;;
+            esac
+        done < <(find "$TARGET" -mindepth 1 -maxdepth 1 -print0)
+        if [ "$RUNTIME_ONLY" -eq 1 ]; then
+            OWN=1
+            warn "Existing QuickShellUA runtime data without application files; installing and preserving user data."
+        fi
+    fi
+fi
+
+# 8. Scan conflicts (read-only during preflight)
+scan_conflicts() {
+    CONFLICT_UNITS=()
+    CONFLICT_AUTOSTART=()
+    CONFLICT_PROCS_FOUND=()
+    FOREIGN_QS_FOUND=()
+
+    if command -v systemctl >/dev/null 2>&1; then
+        local pattern='(caelestia|noctalia|dms|quickshell|waybar|ags|hyprpanel|swaync|dunst|mako|hyprpaper)'
+        local unit=""
+        while IFS= read -r unit; do
+            [ -n "$unit" ] || continue
+            case "$unit" in *@.service) continue ;; esac
+            if systemctl --user is-active --quiet "$unit" 2>/dev/null \
+                    || systemctl --user is-enabled --quiet "$unit" 2>/dev/null; then
+                CONFLICT_UNITS+=("$unit")
+            fi
+        done < <(
+            {
+                systemctl --user list-unit-files --no-legend --no-pager --type=service 2>/dev/null | awk '{print $1}'
+                systemctl --user list-units --state=running,activating --no-legend --no-pager --type=service 2>/dev/null | awk '{print $1}'
+            } | grep -iE "$pattern" | sort -u
+        )
+    fi
+
+    local autostart_dir="$XDG_CONFIG_CANON/autostart"
+    if [ -d "$autostart_dir" ]; then
+        local ap='(caelestia|noctalia|dms|quickshell|qs[[:space:]]+-c|waybar|ags|astal|hyprpanel|swaync|dunst|mako|eww|hyprpaper|swww-daemon)'
+        local f="" bn="" exec_line=""
+        for f in "$autostart_dir"/*.desktop; do
+            [ -f "$f" ] || continue
+            bn=$(basename -- "$f")
+            exec_line=$(grep -i '^Exec=' "$f" 2>/dev/null || true)
+            case "$exec_line" in *"$TARGET/shell.qml"*) continue ;; esac
+            if printf '%s\n%s\n' "$bn" "$exec_line" | grep -iqE "$ap"; then
+                CONFLICT_AUTOSTART+=("$bn")
+            fi
+        done
+    fi
+
+    local -a bar_procs=(
+        caelestia dms noctalia-shell noctalia waybar ags astal hyprpanel
+        swaync dunst mako eww hyprpaper swww-daemon ironbar ashell swaybar yambar fnott
+    )
+    local proc=""
+    for proc in "${bar_procs[@]}"; do
+        if pgrep -x "$proc" >/dev/null 2>&1; then
+            CONFLICT_PROCS_FOUND+=("$proc")
+        fi
+    done
+    if pgrep -f 'gjs.*(ags|hyprpanel)' >/dev/null 2>&1; then
+        CONFLICT_PROCS_FOUND+=("gjs(ags/hyprpanel)")
+    fi
+
+    local pdir="" pid="" comm="" cmd=""
+    for pdir in /proc/[0-9]*; do
+        pid="${pdir#/proc/}"
+        [ "$pid" != "$$" ] || continue
+        if [ ! -r "$pdir/comm" ] || [ ! -r "$pdir/cmdline" ]; then
+            continue
+        fi
+        IFS= read -r comm < "$pdir/comm" 2>/dev/null || continue
+        case "$comm" in
+            quickshell|qs|quickshell-*) ;;
+            *) continue ;;
+        esac
+        cmd=$(tr '\0' ' ' < "$pdir/cmdline" 2>/dev/null || true)
+        case "$cmd" in
+            *"$TARGET/shell.qml"*) ;;
+            *) FOREIGN_QS_FOUND+=("${comm}(pid=${pid})") ;;
+        esac
+    done
+}
+
+scan_conflicts
+
+# 9. Arch dependency check helper (also used for dry-run plan)
+REPO_MISSING=()
+AUR_MISSING=()
+ARCH_SKIPPED=0
+check_arch_deps_plan() {
+    REPO_MISSING=()
+    AUR_MISSING=()
+    ARCH_SKIPPED=0
+    local -a CORE_PKGS=(
+        hyprland qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
+        qt6-shadertools qt6-5compat brightnessctl wireplumber networkmanager
+        bluez bluez-utils playerctl grim slurp zenity jq power-profiles-daemon
+    )
+    local pkg=""
+    for pkg in "${CORE_PKGS[@]}"; do
+        if pacman -Q "$pkg" >/dev/null 2>&1; then
+            ARCH_SKIPPED=$((ARCH_SKIPPED + 1))
+        elif pacman -Si "$pkg" >/dev/null 2>&1; then
+            REPO_MISSING+=("$pkg")
+        else
+            AUR_MISSING+=("$pkg")
+        fi
+    done
+    if pacman -Q ttf-jetbrains-mono-nerd >/dev/null 2>&1 \
+            || pacman -Q ttf-nerd-fonts-symbols-common >/dev/null 2>&1 \
+            || pacman -Q ttf-nerd-fonts-symbols >/dev/null 2>&1; then
+        ARCH_SKIPPED=$((ARCH_SKIPPED + 1))
+    elif pacman -Si ttf-jetbrains-mono-nerd >/dev/null 2>&1; then
+        REPO_MISSING+=("ttf-jetbrains-mono-nerd")
+    else
+        AUR_MISSING+=("ttf-jetbrains-mono-nerd")
+    fi
+}
+
+if [ "$IS_ARCH_FAMILY" -eq 1 ] && [ "$NO_DEPS" -eq 0 ] && command -v pacman >/dev/null 2>&1; then
+    check_arch_deps_plan
+fi
+
+# 10. Optional tools report
+OPTIONAL_MISSING=()
+check_optional() {
+    command -v "$1" >/dev/null 2>&1 || OPTIONAL_MISSING+=("$1 — $2")
+}
+check_optional nmcli "Wi-Fi menu fallback (NetworkManager)"
+check_optional wpctl "PipeWire volume/microphone keybinds and audio device switching (wireplumber)"
+check_optional pactl "per-stream audio routing fallback"
+check_optional pavucontrol "open system audio settings from the popup"
+check_optional brightnessctl "display brightness control fallback"
+check_optional powerprofilesctl "power profile OSD fallback (power-profiles-daemon)"
+check_optional ffprobe "embedded lyrics tags in local audio files"
+check_optional checkupdates "faster package update check (falls back to pacman -Qu)"
+check_optional paru "AUR packages in System Monitor → Packages"
+check_optional yay "AUR packages in System Monitor → Packages"
+check_optional flatpak "Flatpak packages in System Monitor → Packages"
+check_optional pkexec "graphical Polkit elevation for package actions"
+check_optional smartctl "SMART disk health in System Monitor"
+
+# Check target safety before dry-run exit or mutations
+say "Source: $SRC_DIR"
+say "Target: $TARGET ($STATE; QuickShellUA=$OWN)"
+if [ "$STATE" = "occupied" ] && [ "$OWN" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
+    die "Target contains a non-QuickShellUA configuration. Re-run with --force to back it up and replace it."
+fi
+
+# ---------------------------------------------------------------------------
+# Complete --dry-run planning output (exits here with ZERO disk mutations)
+# ---------------------------------------------------------------------------
+if [ "$DRY" -eq 1 ]; then
+    printf '\n'
+    say "=== Dry-Run Installation Plan (no changes will be written to disk) ==="
+    printf '  Version       : %s\n' "$APP_VERSION"
+    printf '  Source        : %s\n' "$SRC_DIR"
+    printf '  Target        : %s (%s; QuickShellUA=%s)\n' "$TARGET" "$STATE" "$OWN"
+    printf '  Project files : %d files + %s/.quickshellua-manifest\n' "${#FILES[@]}" "$TARGET"
+    printf '  State file    : %s/state\n' "$STATE_DIR"
+    if [ "$NO_NATIVE" -eq 1 ]; then
+        printf '  Native bin    : skipped (--no-native -> qsua_mode=absent)\n'
+    elif [ "$BUILD_FROM_SOURCE" -eq 1 ]; then
+        printf '  Native bin    : cargo build --release --locked (cache: %s/quickshellua/build) -> %s/bin/qsua\n' "$XDG_CACHE_CANON" "$TARGET"
+    elif [ -x "$SRC_DIR/bin/qsua" ]; then
+        printf '  Native bin    : bundled %s/bin/qsua (SHA-256 + smoke test) -> %s/bin/qsua\n' "$SRC_DIR" "$TARGET"
+        printf '  Wave symlink  : %s/.local/bin/wave -> %s/bin/qsua\n' "$HOME_CANON" "$TARGET"
+    else
+        printf '  Native bin    : fail-closed download via manifest.json (fallback: cargo build --release --locked) -> %s/bin/qsua\n' "$TARGET"
+        printf '  Wave symlink  : %s/.local/bin/wave -> %s/bin/qsua\n' "$HOME_CANON" "$TARGET"
+    fi
+
+    if [ "$NO_DEPS" -eq 1 ]; then
+        printf '  Dependencies  : skipped (--no-deps)\n'
+    elif [ "$IS_ARCH_FAMILY" -eq 1 ] && command -v pacman >/dev/null 2>&1; then
+        printf '  Dependencies  : Arch/pacman (%d installed, %d repo missing, %d AUR missing)\n' \
+            "$ARCH_SKIPPED" "${#REPO_MISSING[@]}" "${#AUR_MISSING[@]}"
+        [ "${#REPO_MISSING[@]}" -eq 0 ] || printf '    pacman      : %s\n' "${REPO_MISSING[*]}"
+        [ "${#AUR_MISSING[@]}" -eq 0 ] || printf '    AUR         : %s\n' "${AUR_MISSING[*]}"
+    else
+        qsua_print_cross_distro_guide "$PKG_MANAGER" "${PREFLIGHT_MISSING[@]}"
+    fi
+
+    if [ "$NO_CONFLICTS" -eq 1 ]; then
+        printf '  Conflicts     : untouched (--no-conflicts / --keep-existing-shell)\n'
+    else
+        printf '  Conflicts     :\n'
+        printf '    systemd units    : %s\n' "${CONFLICT_UNITS[*]:-none}"
+        printf '    XDG autostart    : %s\n' "${CONFLICT_AUTOSTART[*]:-none}"
+        printf '    bar/daemon procs : %s\n' "${CONFLICT_PROCS_FOUND[*]:-none}"
+        printf '    foreign qs procs : %s\n' "${FOREIGN_QS_FOUND[*]:-none}"
+    fi
+
+    if [ "$NO_AUTOSTART" -eq 1 ]; then
+        printf '  Hyprland      : skipped (--no-autostart)\n'
+    else
+        case "$HYPR_MODE" in
+            lua)
+                printf '  Hyprland      : generate %s/quickshellua.lua and append pcall(require, "quickshellua") to %s\n' "$HYPR_DIR" "$HYPR_MAIN_LUA"
+                ;;
+            conf)
+                printf '  Hyprland      : generate %s/quickshellua.conf (shell: %s/shell.qml) and append source to %s\n' "$HYPR_DIR" "$TARGET" "$HYPR_MAIN_CONF"
+                ;;
+            none)
+                printf '  Hyprland      : no hyprland.lua or hyprland.conf found in %s (skipped)\n' "$HYPR_DIR"
+                ;;
+        esac
+    fi
+    if [ "${#PREFLIGHT_MISSING[@]}" -gt 0 ]; then
+        printf '  Preflight gaps:\n'
+        for item in "${PREFLIGHT_MISSING[@]}"; do
+            printf '    - %s\n' "$item"
+        done
+    fi
+    say "Dry run complete. No files or directories were created or modified."
+    exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Phase 2: Acquire concurrency lock & enforce preflight / dependencies
+# ---------------------------------------------------------------------------
+acquire_lock
 
 find_aur_helper() {
     if command -v paru >/dev/null 2>&1; then
@@ -123,15 +553,13 @@ ensure_aur_helper() {
     sudo pacman -S --needed git base-devel || die "Failed to install git and base-devel for yay-bin."
     local tmp_aur=""
     tmp_aur=$(mktemp -d "${TMPDIR:-/tmp}/qsua-yay.XXXXXX")
+    TEMP_DIRS+=("$tmp_aur")
     if ! git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$tmp_aur/yay-bin"; then
-        rm -rf -- "$tmp_aur"
         die "Failed to clone yay-bin from AUR."
     fi
     if ! ( cd "$tmp_aur/yay-bin" && makepkg -si --needed ); then
-        rm -rf -- "$tmp_aur"
         die "Failed to build/install yay-bin."
     fi
-    rm -rf -- "$tmp_aur"
     helper=$(find_aur_helper) || die "yay-bin installation finished, but yay is still not in PATH."
     printf '%s\n' "$helper"
 }
@@ -139,10 +567,6 @@ ensure_aur_helper() {
 install_quickshell() {
     if command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1; then
         say "quickshell: already installed (skipping)."
-        return 0
-    fi
-    if [ "$DRY" -eq 1 ]; then
-        say "Dry run: quickshell is not installed and would be installed automatically."
         return 0
     fi
     if pacman -Si quickshell >/dev/null 2>&1; then
@@ -167,72 +591,17 @@ install_quickshell() {
     say "quickshell installed successfully."
 }
 
-install_dependencies() {
-    local -a CORE_PKGS=(
-        hyprland
-        qt6-base
-        qt6-declarative
-        qt6-wayland
-        qt6-svg
-        qt6-imageformats
-        qt6-shadertools
-        qt6-5compat
-        brightnessctl
-        wireplumber
-        networkmanager
-        bluez
-        bluez-utils
-        playerctl
-        grim
-        slurp
-        zenity
-        jq
-        power-profiles-daemon
-    )
-
-    local -a REPO_MISSING=()
-    local -a AUR_MISSING=()
-    local skipped=0
-    local pkg=""
-
-    for pkg in "${CORE_PKGS[@]}"; do
-        if pacman -Q "$pkg" >/dev/null 2>&1; then
-            skipped=$((skipped + 1))
-        elif pacman -Si "$pkg" >/dev/null 2>&1; then
-            REPO_MISSING+=("$pkg")
-        else
-            AUR_MISSING+=("$pkg")
-        fi
-    done
-
-    # Nerd Font icons (any of these packages satisfies icon rendering)
-    if pacman -Q ttf-jetbrains-mono-nerd >/dev/null 2>&1 \
-            || pacman -Q ttf-nerd-fonts-symbols-common >/dev/null 2>&1 \
-            || pacman -Q ttf-nerd-fonts-symbols >/dev/null 2>&1; then
-        skipped=$((skipped + 1))
-    elif pacman -Si ttf-jetbrains-mono-nerd >/dev/null 2>&1; then
-        REPO_MISSING+=("ttf-jetbrains-mono-nerd")
-    else
-        AUR_MISSING+=("ttf-jetbrains-mono-nerd")
-    fi
-
-    say "Dependency check: $skipped already installed (skipped)."
+install_dependencies_arch() {
+    check_arch_deps_plan
+    say "Dependency check: $ARCH_SKIPPED already installed (skipped)."
     if [ "${#REPO_MISSING[@]}" -eq 0 ] && [ "${#AUR_MISSING[@]}" -eq 0 ]; then
         say "All required packages and fonts are already installed."
         return 0
     fi
-
-    if [ "$DRY" -eq 1 ]; then
-        [ "${#REPO_MISSING[@]}" -eq 0 ] || say "Dry run: would install via pacman: ${REPO_MISSING[*]}"
-        [ "${#AUR_MISSING[@]}" -eq 0 ] || say "Dry run: would install via AUR: ${AUR_MISSING[*]}"
-        return 0
-    fi
-
     if [ "${#REPO_MISSING[@]}" -gt 0 ]; then
         say "Installing missing repository packages: ${REPO_MISSING[*]}"
         sudo pacman -S --needed "${REPO_MISSING[@]}"
     fi
-
     if [ "${#AUR_MISSING[@]}" -gt 0 ]; then
         local helper=""
         helper=$(ensure_aur_helper)
@@ -243,47 +612,35 @@ install_dependencies() {
 
 if [ "$NO_DEPS" -eq 1 ]; then
     say "Skipping automatic dependency installation (--no-deps)."
-    command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1 \
-        || die "quickshell is not installed (re-run without --no-deps to install automatically)."
-    command -v hyprctl >/dev/null 2>&1 \
-        || die "hyprctl is not installed (Hyprland is required)."
-elif [ "$IS_ARCH" -eq 1 ] && command -v pacman >/dev/null 2>&1; then
+    if [ "${#PREFLIGHT_MISSING[@]}" -gt 0 ]; then
+        qsua_print_cross_distro_guide "$PKG_MANAGER" "${PREFLIGHT_MISSING[@]}"
+        die "Preflight failed: install the missing prerequisites above and re-run."
+    fi
+elif [ "$IS_ARCH_FAMILY" -eq 1 ] && command -v pacman >/dev/null 2>&1; then
     install_quickshell
-    install_dependencies
-    if [ "$DRY" -eq 0 ]; then
-        command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
+    install_dependencies_arch
+    # Re-check core requirements after Arch auto-install
+    command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
+    command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required."
+    if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ] && ! command -v python3 >/dev/null 2>&1; then
+        die "python3 is required to patch Hyprland config (install python or pass --no-autostart)."
     fi
 else
-    warn "Non-Arch distribution or pacman not found; skipping automatic package installation."
-    command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1 || die "quickshell is not installed (required)."
-    command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
+    # Cross-distro structured preflight instead of abrupt die
+    if [ "${#PREFLIGHT_MISSING[@]}" -gt 0 ]; then
+        qsua_print_cross_distro_guide "$PKG_MANAGER" "${PREFLIGHT_MISSING[@]}"
+        die "Missing prerequisites on ${OS_PRETTY_NAME:-${OS_ID:-this distribution}}. Follow the instructions above and re-run with --no-deps."
+    else
+        say "Cross-distro preflight passed on ${OS_PRETTY_NAME:-${OS_ID:-unknown}} (all required tools found)."
+    fi
 fi
 
-if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-    say "Wayland/Hyprland session detected."
-else
-    warn "No Wayland/Hyprland session detected in this shell; installation can continue."
+# Re-verify quickshell minimum version post-dependency install
+QS_VER=$(qsua_detect_quickshell_version || true)
+if [ -n "$QS_VER" ] && ! qsua_version_ge "$QS_VER" "$QUICKSHELL_MIN_VER"; then
+    die "quickshell $QS_VER is older than minimum required $QUICKSHELL_MIN_VER. Please upgrade quickshell."
 fi
 
-# Optional tools. Missing tools never block installation; affected features
-# show an unavailable state or fall back to alternative commands in the UI.
-OPTIONAL_MISSING=()
-check_optional() {
-    command -v "$1" >/dev/null 2>&1 || OPTIONAL_MISSING+=("$1 — $2")
-}
-check_optional nmcli "Wi-Fi menu fallback (NetworkManager)"
-check_optional wpctl "PipeWire volume/microphone keybinds and audio device switching (wireplumber)"
-check_optional pactl "per-stream audio routing fallback"
-check_optional pavucontrol "open system audio settings from the popup"
-check_optional brightnessctl "display brightness control fallback"
-check_optional powerprofilesctl "power profile OSD fallback (power-profiles-daemon)"
-check_optional ffprobe "embedded lyrics tags in local audio files"
-check_optional checkupdates "faster package update check (falls back to pacman -Qu)"
-check_optional paru "AUR packages in System Monitor → Packages"
-check_optional yay "AUR packages in System Monitor → Packages"
-check_optional flatpak "Flatpak packages in System Monitor → Packages"
-check_optional pkexec "graphical Polkit elevation for package actions"
-check_optional smartctl "SMART disk health in System Monitor"
 if [ "${#OPTIONAL_MISSING[@]}" -gt 0 ]; then
     say "Optional dependencies not found (features degrade gracefully; nothing is installed automatically):"
     for item in "${OPTIONAL_MISSING[@]}"; do printf '    - %s\n' "$item"; done
@@ -291,75 +648,19 @@ else
     say "All optional tools checked by the installer are available."
 fi
 
-# Warn about external OSD daemons that may conflict with QuickShellUA's native OSD.
 if pgrep -x swayosd-server >/dev/null 2>&1 || pgrep -x wob >/dev/null 2>&1; then
     warn "An external OSD daemon (swayosd-server or wob) is currently running."
-    warn "If you bind QuickShellUA native OSD keys, disable swayosd-server/wob in hyprland.conf to avoid duplicate OSD popups."
+    warn "If you bind QuickShellUA native OSD keys, disable swayosd-server/wob in hyprland config to avoid duplicate OSD popups."
 elif command -v swayosd-server >/dev/null 2>&1 || command -v wob >/dev/null 2>&1; then
-    say "Note: swayosd/wob detected on the system. Disable its autostart/binds in hyprland.conf if using QuickShellUA native OSD."
+    say "Note: swayosd/wob detected on the system. Disable its autostart/binds in hyprland config if using QuickShellUA native OSD."
 fi
 
-# Project files only. Runtime state and repository metadata are excluded.
-list_files() {
-    ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
-        case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
-            settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
-            *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
-            *) printf '%s\n' "$f" ;;
-        esac
-    done )
-}
-mapfile -t FILES < <(list_files)
-[ "${#FILES[@]}" -gt 0 ] || die "No project files found."
-
-STATE="absent"; OWN=0
-if [ -L "$TARGET" ]; then die "Target is a symlink: $TARGET"; fi
-if [ -e "$TARGET" ] && [ ! -d "$TARGET" ]; then die "Target exists and is not a directory: $TARGET"; fi
-if [ -d "$TARGET" ]; then
-    [ -z "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ] && STATE="empty" || STATE="occupied"
-    if [ -f "$TARGET/.quickshellua-manifest" ] && head -n1 "$TARGET/.quickshellua-manifest" | grep -q '^# QuickShellUA manifest'; then
-        OWN=1
-    elif [ -f "$TARGET/shell.qml" ] && [ -f "$TARGET/components/Config.qml" ] \
-            && grep -q 'target: "clipboard"' "$TARGET/shell.qml" 2>/dev/null \
-            && grep -q 'target: "workspaceoverview"' "$TARGET/shell.qml" 2>/dev/null; then
-        # Legacy QuickShellUA installation created before the manifest existed.
-        OWN=1
-        warn "Existing QuickShellUA installation has no manifest; updating and preserving runtime data."
-    elif [ -n "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
-        # Reinstall after uninstall: only known QuickShellUA runtime files remain.
-        RUNTIME_ONLY=1
-        while IFS= read -r -d '' p; do
-            b=$(basename -- "$p")
-            case "$b" in
-                settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
-                *) RUNTIME_ONLY=0; break ;;
-            esac
-        done < <(find "$TARGET" -mindepth 1 -maxdepth 1 -print0)
-        if [ "$RUNTIME_ONLY" -eq 1 ]; then
-            OWN=1
-            warn "Existing QuickShellUA runtime data without application files; installing and preserving user data."
-        fi
-    fi
-fi
-say "Source: $SRC_DIR"
-say "Target: $TARGET ($STATE; QuickShellUA=$OWN)"
-if [ "$STATE" = "occupied" ] && [ "$OWN" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
-    die "Target contains a non-QuickShellUA configuration. Re-run with --force to back it up and replace it."
-fi
-if [ "$DRY" -eq 1 ]; then
-    say "Dry run: ${#FILES[@]} project files would be installed. No changes made."
-    exit 0
-fi
-
+# ---------------------------------------------------------------------------
+# Phase 3: Atomic staging & installation of QML/project files
+# ---------------------------------------------------------------------------
 mkdir -p -- "$(dirname -- "$TARGET")"
 qsua_recheck_target "$TARGET"
 STAGE=$(mktemp -d "$(dirname -- "$TARGET")/.quickshellua-stage.XXXXXX")
-cleanup() {
-    [ -z "$STAGE" ] || [ ! -d "$STAGE" ] || rm -rf -- "$STAGE"
-    if [ "$MOVED" -eq 1 ] && [ ! -e "$TARGET" ] && [ -n "$OLD" ] && [ -d "$OLD" ]; then mv -- "$OLD" "$TARGET" 2>/dev/null || true; fi
-}
-trap cleanup EXIT
 
 # Preserve existing user data / unknown files only for an owned installation.
 if [ "$OWN" -eq 1 ]; then cp -a -- "$TARGET/." "$STAGE/"; fi
@@ -386,36 +687,18 @@ if [ -d "$TARGET" ] && [ "$STATE" != "empty" ]; then
     mv -- "$TARGET" "$OLD/quickshell" || die "Could not back up existing target"
     OLD="$OLD/quickshell"; MOVED=1
     say "Existing target backed up to: $OLD"
-elif [ "$STATE" = "empty" ]; then rmdir -- "$TARGET"; fi
+elif [ "$STATE" = "empty" ]; then
+    rmdir -- "$TARGET"
+fi
 
 if ! mv -- "$STAGE" "$TARGET"; then die "Could not activate staged installation"; fi
 STAGE=""; MOVED=0
 say "Installed ${#FILES[@]} project files."
 
-ask_yes_no() {
-    local prompt=$1
-    if [ "$AUTO_YES" -eq 1 ]; then
-        return 0
-    fi
-    if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
-        return 1
-    fi
-    local reply=""
-    if [ -t 0 ]; then
-        printf '==> %s [Y/n] ' "$prompt"
-        IFS= read -r reply || return 1
-    else
-        printf '==> %s [Y/n] ' "$prompt" >/dev/tty
-        IFS= read -r reply </dev/tty || return 1
-    fi
-    case "$reply" in
-        ""|[yY]|[yY][eE][sS]) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
+# ---------------------------------------------------------------------------
+# Phase 4: Native binary (bin/qsua) — fail-closed manifest.json or cargo build
+# ---------------------------------------------------------------------------
 cleanup_legacy_native_bins() {
-    # Remove legacy split binaries from older QuickShellUA versions
     rm -f -- \
         "$TARGET/bin/wall-ctl" \
         "$TARGET/bin/sysmon-d" \
@@ -426,7 +709,7 @@ cleanup_legacy_native_bins() {
 }
 
 install_wave_symlink() {
-    local local_bin="$HOME/.local/bin"
+    local local_bin="$HOME_CANON/.local/bin"
     mkdir -p -- "$local_bin"
     ln -sf -- "$TARGET/bin/qsua" "$local_bin/wave"
     say "Installed terminal visualizer command: $local_bin/wave"
@@ -436,69 +719,198 @@ install_wave_symlink() {
     esac
 }
 
+record_binary_in_manifest() {
+    local sha=$1
+    local manifest="$TARGET/.quickshellua-manifest"
+    [ -f "$manifest" ] || return 0
+    local tmp_m=""
+    tmp_m=$(mktemp "$TARGET/.quickshellua-manifest.XXXXXX")
+    grep -v '^# binary  ' "$manifest" > "$tmp_m" || true
+    printf '# binary  %s  bin/qsua\n' "$sha" >> "$tmp_m"
+    chmod 644 "$tmp_m"
+    mv -- "$tmp_m" "$manifest"
+}
+
+write_install_state() {
+    mkdir -p -- "$STATE_DIR"
+    chmod 700 -- "$STATE_DIR" 2>/dev/null || true
+    local tmp_state=""
+    tmp_state=$(mktemp "$STATE_DIR/.state.XXXXXX")
+    {
+        printf 'version=%s\n' "$APP_VERSION"
+        printf 'qsua_sha256=%s\n' "$QSUA_SHA256"
+        printf 'qsua_mode=%s\n' "$QSUA_MODE"
+        printf 'target=%s\n' "$TARGET"
+        printf 'installed_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$tmp_state"
+    chmod 600 "$tmp_state"
+    mv -- "$tmp_state" "$STATE_DIR/state"
+}
+
+parse_manifest_asset() {
+    local manifest_file=$1
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$manifest_file" <<'PYEOF'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        data = json.load(f)
+    asset = (data.get("assets") or {}).get("x86_64-linux-gnu") or {}
+    file_name = str(asset.get("file") or "qsua-linux-x86_64")
+    sha256 = str(asset.get("sha256") or "").lower().strip()
+    glibc_min = str(asset.get("glibc_min") or "").strip()
+    print(f"{file_name}|{sha256}|{glibc_min}")
+except Exception:
+    sys.exit(1)
+PYEOF
+    elif command -v jq >/dev/null 2>&1; then
+        jq -r '(.assets["x86_64-linux-gnu"] // {}) | "\(.file // "qsua-linux-x86_64")|\(.sha256 // "" | ascii_downcase)|\(.glibc_min // "")"' "$manifest_file" 2>/dev/null
+    else
+        return 1
+    fi
+}
+
 download_prebuilt_qsua() {
     local arch
     arch=$(uname -m 2>/dev/null || printf 'unknown')
     if [ "$arch" != "x86_64" ]; then
-        say "Architecture is $arch (prebuilt binary is x86_64); falling back to local build."
+        say "Architecture is $arch (prebuilt binary is x86_64); falling back to local cargo build."
         return 1
     fi
-    if ! command -v curl >/dev/null 2>&1; then
-        say "curl not found; falling back to local build."
-        return 1
-    fi
-
-    local base_url="https://github.com/un11on/QuickShellUA/releases/latest/download"
-    local dl_dir="/tmp/quickshellua-dl"
-    rm -rf -- "$dl_dir"
-    mkdir -p -- "$dl_dir"
-
-    say "Downloading prebuilt native binary (qsua-linux-x86_64) from GitHub Releases..."
-    if ! curl -fsSL --connect-timeout 10 --max-time 60 \
-        -o "$dl_dir/qsua-linux-x86_64" \
-        "$base_url/qsua-linux-x86_64"; then
-        rm -rf -- "$dl_dir"
-        warn "Could not download prebuilt qsua binary; falling back to local cargo build."
+    if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
+        warn "curl or sha256sum not found; refusing unverified download and falling back to local build."
         return 1
     fi
 
+    local base_url="https://github.com/un11on/QuickShellUA/releases/download/v${APP_VERSION}"
+    local dl_dir=""
+    dl_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickshellua-dl.XXXXXX")
+    TEMP_DIRS+=("$dl_dir")
+
+    local asset_file="qsua-linux-x86_64"
+    local expected_sha=""
+    local manifest_glibc_min=""
+
+    say "Fetching release manifest for v${APP_VERSION}..."
     if curl -fsSL --connect-timeout 10 --max-time 30 \
+        -o "$dl_dir/manifest.json" \
+        "$base_url/manifest.json" 2>/dev/null; then
+        local parsed=""
+        if parsed=$(parse_manifest_asset "$dl_dir/manifest.json"); then
+            IFS='|' read -r asset_file expected_sha manifest_glibc_min <<< "$parsed"
+        fi
+    elif curl -fsSL --connect-timeout 10 --max-time 30 \
         -o "$dl_dir/SHA256SUMS.txt" \
         "$base_url/SHA256SUMS.txt" 2>/dev/null; then
-        if command -v sha256sum >/dev/null 2>&1; then
-            if ! (cd "$dl_dir" && sha256sum -c SHA256SUMS.txt >/dev/null 2>&1); then
-                rm -rf -- "$dl_dir"
-                warn "Checksum verification failed for downloaded qsua binary; falling back to local cargo build."
-                return 1
-            fi
-            say "SHA256 checksum verified."
+        expected_sha=$(awk '$2 == "qsua-linux-x86_64" || $2 == "*qsua-linux-x86_64" {print tolower($1); exit}' "$dl_dir/SHA256SUMS.txt")
+    else
+        warn "Could not download manifest.json or SHA256SUMS.txt for v${APP_VERSION} (fail-closed); falling back to local cargo build."
+        return 1
+    fi
+
+    # Fail-closed: require a valid 64-hex SHA256
+    if [[ ! "$expected_sha" =~ ^[0-9a-f]{64}$ ]]; then
+        warn "Release manifest/checksum file did not provide a valid SHA256 for $asset_file (fail-closed); falling back to local cargo build."
+        return 1
+    fi
+
+    # Fail-closed: check glibc_min compatibility before downloading binary
+    if [ -n "$manifest_glibc_min" ] && [ -n "$GLIBC_VER" ]; then
+        if ! qsua_version_ge "$GLIBC_VER" "$manifest_glibc_min"; then
+            warn "System glibc ($GLIBC_VER) is older than prebuilt binary requirement ($manifest_glibc_min); falling back to local cargo build."
+            return 1
         fi
     fi
 
-    chmod 755 -- "$dl_dir/qsua-linux-x86_64"
-    if ! "$dl_dir/qsua-linux-x86_64" --version >/dev/null 2>&1; then
-        rm -rf -- "$dl_dir"
-        warn "Downloaded qsua binary failed compatibility test (e.g. glibc mismatch); falling back to local cargo build."
+    say "Downloading prebuilt native binary ($asset_file) from GitHub Releases..."
+    if ! curl -fsSL --connect-timeout 10 --max-time 60 \
+        -o "$dl_dir/$asset_file" \
+        "$base_url/$asset_file"; then
+        warn "Could not download prebuilt $asset_file; falling back to local cargo build."
         return 1
     fi
 
+    local actual_sha=""
+    actual_sha=$(sha256sum -- "$dl_dir/$asset_file" | awk '{print $1}')
+    if [ "$actual_sha" != "$expected_sha" ]; then
+        warn "SHA256 mismatch for $asset_file (expected $expected_sha, got $actual_sha) — fail-closed; falling back to local cargo build."
+        return 1
+    fi
+    say "SHA256 checksum verified ($actual_sha)."
+
+    chmod 755 -- "$dl_dir/$asset_file"
+    local smoke_out=""
+    if ! smoke_out=$("$dl_dir/$asset_file" --version 2>&1); then
+        warn "Downloaded qsua binary failed smoke test (--version); falling back to local cargo build."
+        return 1
+    fi
+    say "Smoke test passed: $smoke_out"
+
     mkdir -p -- "$TARGET/bin"
-    install -m 755 -- "$dl_dir/qsua-linux-x86_64" "$TARGET/bin/qsua"
+    install -m 755 -- "$dl_dir/$asset_file" "$TARGET/bin/qsua"
     cleanup_legacy_native_bins
     install_wave_symlink
-    rm -rf -- "$dl_dir"
+    QSUA_MODE="release"
+    QSUA_SHA256="$actual_sha"
+    record_binary_in_manifest "$QSUA_SHA256"
     say "Installed prebuilt unified native backend: $TARGET/bin/qsua (no Rust toolchain required)"
+    return 0
+}
+
+warn_absent_native_backend() {
+    QSUA_MODE="absent"
+    QSUA_SHA256=""
+    warn "==========================================================================="
+    warn "Native backend (bin/qsua) was NOT installed (qsua_mode=absent)."
+    warn "The following QuickShellUA features will be UNAVAILABLE or degraded:"
+    warn "  - Unified multiplexed daemon (qsua daemon: hypr/ctrl/media/sysmon/clip)"
+    warn "  - Native Wayland clipboard manager (clip-d) and history thumbnails"
+    warn "  - PipeWire FFI audio visualizer & 'wave' terminal visualizer"
+    warn "  - Native /proc, NVML & DRM system monitor (sysmon-d)"
+    warn "  - Raycast calculator, unit/currency converter & app frecency (search-ctl)"
+    warn "  - OKLCH wallpaper palette extraction & system theme sync (qsua wall/theme)"
+    warn "  - Environment diagnostics (qsua doctor) & PAM lock screen auth (qsua auth)"
+    warn "To enable all features, re-run with --build-from-source (requires cargo)"
+    warn "or ensure network access to GitHub Releases for v${APP_VERSION}."
+    warn "==========================================================================="
+}
+
+install_bundled_qsua() {
+    local bundled="$SRC_DIR/bin/qsua"
+    [ -f "$bundled" ] && [ -x "$bundled" ] || return 1
+    local smoke_out=""
+    if ! smoke_out=$("$bundled" --version 2>&1); then
+        warn "Bundled qsua binary at $bundled failed smoke test (--version); ignoring it."
+        return 1
+    fi
+    local sha=""
+    sha=$(sha256sum -- "$bundled" | awk '{print $1}')
+    if [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+        warn "Could not compute SHA256 for bundled qsua binary at $bundled; ignoring it."
+        return 1
+    fi
+    mkdir -p -- "$TARGET/bin"
+    install -m 755 -- "$bundled" "$TARGET/bin/qsua"
+    cleanup_legacy_native_bins
+    install_wave_symlink
+    QSUA_MODE="bundled"
+    QSUA_SHA256="$sha"
+    record_binary_in_manifest "$QSUA_SHA256"
+    say "Installed bundled native backend: $TARGET/bin/qsua ($smoke_out)"
     return 0
 }
 
 build_native_backends() {
     local ws_manifest="$SRC_DIR/native/Cargo.toml"
     if [ "$NO_NATIVE" -eq 1 ]; then
-        say "Skipping native Rust backend qsua (--no-native); built-in fallbacks will be used."
+        warn_absent_native_backend
         return 0
     fi
 
     if [ "$BUILD_FROM_SOURCE" -eq 0 ]; then
+        if install_bundled_qsua; then
+            return 0
+        fi
         if download_prebuilt_qsua; then
             return 0
         fi
@@ -507,58 +919,113 @@ build_native_backends() {
     fi
 
     if [ ! -f "$ws_manifest" ]; then
+        warn_absent_native_backend
         return 0
     fi
 
     if ! command -v cargo >/dev/null 2>&1; then
-        if [ "$NO_DEPS" -eq 1 ] || [ "$IS_ARCH" -eq 0 ] || ! command -v pacman >/dev/null 2>&1; then
-            say "cargo not found; skipping native Rust backend (qsua). Built-in fallbacks will be used."
+        if [ "$NO_DEPS" -eq 1 ] || [ "$IS_ARCH_FAMILY" -eq 0 ] || ! command -v pacman >/dev/null 2>&1; then
+            warn "cargo not found; cannot build bin/qsua from source."
+            warn_absent_native_backend
             return 0
         fi
-        say "Optional unified native Rust binary (qsua) powers wallpaper scanning + WCAG palettes, /proc monitoring, app/clipboard search + launcher, System D-Bus (Wi-Fi/Bluetooth/Power/Brightness), PipeWire-Pulse + MPRIS + 5-source Lyrics, Hyprland UNIX-socket IPC, and environment diagnostics (qsua doctor)."
-        if ask_yes_no "cargo is not installed. Install rust via pacman and build qsua?"; then
+        if ask_yes_no "cargo is not installed. Install rust via pacman and build bin/qsua from source?"; then
             if ! sudo pacman -S --needed rust; then
-                warn "Failed to install rust; continuing without native backend (built-in fallbacks will be used)."
+                warn "Failed to install rust."
+                warn_absent_native_backend
                 return 0
             fi
         else
-            say "Skipping native Rust backend; built-in fallbacks will be used without loss of functionality."
+            warn_absent_native_backend
             return 0
         fi
     fi
 
     if ! command -v cargo >/dev/null 2>&1; then
-        warn "cargo still not in PATH; continuing without native backend (built-in fallbacks will be used)."
+        warn "cargo still not in PATH."
+        warn_absent_native_backend
         return 0
     fi
 
-    local build_dir="/tmp/quickshellua-native-target"
-    rm -rf -- "$build_dir"
-    mkdir -p -- "$TARGET/bin"
+    local build_dir="$XDG_CACHE_CANON/quickshellua/build"
+    mkdir -p -- "$build_dir" "$TARGET/bin"
 
     say "Building unified native Rust binary (qsua) in $build_dir..."
-    if CARGO_TARGET_DIR="$build_dir" cargo build --release --manifest-path "$ws_manifest" -p qsua; then
+    if CARGO_TARGET_DIR="$build_dir" cargo build --release --locked --manifest-path "$ws_manifest" -p qsua; then
         if [ -f "$build_dir/release/qsua" ]; then
+            local smoke_out=""
+            if ! smoke_out=$("$build_dir/release/qsua" --version 2>&1); then
+                warn "Built qsua binary failed smoke test (--version)."
+                warn_absent_native_backend
+                return 0
+            fi
             install -m 755 -- "$build_dir/release/qsua" "$TARGET/bin/qsua"
             cleanup_legacy_native_bins
             install_wave_symlink
-            say "Installed unified native backend: $TARGET/bin/qsua"
-        else
-            warn "qsua binary not found after build; built-in fallbacks will be used."
+            QSUA_MODE="source"
+            QSUA_SHA256=$(sha256sum -- "$TARGET/bin/qsua" | awk '{print $1}')
+            record_binary_in_manifest "$QSUA_SHA256"
+            say "Installed locally built native backend: $TARGET/bin/qsua ($smoke_out)"
+            return 0
         fi
-    else
-        warn "qsua build failed (offline or toolchain issue); continuing with built-in fallbacks."
     fi
 
-    rm -rf -- "$build_dir"
+    warn "cargo build --release --locked failed (offline, missing lockfile deps, or toolchain issue)."
+    warn_absent_native_backend
 }
 
 build_native_backends
+write_install_state
 
+# ---------------------------------------------------------------------------
+# Phase 5: Pre-Hyprland diagnostics gate (qsua doctor --json)
+# ---------------------------------------------------------------------------
+check_doctor_qt_abi() {
+    [ -x "$TARGET/bin/qsua" ] || return 0
+    local doc_json=""
+    doc_json=$("$TARGET/bin/qsua" doctor --json 2>/dev/null || true)
+    [ -n "$doc_json" ] || return 0
+
+    local abi_fail=""
+    if command -v python3 >/dev/null 2>&1; then
+        abi_fail=$(python3 - "$doc_json" <<'PYEOF'
+import json, sys
+try:
+    rep = json.loads(sys.argv[1])
+    for c in rep.get("checks") or []:
+        if c.get("id") in ("quickshell.qt6_abi", "quickshell.ldd") and c.get("status") == "FAIL":
+            print(f"{c.get('id')}|{c.get('detail','')}|{c.get('fix','')}")
+            break
+except Exception:
+    pass
+PYEOF
+        )
+    elif command -v jq >/dev/null 2>&1; then
+        abi_fail=$(printf '%s' "$doc_json" | jq -r '.checks[]? | select((.id == "quickshell.qt6_abi" or .id == "quickshell.ldd") and .status == "FAIL") | "\(.id)|\(.detail // "")|\(.fix // "")"' 2>/dev/null | head -n1 || true)
+    fi
+
+    if [ -n "$abi_fail" ]; then
+        local cid="" cdetail="" cfix=""
+        IFS='|' read -r cid cdetail cfix <<< "$abi_fail"
+        printf '\n' >&2
+        warn "Critical QuickShell / Qt6 ABI mismatch detected ($cid):"
+        warn "  Detail: $cdetail"
+        if [ -n "$cfix" ]; then
+            warn "  Fix   : $cfix"
+        else
+            warn "  Fix   : Rebuild or update your quickshell package against the installed Qt 6 version."
+        fi
+        die "Stopping BEFORE modifying Hyprland config so your current session stays intact. Fix Qt6/quickshell and re-run ./install.sh."
+    fi
+}
+
+check_doctor_qt_abi
+
+# ---------------------------------------------------------------------------
+# Phase 6: Environment, conflicts, Hyprland integration & launch
+# ---------------------------------------------------------------------------
 build_quickshell_env_prefix() {
     local env_prefix="MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
-    # On hybrid-GPU laptops (Intel/AMD iGPU + NVIDIA dGPU), keep QuickShell on Mesa EGL
-    # so the discrete NVIDIA GPU stays in D3cold sleep. Never set on NVIDIA-only desktops.
     if [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
         local has_igpu=0 has_nvidia=0 vfile="" vendor=""
         for vfile in /sys/bus/pci/devices/*/vendor; do
@@ -587,9 +1054,7 @@ check_backlight_permissions() {
         fi
     done
     [ "$has_bl" -eq 1 ] || return 0
-    if [ "$can_write" -eq 1 ]; then
-        return 0
-    fi
+    [ "$can_write" -eq 0 ] || return 0
     if command -v brightnessctl >/dev/null 2>&1 && brightnessctl -q set +0% >/dev/null 2>&1; then
         return 0
     fi
@@ -599,10 +1064,6 @@ check_backlight_permissions() {
         return 0
     fi
     warn "Current user ($cur_user) cannot adjust display brightness directly and is not in the 'video' group."
-    if [ "$DRY" -eq 1 ]; then
-        say "Dry run: would offer to run: sudo usermod -aG video $cur_user"
-        return 0
-    fi
     if ask_yes_no "Add '$cur_user' to the 'video' group so brightness keys and OSD work reliably?"; then
         if sudo usermod -aG video "$cur_user"; then
             say "Added '$cur_user' to the 'video' group (takes full effect after next login)."
@@ -615,193 +1076,137 @@ check_backlight_permissions() {
 }
 
 disable_conflicting_user_services() {
-    if [ "$KEEP_EXISTING_SHELL" -eq 1 ]; then
-        say "Keeping existing shell services (--keep-existing-shell)."
+    if [ "$NO_CONFLICTS" -eq 1 ]; then
+        say "Keeping existing user services (--no-conflicts)."
         return 0
     fi
-    command -v systemctl >/dev/null 2>&1 || return 0
+    scan_conflicts
+    [ "${#CONFLICT_UNITS[@]}" -gt 0 ] || return 0
 
-    local pattern='(caelestia|noctalia|dms|quickshell|waybar|ags|hyprpanel|swaync|dunst|mako|hyprpaper)'
-    local -a matched_units=()
-    local unit=""
-
-    while IFS= read -r unit; do
-        [ -n "$unit" ] || continue
-        # Skip bare template definitions like quickshell@.service (only concrete/instantiated units)
-        case "$unit" in
-            *@.service) continue ;;
-        esac
-        matched_units+=("$unit")
-    done < <(
-        {
-            systemctl --user list-unit-files --no-legend --no-pager --type=service 2>/dev/null | awk '{print $1}'
-            systemctl --user list-units --state=running,activating --no-legend --no-pager --type=service 2>/dev/null | awk '{print $1}'
-        } | grep -iE "$pattern" | sort -u
-    )
-
-    local disabled=()
-    for unit in "${matched_units[@]}"; do
-        if systemctl --user is-active --quiet "$unit" 2>/dev/null \
-                || systemctl --user is-enabled --quiet "$unit" 2>/dev/null; then
-            if [ "$DRY" -eq 1 ]; then
-                disabled+=("$unit")
-            else
-                systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
-                systemctl --user stop "$unit" >/dev/null 2>&1 || true
-                disabled+=("$unit")
-            fi
-        fi
-    done
-    if [ "${#disabled[@]}" -gt 0 ]; then
-        if [ "$DRY" -eq 1 ]; then
-            say "Dry run: would disable conflicting systemd user units: ${disabled[*]}"
-        else
-            say "Disabled & stopped conflicting systemd user units: ${disabled[*]}"
-        fi
+    say "Detected conflicting systemd user units: ${CONFLICT_UNITS[*]}"
+    if ! ask_yes_no "Disable and stop these systemd user units (${CONFLICT_UNITS[*]})?"; then
+        say "Leaving systemd user units untouched."
+        return 0
     fi
+
+    local unit="" disabled=()
+    for unit in "${CONFLICT_UNITS[@]}"; do
+        systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+        systemctl --user stop "$unit" >/dev/null 2>&1 || true
+        disabled+=("$unit")
+    done
+    say "Disabled & stopped systemd user units: ${disabled[*]}"
 }
 
 disable_conflicting_xdg_autostart() {
-    if [ "$KEEP_EXISTING_SHELL" -eq 1 ]; then
+    if [ "$NO_CONFLICTS" -eq 1 ]; then
         return 0
     fi
     local autostart_dir="$XDG_CONFIG_CANON/autostart"
     [ -d "$autostart_dir" ] || return 0
-
     local backup_dir="$STATE_BASE/autostart-disabled"
-    local pattern='(caelestia|noctalia|dms|quickshell|qs[[:space:]]+-c|waybar|ags|astal|hyprpanel|swaync|dunst|mako|eww|hyprpaper|swww-daemon)'
-    local moved=()
-    local f="" bn="" exec_line=""
-
-    for f in "$autostart_dir"/*.desktop; do
-        [ -f "$f" ] || continue
-        bn=$(basename -- "$f")
-        exec_line=$(grep -i '^Exec=' "$f" 2>/dev/null || true)
-        # Never disable a desktop entry pointing to our own shell.qml
-        case "$exec_line" in
-            *"$TARGET/shell.qml"*) continue ;;
-        esac
-        if printf '%s\n%s\n' "$bn" "$exec_line" | grep -iqE "$pattern"; then
-            if [ "$DRY" -eq 1 ]; then
-                moved+=("$bn")
-            else
-                mkdir -p -- "$backup_dir"
-                chmod 700 -- "$STATE_BASE" 2>/dev/null || true
-                mv -- "$f" "$backup_dir/$bn"
-                moved+=("$bn")
-            fi
-        fi
+    local moved=() bn=""
+    for bn in "${CONFLICT_AUTOSTART[@]}"; do
+        [ -f "$autostart_dir/$bn" ] || continue
+        mkdir -p -- "$backup_dir"
+        chmod 700 -- "$STATE_BASE" 2>/dev/null || true
+        mv -- "$autostart_dir/$bn" "$backup_dir/$bn"
+        moved+=("$bn")
     done
-
     if [ "${#moved[@]}" -gt 0 ]; then
-        if [ "$DRY" -eq 1 ]; then
-            say "Dry run: would move conflicting XDG autostart entries to $backup_dir: ${moved[*]}"
-        else
-            say "Disabled conflicting XDG autostart entries (backed up in $backup_dir): ${moved[*]}"
-        fi
+        say "Disabled conflicting XDG autostart entries (backed up in $backup_dir): ${moved[*]}"
     fi
 }
 
 stop_conflicting_processes() {
     local include_own_qs="${1:-0}"
-    if [ "$KEEP_EXISTING_SHELL" -eq 1 ] && [ "$include_own_qs" -eq 0 ]; then
-        return 0
-    fi
-    local -a CONFLICT_PROCS=(
-        caelestia
-        dms
-        noctalia-shell
-        noctalia
-        waybar
-        ags
-        astal
-        hyprpanel
-        swaync
-        dunst
-        mako
-        eww
-        hyprpaper
-        swww-daemon
-        ironbar
-        ashell
-        swaybar
-        yambar
-        fnott
-    )
     local stopped=()
     local proc=""
-    if [ "$KEEP_EXISTING_SHELL" -eq 0 ]; then
-        for proc in "${CONFLICT_PROCS[@]}"; do
-            if pgrep -x "$proc" >/dev/null 2>&1; then
-                pkill -x "$proc" 2>/dev/null || true
-                stopped+=("$proc")
-            fi
-        done
-        if pgrep -f 'gjs.*(ags|hyprpanel)' >/dev/null 2>&1; then
-            pkill -f 'gjs.*(ags|hyprpanel)' 2>/dev/null || true
-            stopped+=("gjs(ags/hyprpanel)")
-        fi
-        # Stop ALL foreign qs/quickshell instances via /proc/[0-9]*/cmdline
-        local pdir="" pid="" comm="" cmd=""
-        for pdir in /proc/[0-9]*; do
-            pid="${pdir#/proc/}"
-            [ "$pid" != "$$" ] || continue
-            [ -r "$pdir/comm" ] && [ -r "$pdir/cmdline" ] || continue
-            IFS= read -r comm < "$pdir/comm" 2>/dev/null || continue
-            case "$comm" in
-                quickshell|qs|quickshell-*) ;;
-                *) continue ;;
-            esac
-            cmd=$(tr '\0' ' ' < "$pdir/cmdline" 2>/dev/null || true)
-            case "$cmd" in
-                *"$TARGET/shell.qml"*)
-                    if [ "$include_own_qs" -eq 1 ]; then
-                        kill "$pid" 2>/dev/null || true
-                        stopped+=("quickshell(previous)")
-                    fi
-                    ;;
-                *)
-                    kill "$pid" 2>/dev/null || true
-                    stopped+=("${comm}(foreign:${pid})")
-                    ;;
-            esac
-        done
-    elif [ "$include_own_qs" -eq 1 ]; then
+
+    # Always stop previous instance of OUR OWN target shell.qml when launching
+    if [ "$include_own_qs" -eq 1 ]; then
         if pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1; then
             pkill -f "$TARGET/shell.qml" 2>/dev/null || true
             stopped+=("quickshell(previous)")
         fi
     fi
+
+    if [ "$NO_CONFLICTS" -eq 1 ]; then
+        if [ "${#stopped[@]}" -gt 0 ]; then
+            say "Stopped previous QuickShellUA instance: ${stopped[*]}"
+        fi
+        return 0
+    fi
+
+    scan_conflicts
+    if [ "${#CONFLICT_PROCS_FOUND[@]}" -gt 0 ] || [ "${#FOREIGN_QS_FOUND[@]}" -gt 0 ]; then
+        say "Detected running conflicting processes:"
+        [ "${#CONFLICT_PROCS_FOUND[@]}" -eq 0 ] || printf '    - bars/daemons : %s\n' "${CONFLICT_PROCS_FOUND[*]}"
+        [ "${#FOREIGN_QS_FOUND[@]}" -eq 0 ] || printf '    - foreign qs   : %s\n' "${FOREIGN_QS_FOUND[*]}"
+        if ask_yes_no "Stop these running conflicting processes now?"; then
+            for proc in "${CONFLICT_PROCS_FOUND[@]}"; do
+                if [ "$proc" = "gjs(ags/hyprpanel)" ]; then
+                    pkill -f 'gjs.*(ags|hyprpanel)' 2>/dev/null || true
+                else
+                    pkill -x "$proc" 2>/dev/null || true
+                fi
+                stopped+=("$proc")
+            done
+            local entry="" fpid=""
+            for entry in "${FOREIGN_QS_FOUND[@]}"; do
+                fpid="${entry#*pid=}"
+                fpid="${fpid%)}"
+                if [[ "$fpid" =~ ^[0-9]+$ ]]; then
+                    kill "$fpid" 2>/dev/null || true
+                    stopped+=("$entry")
+                fi
+            done
+        else
+            say "Leaving foreign/conflicting processes running."
+        fi
+    fi
+
     if [ "${#stopped[@]}" -gt 0 ]; then
-        say "Stopped conflicting/previous processes: ${stopped[*]}"
+        say "Stopped processes: ${stopped[*]}"
     fi
 }
 
 configure_hyprland_lua() {
-    local hypr_dir="$XDG_CONFIG_CANON/hypr"
-    local main_lua="$hypr_dir/hyprland.lua"
+    local hypr_dir="$HYPR_DIR"
+    local main_lua="$HYPR_MAIN_LUA"
     local qsua_lua="$hypr_dir/quickshellua.lua"
 
     local env_prefix=""
     env_prefix=$(build_quickshell_env_prefix)
 
-    local lua_shell_expr='(os.getenv("HOME") or "") .. "/.config/quickshell/shell.qml"'
-    if [ "$TARGET" != "$XDG_CONFIG_CANON/quickshell" ]; then
-        lua_shell_expr=$(printf '"%s/shell.qml"' "$TARGET")
+    local lua_shell_block=""
+    if [ "$TARGET" = "$XDG_CONFIG_CANON/quickshell" ]; then
+        lua_shell_block=$(cat <<'LUAEOF'
+local home = os.getenv("HOME") or ""
+local xdg_config = os.getenv("XDG_CONFIG_HOME")
+if not xdg_config or xdg_config == "" then
+    xdg_config = home .. "/.config"
+end
+local shell_path = xdg_config .. "/quickshell/shell.qml"
+LUAEOF
+        )
+    else
+        local escaped_target=""
+        escaped_target=$(printf '%s' "$TARGET" | sed 's/\\/\\\\/g; s/"/\\"/g')
+        lua_shell_block="local shell_path = \"${escaped_target}/shell.qml\""
     fi
 
     mkdir -p -- "$hypr_dir"
 
-    # 1. Generate idempotent ~/.config/hypr/quickshellua.lua
     cat > "$qsua_lua" <<EOF
 -- ============================================================================
 -- QuickShellUA — Managed Hyprland Lua Module (autostart, keybinds, OSD)
 -- Generated by QuickShellUA install.sh. Safe to re-run; loaded at the very
--- end of ~/.config/hypr/hyprland.lua via:
+-- end of hyprland.lua via:
 --   pcall(require, "quickshellua") -- [QuickShellUA]
 -- ============================================================================
 
-local shell_path = $lua_shell_expr
+$lua_shell_block
 local ipc = 'quickshell ipc -p "' .. shell_path .. '" call '
 local env_prefix = "$env_prefix"
 
@@ -816,7 +1221,7 @@ end
 
 -- --- Autostart (once on Hyprland start) ---
 hl.on("hyprland.start", function()
-    hl.exec_cmd('pgrep -x quickshell >/dev/null || env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"')
+    hl.exec_cmd('pgrep -f "' .. shell_path .. '" >/dev/null || env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"')
 end)
 
 -- --- Shell Keybinds ---
@@ -853,10 +1258,7 @@ EOF
         fi
     fi
 
-    # 2. Scan ~/.config/hypr/**/*.lua to comment conflicting exec_cmd lines with
-    #    Lua '-- [disabled by QuickShellUA] ' (never '#'!) and place
-    #    `pcall(require, "quickshellua") -- [QuickShellUA]` at the VERY END of hyprland.lua.
-    python3 - "$hypr_dir" "$main_lua" "$qsua_lua" "$KEEP_EXISTING_SHELL" <<'PYEOF'
+    python3 - "$hypr_dir" "$main_lua" "$qsua_lua" "$NO_CONFLICTS" <<'PYEOF'
 import os, re, shutil, subprocess, sys
 
 hypr_dir = os.path.abspath(sys.argv[1])
@@ -865,7 +1267,6 @@ qsua_lua = os.path.abspath(sys.argv[3])
 keep_existing = sys.argv[4] == "1"
 has_luac = shutil.which("luac") is not None
 
-# Match single-line Lua command launches only (never block headers like hl.on(...) or end))
 lua_exec_re = re.compile(
     r"^\s*(?:hl\.exec_cmd|exec_cmd|os\.execute)\s*\(.*(?:"
     r"\b(?:caelestia|waybar|ags|astal|hyprpanel|swaync|dunst|mako|eww|"
@@ -934,7 +1335,6 @@ if not keep_existing:
                 modified_files.append(p)
                 commented_items.extend(file_commented)
 
-# Ensure `pcall(require, "quickshellua") -- [QuickShellUA]` is at the VERY END of hyprland.lua
 try:
     with open(main_lua, "r", encoding="utf-8", errors="replace") as f:
         main_lines = f.readlines()
@@ -988,49 +1388,38 @@ PYEOF
 }
 
 configure_hyprland_autostart() {
-    local hypr_dir="$XDG_CONFIG_CANON/hypr"
-    local main_lua="$hypr_dir/hyprland.lua"
-    local main_conf="$hypr_dir/hyprland.conf"
+    local hypr_dir="$HYPR_DIR"
+    local main_lua="$HYPR_MAIN_LUA"
+    local main_conf="$HYPR_MAIN_CONF"
     local qsua_conf="$hypr_dir/quickshellua.conf"
 
-    # Priority 1: Native Lua config (Hyprland 0.57+)
     if [ -f "$main_lua" ]; then
         configure_hyprland_lua
         return 0
     fi
 
-    # Priority 2: Legacy hyprland.conf (Hyprland <= 0.56) — only if hyprland.lua is absent
     if [ ! -f "$main_conf" ]; then
         say "No $main_lua or $main_conf found; skipping Hyprland config setup."
         return 0
     fi
 
-    # Literal '~' is intentional: written directly into Hyprland config (expanded by Hyprland).
-    # shellcheck disable=SC2088
-    local exec_path="~/.config/quickshell/shell.qml"
     local abs_exec_path="$TARGET/shell.qml"
-    if [ "$TARGET" != "$XDG_CONFIG_CANON/quickshell" ]; then
-        exec_path="$TARGET/shell.qml"
-    fi
-
     local env_prefix=""
     env_prefix=$(build_quickshell_env_prefix)
 
     mkdir -p -- "$hypr_dir"
 
-    # 1. Generate idempotent ~/.config/hypr/quickshellua.conf
     cat > "$qsua_conf" <<EOF
 # ============================================================================
 # QuickShellUA — Managed Hyprland Integration (autostart, keybinds, OSD)
 # Generated by QuickShellUA install.sh. Safe to re-run; sourced at the very
-# end of ~/.config/hypr/hyprland.conf so unbind + bind cleanly override
-# Caelestia / CachyOS / Arch defaults.
+# end of hyprland.conf so unbind + bind cleanly override defaults.
 # ============================================================================
 
-\$qsua_ipc = quickshell ipc -p $exec_path call
+\$qsua_ipc = quickshell ipc -p "$abs_exec_path" call
 
 # --- Autostart ---
-exec-once = env $env_prefix quickshell -p $exec_path
+exec-once = env $env_prefix quickshell -p "$abs_exec_path"
 
 # --- Shell Keybinds ---
 unbind = SUPER, D
@@ -1082,17 +1471,9 @@ bindr  = , Caps_Lock, exec, sh -c 'sleep 0.06 && quickshell ipc -p "$abs_exec_pa
 bindr  = , Num_Lock,  exec, sh -c 'sleep 0.06 && quickshell ipc -p "$abs_exec_path" call osd showNumLock'
 EOF
 
-    # 2. Scan ~/.config/hypr/**/*.conf to comment conflicting exec/exec-once lines
-    #    (unless --keep-existing-shell) and ensure `source = ~/.config/hypr/quickshellua.conf`
-    #    is placed at the VERY END of hyprland.conf.
-    # Literal '~' is intentional for Hyprland source line.
-    # shellcheck disable=SC2088
-    local source_line="source = ~/.config/hypr/quickshellua.conf"
-    if [ "$hypr_dir" != "$HOME/.config/hypr" ]; then
-        source_line="source = $qsua_conf"
-    fi
+    local source_line="source = $qsua_conf"
 
-    python3 - "$hypr_dir" "$main_conf" "$qsua_conf" "$source_line" "$KEEP_EXISTING_SHELL" <<'PYEOF'
+    python3 - "$hypr_dir" "$main_conf" "$qsua_conf" "$source_line" "$NO_CONFLICTS" <<'PYEOF'
 import os, re, shutil, sys
 
 hypr_dir = os.path.abspath(sys.argv[1])
@@ -1153,7 +1534,6 @@ if not keep_existing:
                 f.writelines(new_lines)
             modified_files.append(p)
 
-# Ensure `source = ~/.config/hypr/quickshellua.conf` is at the VERY END of hyprland.conf
 try:
     with open(main_conf, "r", encoding="utf-8", errors="replace") as f:
         main_lines = f.readlines()
@@ -1161,14 +1541,11 @@ except OSError:
     main_lines = []
 
 cleaned = []
-removed_any = False
 for line in main_lines:
     if source_qsua_re.match(line):
-        removed_any = True
         continue
     cleaned.append(line)
 
-# Trim trailing blank lines cleanly before appending at the very end
 while cleaned and cleaned[-1].strip() == "":
     cleaned.pop()
 
@@ -1176,7 +1553,6 @@ if cleaned and not cleaned[-1].endswith("\n"):
     cleaned[-1] += "\n"
 
 desired_tail = ["\n", "# QuickShellUA (keep at the end so unbind/bind override defaults)\n", source_line + "\n"]
-# Avoid duplicating our own comment header if already right above
 if cleaned and cleaned[-1].strip().startswith("# QuickShellUA"):
     cleaned.pop()
     while cleaned and cleaned[-1].strip() == "":
@@ -1228,44 +1604,42 @@ launch_quickshell_now() {
 
 check_backlight_permissions
 
-if [ "$NO_AUTOSTART" -eq 0 ]; then
-    if [ -f "$XDG_CONFIG_CANON/hypr/hyprland.lua" ] || [ -f "$XDG_CONFIG_CANON/hypr/hyprland.conf" ]; then
-        if ask_yes_no "Configure QuickShellUA in Hyprland (quickshellua.lua / legacy .conf: autostart, keybinds, OSD) and disable conflicting shells/daemons?"; then
-            disable_conflicting_user_services
-            disable_conflicting_xdg_autostart
-            while IFS= read -r line; do
-                case "$line" in
-                    GENERATED:*)
-                        say "Generated Hyprland config: ${line#GENERATED:}"
-                        ;;
-                    MODIFIED:*)
-                        IFS='|' read -ra mfiles <<< "${line#MODIFIED:}"
-                        say "Updated Hyprland config files (backups saved as *.quickshellua.bak):"
-                        for mf in "${mfiles[@]}"; do printf '    - %s\n' "$mf"; done
-                        ;;
-                    DISABLED:*)
-                        printf '    - commented out: %s\n' "${line#DISABLED:}"
-                        ;;
-                    REVERTED:*)
-                        warn "Lua syntax check failed after patching; restored backup for: ${line#REVERTED:}"
-                        ;;
-                    *)
-                        [ -z "$line" ] || printf '%s\n' "$line"
-                        ;;
-                esac
-            done < <(configure_hyprland_autostart)
-        fi
+if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ]; then
+    if ask_yes_no "Configure QuickShellUA in Hyprland ($HYPR_DIR: autostart, keybinds, OSD)?"; then
+        disable_conflicting_user_services
+        disable_conflicting_xdg_autostart
+        while IFS= read -r line; do
+            case "$line" in
+                GENERATED:*)
+                    say "Generated Hyprland config: ${line#GENERATED:}"
+                    ;;
+                MODIFIED:*)
+                    IFS='|' read -ra mfiles <<< "${line#MODIFIED:}"
+                    say "Updated Hyprland config files (backups saved as *.quickshellua.bak):"
+                    for mf in "${mfiles[@]}"; do printf '    - %s\n' "$mf"; done
+                    ;;
+                DISABLED:*)
+                    printf '    - commented out: %s\n' "${line#DISABLED:}"
+                    ;;
+                REVERTED:*)
+                    warn "Lua syntax check failed after patching; restored backup for: ${line#REVERTED:}"
+                    ;;
+                *)
+                    [ -z "$line" ] || printf '%s\n' "$line"
+                    ;;
+            esac
+        done < <(configure_hyprland_autostart)
     fi
 fi
 
 if [ "$NO_LAUNCH" -eq 0 ]; then
-    if ask_yes_no "Stop conflicting shells/daemons, reload Hyprland, and launch QuickShellUA now?"; then
+    if ask_yes_no "Reload Hyprland and launch QuickShellUA now?"; then
         launch_quickshell_now
     fi
 fi
 
 say "Start: quickshell -p \"$TARGET/shell.qml\""
-say "Hyprland module: ~/.config/hypr/quickshellua.lua (Super+D palette, Super+S sidebar, Super+A wallpaper, Super+V clipboard, Super+C dashboard, Super+Esc power, Super+L lock, Super+Tab overview + full Fn/CapsLock/NumLock OSD)"
+say "State saved: $STATE_DIR/state (version=$APP_VERSION, qsua_mode=$QSUA_MODE)"
 
 if [ -x "$TARGET/bin/qsua" ]; then
     say "Running environment diagnostics (qsua doctor)..."

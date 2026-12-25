@@ -13,26 +13,50 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
+      - name: Install Rust toolchain (with clippy)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
 
-      - name: Build native qsua binary (release)
-        run: cargo build --release --manifest-path native/Cargo.toml -p qsua
+      - name: Shell syntax check & ShellCheck (mandatory)
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y shellcheck
+          fi
+          bash -n install.sh uninstall.sh install/get.sh scripts/lib/*.sh install/tests/*.sh
+          shellcheck -x install.sh uninstall.sh install/get.sh scripts/lib/*.sh install/tests/*.sh
 
-      - name: Run Rust workspace tests
-        run: cargo test --manifest-path native/Cargo.toml --workspace
+      - name: Sample installer tests (sandboxed, no HOME writes)
+        run: bash install/tests/run.sh
+
+      - name: Verify VERSION matches AUR PKGBUILD
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          pkgver=$(sed -n 's/^pkgver=//p' packaging/aur/quickshellua/PKGBUILD | head -n1)
+          echo "VERSION=${version} | PKGBUILD pkgver=${pkgver}"
+          test "${pkgver}" = "${version}"
 
       - name: Verify i18n translation parity
         run: python3 scripts/check_i18n.py
 
-      - name: Lint install.sh
+      - name: Run Rust workspace clippy
+        run: cargo clippy --manifest-path native/Cargo.toml --workspace --locked -- -D warnings
+
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path native/Cargo.toml --workspace --locked
+
+      - name: Build native qsua binary (release, locked)
+        run: cargo build --release --locked --manifest-path native/Cargo.toml -p qsua
+
+      - name: Verify qsua --version matches VERSION
         run: |
-          bash -n install.sh
-          if command -v shellcheck >/dev/null 2>&1; then
-            shellcheck -S warning install.sh
-          fi
+          expected_ver=$(tr -d '[:space:]' < VERSION)
+          actual_line=$(./native/target/release/qsua --version)
+          actual_ver=$(printf '%s\n' "$actual_line" | awk '{print $NF}')
+          echo "VERSION: $expected_ver | qsua --version: $actual_line"
+          test "$actual_ver" = "$expected_ver"

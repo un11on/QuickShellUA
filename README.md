@@ -7,6 +7,7 @@
 ![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20QML-ea580c?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Hyprland%20%2F%20Wayland-111827?style=flat-square)
 ![Languages](https://img.shields.io/badge/interface-English%20%7C%20Ukrainian-0ea5e9?style=flat-square)
+![License](https://img.shields.io/badge/license-GPL--3.0--only-blue?style=flat-square)
 
 <p align="center">
   <img src="assets/screenshots/control-center-home.png" alt="QuickShellUA Control Center home screen on Hyprland" width="86%">
@@ -68,9 +69,9 @@
 - **Local AI** — optional sidebar for OpenAI-compatible local endpoints such as LM Studio.
 - **Ukrainian and English Interface** — switch languages instantly without restarting the shell.
 
-## QuickShellUA 2.0 Architecture (`qsua`) — Thin QML / Fat Rust
+## QuickShellUA Architecture (`qsua`) — Thin QML / Fat Rust
 
-QuickShellUA 2.0 follows a **Thin QML / Fat Rust** architecture: a pure-QML UI backed by a **single unified multi-call Rust binary (`qsua`)** and precompiled **Qt 6 GLSL shaders** (`shaders/`, zero `clang`/`bindgen`/`openssl-sys` build deps). At runtime the entire desktop shell runs as strictly **2 OS processes** (`quickshell` + a single multiplexed **`qsua daemon`**) with **0.0% idle CPU**, **zero Python**, **zero `XMLHttpRequest`**, and **zero `hyprctl` / `curl` / `magick` / `cava` / `parec` / `cliphist` / `wl-copy` / `socat` / `nvidia-smi` / `lscpu` / `df` / `lsblk`** runtime dependencies:
+QuickShellUA follows a **Thin QML / Fat Rust** architecture: a pure-QML UI backed by a **single unified multi-call Rust binary (`qsua`)** and precompiled **Qt 6 GLSL shaders** (`shaders/`, zero `clang`/`bindgen`/`openssl-sys` build deps). At runtime the entire desktop shell runs as strictly **2 OS processes** (`quickshell` + a single multiplexed **`qsua daemon`**) with **0.0% idle CPU**, **zero Python**, **zero `XMLHttpRequest`**, and **zero `hyprctl` / `curl` / `magick` / `cava` / `parec` / `cliphist` / `wl-copy` / `socat` / `nvidia-smi` / `lscpu` / `df` / `lsblk`** runtime dependencies:
 
 - **`qsua daemon` (Unified Multiplexer & Panic-Isolated Supervisor)** — runs all 5 background services (`hypr`, `ctrl`, `media`, `sysmon`, `clip`) inside one OS process (~10 MB RSS, 20 FDs, **0.0% idle CPU**) over thread-safe NDJSON stdio (`DaemonService.qml`). Each service is isolated in its own `std::panic::catch_unwind` supervisor thread with automatic backoff restart (`200 ms → 1 s → 3 s`), so a fault in one subsystem never takes down the rest of the shell (`quickshell ipc call diag daemonStatus`).
 - **`qsua clip` (`clip-d`)** — native Wayland clipboard daemon (`ext_data_control_v1` primary + `zwlr_data_control_v1` fallback) with `DataSource` ownership, SHA-256 content-addressed storage (`~/.cache/qsua/clip/`), automatic 320 px image thumbnails, password-manager secret protection (`x-kde-passwordManagerHint`), pinned entries, and `$XDG_RUNTIME_DIR/qsua-clip.sock` CLI IPC (`qsua clip set|copy|list|pin|delete|clear|status`).
@@ -83,17 +84,37 @@ QuickShellUA 2.0 follows a **Thin QML / Fat Rust** architecture: a pure-QML UI b
 - **`wave` (`qsua wave`), `qsua doctor`, `qsua auth`** — standalone 60 fps TrueColor terminal visualizer (`~/.local/bin/wave`), one-command environment diagnostics (`--json`), and zero-build-dep PAM lock screen verifier (`stdin`-only + `write_volatile` zeroization).
 - **GPU Shaders (`ShaderEffect` + `EffectGovernor`)** — single-pass procedural theme effects (`shaders/theme_effects.frag.qsb`), wallpaper transitions (`shaders/wallpaper_transition.frag.qsb`), and audio visualizer (`shaders/audio_visualizer.frag.qsb`) with automatic pause when hidden or fullscreen.
 
-`./install.sh` automatically downloads the prebuilt **`qsua`** binary (~9.0 MB, `x86_64`) from [GitHub Releases](https://github.com/un11on/QuickShellUA/releases/latest) in a couple of seconds — **no Rust toolchain required** — verifies its SHA256 checksum and runtime compatibility, and cleans up legacy split binaries. Pass `--build-from-source` to compile locally via `cargo`, or `--no-native` to skip the native binary and use built-in QML/CLI fallbacks.
+`./install.sh` automatically downloads the prebuilt **`qsua`** binary (~9.0 MB, `x86_64`) from [GitHub Releases](https://github.com/un11on/QuickShellUA/releases/latest) in a couple of seconds — **no Rust toolchain required** — performs fail-closed `manifest.json` / SHA256 and `glibc` compatibility verification, runs a `qsua --version` smoke test, and cleans up legacy split binaries. Pass `--build-from-source` to compile locally via `cargo build --release --locked`, or `--no-native` to skip the native binary (note: native-only features such as `qsua daemon`, `clip-d`, `wave`, `qsua doctor`, `qsua auth`, `qsua theme`, and native sysmon/media/search will be unavailable without `bin/qsua`).
 
 ## Requirements
 
-- **Arch Linux or CachyOS** (or Arch derivatives) with **Hyprland** on Wayland.
-- `./install.sh` automatically checks for **Quickshell**, Qt 6 modules, Nerd Font icons and lightweight utilities (`brightnessctl`, `wireplumber`, `networkmanager`, `bluez-utils`, `playerctl`, `grim`, `slurp`, `zenity`, `jq`, `power-profiles-daemon`), skips anything already installed, and installs only what is missing via `pacman` / `paru` / `yay` (bootstrapping `yay-bin` if no AUR helper is present).
+- **Arch Linux or CachyOS** (or Arch derivatives) with **Hyprland** on Wayland — full automatic dependency installation via `pacman` / `paru` / `yay` (bootstrapping `yay-bin` if no AUR helper is present).
+- **Fedora, Debian, Ubuntu, openSUSE** — `./install.sh` runs a cross-distro preflight check and prints the exact package installation commands for your package manager (`dnf` / `apt` / `zypper`) and `quickshell` build instructions.
+- `./install.sh` automatically checks for **Quickshell** (`>= 0.3.0`), `glibc`, Qt 6 modules, Nerd Font icons and lightweight utilities (`brightnessctl`, `wireplumber`, `networkmanager`, `bluez-utils`, `playerctl`, `grim`, `slurp`, `zenity`, `jq`, `power-profiles-daemon`), skips anything already installed, and installs only what is missing on Arch-based distros.
 - **Optional helpers** — `pavucontrol`, `flatpak`, `smartmontools`, `ffprobe` (features without an optional helper degrade gracefully).
 
 ## Installation
 
-Run as your normal user — not as root (`sudo` is used only when missing packages need to be installed):
+### One-line install (recommended)
+
+Run as your normal user — not as root (`sudo` is used only when missing packages need to be installed on Arch-based systems):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/un11on/QuickShellUA/main/install/get.sh | bash
+```
+
+Pin a specific release with `--version` (or `QSUA_VERSION`); any other flags are forwarded to `install.sh`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/un11on/QuickShellUA/main/install/get.sh \
+  | bash -s -- --version v2.1.0
+curl -fsSL https://raw.githubusercontent.com/un11on/QuickShellUA/main/install/get.sh \
+  | QSUA_VERSION=v2.1.0 bash
+```
+
+`install/get.sh` resolves the latest GitHub release when no version is pinned, downloads the release source archive `quickshellua-<tag>.tar.gz`, and verifies its 64-hex SHA-256 against `manifest.json` (or `SHA256SUMS.txt`) **fail-closed** — a missing checksum or mismatch aborts before any installer code runs. Interactive prompts reopen `/dev/tty` when the bootstrap is piped from `curl`.
+
+### Manual clone install
 
 ```sh
 git clone https://github.com/un11on/QuickShellUA.git
@@ -114,10 +135,26 @@ exec-once = quickshell -p ~/.config/quickshell/shell.qml
 ```
 
 The installer will also prompt you to:
-1. **Configure Hyprland autostart** (`hyprland.conf` / sourced `autostart.conf`), automatically backing up modified files (`*.quickshellua.bak`), commenting out conflicting bars (`waybar`, `hyprpanel`, `eww`, `ags`, `ironbar`, `ashell`, etc.) and notification daemons (`mako`, `dunst`, `swaync`, `fnott`), and adding `exec-once = quickshell -p ~/.config/quickshell/shell.qml`.
-2. **Stop conflicting bars/daemons and launch QuickShellUA immediately** detached from the terminal.
+1. **Configure Hyprland autostart** (`hyprland.lua` on Hyprland 0.57+ or legacy `hyprland.conf`), automatically backing up modified files (`*.quickshellua.bak`), commenting out conflicting bars (`waybar`, `hyprpanel`, `eww`, `ags`, `ironbar`, `ashell`, etc.) and notification daemons (`mako`, `dunst`, `swaync`, `fnott`), and wiring `quickshellua.lua` / `quickshellua.conf` to your target `shell.qml`.
+2. **Stop conflicting bars/daemons (after listing them and asking for confirmation, unless `--no-conflicts` or `--keep-existing-shell` is passed) and launch QuickShellUA immediately** detached from the terminal.
 
-The default install target is the standard Quickshell config directory, and existing user settings and widgets are preserved on updates. The prebuilt `qsua` binary (~6.8 MB) is downloaded automatically from GitHub Releases without requiring Rust; pass `--build-from-source` to compile it locally with `cargo` or `--no-native` to skip it. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-native`, `--build-from-source`, `--no-autostart`, `--no-launch` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
+The default install target is `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell`, and existing user settings and widgets are preserved on updates. The prebuilt `qsua` binary (~9.0 MB) is downloaded automatically from GitHub Releases with fail-closed `manifest.json` / SHA256 verification without requiring Rust; pass `--build-from-source` to compile it locally with `cargo` or `--no-native` to skip it. Run `./install.sh --help` for `--target`, `--dry-run`, `--force`, `--no-deps`, `--no-native`, `--build-from-source`, `--no-autostart`, `--no-launch`, `--no-conflicts`, `--keep-existing-shell` and `--yes` options. To remove the shell while keeping your data, run `./uninstall.sh`.
+
+## Arch Linux / AUR packaging
+
+AUR-ready packaging lives in `packaging/aur/` for both the stable release and VCS snapshots:
+
+- `packaging/aur/quickshellua/PKGBUILD` — stable release package (`pkgver` matches `VERSION`, source archive verified with SHA-256; the release workflow publishes a ready-to-use `PKGBUILD` with the real digest attached to every GitHub Release alongside `quickshellua-v<version>.tar.gz`).
+- `packaging/aur/quickshellua-git/PKGBUILD` — rolling package from `main` with a dynamic `pkgver` (`<VERSION>.r<commits>.g<hash>`).
+- `packaging/aur/quickshellua/quickshellua.install` — post-install hints.
+
+The package installs a read-only system tree under `/usr/share/quickshellua` plus `/usr/bin/qsua` and `/usr/bin/quickshellua-setup`. Nothing in `package()` mutates `$HOME`: after installing the package, run as your normal user:
+
+```sh
+quickshellua-setup
+```
+
+`quickshellua-setup` invokes `/usr/share/quickshellua/install.sh --no-deps "$@"` to deploy/update the per-user configuration in `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell` while preserving `settings.json`, widgets and AI keys. It verifies and copies the packaged `/usr/share/quickshellua/bin/qsua` into the target (SHA-256 + `--version` smoke test), so deployment works offline without downloading or compiling. QML runtime data stays per-user because the system tree is not writable and remains untouched. From a checkout you can build the package locally with `makepkg` after substituting the release archive SHA-256 (or use the `PKGBUILD` attached to the release).
 
 ## Diagnostics (`qsua doctor`) & Terminal Visualizer (`wave`)
 
@@ -145,15 +182,14 @@ Example shell overlay bindings for `~/.config/hypr/hyprland.conf`:
 bind = SUPER, S,      exec, quickshell ipc call sidebar toggle
 bind = SUPER, L,      exec, quickshell ipc call lock lock
 bind = SUPER, Escape, exec, quickshell ipc call power toggle
-```
-
-> **Hybrid-GPU Laptop Tip (dGPU `D3cold` sleep & low RAM):** `./install.sh` automatically configures `MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072` in Hyprland autostart, and on hybrid Intel/AMD + NVIDIA laptops adds `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` so QuickShell stays on the iGPU and lets the discrete NVIDIA GPU remain in `D3cold` sleep. Heavy overlays (`SidePanel`, `ControlCenter`, `ClipboardManager`, `MediaPlayerPanel`) are lazy-loaded and unloaded with `gc()` after closing.
 bind = SUPER, Z,      exec, quickshell ipc call dashboard toggle
 bind = SUPER, D,      exec, quickshell ipc call palette toggle
 bind = SUPER, C,      exec, quickshell ipc call clipboard toggle
 bind = SUPER, A,      exec, quickshell ipc call wallpaper toggle
 bind = SUPER, Tab,    exec, quickshell ipc call workspaceoverview toggle
 ```
+
+> **Hybrid-GPU Laptop Tip (dGPU `D3cold` sleep & low RAM):** `./install.sh` automatically configures `MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072` in Hyprland autostart, and on hybrid Intel/AMD + NVIDIA laptops adds `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` so QuickShell stays on the iGPU and lets the discrete NVIDIA GPU remain in `D3cold` sleep. Heavy overlays (`SidePanel`, `ControlCenter`, `ClipboardManager`, `MediaPlayerPanel`) are lazy-loaded and unloaded with `gc()` after closing.
 
 Volume, brightness and keyboard layout changes inside QuickShellUA trigger the native OSD automatically. To connect hardware media, brightness and CapsLock/NumLock keys without background polling, add the snippet from [docs/hyprland-osd-binds.conf](docs/hyprland-osd-binds.conf) to `~/.config/hypr/hyprland.conf`:
 
@@ -178,9 +214,9 @@ QuickShellUA includes **English** (default) and **Ukrainian** interfaces. Change
 ## Documentation and License
 
 - [Licensing and provenance](docs/LICENSING.md) — project materials, external services and license notes.
-- [install.sh](install.sh) and [uninstall.sh](uninstall.sh) — run with `--help` for available options.
+- [CHANGELOG.md](CHANGELOG.md) — release notes; [install.sh](install.sh), [uninstall.sh](uninstall.sh), [install/get.sh](install/get.sh) — installer entry points (`--help` lists options).
 
-**License:** no `LICENSE` file has been added yet and no license has been selected. The source is publicly available, but reuse and redistribution are not licensed until the project owner adds a license.
+**License:** QuickShellUA is free software licensed under the **GNU General Public License v3.0 only** (`GPL-3.0-only`). See [LICENSE](LICENSE) for the full license text.
 
 ---
 

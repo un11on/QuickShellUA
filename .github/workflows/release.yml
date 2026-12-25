@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (e.g. v1.1.0)"
+        description: "Release tag name (e.g. v2.0.0)"
         required: true
         type: string
 
@@ -16,32 +16,140 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build qsua-linux-x86_64 & Publish Release
+    name: Build qsua-linux-x86_64 (glibc 2.31) & Publish Release
     runs-on: ubuntu-24.04
+    container:
+      image: debian:11
     steps:
+      - name: Install build dependencies
+        run: |
+          # Debian 11 (glibc 2.31) is EOL; its security pool is served by the
+          # Debian archive while the main mirror still indexes it.
+          cat > /etc/apt/sources.list <<'EOF'
+          deb http://archive.debian.org/debian bullseye main
+          deb http://archive.debian.org/debian-security bullseye-security main
+          deb http://archive.debian.org/debian bullseye-updates main
+          EOF
+          apt-get -o Acquire::Check-Valid-Until=false update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config binutils python3
+          rm -rf /var/lib/apt/lists/*
+
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
         with:
-          workspaces: native
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
-      - name: Build native qsua binary (release)
-        run: cargo build --release --manifest-path native/Cargo.toml -p qsua
-
-      - name: Prepare & verify release artifact
+      - name: Install latest stable Rust toolchain (with clippy)
         run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Validate tag matches VERSION and PKGBUILD pkgver
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          expected_tag="v${version}"
+          pkgver=$(sed -n 's/^pkgver=//p' packaging/aur/quickshellua/PKGBUILD | head -n1)
+          echo "Tag: ${RELEASE_TAG} | Expected from VERSION: ${expected_tag} | PKGBUILD pkgver: ${pkgver}"
+          test "${RELEASE_TAG}" = "${expected_tag}"
+          test "${pkgver}" = "${version}"
+
+      - name: Run Rust workspace tests & clippy
+        run: |
+          cargo test --manifest-path native/Cargo.toml --workspace --locked
+          cargo clippy --manifest-path native/Cargo.toml --workspace --locked -- -D warnings
+
+      - name: Build native qsua binary (release, locked, glibc 2.31)
+        run: cargo build --release --locked --manifest-path native/Cargo.toml -p qsua
+
+      - name: Prepare, verify artifact, source archive & generate manifest.json
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
           cp native/target/release/qsua qsua-linux-x86_64
           chmod 755 qsua-linux-x86_64
           ls -lh qsua-linux-x86_64
-          ./qsua-linux-x86_64 --version
+
+          qsua_line=$(./qsua-linux-x86_64 --version)
+          qsua_ver=$(printf '%s\n' "$qsua_line" | awk '{print $NF}')
+          echo "qsua --version: $qsua_line"
+          test "$qsua_ver" = "$version"
           ./qsua-linux-x86_64 --help >/dev/null
+
+          glibc_min=$(objdump -T qsua-linux-x86_64 | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sed 's/^GLIBC_//' | sort -V | tail -n1)
+          echo "Detected max GLIBC symbol version (glibc_min): ${glibc_min}"
+          test -n "$glibc_min"
+          # Ensure glibc_min <= 2.31 (Debian 11 baseline)
+          test "$(printf '2.31\n%s\n' "$glibc_min" | sort -V | tail -n1)" = "2.31"
+
+          # Deterministic source archive attached to the release and used by
+          # the one-line installer / AUR PKGBUILD.
+          mkdir -p dist
+          source_file="quickshellua-v${version}.tar.gz"
+          # The container runs as root while the mounted workspace may be owned
+          # by the runner user; allow git to read this checkout (exit 128 otherwise).
+          git config --global --add safe.directory "$PWD"
+          git archive --format=tar.gz --prefix="QuickShellUA-${version}/" HEAD \
+            -o "dist/${source_file}"
+          source_sha=$(sha256sum "dist/${source_file}" | awk '{print $1}')
+          source_size=$(stat -c '%s' "dist/${source_file}")
+          echo "Source archive: dist/${source_file} (${source_size} bytes, sha256 ${source_sha})"
+
           sha256sum qsua-linux-x86_64 > SHA256SUMS.txt
+          printf '%s  %s\n' "$source_sha" "$source_file" >> SHA256SUMS.txt
           cat SHA256SUMS.txt
+          sha=$(awk '$2 == "qsua-linux-x86_64" {print $1; exit}' SHA256SUMS.txt)
+          size=$(stat -c '%s' qsua-linux-x86_64)
+          created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          python3 - "$version" "$RELEASE_TAG" "$RELEASE_COMMIT" "$created" "$sha" "$size" "$glibc_min" "$qsua_ver" "$source_file" "$source_sha" "$source_size" <<'PYEOF'
+          import json, sys
+          (version, tag, commit, created, sha, size, glibc_min, qsua_ver,
+           source_file, source_sha, source_size) = sys.argv[1:12]
+          manifest = {
+              "schema": 1,
+              "name": "QuickShellUA",
+              "version": version,
+              "tag": tag,
+              "commit": commit,
+              "created": created,
+              "assets": {
+                  "x86_64-linux-gnu": {
+                      "file": "qsua-linux-x86_64",
+                      "sha256": sha,
+                      "size": int(size),
+                      "glibc_min": glibc_min,
+                      "qsua_version": qsua_ver,
+                  }
+              },
+              "source": {
+                  "file": source_file,
+                  "sha256": source_sha,
+                  "size": int(source_size),
+              },
+              "requires": {
+                  "quickshell_min": "0.3.0",
+              },
+          }
+          with open("manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PYEOF
+          cat manifest.json
+
+          # Generate a ready-to-use AUR PKGBUILD with the real archive digest.
+          sed "s/REPLACE_WITH_RELEASE_SHA256/${source_sha}/g" \
+            packaging/aur/quickshellua/PKGBUILD > dist/PKGBUILD
+          cp packaging/aur/quickshellua/quickshellua.install dist/quickshellua.install
+          pkgver_line=$(sed -n 's/^pkgver=//p' dist/PKGBUILD | head -n1)
+          test "${pkgver_line}" = "${version}"
+          ! grep -q 'REPLACE_WITH_RELEASE_SHA256' dist/PKGBUILD
+          awk -v sha="${source_sha}" '/^sha256sums=/{ if (index($0, sha) > 0) found=1 } END { exit(found ? 0 : 1) }' dist/PKGBUILD
+          ls -lh dist/
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -51,3 +159,7 @@ jobs:
           files: |
             qsua-linux-x86_64
             SHA256SUMS.txt
+            manifest.json
+            dist/quickshellua-v*.tar.gz
+            dist/PKGBUILD
+            dist/quickshellua.install
