@@ -1,4 +1,5 @@
 mod auth;
+mod daemon;
 mod doctor;
 mod http;
 mod notes;
@@ -13,10 +14,12 @@ fn print_help() {
     println!("qsua {VERSION} — unified multi-call native Rust backend for QuickShellUA");
     println!();
     println!("Usage:");
+    println!("  qsua daemon                              Unified multiplexed daemon (hypr + ctrl + media + sysmon + clip)");
     println!("  qsua wall <scan|apply|palette ...>       Wallpaper scanner, thumbnailer, applier & WCAG palette generator");
     println!("  qsua theme <apply|status|reset ...>      Matugen-style system theme templater (Hyprland, GTK, Qt, terminals, editor)");
     println!("  qsua sysmon                              Direct /proc & /sys monitoring daemon (NDJSON stdio)");
-    println!("  qsua search <apps|launch|record|clipboard ...>  XDG app indexer, launcher, frecency & cliphist helper");
+    println!("  qsua search <apps|launch|record|clipboard ...>  XDG app indexer, launcher, frecency & clipboard helper");
+    println!("  qsua clip <daemon|list|set|copy|delete|pin|clear|status>  Native Wayland clipboard daemon & store");
     println!("  qsua ctrl                                System D-Bus daemon (Wi-Fi, Bluetooth, PowerProfiles, Brightness)");
     println!("  qsua media                               PipeWire-Pulse, MPRIS D-Bus & multi-source Lyrics daemon");
     println!("  qsua wave [flags]                        Terminal TrueColor audio spectrum visualizer (also via 'wave' symlink)");
@@ -30,15 +33,17 @@ fn print_help() {
     println!("  qsua --version | -V                      Show version");
     println!("  qsua --help | -h                         Show this help");
     println!();
-    println!("BusyBox symlink aliases: wall-ctl, sysmon-d, search-ctl, ctrl-d, media-d, hypr-d, wave");
+    println!("BusyBox symlink aliases: wall-ctl, sysmon-d, search-ctl, ctrl-d, media-d, hypr-d, clip-d, wave");
 }
 
 fn dispatch(subcmd: &str, args: &[String]) -> i32 {
     match subcmd {
+        "daemon" => daemon::run(args),
         "wall" | "wall-ctl" => wall_ctl::run(args),
         "theme" => wall_ctl::run_theme(args),
         "sysmon" | "sysmon-d" => sysmon_d::run(args),
         "search" | "search-ctl" => search_ctl::run(args),
+        "clip" | "clip-d" => clip_d::run(args),
         "ctrl" | "ctrl-d" => ctrl_d::run(args),
         "media" | "media-d" => media_d::run(args),
         "wave" => media_d::run_wave(args),
@@ -72,7 +77,7 @@ fn main() {
         if let Some(base) = Path::new(arg0).file_name().and_then(|s| s.to_str()) {
             if matches!(
                 base,
-                "wall-ctl" | "sysmon-d" | "search-ctl" | "ctrl-d" | "media-d" | "hypr-d" | "wave"
+                "wall-ctl" | "sysmon-d" | "search-ctl" | "ctrl-d" | "media-d" | "hypr-d" | "clip-d" | "wave"
             ) {
                 let code = dispatch(base, &all_args[1..]);
                 process::exit(code);

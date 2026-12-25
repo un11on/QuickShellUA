@@ -1,6 +1,7 @@
 mod lyrics;
 mod mpris;
 mod pulse;
+pub mod pw;
 pub mod spectrum;
 pub mod tui_wave;
 
@@ -11,7 +12,7 @@ pub fn run_wave(args: &[String]) -> i32 {
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::io::{self, BufRead, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,6 +24,8 @@ enum OutEvent {
     Snapshot {
         audio: pulse::AudioState,
         media: mpris::MediaState,
+        #[serde(rename = "vizBackend")]
+        viz_backend: &'static str,
     },
     Audio {
         data: pulse::AudioState,
@@ -35,6 +38,7 @@ enum OutEvent {
     },
     Spectrum {
         bars: Vec<f32>,
+        backend: &'static str,
     },
     Reply {
         id: JsonValue,
@@ -55,22 +59,30 @@ struct InCommand {
 
 #[derive(Clone)]
 struct Emitter {
-    out: Arc<Mutex<io::BufWriter<io::Stdout>>>,
+    sink: Arc<dyn Fn(String) + Send + Sync>,
 }
 
 impl Emitter {
     fn new() -> Self {
+        let out = Arc::new(Mutex::new(io::BufWriter::new(io::stdout())));
         Self {
-            out: Arc::new(Mutex::new(io::BufWriter::new(io::stdout()))),
+            sink: Arc::new(move |line: String| {
+                if let Ok(mut w) = out.lock() {
+                    let _ = w.write_all(line.as_bytes());
+                    let _ = w.write_all(b"\n");
+                    let _ = w.flush();
+                }
+            }),
         }
     }
+
+    fn with_sink(sink: Arc<dyn Fn(String) + Send + Sync>) -> Self {
+        Self { sink }
+    }
+
     fn emit(&self, ev: &OutEvent) {
         if let Ok(line) = serde_json::to_string(ev) {
-            if let Ok(mut w) = self.out.lock() {
-                let _ = w.write_all(line.as_bytes());
-                let _ = w.write_all(b"\n");
-                let _ = w.flush();
-            }
+            (self.sink)(line);
         }
     }
 }
@@ -189,8 +201,9 @@ impl VizController {
                         st.wake_probe = false;
                     }
 
-                    // Start audio capture engine (parec/pw-cat) only while actively streaming.
+                    // Start native PipeWire FFI audio capture (falls back to parec/pw-cat only if libpipewire absent).
                     let mut engine = spectrum::SpectrumEngine::start();
+                    let backend_name = engine.backend_name();
                     let mut last_frame = Instant::now();
                     let mut last_signal = Instant::now();
 
@@ -227,15 +240,19 @@ impl VizController {
                             last_signal = Instant::now();
                         }
 
-                        emitter.emit(&OutEvent::Spectrum { bars: out_bars });
+                        emitter.emit(&OutEvent::Spectrum {
+                            bars: out_bars,
+                            backend: backend_name,
+                        });
 
-                        // Strict 0% idle CPU: after >1.5s of silence (or paused media), stop parec/pw-cat and sleep.
+                        // Strict 0% idle CPU: after >1.5s of silence (or paused media), stop capture and sleep.
                         if last_signal.elapsed() > Duration::from_millis(1500)
                             && (!media_playing || max_val <= 0.002)
                         {
                             // Emit one clean zero frame so UI bars settle to 0.
                             emitter.emit(&OutEvent::Spectrum {
                                 bars: vec![0.0; num_bars],
+                                backend: backend_name,
                             });
                             break;
                         }
@@ -552,7 +569,11 @@ fn spawn_pulse_cmd_worker(
                     .as_ref()
                     .map(|c| mpris::read_state(c, Some(pbus.as_str())))
                     .unwrap_or_default();
-                emitter.emit(&OutEvent::Snapshot { audio: a, media: m });
+                emitter.emit(&OutEvent::Snapshot {
+                    audio: a,
+                    media: m,
+                    viz_backend: spectrum::SpectrumEngine::preferred_backend_name(),
+                });
                 for id in snapshot_ids {
                     reply(&emitter, id, Ok(()));
                 }
@@ -573,7 +594,30 @@ fn ensure_pulse_client(slot: &mut Option<pulse::PulseClient>) -> Result<&mut pul
 }
 
 pub fn run(_args: &[String]) -> i32 {
-    let emitter = Emitter::new();
+    let (tx, rx) = mpsc::channel::<String>();
+    thread::spawn(move || {
+        let stdin = io::stdin();
+        for line_res in stdin.lock().lines() {
+            let Ok(line) = line_res else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let shutdown = Arc::new(AtomicBool::new(false));
+    run_core(Emitter::new(), rx, shutdown);
+    std::process::exit(0);
+}
+
+pub fn run_embedded(
+    rx: mpsc::Receiver<String>,
+    emit: Arc<dyn Fn(String) + Send + Sync>,
+    shutdown: Arc<AtomicBool>,
+) {
+    run_core(Emitter::with_sink(emit), rx, shutdown);
+}
+
+fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBool>) {
     let preferred_bus = Arc::new(Mutex::new(String::new()));
     let lyrics_gen = Arc::new(AtomicU64::new(0));
 
@@ -594,6 +638,7 @@ pub fn run(_args: &[String]) -> i32 {
     emitter.emit(&OutEvent::Snapshot {
         audio: initial_audio,
         media: initial_media,
+        viz_backend: spectrum::SpectrumEngine::preferred_backend_name(),
     });
 
     let (pulse_tx, pulse_rx) = mpsc::channel::<PulseTask>();
@@ -603,9 +648,10 @@ pub fn run(_args: &[String]) -> i32 {
     spawn_pulse_watcher(emitter.clone(), viz.clone());
     spawn_mpris_watcher(emitter.clone(), preferred_bus.clone(), viz.clone());
 
-    let stdin = io::stdin();
-    for line_res in stdin.lock().lines() {
-        let Ok(line) = line_res else { break };
+    for line in rx {
+        if shutdown.load(Ordering::Relaxed) {
+            break;
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -837,5 +883,6 @@ pub fn run(_args: &[String]) -> i32 {
         }
     }
 
-    std::process::exit(0);
+    // Ensure any active PipeWire capture node is torn down cleanly on exit
+    viz.unsubscribe();
 }

@@ -1,65 +1,99 @@
-//! Pure-Rust real-time audio spectrum engine (PipeWire/PulseAudio monitor capture + radix-2 FFT).
-//! Shared engine used by `qsua wave` (`wave`) and available for any future QML/CLI consumers.
+//! Pure-Rust real-time audio spectrum engine (native PipeWire FFI capture + radix-2 FFT).
+//! Shared engine used by `qsua wave` (`wave`) and `qsua media` GPU AudioVisualizer.
+//!
+//! Uses a lock-free, allocation-free atomic ring buffer (`AtomicRingBuffer`) so the
+//! PipeWire RT callback (`PW_STREAM_FLAG_RT_PROCESS`) never locks a mutex or allocates.
+//! Falls back to `parec` / `pw-cat` ONLY if `libpipewire-0.3.so.0` is unavailable.
 
+use crate::pw::{self, PwCapture};
 use std::f32::consts::PI;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 pub const SAMPLE_RATE: f32 = 44_100.0;
 pub const FFT_SIZE: usize = 1024;
 
-struct RingBuffer {
-    data: Vec<f32>,
-    write_pos: usize,
-    has_audio: bool,
+/// Lock-free, allocation-free SPSC ring buffer storing `f32` PCM samples as atomic `u32` bits.
+pub struct AtomicRingBuffer {
+    data: Box<[AtomicU32]>,
+    write_pos: AtomicUsize,
+    has_audio: AtomicBool,
 }
 
-impl RingBuffer {
-    fn new(cap: usize) -> Self {
+impl AtomicRingBuffer {
+    pub fn new(cap: usize) -> Self {
+        let mut v = Vec::with_capacity(cap);
+        for _ in 0..cap {
+            v.push(AtomicU32::new(0));
+        }
         Self {
-            data: vec![0.0; cap],
-            write_pos: 0,
-            has_audio: false,
+            data: v.into_boxed_slice(),
+            write_pos: AtomicUsize::new(0),
+            has_audio: AtomicBool::new(false),
         }
     }
 
-    fn push_i16_le(&mut self, bytes: &[u8]) {
+    /// Push little-endian signed 16-bit PCM bytes into the ring buffer.
+    /// Wait-free, allocation-free, panic-free (safe for PipeWire RT thread).
+    pub fn push_i16_le(&self, bytes: &[u8]) {
         let len = self.data.len();
-        let mut pos = self.write_pos;
+        if len == 0 || bytes.len() < 2 {
+            return;
+        }
+        let mut pos = self.write_pos.load(Ordering::Relaxed);
         for chunk in bytes.as_chunks::<2>().0 {
             let s = i16::from_le_bytes(*chunk) as f32 / 32768.0;
-            self.data[pos] = s;
+            self.data[pos].store(s.to_bits(), Ordering::Relaxed);
             pos += 1;
             if pos >= len {
                 pos = 0;
             }
         }
-        self.write_pos = pos;
-        self.has_audio = true;
+        self.write_pos.store(pos, Ordering::Release);
+        self.has_audio.store(true, Ordering::Release);
     }
 
-    fn copy_latest(&self, out: &mut [f32]) {
+    pub fn copy_latest(&self, out: &mut [f32]) -> bool {
+        if !self.has_audio.load(Ordering::Acquire) {
+            return false;
+        }
         let len = self.data.len();
         let n = out.len().min(len);
-        let start = (self.write_pos + len - n) % len;
+        let wp = self.write_pos.load(Ordering::Acquire);
+        let start = (wp + len - n) % len;
         if start + n <= len {
-            out[..n].copy_from_slice(&self.data[start..start + n]);
+            for (dst, src) in out[..n].iter_mut().zip(&self.data[start..start + n]) {
+                *dst = f32::from_bits(src.load(Ordering::Relaxed));
+            }
         } else {
             let first = len - start;
-            out[..first].copy_from_slice(&self.data[start..]);
-            out[first..n].copy_from_slice(&self.data[..n - first]);
+            for (dst, src) in out[..first].iter_mut().zip(&self.data[start..]) {
+                *dst = f32::from_bits(src.load(Ordering::Relaxed));
+            }
+            for (dst, src) in out[first..n].iter_mut().zip(&self.data[..n - first]) {
+                *dst = f32::from_bits(src.load(Ordering::Relaxed));
+            }
         }
+        true
     }
 }
 
+enum CaptureBackend {
+    PipeWire(PwCapture),
+    Fallback {
+        stop: Arc<AtomicBool>,
+        child_pid: Arc<Mutex<Option<u32>>>,
+        reader_thread: Option<JoinHandle<()>>,
+    },
+}
+
 pub struct SpectrumEngine {
-    ring: Arc<Mutex<RingBuffer>>,
-    stop: Arc<AtomicBool>,
-    child_pid: Arc<Mutex<Option<u32>>>,
-    reader_thread: Option<JoinHandle<()>>,
+    ring: Arc<AtomicRingBuffer>,
+    backend: Option<CaptureBackend>,
+    backend_name: &'static str,
     window: Vec<f32>,
     samples: Vec<f32>,
     re: Vec<f32>,
@@ -72,19 +106,44 @@ pub struct SpectrumEngine {
 }
 
 impl SpectrumEngine {
+    pub fn preferred_backend_name() -> &'static str {
+        if pw::is_available() {
+            "pipewire-ffi"
+        } else {
+            "fallback"
+        }
+    }
+
+    pub fn backend_name(&self) -> &'static str {
+        self.backend_name
+    }
+
     pub fn start() -> Self {
-        let ring = Arc::new(Mutex::new(RingBuffer::new(FFT_SIZE * 4)));
-        let stop = Arc::new(AtomicBool::new(false));
-        let child_pid = Arc::new(Mutex::new(None));
+        let ring = Arc::new(AtomicRingBuffer::new(FFT_SIZE * 4));
 
-        let ring_c = Arc::clone(&ring);
-        let stop_c = Arc::clone(&stop);
-        let pid_c = Arc::clone(&child_pid);
-
-        let reader_thread = thread::Builder::new()
-            .name("qsua-spectrum-cap".into())
-            .spawn(move || capture_loop(ring_c, stop_c, pid_c))
-            .ok();
+        // Primary: native PipeWire FFI via dlopen("libpipewire-0.3.so.0") — zero child processes!
+        let (backend, backend_name) = if let Some(pw_cap) = PwCapture::start(Arc::clone(&ring)) {
+            (Some(CaptureBackend::PipeWire(pw_cap)), "pipewire-ffi")
+        } else {
+            // Fallback ONLY on pure PulseAudio systems without libpipewire-0.3.so.0
+            let stop = Arc::new(AtomicBool::new(false));
+            let child_pid = Arc::new(Mutex::new(None));
+            let ring_c = Arc::clone(&ring);
+            let stop_c = Arc::clone(&stop);
+            let pid_c = Arc::clone(&child_pid);
+            let reader_thread = thread::Builder::new()
+                .name("qsua-spectrum-cap".into())
+                .spawn(move || fallback_capture_loop(ring_c, stop_c, pid_c))
+                .ok();
+            (
+                Some(CaptureBackend::Fallback {
+                    stop,
+                    child_pid,
+                    reader_thread,
+                }),
+                "fallback",
+            )
+        };
 
         let window: Vec<f32> = (0..FFT_SIZE)
             .map(|i| 0.5 * (1.0 - (2.0 * PI * i as f32 / (FFT_SIZE as f32 - 1.0)).cos()))
@@ -92,9 +151,8 @@ impl SpectrumEngine {
 
         Self {
             ring,
-            stop,
-            child_pid,
-            reader_thread,
+            backend,
+            backend_name,
             window,
             samples: vec![0.0; FFT_SIZE],
             re: vec![0.0; FFT_SIZE],
@@ -116,17 +174,8 @@ impl SpectrumEngine {
             self.peak_vel.resize(n, 0.0);
         }
 
-        let has_audio = {
-            if let Ok(guard) = self.ring.lock() {
-                guard.copy_latest(&mut self.samples);
-                guard.has_audio
-            } else {
-                false
-            }
-        };
-
+        let has_audio = self.ring.copy_latest(&mut self.samples);
         if !has_audio {
-            // Smoothly decay to zero if capture is still initializing.
             for i in 0..n {
                 self.bars[i] *= 0.85;
                 self.peaks[i] *= 0.90;
@@ -174,9 +223,7 @@ impl SpectrumEngine {
                 }
             }
             let avg = sum / (b1 - b0) as f32;
-            // Blend average + peak for lively response on transients.
             let combined = avg * 0.55 + peak_bin * 0.45;
-            // Gentle perceptual treble tilt so highs remain visible alongside bass.
             let tilt = 0.75 + 2.4 * t0.powf(0.85);
             let val = (combined * tilt).powf(0.68);
             *slot = val;
@@ -185,7 +232,6 @@ impl SpectrumEngine {
             }
         }
 
-        // Smooth Automatic Gain Control (AGC) with silence floor.
         let agc_target = frame_max.max(0.06);
         if agc_target > self.agc_peak {
             self.agc_peak = self.agc_peak * 0.75 + agc_target * 0.25;
@@ -193,7 +239,6 @@ impl SpectrumEngine {
             self.agc_peak = (self.agc_peak * (1.0 - (dt * 1.4).min(0.15))).max(0.06);
         }
 
-        // Light spatial smoothing across neighbors for fluid wave look.
         let dt_clamped = dt.clamp(0.004, 0.1);
         let attack = 1.0 - (-dt_clamped * 34.0).exp();
         let decay = 1.0 - (-dt_clamped * 11.5).exp();
@@ -210,7 +255,6 @@ impl SpectrumEngine {
                 self.bars[i] += (target - self.bars[i]) * decay;
             }
 
-            // Falling peak-hold caps with gravity.
             if self.bars[i] >= self.peaks[i] {
                 self.peaks[i] = self.bars[i];
                 self.peak_vel[i] = 0.0;
@@ -226,22 +270,35 @@ impl SpectrumEngine {
 
 impl Drop for SpectrumEngine {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Ok(mut guard) = self.child_pid.lock() {
-            if let Some(pid) = guard.take() {
-                unsafe {
-                    libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        if let Some(backend) = self.backend.take() {
+            match backend {
+                CaptureBackend::PipeWire(pw_cap) => {
+                    // Calls pw_thread_loop_stop -> pw_stream_destroy -> pw_thread_loop_destroy
+                    drop(pw_cap);
+                }
+                CaptureBackend::Fallback {
+                    stop,
+                    child_pid,
+                    mut reader_thread,
+                } => {
+                    stop.store(true, Ordering::SeqCst);
+                    if let Ok(mut guard) = child_pid.lock() {
+                        if let Some(pid) = guard.take() {
+                            unsafe {
+                                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+                            }
+                        }
+                    }
+                    if let Some(handle) = reader_thread.take() {
+                        let _ = handle.join();
+                    }
                 }
             }
-        }
-        if let Some(handle) = self.reader_thread.take() {
-            let _ = handle.join();
         }
     }
 }
 
 fn spawn_capture_child() -> Option<Child> {
-    // Primary: PipeWire-Pulse monitor capture (works seamlessly with PipeWire & PulseAudio).
     if let Ok(child) = Command::new("parec")
         .args([
             "--device=@DEFAULT_MONITOR@",
@@ -258,7 +315,6 @@ fn spawn_capture_child() -> Option<Child> {
         return Some(child);
     }
 
-    // Fallback: native PipeWire pw-cat sink loopback capture.
     Command::new("pw-cat")
         .args([
             "--record",
@@ -281,8 +337,8 @@ fn spawn_capture_child() -> Option<Child> {
         .ok()
 }
 
-fn capture_loop(
-    ring: Arc<Mutex<RingBuffer>>,
+fn fallback_capture_loop(
+    ring: Arc<AtomicRingBuffer>,
     stop: Arc<AtomicBool>,
     child_pid: Arc<Mutex<Option<u32>>>,
 ) {
@@ -304,11 +360,7 @@ fn capture_loop(
                 }
                 match stdout.read(&mut buf) {
                     Ok(0) => break,
-                    Ok(n) => {
-                        if let Ok(mut guard) = ring.lock() {
-                            guard.push_i16_le(&buf[..n]);
-                        }
-                    }
+                    Ok(n) => ring.push_i16_le(&buf[..n]),
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 }
@@ -328,9 +380,8 @@ fn capture_loop(
 }
 
 /// Iterative radix-2 Cooley-Tukey FFT (in-place). `re.len()` must be a power of two.
-fn fft_in_place(re: &mut [f32], im: &mut [f32]) {
+pub(crate) fn fft_in_place(re: &mut [f32], im: &mut [f32]) {
     let n = re.len();
-    // Bit-reversal permutation
     let mut j = 0usize;
     for i in 1..n {
         let mut bit = n >> 1;
@@ -345,7 +396,6 @@ fn fft_in_place(re: &mut [f32], im: &mut [f32]) {
         }
     }
 
-    // Butterfly stages
     let mut len = 2usize;
     while len <= n {
         let half = len >> 1;
@@ -374,5 +424,46 @@ fn fft_in_place(re: &mut [f32], im: &mut [f32]) {
             i += len;
         }
         len <<= 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pcm_s16le_ring_buffer_feeds_fft_sine_peak() {
+        let ring = AtomicRingBuffer::new(FFT_SIZE * 2);
+        // Generate 440 Hz sine wave in S16_LE PCM
+        let freq = 440.0_f32;
+        let mut pcm = Vec::with_capacity(FFT_SIZE * 2);
+        for i in 0..FFT_SIZE {
+            let s = (2.0 * PI * freq * i as f32 / SAMPLE_RATE).sin();
+            let q = (s * 28000.0) as i16;
+            pcm.extend_from_slice(&q.to_le_bytes());
+        }
+        ring.push_i16_le(&pcm);
+
+        let mut samples = vec![0.0_f32; FFT_SIZE];
+        assert!(ring.copy_latest(&mut samples));
+
+        let mut re = samples;
+        let mut im = vec![0.0_f32; FFT_SIZE];
+        fft_in_place(&mut re, &mut im);
+
+        let mut best_bin = 0usize;
+        let mut best_mag = 0.0_f32;
+        for i in 1..(FFT_SIZE / 2) {
+            let m = (re[i] * re[i] + im[i] * im[i]).sqrt();
+            if m > best_mag {
+                best_mag = m;
+                best_bin = i;
+            }
+        }
+        let expected_bin = (freq / (SAMPLE_RATE / FFT_SIZE as f32)).round() as usize; // ~10
+        assert!(
+            best_bin.abs_diff(expected_bin) <= 1,
+            "expected peak near bin {expected_bin}, got {best_bin}"
+        );
     }
 }

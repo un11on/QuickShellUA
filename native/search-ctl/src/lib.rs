@@ -1,3 +1,8 @@
+mod calc;
+mod convert;
+mod notes_search;
+mod symbols;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -61,6 +66,18 @@ struct ClipboardItem {
     #[serde(rename = "imageMeta")]
     image_meta: String,
     kind: String,
+    mime: String,
+    #[serde(rename = "sizeBytes")]
+    size_bytes: u64,
+    width: u32,
+    height: u32,
+    #[serde(rename = "blobPath")]
+    blob_path: String,
+    #[serde(rename = "thumbPath")]
+    thumb_path: String,
+    #[serde(rename = "timestampMs")]
+    timestamp_ms: u64,
+    pinned: bool,
 }
 
 #[derive(Serialize)]
@@ -963,61 +980,25 @@ fn cmd_launch(args: &[String]) -> i32 {
     }
 }
 
-fn parse_cliphist_line(line: &str) -> Option<ClipboardItem> {
-    let (id, rest) = line.split_once('\t')?;
-    let id = id.trim();
-    if id.is_empty() {
-        return None;
+fn from_clip_entry(e: clip_d::store::ClipEntry) -> ClipboardItem {
+    let is_image = e.kind == "image";
+    ClipboardItem {
+        id: e.id,
+        raw: e.preview.clone(),
+        preview: e.preview.clone(),
+        is_image,
+        image_ext: e.ext,
+        image_meta: if is_image { e.preview } else { String::new() },
+        kind: e.kind,
+        mime: e.mime,
+        size_bytes: e.size_bytes,
+        width: e.width,
+        height: e.height,
+        blob_path: e.blob_path,
+        thumb_path: e.thumb_path,
+        timestamp_ms: e.timestamp_ms,
+        pinned: e.pinned,
     }
-    let trimmed = rest.trim();
-
-    // Detect `[[ binary data 123 KiB png 1920x1080 ]]`
-    if trimmed.starts_with("[[ binary data ") && trimmed.ends_with("]]") {
-        let inner = trimmed
-            .trim_start_matches("[[ binary data ")
-            .trim_end_matches("]]")
-            .trim();
-        let parts: Vec<&str> = inner.split_whitespace().collect();
-        let mut ext = String::new();
-        for p in &parts {
-            let low = p.to_ascii_lowercase();
-            if matches!(low.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg") {
-                ext = low;
-                break;
-            }
-        }
-        let is_image = !ext.is_empty();
-        return Some(ClipboardItem {
-            id: id.to_string(),
-            raw: rest.to_string(),
-            preview: inner.to_string(),
-            is_image,
-            image_ext: ext,
-            image_meta: inner.to_string(),
-            kind: if is_image { "image" } else { "binary" }.to_string(),
-        });
-    }
-
-    let kind = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        "url"
-    } else if trimmed.starts_with('#')
-        && (trimmed.len() == 4 || trimmed.len() == 7 || trimmed.len() == 9)
-        && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit())
-    {
-        "color"
-    } else {
-        "text"
-    };
-
-    Some(ClipboardItem {
-        id: id.to_string(),
-        raw: rest.to_string(),
-        preview: trimmed.chars().take(240).collect(),
-        is_image: false,
-        image_ext: String::new(),
-        image_meta: String::new(),
-        kind: kind.to_string(),
-    })
 }
 
 fn cmd_clipboard(args: &[String]) -> i32 {
@@ -1048,23 +1029,10 @@ fn cmd_clipboard(args: &[String]) -> i32 {
         i += 1;
     }
 
-    let out = match Command::new("cliphist").arg("list").output() {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("search-ctl clipboard: failed to run cliphist: {e}");
-            return 1;
-        }
-    };
-    if !out.status.success() {
-        eprintln!("search-ctl clipboard: cliphist list failed");
-        return out.status.code().unwrap_or(1);
-    }
-
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut all_items: Vec<ClipboardItem> = text
-        .lines()
-        .filter_map(parse_cliphist_line)
-        .collect();
+    let entries = clip_d::store::ClipStore::load_entries_readonly(
+        &clip_d::store::default_store_dir(),
+    );
+    let mut all_items: Vec<ClipboardItem> = entries.into_iter().map(from_clip_entry).collect();
     let total = all_items.len();
 
     if !query.trim().is_empty() {
@@ -1099,19 +1067,163 @@ fn cmd_clipboard(args: &[String]) -> i32 {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryItem {
+    kind: String,
+    id: String,
+    title: String,
+    subtitle: String,
+    copy_value: String,
+    icon: String,
+    score: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryOutput {
+    query: String,
+    mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instant: Option<QueryItem>,
+    items: Vec<QueryItem>,
+}
+
+fn cmd_query(args: &[String]) -> i32 {
+    let mut limit: usize = 30;
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--limit" {
+            i += 1;
+            if i < args.len() {
+                limit = args[i].parse().unwrap_or(30);
+            }
+        } else {
+            parts.push(args[i].clone());
+        }
+        i += 1;
+    }
+
+    let query = parts.join(" ");
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        let out = QueryOutput {
+            query: String::new(),
+            mode: "empty".to_string(),
+            instant: None,
+            items: Vec::new(),
+        };
+        println!("{}", serde_json::to_string(&out).unwrap_or_else(|_| "{}".into()));
+        return 0;
+    }
+
+    // 1. Symbol / Emoji / Nerd Font picker mode (`:...` or `nf ...`)
+    if let Some(syms) = symbols::search_symbols(trimmed, limit) {
+        let items: Vec<QueryItem> = syms
+            .into_iter()
+            .enumerate()
+            .map(|(idx, s)| QueryItem {
+                kind: "symbol".to_string(),
+                id: format!("sym:{idx}:{}", s.name),
+                title: format!("{}  {}", s.glyph, s.name),
+                subtitle: s.tags.to_string(),
+                copy_value: s.glyph.to_string(),
+                icon: s.glyph.to_string(),
+                score: s.score,
+            })
+            .collect();
+        let out = QueryOutput {
+            query: trimmed.to_string(),
+            mode: "symbol".to_string(),
+            instant: None,
+            items,
+        };
+        println!("{}", serde_json::to_string(&out).unwrap_or_else(|_| "{}".into()));
+        return 0;
+    }
+
+    let mut instant: Option<QueryItem> = None;
+    let mut mode = "mixed".to_string();
+    let mut items: Vec<QueryItem> = Vec::new();
+
+    // 2. Unit / Base / Currency Converter
+    if let Some(conv) = convert::eval_convert(trimmed) {
+        mode = "convert".to_string();
+        let qi = QueryItem {
+            kind: "convert".to_string(),
+            id: format!("convert:{trimmed}"),
+            title: conv.title,
+            subtitle: conv.subtitle,
+            copy_value: conv.copy_value,
+            icon: conv.icon.to_string(),
+            score: 10000.0,
+        };
+        instant = Some(qi);
+    } else if let Some(c) = calc::eval_query(trimmed) {
+        // 3. Math calculator (`= <expr>` or valid arithmetic expression)
+        mode = "calc".to_string();
+        let sub = match c.hex_hint {
+            Some(ref h) => format!("{} = {} ({})", c.expression, c.formatted, h),
+            None => format!("{} =", c.expression),
+        };
+        let qi = QueryItem {
+            kind: "calc".to_string(),
+            id: format!("calc:{}", c.expression),
+            title: c.formatted.clone(),
+            subtitle: sub,
+            copy_value: c.formatted,
+            icon: "󰇀".to_string(),
+            score: 10000.0,
+        };
+        instant = Some(qi);
+    }
+
+    // 4. Full-text + fuzzy Markdown notes search (skip if explicit `= ` calc mode)
+    if !trimmed.starts_with('=') && trimmed.chars().count() >= 2 {
+        let notes = notes_search::search_notes_in_dir(
+            &notes_search::default_notes_dir(),
+            trimmed,
+            limit.min(8),
+        );
+        for n in notes {
+            items.push(QueryItem {
+                kind: "note".to_string(),
+                id: n.id,
+                title: n.title,
+                subtitle: n.snippet,
+                copy_value: n.body,
+                icon: if n.pinned { "󰐃" } else { "󰈙" }.to_string(),
+                score: n.score,
+            });
+        }
+    }
+
+    let out = QueryOutput {
+        query: trimmed.to_string(),
+        mode,
+        instant,
+        items,
+    };
+    println!("{}", serde_json::to_string(&out).unwrap_or_else(|_| "{}".into()));
+    0
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.is_empty() {
-        eprintln!("Usage:\n  search-ctl apps [--query <str>] [--limit <N>]\n  search-ctl launch [--dry-run] <desktop_id>\n  search-ctl record <desktop_id>\n  search-ctl clipboard list [--query <str>] [--limit <N>]");
+        eprintln!("Usage:\n  search-ctl apps [--query <str>] [--limit <N>]\n  search-ctl query <text> [--limit <N>]\n  search-ctl launch [--dry-run] <desktop_id>\n  search-ctl record <desktop_id>\n  search-ctl clipboard list [--query <str>] [--limit <N>]");
         return 2;
     }
     match args[0].as_str() {
         "apps" => cmd_apps(&args[1..]),
+        "query" => cmd_query(&args[1..]),
         "launch" => cmd_launch(&args[1..]),
         "record" => cmd_record(&args[1..]),
         "clipboard" => cmd_clipboard(&args[1..]),
         "-h" | "--help" => {
-            println!("search-ctl — native app indexer, launcher, frecency & clipboard helper for QuickShellUA");
+            println!("search-ctl — native app indexer, launcher, calc/convert/notes/symbols & clipboard helper for QuickShellUA");
             println!("  search-ctl apps [--query <str>] [--limit <N>]");
+            println!("  search-ctl query <text> [--limit <N>]");
             println!("  search-ctl launch [--dry-run] <desktop_id>");
             println!("  search-ctl record <desktop_id>");
             println!("  search-ctl clipboard list [--query <str>] [--limit <N>]");

@@ -4,29 +4,16 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import Quickshell.Io
 import ".."
 import "ClipboardFormat.js" as ClipboardFormat
 
 // ============================================================================
-// QuickShellUA Clipboard Manager.
+// QuickShellUA Clipboard Manager (native Wayland qsua clip-d backend).
 //
-// Історія не дублюється: єдине сховище — cliphist (~/.cache/cliphist/db),
-// яке наповнюють уже наявні wl-paste watcher'и з hyprland.lua. Компонент
-// лише читає `cliphist list`, декодує вибраний запис у `wl-copy` через пайп
-// і використовує `cliphist delete` / `cliphist wipe` для видалення.
-//
-// Безпека: вміст буфера не логується, не надсилається в мережу та не
-// записується у власні логи. Прев'ю живуть у пам'яті лише поки вікно
-// відкрите й очищаються після закриття. Для перегляду зображення його
-// декодована копія тимчасово створюється з правами 0600 у XDG_RUNTIME_DIR
-// (або /tmp) і видаляється одразу після закриття перегляду. Текст
-// показується як Text.PlainText.
-//
-// Продуктивність: жодних постійних процесів чи слухачів. Один Process
-// перечитує `cliphist list` при відкритті та раз на 2 с, поки вікно видиме;
-// список ленивий (ListView), зображення в списку не декодуються. Декодування
-// зображення для перегляду відбувається асинхронно й не блокує інтерфейс.
+// Zero external processes, zero polling timers, zero temp files:
+// ClipboardService runs `bin/qsua clip daemon` over Wayland data_control and
+// pushes updates immediately via NDJSON. Images render directly from cached
+// 320px thumbnails (thumbs/<sha256>.png) and blobs (blobs/<sha256>.bin).
 // ============================================================================
 PanelWindow {
     id: root
@@ -56,18 +43,8 @@ PanelWindow {
         : ""
     property bool statusIsError: false
 
-    // ---------------- Bookkeeping (ids/timestamps only, no content) ----------------
-    property bool _timesReady: false
-    property var _seenTimes: ({})
+    // ---------------- Bookkeeping ----------------
     property double _clockNow: Date.now()
-
-    // ---------------- Session guards for async processes ----------------
-    property int _session: 0
-    property int _copySession: -1
-    property int _actionSession: -1
-    property int _listSession: -1
-    property var _listLines: []
-    property string _rawList: ""
 
     // ---------------- Confirmation dialog ----------------
     property string confirmAction: ""
@@ -86,13 +63,8 @@ PanelWindow {
     property int previewFileSize: 0
     property int previewDecodedWidth: 0
     property int previewDecodedHeight: 0
-    property var _pendingPreviewItem: null
-    property int _previewSerial: 0
-    property int _previewDecodeSerial: -1
-    property var _rmQueue: []
 
     readonly property int maxItems: ClipboardFormat.MAX_ITEMS
-    readonly property string searchCtlPath: Quickshell.shellDir + "/bin/qsua"
     readonly property int closeDuration: Math.max(90, Theme.animDurFor("popup", 160))
     readonly property string previewFormatText: root.previewItem && root.previewItem.formatLabel
         ? String(root.previewItem.formatLabel) : "—"
@@ -175,7 +147,6 @@ PanelWindow {
         closeTimer.stop()
         statusTimer.stop()
         root.resetPreview()
-        root._session++
         root.closing = false
         root._busy = false
         root._loading = false
@@ -187,8 +158,6 @@ PanelWindow {
         root.selectedIndex = -1
         root._items = []
         root.filtered = []
-        root._listLines = []
-        root._rawList = ""
         root.totalCount = 0
         root._clockNow = Date.now()
         if (searchField) {
@@ -239,8 +208,6 @@ PanelWindow {
         root.resetPreview()
         root._items = []
         root.filtered = []
-        root._listLines = []
-        root._rawList = ""
         root.totalCount = 0
         root.query = ""
         root.typeFilter = ClipboardFormat.TYPE_ALL
@@ -256,37 +223,16 @@ PanelWindow {
     Connections {
         target: I18n
         function onLanguageChanged() {
-            root._relocalizeItems()
+            if (root.shown && !root.closing)
+                root.refreshNow()
         }
     }
 
-    // Rebuild cached list entries (display/meta/search labels) after a live
-    // interface-language switch without re-running cliphist.
-    function _relocalizeItems() {
-        if (root._rawList === "")
-            return
-        var parsed = ClipboardFormat.parseList(root._rawList, root.maxItems)
-        var items = parsed.items
-        var times = root._seenTimes || ({})
-        for (var i = 0; i < items.length; ++i) {
-            var id = items[i].id
-            if (times[id] !== undefined)
-                items[i].time = times[id]
-        }
-        var keepId = root.currentSelectedId()
-        var keepIndex = root.selectedIndex
-        root._items = items
-        root.applyFilter(keepId, keepIndex)
-        if (root.previewItem) {
-            var pid = String(root.previewItem.id || "")
-            var updated = root.previewItem
-            for (var j = 0; j < items.length; ++j) {
-                if (items[j].id === pid) {
-                    updated = items[j]
-                    break
-                }
-            }
-            root.previewItem = updated
+    Connections {
+        target: ClipboardService
+        function onHistoryChanged() {
+            if (root.shown && !root.closing)
+                root.refreshNow()
         }
     }
 
@@ -307,19 +253,6 @@ PanelWindow {
         onActivated: root.closePreview()
     }
 
-    // Single low-frequency refresh timer; active only while the popup is open.
-    Timer {
-        id: refreshTimer
-        interval: 2000
-        repeat: true
-        running: root.shown && !root.closing
-        onTriggered: {
-            if (root.previewOpen || root.confirmAction !== "" || root._busy)
-                return
-            root.refreshNow()
-        }
-    }
-
     Timer {
         id: statusTimer
         interval: 2600
@@ -330,183 +263,9 @@ PanelWindow {
     }
 
     // ========================================================================
-    // cliphist integration (read-only list + explicit user actions)
-    // ========================================================================
-    Process {
-        id: listProc
-        command: ["cliphist", "list"]
-        // Line-by-line parser: raw `cliphist list` output is not retained after
-        // the list is parsed (previews exist in QML memory only while open).
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(data) {
-                if (root._listSession !== root._session
-                        || !root.shown || root.closing)
-                    return
-                if (root._listLines.length < 4000)
-                    root._listLines.push(String(data))
-            }
-        }
-        stderr: StdioCollector {
-            id: listStderr
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            var raw = root._listLines.join("\n")
-            root._listLines = []
-            root._loading = false
-            if (root._listSession !== root._session) {
-                // Popup was reopened while the old read was still finishing.
-                if (root.shown && !root.closing)
-                    Qt.callLater(root.refreshNow)
-                return
-            }
-            if (!root.shown || root.closing)
-                return
-            if (code !== 0) {
-                root.showStatus("clipboard.clipboardmanager.failed_to_read_cliphist_history", true)
-                return
-            }
-            root.ingestList(raw)
-        }
-    }
-
-    Process {
-        id: copyProc
-        stderr: StdioCollector {
-            id: copyStderr
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            var sameSession = (root._copySession === root._session)
-            if (sameSession) {
-                root._busy = false
-                if (!root.shown || root.closing)
-                    return
-                if (code === 0)
-                    root.requestClose()
-                else
-                    root.showStatus("clipboard.clipboardmanager.failed_to_copy_entry", true)
-            }
-        }
-    }
-
-    Process {
-        id: deleteProc
-        stderr: StdioCollector {
-            id: deleteStderr
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            if (root._actionSession !== root._session)
-                return
-            root._busy = false
-            if (!root.shown || root.closing)
-                return
-            if (code === 0) {
-                root.showStatus("clipboard.clipboardmanager.entry_deleted")
-                root.refreshNow()
-            } else {
-                root.showStatus("clipboard.clipboardmanager.failed_to_delete_entry", true)
-            }
-        }
-    }
-
-    Process {
-        id: wipeProc
-        stderr: StdioCollector {
-            id: wipeStderr
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            if (root._actionSession !== root._session)
-                return
-            root._busy = false
-            if (!root.shown || root.closing)
-                return
-            if (code === 0) {
-                root._items = []
-                root.filtered = []
-                root.totalCount = 0
-                root.selectedIndex = -1
-                root.query = ""
-                root.typeFilter = ClipboardFormat.TYPE_ALL
-                if (searchField)
-                    searchField.text = ""
-                root.showStatus("clipboard.clipboardmanager.history_cleared")
-                root.refreshNow()
-            } else {
-                root.showStatus("clipboard.clipboardmanager.failed_to_clear_history", true)
-            }
-        }
-    }
-
-    // Image preview: decode `cliphist decode <id>` into a private temp file
-    // asynchronously; only the temp path is printed to stdout, never content.
-    Process {
-        id: previewDecodeProc
-        stdout: StdioCollector {
-            id: previewDecodeStdout
-            waitForEnd: true
-        }
-        stderr: StdioCollector {
-            id: previewDecodeStderr
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            var outText = String(previewDecodeStdout.text || "").trim()
-            var nl = outText.indexOf("\n")
-            var outPath = (nl >= 0 ? outText.substring(0, nl) : outText).trim()
-            var decodedSize = nl >= 0 ? Number(outText.substring(nl + 1).trim()) : 0
-            if (root._pendingPreviewItem !== null) {
-                if (outPath !== "")
-                    root.removePreviewFile(outPath)
-                var next = root._pendingPreviewItem
-                root._pendingPreviewItem = null
-                if (root.previewOpen && root.shown && !root.closing)
-                    root.startPreviewDecode(next)
-                return
-            }
-            var isCurrent = (root._previewDecodeSerial === root._previewSerial)
-                && root.previewOpen && root.shown && !root.closing
-            if (!isCurrent) {
-                if (outPath !== "")
-                    root.removePreviewFile(outPath)
-                return
-            }
-            if (code !== 0 || outPath === ""
-                    || outPath.indexOf("qsua-clipboard-preview-") < 0) {
-                if (outPath !== "")
-                    root.removePreviewFile(outPath)
-                root.previewLoading = false
-                root.previewErrorRaw = ""
-                root.previewErrorKey = code === 0
-                    ? "clipboard.clipboardmanager.failed_to_prepare_image_for_viewing"
-                    : "clipboard.clipboardmanager.failed_to_decode_image_from_cliphist_history"
-                return
-            }
-            root.previewFileSize = (isFinite(decodedSize) && decodedSize > 0)
-                ? Math.floor(decodedSize) : 0
-            root.previewPath = outPath
-            root.previewLoading = false
-        }
-    }
-
-    Process {
-        id: previewCleanupProc
-        onExited: function(code, status) {
-            root.pumpPreviewCleanup()
-        }
-    }
-
-    // ========================================================================
-    // Image preview lifecycle
+    // Image preview lifecycle (direct cached blobPath — zero temp files)
     // ========================================================================
     function resetPreview() {
-        root._previewSerial++
-        root._pendingPreviewItem = null
-        if (root.previewPath !== "")
-            root.removePreviewFile(root.previewPath)
         root.previewPath = ""
         root.previewOpen = false
         root.previewItem = null
@@ -517,54 +276,23 @@ PanelWindow {
         root.previewDecodedHeight = 0
     }
 
-    function startPreviewDecode(item) {
-        if (!item || !item.isImage)
-            return
-        var id = String(item.id || "")
-        if (!ClipboardFormat.isSafeId(id)) {
-            root.previewLoading = false
-            root.previewErrorRaw = ""
-            root.previewErrorKey = "clipboard.clipboardmanager.invalid_image_entry"
-            return
-        }
-        var ext = String(item.ext || "img")
-        if (!/^[a-z0-9]{1,5}$/.test(ext))
-            ext = "img"
-        root._previewSerial++
-        root._previewDecodeSerial = root._previewSerial
-        root.previewPath = ""
-        root.clearPreviewError()
-        root.previewFileSize = 0
-        root.previewDecodedWidth = 0
-        root.previewDecodedHeight = 0
-        root.previewLoading = true
-        previewDecodeProc.command = [
-            "bash", "-c",
-            "set -o pipefail; d=\"${XDG_RUNTIME_DIR:-/tmp}\"; f=$(umask 077; mktemp \"$d/qsua-clipboard-preview-XXXXXX.$2\") || exit 1; if cliphist decode \"$1\" > \"$f\"; then printf '%s\\n%s' \"$f\" \"$(stat -c %s -- \"$f\" 2>/dev/null || echo 0)\"; else rm -f -- \"$f\"; exit 1; fi",
-            "bash", id, ext
-        ]
-        previewDecodeProc.running = true
-    }
-
     function openPreview(item) {
         if (!item || !item.isImage || root._busy || root.confirmAction !== "")
             return
-        if (root.previewPath !== "")
-            root.removePreviewFile(root.previewPath)
+        var path = String(item.blobPath || item.thumbPath || "")
         root.previewOpen = true
         root.previewItem = item
-        root.previewPath = ""
         root.clearPreviewError()
-        root.previewFileSize = 0
-        root.previewDecodedWidth = 0
-        root.previewDecodedHeight = 0
-        root.previewLoading = true
-        if (previewDecodeProc.running) {
-            root._previewSerial++
-            root._pendingPreviewItem = item
+        root.previewFileSize = Number(item.sizeBytes || 0)
+        root.previewDecodedWidth = Number(item.width || 0)
+        root.previewDecodedHeight = Number(item.height || 0)
+        if (path === "") {
+            root.previewPath = ""
+            root.previewLoading = false
+            root.previewErrorKey = "clipboard.clipboardmanager.failed_to_prepare_image_for_viewing"
         } else {
-            root._pendingPreviewItem = null
-            root.startPreviewDecode(item)
+            root.previewPath = path
+            root.previewLoading = false
         }
         Qt.callLater(function() {
             if (root.previewOpen && previewView)
@@ -593,10 +321,7 @@ PanelWindow {
         root.previewErrorKey = String(key || "clipboard.clipboardmanager.failed_to_open_image")
         root.previewDecodedWidth = 0
         root.previewDecodedHeight = 0
-        if (root.previewPath !== "") {
-            root.removePreviewFile(root.previewPath)
-            root.previewPath = ""
-        }
+        root.previewPath = ""
     }
 
     function onPreviewKey(event) {
@@ -613,113 +338,33 @@ PanelWindow {
         }
     }
 
-    function removePreviewFile(path) {
-        var p = String(path || "")
-        if (p === "" || p.indexOf("qsua-clipboard-preview-") < 0)
-            return
-        root._rmQueue.push(p)
-        root.pumpPreviewCleanup()
-    }
-
-    function pumpPreviewCleanup() {
-        if (previewCleanupProc.running || root._rmQueue.length === 0)
-            return
-        var next = String(root._rmQueue.shift())
-        if (next.indexOf("qsua-clipboard-preview-") < 0)
-            return
-        previewCleanupProc.command = ["rm", "-f", "--", next]
-        previewCleanupProc.running = true
-    }
-
     function refreshNow() {
         if (!root.shown || root.closing)
             return
-        if (listProc.running || root._busy)
-            return
-        if (root._items.length === 0)
-            root._loading = true
-        root._listLines = []
-        root._listSession = root._session
-        listProc.command = [
-            "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" search clipboard list --limit \"$2\"; else exec cliphist list; fi",
-            "sh", root.searchCtlPath, String(root.maxItems)
-        ]
-        listProc.running = true
-    }
-
-    function sameIds(a, b) {
-        if (!a || !b || a.length !== b.length)
-            return false
-        for (var i = 0; i < a.length; ++i) {
-            if (!a[i] || !b[i] || a[i].id !== b[i].id)
-                return false
+        var src = ClipboardService.items || []
+        var items = []
+        var limit = Math.min(src.length, root.maxItems)
+        for (var i = 0; i < limit; ++i) {
+            var it = ClipboardFormat.fromNativeEntry(src[i])
+            if (it)
+                items.push(it)
         }
-        return true
-    }
-
-    function parseRawPayload(raw) {
-        var text = String(raw === undefined || raw === null ? "" : raw)
-        var trimmed = text.trim()
-        if (trimmed.length > 0 && trimmed.charAt(0) === "{") {
-            try {
-                var data = JSON.parse(trimmed)
-                if (data && Array.isArray(data.items)) {
-                    var out = []
-                    for (var i = 0; i < data.items.length; ++i) {
-                        var entry = data.items[i]
-                        if (!entry || !ClipboardFormat.isSafeId(entry.id))
-                            continue
-                        out.push(ClipboardFormat.makeItem(
-                            String(entry.id),
-                            String(entry.raw !== undefined ? entry.raw : (entry.preview || ""))
-                        ))
-                    }
-                    var total = Number(data.total)
-                    return {
-                        items: out,
-                        total: isFinite(total) && total >= out.length ? total : out.length
-                    }
-                }
-            } catch (e) {
-                // Fall back to plain cliphist list parsing below.
-            }
-        }
-        return ClipboardFormat.parseList(text, root.maxItems)
-    }
-
-    function ingestList(raw) {
-        root._rawList = String(raw === undefined || raw === null ? "" : raw)
-        var parsed = root.parseRawPayload(raw)
-        var items = parsed.items
-        var now = Date.now()
-        root._clockNow = now
-        root.totalCount = parsed.total
-
-        // Remember ids only; cliphist has no timestamps, so old entries stay
-        // without a time label and newly observed entries get the detection time.
-        var firstLoad = !root._timesReady
-        var oldTimes = root._seenTimes || ({})
-        var newTimes = ({})
-        for (var i = 0; i < items.length; ++i) {
-            var item = items[i]
-            var id = item.id
-            if (oldTimes[id] !== undefined)
-                item.time = oldTimes[id] || 0
-            else
-                item.time = firstLoad ? 0 : now
-            newTimes[id] = item.time
-        }
-        root._seenTimes = newTimes
-        root._timesReady = true
-        root._loading = false
-
-        if (root.sameIds(root._items, items))
-            return
+        root._clockNow = Date.now()
+        root.totalCount = Math.max(ClipboardService.totalCount || 0, items.length)
+        root._loading = !ClipboardService.ready && items.length === 0
         var keepId = root.currentSelectedId()
         var keepIndex = root.selectedIndex
         root._items = items
         root.applyFilter(keepId, keepIndex)
+        if (root.previewItem) {
+            var pid = String(root.previewItem.id || "")
+            for (var j = 0; j < items.length; ++j) {
+                if (items[j].id === pid) {
+                    root.previewItem = items[j]
+                    break
+                }
+            }
+        }
     }
 
     function clearStatus() {
@@ -836,19 +481,20 @@ PanelWindow {
         var id = String(item.id)
         if (!ClipboardFormat.isSafeId(id))
             return
-        var mime = item.isBinary ? String(item.mime || "") : ""
-        if (!ClipboardFormat.isAllowedMime(mime))
-            mime = "application/octet-stream"
-        root._busy = true
-        root._copySession = root._session
-        // Static script; id and mime are passed as positional arguments and
-        // validated above, so no clipboard data ever enters a shell command.
-        copyProc.command = [
-            "bash", "-c",
-            "set -o pipefail; if [ -n \"$2\" ]; then cliphist decode \"$1\" | wl-copy --type \"$2\"; else cliphist decode \"$1\" | wl-copy; fi",
-            "bash", id, mime
-        ]
-        copyProc.running = true
+        if (ClipboardService.copyItem(id)) {
+            root.requestClose()
+        } else {
+            root.showStatus("clipboard.clipboardmanager.failed_to_copy_entry", true)
+        }
+    }
+
+    function togglePinItem(item) {
+        if (!item || root._busy)
+            return
+        var id = String(item.id)
+        if (!ClipboardFormat.isSafeId(id))
+            return
+        ClipboardService.togglePin(id)
     }
 
     function confirmDeleteSelected() {
@@ -898,23 +544,22 @@ PanelWindow {
         root.confirmAction = ""
         root.confirmId = ""
         if (action === "wipe") {
-            root._busy = true
-            root._actionSession = root._session
-            wipeProc.command = ["cliphist", "wipe"]
-            wipeProc.running = true
+            ClipboardService.clearHistory(false)
+            root.query = ""
+            root.typeFilter = ClipboardFormat.TYPE_ALL
+            if (searchField)
+                searchField.text = ""
+            root.showStatus("clipboard.clipboardmanager.history_cleared")
             return
         }
         if (action === "delete") {
             if (!ClipboardFormat.isSafeId(id))
                 return
-            root._busy = true
-            root._actionSession = root._session
-            deleteProc.command = [
-                "sh", "-c",
-                "printf '%s\\n' \"$1\" | cliphist delete",
-                "sh", id
-            ]
-            deleteProc.running = true
+            if (ClipboardService.deleteItem(id)) {
+                root.showStatus("clipboard.clipboardmanager.entry_deleted")
+            } else {
+                root.showStatus("clipboard.clipboardmanager.failed_to_delete_entry", true)
+            }
         }
     }
 
@@ -1108,7 +753,7 @@ PanelWindow {
                                   shown: root._items.length,
                                   total: root.totalCount
                               })
-                            : I18n.plural("clipboard.clipboardmanager.cliphist_entries",
+                            : I18n.plural("clipboard.clipboardmanager.clipboard_entries",
                                           root._items.length)
                         color: Theme.textMuted
                         font.pixelSize: 10
@@ -1480,8 +1125,22 @@ PanelWindow {
                                     ? Qt.rgba(Theme.accentYellow.r, Theme.accentYellow.g, Theme.accentYellow.b, 0.35)
                                     : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28))
 
+                            clip: true
+
+                            Image {
+                                anchors.fill: parent
+                                visible: row.isImage && String(row.modelData.thumbPath || "").length > 0 && status === Image.Ready
+                                source: (row.isImage && String(row.modelData.thumbPath || "").length > 0)
+                                    ? ("file://" + row.modelData.thumbPath) : ""
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                cache: false
+                                smooth: true
+                            }
+
                             Text {
                                 anchors.centerIn: parent
+                                visible: !(row.isImage && String(row.modelData.thumbPath || "").length > 0)
                                 text: row.isImage ? "󰋩" : (row.isBinary ? "󰋮" : "󰅌")
                                 color: row.isImage
                                     ? Theme.accentSecondary
@@ -1529,19 +1188,58 @@ PanelWindow {
                             anchors.right: parent.right
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            width: timeText.visible ? (timeText.implicitWidth + 10 + 28) : 28
+                            width: (timeText.visible ? (timeText.implicitWidth + 10) : 0) + 60
                             height: 28
 
                             Text {
                                 id: timeText
-                                anchors.right: deleteBtn.left
-                                anchors.rightMargin: 10
+                                anchors.right: pinBtn.left
+                                anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: row.whenText.length > 0
                                 text: row.whenText.length > 0 ? ("󰥔 " + row.whenText) : ""
                                 color: Theme.textMuted
                                 font.family: Theme.fontMono
                                 font.pixelSize: 9
+                            }
+
+                            Rectangle {
+                                id: pinBtn
+                                anchors.right: deleteBtn.left
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 28
+                                height: 28
+                                radius: 14
+                                readonly property bool isPinned: row.modelData.pinned === true
+                                opacity: (isPinned || row.selected || pinMouse.containsMouse) ? 1 : 0.45
+                                color: isPinned
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+                                    : (pinMouse.containsMouse
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                        : "transparent")
+
+                                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: pinBtn.isPinned ? "󰐃" : "󰐄"
+                                    color: (pinBtn.isPinned || pinMouse.containsMouse) ? Theme.accent : Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 13
+                                }
+
+                                MouseArea {
+                                    id: pinMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onEntered: {
+                                        if (root.confirmAction === "")
+                                            root.selectedIndex = row.index
+                                    }
+                                    onClicked: root.togglePinItem(row.modelData)
+                                }
                             }
 
                             Rectangle {
@@ -1624,12 +1322,12 @@ PanelWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: root._loading
-                            ? I18n.t("clipboard.clipboardmanager.reading_cliphist")
+                            ? I18n.t("clipboard.clipboardmanager.reading_clipboard")
                             : (root.statusIsError && root.statusMessage !== ""
                                 ? root.statusMessage
                                 : ((root.query !== "" || root.typeFilter !== ClipboardFormat.TYPE_ALL)
                                     ? I18n.t("clipboard.clipboardmanager.try_changing_the_query_or_type_filter")
-                                    : I18n.t("clipboard.clipboardmanager.copy_text_or_an_image_cliphist_will_save_it")))
+                                    : I18n.t("clipboard.clipboardmanager.copy_text_or_an_image_will_save_it")))
                         color: Theme.textMuted
                         font.pixelSize: 10
                         lineHeight: 1.25
@@ -1914,7 +1612,7 @@ PanelWindow {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: I18n.t("clipboard.clipboardmanager.decoding_entry_from_cliphist")
+                            text: I18n.t("clipboard.clipboardmanager.decoding_clipboard_entry")
                             color: Theme.textMuted
                             font.pixelSize: 10
                         }
@@ -2139,7 +1837,7 @@ PanelWindow {
                         text: root.confirmAction === "wipe"
                             ? I18n.t("clipboard.clipboardmanager.wipe_confirmation",
                                      { count: root.totalCount })
-                            : I18n.t("clipboard.clipboardmanager.the_entry_will_be_deleted_from_cliphist_hist")
+                            : I18n.t("clipboard.clipboardmanager.the_entry_will_be_deleted_from_clipboard_hist")
                         color: Theme.textMuted
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap

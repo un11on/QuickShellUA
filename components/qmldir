@@ -66,3 +66,5 @@ CommandPalette 1.0 palette/CommandPalette.qml
 singleton I18n 1.0 translations/I18n.qml
 singleton AppVersion 1.0 AppVersion.qml
 singleton HttpClient 1.0 HttpClient.qml
+singleton DaemonService 1.0 DaemonService.qml
+singleton ClipboardService 1.0 ClipboardService.qml

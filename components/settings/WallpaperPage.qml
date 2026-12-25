@@ -1360,7 +1360,7 @@ Item {
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
-                                                    onClicked: Quickshell.execDetached(["wl-copy", snippetRow.modelData.cmd])
+                                                    onClicked: ClipboardService.setText(snippetRow.modelData.cmd)
                                                 }
                                             }
                                         }

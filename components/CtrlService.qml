@@ -1,27 +1,17 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 // ============================================================================
-// CtrlService — единый клиент нативного D-Bus демона `bin/ctrl-d`.
-//
-// Управляет Wi-Fi (NetworkManager), Bluetooth (BlueZ), профилями питания
-// (UPower/hadess PowerProfiles) и яркостью (sysfs + inotify + login1) через
-// один постоянный Process с NDJSON-протоколом (0% CPU в простое).
-//
-// Если бинарник `bin/ctrl-d` отсутствует или аварийно завершился, `active`
-// остаётся false, и дочерние сервисы (`WifiService`, `WifiMenu`,
-// `BrightnessService`) автоматически используют встроенный CLI-fallback.
+// CtrlService — клиент встроенного D-Bus сервиса `ctrl` внутри `bin/qsua daemon`.
 // ============================================================================
 QtObject {
     id: root
 
     readonly property string binaryPath: Quickshell.shellDir + "/bin/qsua"
     property bool active: false
-    property bool daemonRunning: false
+    readonly property bool daemonRunning: DaemonService.running
     property bool snapshotLoaded: false
-    property int _restartAttempts: 0
     property int _nextReqId: 1
     property var _callbacks: ({})
 
@@ -122,16 +112,7 @@ QtObject {
         root.brightnessUpdated()
     }
 
-    function _handleLine(line) {
-        var text = String(line || "").trim()
-        if (text.length === 0 || text.charAt(0) !== "{")
-            return
-        var msg
-        try {
-            msg = JSON.parse(text)
-        } catch (e) {
-            return
-        }
+    function _handleMessage(msg) {
         if (!msg || typeof msg !== "object")
             return
 
@@ -142,7 +123,6 @@ QtObject {
             root._applyBrightness(msg.brightness)
             root.snapshotLoaded = true
             root.active = true
-            root._restartAttempts = 0
             root.snapshotReceived()
         } else if (msg.type === "wifi") {
             root._applyWifi(msg.data)
@@ -179,7 +159,7 @@ QtObject {
     }
 
     function sendCommand(cmd, args, callback) {
-        if (!root.active || !daemonProc.running) {
+        if (!root.active || !DaemonService.running) {
             if (typeof callback === "function")
                 callback(false, "ctrl-d unavailable")
             return false
@@ -187,13 +167,11 @@ QtObject {
         var reqId = root._nextReqId++
         if (typeof callback === "function")
             root._callbacks[String(reqId)] = callback
-        var payload = JSON.stringify({
+        return DaemonService.send("ctrl", {
             id: reqId,
             cmd: String(cmd || ""),
             args: args && typeof args === "object" ? args : ({})
         })
-        daemonProc.write(payload + "\n")
-        return true
     }
 
     // ---------------- Convenience helpers ----------------
@@ -239,41 +217,14 @@ QtObject {
         }, cb)
     }
 
-    property Process daemonProc: Process {
-        stdinEnabled: true
-        command: ["sh", "-c", "[ -x \"$1\" ] && exec \"$1\" ctrl || exit 127", "sh", root.binaryPath]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) { root._handleLine(line) }
-        }
-        onStarted: {
-            root.daemonRunning = true
-        }
-        onExited: function(code) {
-            root.daemonRunning = false
-            root.active = false
-            root._failAllPending("ctrl-d exited (" + code + ")")
-            // 127 = binary missing -> stay cleanly in fallback mode without retry loops
-            if (code === 127)
-                return
-            if (root._restartAttempts < 5) {
-                root._restartAttempts++
-                restartTimer.interval = Math.min(30000, 1000 * Math.pow(2, root._restartAttempts - 1))
-                restartTimer.restart()
-            }
-        }
-    }
-
-    property Timer restartTimer: Timer {
-        interval: 2000
-        repeat: false
-        onTriggered: {
-            if (!daemonProc.running)
-                daemonProc.running = true
-        }
-    }
-
     Component.onCompleted: {
-        daemonProc.running = true
+        DaemonService.registerService(
+            "ctrl",
+            function(msg) { root._handleMessage(msg) },
+            function(code) {
+                root.active = false
+                root._failAllPending("qsua daemon exited (" + code + ")")
+            }
+        )
     }
 }

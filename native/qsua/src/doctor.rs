@@ -639,7 +639,7 @@ fn check_assets_and_tools(checks: &mut Vec<CheckItem>) {
     });
 
     // Optional CLI helpers
-    let opt_bins = ["cliphist", "wl-paste", "grim", "slurp", "zenity"];
+    let opt_bins = ["grim", "slurp", "zenity"];
     let mut present = Vec::new();
     let mut missing = Vec::new();
     for b in opt_bins {

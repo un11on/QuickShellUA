@@ -10,7 +10,8 @@ use std::ffi::CString;
 use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -871,6 +872,169 @@ fn round2(v: f64) -> f64 {
 }
 fn round4(v: f64) -> f64 {
     (v * 10000.0).round() / 10000.0
+}
+
+fn apply_control_cmd(st: &mut ControlState, cmd: &str) {
+    let mut parts = cmd.split_whitespace();
+    match parts.next() {
+        Some("pause") => {
+            st.paused = true;
+        }
+        Some("resume") => {
+            st.paused = false;
+            st.poll_now = true;
+        }
+        Some("poll") => {
+            st.poll_now = true;
+        }
+        Some("mode") => {
+            if let Some(m) = parts.next() {
+                st.mode = if m == "full" { Mode::Full } else { Mode::Bar };
+                if !st.paused {
+                    st.poll_now = true;
+                }
+            }
+        }
+        Some("interval") => {
+            if let Some(ms_str) = parts.next() {
+                if let Ok(ms) = ms_str.parse::<u64>() {
+                    st.interval_ms = ms.clamp(250, 60_000);
+                }
+            }
+        }
+        Some("processes") => {
+            if let Some(flag) = parts.next() {
+                st.processes_enabled = matches!(flag, "on" | "true" | "1");
+                if st.processes_enabled && !st.paused {
+                    st.poll_now = true;
+                }
+            }
+        }
+        Some("discovery") => {
+            st.discovery_now = true;
+        }
+        Some("storage") => {
+            st.storage_now = true;
+        }
+        Some("quit") | Some("exit") => {
+            st.shutdown = true;
+        }
+        _ => {}
+    }
+}
+
+/// Embedded entry point for the unified `qsua daemon` multiplexer.
+/// Starts strictly paused (0.0% CPU, zero wakeups until `resume`/`discovery`/`storage`).
+pub fn run_embedded(
+    rx: mpsc::Receiver<String>,
+    emit: Arc<dyn Fn(String) + Send + Sync>,
+    shutdown: Arc<AtomicBool>,
+) {
+    let ctrl = Arc::new((
+        Mutex::new(ControlState {
+            mode: Mode::Bar,
+            interval_ms: 2500,
+            paused: true,
+            poll_now: false,
+            processes_enabled: false,
+            discovery_now: false,
+            storage_now: false,
+            shutdown: false,
+        }),
+        Condvar::new(),
+    ));
+
+    let ctrl_in = Arc::clone(&ctrl);
+    let shut_in = Arc::clone(&shutdown);
+    thread::spawn(move || {
+        for line in rx {
+            if shut_in.load(Ordering::Relaxed) {
+                break;
+            }
+            let cmd = line.trim();
+            if cmd.is_empty() {
+                continue;
+            }
+            let (lock, cvar) = &*ctrl_in;
+            if let Ok(mut st) = lock.lock() {
+                apply_control_cmd(&mut st, cmd);
+                cvar.notify_all();
+            }
+        }
+        let (lock, cvar) = &*ctrl_in;
+        if let Ok(mut st) = lock.lock() {
+            st.shutdown = true;
+            cvar.notify_all();
+        }
+    });
+
+    let mut sampler = Sampler::new();
+    let (lock, cvar) = &*ctrl;
+    loop {
+        let (mode, interval_ms, should_sample, include_procs, do_discovery, do_storage) = {
+            let mut st = match lock.lock() {
+                Ok(g) => g,
+                Err(_) => break,
+            };
+            while !st.shutdown
+                && !shutdown.load(Ordering::Relaxed)
+                && st.paused
+                && !st.poll_now
+                && !st.discovery_now
+                && !st.storage_now
+            {
+                st = match cvar.wait(st) {
+                    Ok(g) => g,
+                    Err(_) => return,
+                };
+            }
+            if st.shutdown || shutdown.load(Ordering::Relaxed) {
+                break;
+            }
+            let do_sample = !st.paused || st.poll_now;
+            let do_disc = st.discovery_now;
+            let do_stor = st.storage_now;
+            st.poll_now = false;
+            st.discovery_now = false;
+            st.storage_now = false;
+            (
+                st.mode,
+                st.interval_ms,
+                do_sample,
+                st.processes_enabled,
+                do_disc,
+                do_stor,
+            )
+        };
+
+        if do_discovery {
+            let disc = discovery::collect_discovery();
+            emit(disc.to_string());
+        }
+
+        if do_storage {
+            let stor = storage::collect_storage();
+            emit(stor.to_string());
+        }
+
+        if should_sample {
+            let snap = sampler.collect(mode, include_procs);
+            if let Ok(json) = serde_json::to_string(&snap) {
+                emit(json);
+            }
+        }
+
+        let st = match lock.lock() {
+            Ok(g) => g,
+            Err(_) => break,
+        };
+        if st.shutdown || shutdown.load(Ordering::Relaxed) {
+            break;
+        }
+        if !st.paused && !st.poll_now && !st.discovery_now && !st.storage_now {
+            let _ = cvar.wait_timeout(st, Duration::from_millis(interval_ms));
+        }
+    }
 }
 
 pub fn run(args: &[String]) -> i32 {

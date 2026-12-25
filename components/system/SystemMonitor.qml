@@ -408,7 +408,7 @@ QtObject {
         root._discoveryInFlight = true
         root._discoveryGen++
         root._discoveryRunGen = root._discoveryGen
-        if (root.sysmonDaemonProc.running) {
+        if (DaemonService.running) {
             root._sendDaemonCmd("discovery")
         } else if (!root.discoveryOnceProc.running) {
             root.discoveryOnceProc.running = true
@@ -426,7 +426,7 @@ QtObject {
         root._discoveryInFlight = true
         root._discoveryGen++
         root._discoveryRunGen = root._discoveryGen
-        if (root.sysmonDaemonProc.running) {
+        if (DaemonService.running) {
             root._sendDaemonCmd("discovery")
         } else if (!root.discoveryOnceProc.running) {
             root.discoveryOnceProc.running = true
@@ -2469,33 +2469,13 @@ QtObject {
     }
 
     function _sendDaemonCmd(cmd) {
-        if (!root.sysmonDaemonProc.running)
+        if (!DaemonService.running)
             return
-        try {
-            root.sysmonDaemonProc.write(cmd + "\n")
-        } catch (e) {}
-    }
-
-    function _ensureDaemonStarted() {
-        if (root._daemonUnavailable || root.sysmonDaemonProc.running)
-            return
-        root.sysmonDaemonProc.command = [
-            root.sysmonDaemonPath, "sysmon", "--mode", "bar", "--interval", "2500", "--paused"
-        ]
-        root._daemonLastMode = "bar"
-        root._daemonLastInterval = 2500
-        root._daemonLastPaused = true
-        root._daemonLastProcesses = false
-        root.sysmonDaemonProc.running = true
+        DaemonService.send("sysmon", String(cmd || ""))
     }
 
     function _syncDaemonMode() {
-        if (root._daemonUnavailable)
-            return
-        if (root.active && !root.sysmonDaemonProc.running) {
-            root._ensureDaemonStarted()
-        }
-        if (!root.sysmonDaemonProc.running)
+        if (DaemonService.unavailable || !DaemonService.running)
             return
         if (!root.active) {
             if (root._daemonLastProcesses) {
@@ -2532,20 +2512,11 @@ QtObject {
         }
     }
 
-    function _onDaemonLine(raw) {
-        var line = String(raw || "").trim()
-        if (line.length === 0 || line.charAt(0) !== "{")
+    function _onDaemonMessage(d) {
+        if (!d || typeof d !== "object")
             return
         if (!root._daemonActive)
             root._daemonActive = true
-        var d
-        try {
-            d = JSON.parse(line)
-        } catch (e) {
-            return
-        }
-        if (!d || typeof d !== "object")
-            return
 
         if (d.type === "discovery") {
             root._discoveryInFlight = false
@@ -2740,24 +2711,30 @@ QtObject {
             root._pushHistories()
     }
 
-    property Process sysmonDaemonProc: Process {
-        stdinEnabled: true
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(data) { root._onDaemonLine(data) }
-        }
-        onStarted: {
-            root._syncDaemonMode()
-        }
-        onExited: function(code, status) {
-            root._daemonActive = false
+    property Connections _daemonConn: Connections {
+        target: DaemonService
+        function onDaemonReady() {
+            root._daemonLastMode = "bar"
+            root._daemonLastInterval = 2500
             root._daemonLastPaused = true
             root._daemonLastProcesses = false
-            if (code === 127 || code === 126) {
-                // Binary absent: permanently fall back to legacy QML FileView timers.
-                root._daemonUnavailable = true
-            }
+            if (root.active)
+                root._syncDaemonMode()
         }
+    }
+
+    Component.onCompleted: {
+        DaemonService.registerService(
+            "sysmon",
+            function(msg) { root._onDaemonMessage(msg) },
+            function(_code) {
+                root._daemonActive = false
+                root._daemonLastPaused = true
+                root._daemonLastProcesses = false
+            }
+        )
+        if (root.active && DaemonService.running)
+            root._syncDaemonMode()
     }
 
     // ------------------------------------------------------------------ Timers (all stop when inactive)

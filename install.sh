@@ -183,8 +183,6 @@ install_dependencies() {
         bluez
         bluez-utils
         playerctl
-        wl-clipboard
-        cliphist
         grim
         slurp
         zenity
@@ -279,9 +277,6 @@ check_optional pactl "per-stream audio routing fallback"
 check_optional pavucontrol "open system audio settings from the popup"
 check_optional brightnessctl "display brightness control fallback"
 check_optional powerprofilesctl "power profile OSD fallback (power-profiles-daemon)"
-check_optional cliphist "Clipboard Manager history"
-check_optional wl-copy "Clipboard Manager copy"
-check_optional wl-paste "cliphist watchers for capture"
 check_optional ffprobe "embedded lyrics tags in local audio files"
 check_optional checkupdates "faster package update check (falls back to pacman -Qu)"
 check_optional paru "AUR packages in System Monitor → Packages"

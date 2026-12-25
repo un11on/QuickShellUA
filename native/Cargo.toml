@@ -1,5 +1,5 @@
 [workspace]
-members = ["hypr-ipc", "wall-ctl", "sysmon-d", "search-ctl", "ctrl-d", "media-d", "hypr-d", "cursor-ctl", "pkg-ctl", "qsua"]
+members = ["hypr-ipc", "wall-ctl", "sysmon-d", "search-ctl", "ctrl-d", "media-d", "hypr-d", "cursor-ctl", "pkg-ctl", "clip-d", "qsua"]
 default-members = ["qsua"]
 resolver = "2"
 
@@ -8,4 +8,4 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
-panic = "abort"
+panic = "unwind"

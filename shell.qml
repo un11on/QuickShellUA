@@ -450,6 +450,11 @@ ShellRoot {
             return JSON.stringify(MediaAudioService.vizState())
         }
 
+        function daemonStatus(): string {
+            DaemonService.requestStatus()
+            return JSON.stringify(DaemonService.statusSnapshot())
+        }
+
         function notif(): string {
             var n = 0
             for (var k in NotificationService.notifTimes) n++
@@ -900,6 +905,7 @@ ShellRoot {
             item.controlCenter = controlCenter
             item.wallpaperPicker = wallpaperPicker
             item.workspaceOverview = workspaceOverview
+            item.sidePanel = sidePanel
             commandPalette._apply()
         }
         onStatusChanged: {
@@ -1095,8 +1101,10 @@ ShellRoot {
         }
     }
 
-    // Clipboard Manager — історія буфера обміну на базі cliphist (Super + C).
+    // Clipboard Manager — історія буфера обміну на базі нативного qsua clip (Super + C).
     // Ліниве завантаження + повне вивантаження UI після закриття (+ gc()).
+    readonly property bool _unifiedDaemonBoot: DaemonService.running
+    readonly property bool _clipDaemonBoot: ClipboardService.ready
     Loader {
         id: clipboardLoader
         active: false

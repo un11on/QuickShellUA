@@ -5,13 +5,7 @@
 // ClipboardFormat — чисті хелпери для ClipboardManager.
 //
 // Тут немає QML-об'єктів, процесів, мережі та логування. Вміст буфера
-// обміну проходить лише через parseList() у пам'яті й нікуди не пишеться.
-//
-// Формат рядка `cliphist list`:
-//   <id>\t<preview>
-// Для тексту preview — перші ~100 символів (без керівних символів).
-// Для зображень/бінарних даних cliphist сам формує:
-//   [[ binary data 836 KiB png 1896x1051 ]]
+// обміну обробляється лише у пам'яті з нативного індексу qsua clip.
 // ============================================================================
 
 var MAX_ITEMS = 300
@@ -97,7 +91,7 @@ function fitWithin(w, h, maxW, maxH) {
 
 function isSafeId(id) {
     var s = String(id === undefined || id === null ? "" : id)
-    return /^[0-9]{1,15}$/.test(s)
+    return /^[a-fA-F0-9]{4,64}$/.test(s)
 }
 
 function isAllowedMime(mime) {
@@ -126,14 +120,12 @@ function parseBinaryPreview(preview) {
     }
 }
 
-// cliphist 0.7 розпізнає png/jpeg/gif/bmp/tiff, але не WebP: для WebP він
-// віддає сирий текстовий preview, що починається з RIFF....WEBP. Розпізнаємо
-// такий запис як зображення (розмір/роздільність з'являться після декодування).
+// Розпізнавання сирого WebP preview, якщо починається з RIFF....WEBP.
 function parseRawImagePreview(preview) {
     var p = String(preview === undefined || preview === null ? "" : preview)
     if (p.length < 12)
         return null
-    // Ознака двійкових даних після UTF-8 перетворення cliphist.
+    // Ознака двійкових даних після UTF-8 перетворення.
     if (!/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/.test(p))
         return null
     var head = p.substring(0, 24).toUpperCase()
@@ -230,7 +222,84 @@ function makeItem(id, preview) {
     }
 }
 
-// Повертає { items: [...останні maxItems...], total: <кількість у cliphist> }.
+// Побудова елемента списку з нативного запису qsua clip-d (index.json / NDJSON).
+function fromNativeEntry(e) {
+    if (!e || typeof e !== "object")
+        return null
+    var id = String(e.id || "")
+    if (!isSafeId(id))
+        return null
+    var isImg = String(e.kind || "") === "image"
+    var pinned = e.pinned === true
+    var ts = Number(e.timestampMs || 0)
+    var sizeBytes = Number(e.sizeBytes || 0)
+    var sizeStr = formatBytes(sizeBytes)
+    if (isImg) {
+        var ext = String(e.ext || "png").toLowerCase()
+        var fmtLabel = ext.toUpperCase()
+        var w = Number(e.width || 0)
+        var h = Number(e.height || 0)
+        var dims = (w > 0 && h > 0) ? (w + "×" + h) : ""
+        var dimsSearch = (w > 0 && h > 0) ? (w + "x" + h) : ""
+        var metaParts = []
+        if (dims !== "") metaParts.push(dims)
+        if (sizeStr !== "") metaParts.push(sizeStr)
+        var typeLabel = I18nCore.t("clipboard.clipboardformat.image")
+        var title = typeLabel + " " + fmtLabel
+        var hayParts = [typeLabel, I18nCore.t("clipboard.clipboardformat.image_2"), "image",
+                        fmtLabel, ext, dims, dimsSearch, sizeStr]
+        if (ext === "jpg" || ext === "jpeg") hayParts.push("jpg jpeg")
+        if (ext === "png") hayParts.push(I18nCore.t("clipboard.clipboardformat.picture"))
+        return {
+            id: id,
+            isImage: true,
+            isBinary: true,
+            pinned: pinned,
+            preview: String(e.preview || title),
+            display: title,
+            meta: metaParts.join(" · "),
+            time: ts,
+            mime: String(e.mime || "image/png"),
+            formatLabel: fmtLabel,
+            width: w,
+            height: h,
+            sizeBytes: sizeBytes,
+            sizeText: sizeStr,
+            ext: ext,
+            blobPath: String(e.blobPath || ""),
+            thumbPath: String(e.thumbPath || ""),
+            hay: hayParts.join(" ").toLowerCase()
+        }
+    }
+
+    var raw = String(e.preview || "")
+    var hasText = raw.replace(/\s/g, "").length > 0
+    var meta = hasText
+        ? I18nCore.plural("clipboard.clipboardformat.text_chars", raw.length)
+        : I18nCore.t("clipboard.clipboardformat.text_empty")
+    return {
+        id: id,
+        isImage: false,
+        isBinary: false,
+        pinned: pinned,
+        preview: raw,
+        display: hasText ? raw : I18nCore.t("clipboard.clipboardformat.empty_text"),
+        meta: meta,
+        time: ts,
+        mime: String(e.mime || "text/plain;charset=utf-8"),
+        formatLabel: "",
+        width: 0,
+        height: 0,
+        sizeBytes: sizeBytes,
+        sizeText: sizeStr,
+        ext: "",
+        blobPath: String(e.blobPath || ""),
+        thumbPath: "",
+        hay: (I18nCore.t("clipboard.clipboardformat.text_text") + " " + raw).toLowerCase()
+    }
+}
+
+// Повертає { items: [...останні maxItems...], total: <кількість> }.
 function parseList(raw, maxItems) {
     var limit = (typeof maxItems === "number" && maxItems > 0)
         ? Math.floor(maxItems) : MAX_ITEMS
@@ -312,9 +381,7 @@ function pad2(n) {
     return n < 10 ? ("0" + n) : String(n)
 }
 
-// Точний час копіювання cliphist не зберігає. Для записів, що з'явилися
-// під час роботи оболонки, показуємо відносний/абсолютний час; для старих
-// записів ts = 0 → порожній рядок.
+// Показує відносний або абсолютний час копіювання запису.
 function formatWhen(ts, now) {
     var t = Number(ts)
     if (!isFinite(t) || t <= 0)

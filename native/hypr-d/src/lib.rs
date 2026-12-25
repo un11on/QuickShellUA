@@ -3,7 +3,8 @@ use serde_json::{json, Value as JsonValue};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -88,22 +89,30 @@ struct InCommand {
 
 #[derive(Clone)]
 struct Emitter {
-    out: Arc<Mutex<io::BufWriter<io::Stdout>>>,
+    sink: Arc<dyn Fn(String) + Send + Sync>,
 }
 
 impl Emitter {
     fn new() -> Self {
+        let out = Arc::new(Mutex::new(io::BufWriter::new(io::stdout())));
         Self {
-            out: Arc::new(Mutex::new(io::BufWriter::new(io::stdout()))),
+            sink: Arc::new(move |line: String| {
+                if let Ok(mut w) = out.lock() {
+                    let _ = w.write_all(line.as_bytes());
+                    let _ = w.write_all(b"\n");
+                    let _ = w.flush();
+                }
+            }),
         }
     }
+
+    fn with_sink(sink: Arc<dyn Fn(String) + Send + Sync>) -> Self {
+        Self { sink }
+    }
+
     fn emit(&self, ev: &OutEvent) {
         if let Ok(line) = serde_json::to_string(ev) {
-            if let Ok(mut w) = self.out.lock() {
-                let _ = w.write_all(line.as_bytes());
-                let _ = w.write_all(b"\n");
-                let _ = w.flush();
-            }
+            (self.sink)(line);
         }
     }
 }
@@ -461,18 +470,41 @@ fn reply_err(emitter: &Emitter, id: JsonValue, err: String) {
 }
 
 pub fn run(_args: &[String]) -> i32 {
-    let emitter = Emitter::new();
+    let (tx, rx) = mpsc::channel::<String>();
+    thread::spawn(move || {
+        let stdin = io::stdin();
+        for line_res in stdin.lock().lines() {
+            let Ok(line) = line_res else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let shutdown = Arc::new(AtomicBool::new(false));
+    run_core(Emitter::new(), rx, shutdown);
+    std::process::exit(0);
+}
 
+pub fn run_embedded(
+    rx: mpsc::Receiver<String>,
+    emit: Arc<dyn Fn(String) + Send + Sync>,
+    shutdown: Arc<AtomicBool>,
+) {
+    run_core(Emitter::with_sink(emit), rx, shutdown);
+}
+
+fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBool>) {
     // 1. Immediate initial snapshot
     emitter.emit(&build_snapshot());
 
     // 2. Blocking .socket2.sock watcher (0% CPU in idle)
     spawn_socket2_watcher(emitter.clone());
 
-    // 3. Stdin NDJSON command loop; clean exit on EOF
-    let stdin = io::stdin();
-    for line_res in stdin.lock().lines() {
-        let Ok(line) = line_res else { break };
+    // 3. NDJSON command loop; clean return on channel close or shutdown
+    for line in rx {
+        if shutdown.load(Ordering::Relaxed) {
+            break;
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -629,6 +661,4 @@ pub fn run(_args: &[String]) -> i32 {
             other => reply_err(&emitter, cmd.id, format!("unknown command: {other}")),
         }
     }
-
-    std::process::exit(0);
 }

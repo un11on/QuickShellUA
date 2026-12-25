@@ -1,30 +1,16 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 // ============================================================================
-// MediaAudioService — единый клиент нативного Rust-демона `bin/media-d`.
-//
-// Управляет:
-//   • Audio (PipeWire-Pulse UNIX-сокет: громкость, mute, default sink/source,
-//     микшер приложений и роутинг потоков);
-//   • Media (Session D-Bus MPRIS: активный плеер, список плееров, play/pause,
-//     next/prev, seek);
-//   • Lyrics (многоисточниковый каскад Local → LRCLIB → NetEase → Genius →
-//     Lyrics.ovh с дисковым кэшем и отменой устаревших запросов).
-//
-// Если `bin/media-d` отсутствует или упал, `active === false`, и все сервисы
-// (`AudioService`, `AudioControlPopup`, `OsdService`, `MediaService`,
-// `LyricsService`) автоматически работают на встроенных fallback'ах.
+// MediaAudioService — клиент встроенного сервиса `media` внутри `bin/qsua daemon`.
 // ============================================================================
 QtObject {
     id: root
 
     readonly property string binaryPath: Quickshell.shellDir + "/bin/qsua"
     property bool active: false
-    property bool daemonRunning: false
-    property int _restartAttempts: 0
+    readonly property bool daemonRunning: DaemonService.running
     property int _nextReqId: 1
     property var _callbacks: ({})
 
@@ -61,6 +47,7 @@ QtObject {
     property bool _vizSubscribed: false
     property bool _vizLowPower: false
     property bool _needsVizResubscribe: true
+    property string vizBackend: "none"
 
     function _zeroSpectrum() {
         return [
@@ -82,6 +69,7 @@ QtObject {
             daemonRunning: root.daemonRunning,
             subscribed: root._vizSubscribed,
             lowPower: root._vizLowPower,
+            backend: root.vizBackend,
             subscriberCount: ids.length,
             subscribers: ids
         }
@@ -119,16 +107,7 @@ QtObject {
         root.mediaUpdated()
     }
 
-    function _handleLine(line) {
-        var text = String(line || "").trim()
-        if (text.length === 0 || text.charAt(0) !== "{")
-            return
-        var msg
-        try {
-            msg = JSON.parse(text)
-        } catch (e) {
-            return
-        }
+    function _handleMessage(msg) {
         if (!msg || typeof msg !== "object")
             return
 
@@ -136,8 +115,9 @@ QtObject {
             var wasActive = root.active
             root._applyAudio(msg.audio)
             root._applyMedia(msg.media)
+            if (msg.vizBackend)
+                root.vizBackend = String(msg.vizBackend)
             root.active = true
-            root._restartAttempts = 0
             // Resubscribe at most once after daemon start/reconnect, and only if subscribers exist.
             if (!wasActive || root._needsVizResubscribe) {
                 root._needsVizResubscribe = false
@@ -149,6 +129,8 @@ QtObject {
         } else if (msg.type === "media") {
             root._applyMedia(msg.data)
         } else if (msg.type === "spectrum") {
+            if (msg.backend)
+                root.vizBackend = String(msg.backend)
             if (Array.isArray(msg.bars) && msg.bars.length > 0) {
                 root.spectrumBars = msg.bars
                 root.spectrumUpdated()
@@ -181,7 +163,7 @@ QtObject {
     }
 
     function sendCommand(cmd, args, callback) {
-        if (!root.active || !daemonProc.running) {
+        if (!root.active || !DaemonService.running) {
             if (typeof callback === "function")
                 callback(false, "media-d unavailable")
             return false
@@ -189,13 +171,11 @@ QtObject {
         var reqId = root._nextReqId++
         if (typeof callback === "function")
             root._callbacks[String(reqId)] = callback
-        var payload = JSON.stringify({
+        return DaemonService.send("media", {
             id: reqId,
             cmd: String(cmd || ""),
             args: args && typeof args === "object" ? args : ({})
         })
-        daemonProc.write(payload + "\n")
-        return true
     }
 
     // ---------------- Audio commands ----------------
@@ -344,43 +324,19 @@ QtObject {
         root.releaseViz("legacy")
     }
 
-    property Process daemonProc: Process {
-        stdinEnabled: true
-        command: ["sh", "-c", "[ -x \"$1\" ] && exec \"$1\" media || exit 127", "sh", root.binaryPath]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) { root._handleLine(line) }
-        }
-        onStarted: root.daemonRunning = true
-        onExited: function(code) {
-            root.daemonRunning = false
-            root.active = false
-            root._vizSubscribed = false
-            root._vizLowPower = false
-            root._vizSubscribers = ({})
-            root._needsVizResubscribe = true
-            root.spectrumBars = root._zeroSpectrum()
-            root._failAllPending("media-d exited (" + code + ")")
-            if (code === 127)
-                return
-            if (root._restartAttempts < 5) {
-                root._restartAttempts++
-                restartTimer.interval = Math.min(30000, 1000 * Math.pow(2, root._restartAttempts - 1))
-                restartTimer.restart()
-            }
-        }
-    }
-
-    property Timer restartTimer: Timer {
-        interval: 2000
-        repeat: false
-        onTriggered: {
-            if (!daemonProc.running)
-                daemonProc.running = true
-        }
-    }
-
     Component.onCompleted: {
-        daemonProc.running = true
+        DaemonService.registerService(
+            "media",
+            function(msg) { root._handleMessage(msg) },
+            function(code) {
+                root.active = false
+                root._vizSubscribed = false
+                root._vizLowPower = false
+                root._vizSubscribers = ({})
+                root._needsVizResubscribe = true
+                root.spectrumBars = root._zeroSpectrum()
+                root._failAllPending("qsua daemon exited (" + code + ")")
+            }
+        )
     }
 }

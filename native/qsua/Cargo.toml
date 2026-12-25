@@ -18,3 +18,4 @@ media-d = { path = "../media-d" }
 hypr-d = { path = "../hypr-d" }
 cursor-ctl = { path = "../cursor-ctl" }
 pkg-ctl = { path = "../pkg-ctl" }
+clip-d = { path = "../clip-d" }

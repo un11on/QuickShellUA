@@ -502,6 +502,9 @@ SHORTCUTS = [
     { keys: "Tab / Shift+Tab", desc: I18nCore.t("palette.palettedata.next_previous_category") },
     { keys: "PageUp / PageDown", desc: I18nCore.t("palette.palettedata.jump_8_items") },
     { keys: ">", desc: I18nCore.t("palette.palettedata.command_mode_at_the_start_of_an_empty_query") },
+    { keys: "= / 2+2", desc: I18nCore.t("palette.palettedata.shortcut_calc") },
+    { keys: "to / in", desc: I18nCore.t("palette.palettedata.shortcut_convert") },
+    { keys: ": / nf", desc: I18nCore.t("palette.palettedata.shortcut_symbols") },
     { keys: "?", desc: I18nCore.t("palette.palettedata.this_help") },
     { keys: "Ctrl+D", desc: I18nCore.t("palette.palettedata.add_or_remove_from_favorites") },
     { keys: "SUPER + D", desc: I18nCore.t("palette.palettedata.open_or_close_palette") }

@@ -36,6 +36,7 @@ PanelWindow {
     property var controlCenter: null
     property var wallpaperPicker: null
     property var workspaceOverview: null
+    property var sidePanel: null
 
     // ---------------- Public state ----------------
     property bool shown: false
@@ -71,8 +72,16 @@ PanelWindow {
     property var _windows: []
     property var _workspaces: []
     property var _instances: []
+    property int _smartReqId: 0
+    property int _smartInFlightId: 0
+    property var _smartInstant: null
+    property var _smartItems: []
+    property string _smartMode: ""
+    property bool _userMovedSelection: false
 
     readonly property bool commandMode: query.length > 0 && query.charAt(0) === ">"
+    readonly property bool symbolMode: query.length > 0 && (query.charAt(0) === ":" || query.toLowerCase() === "nf" || query.toLowerCase().indexOf("nf ") === 0)
+    readonly property bool calcMode: query.length > 0 && query.charAt(0) === "="
     readonly property bool hasConfirm: confirmItem !== null
     readonly property int closeDuration: Math.max(90, Theme.animDurFor("popup", 150))
 
@@ -174,6 +183,12 @@ PanelWindow {
         paletteRoot.clearStatus()
         paletteRoot.activeCategory = "all"
         paletteRoot.query = ""
+        paletteRoot._smartReqId++
+        paletteRoot._smartInstant = null
+        paletteRoot._smartItems = []
+        paletteRoot._smartMode = ""
+        paletteRoot._userMovedSelection = false
+        smartQueryTimer.stop()
         paletteRoot.selectedRow = -1
         paletteRoot.rows = []
         if (searchField)
@@ -319,6 +334,84 @@ PanelWindow {
         onExited: function(exitCode, exitStatus) {
             paletteRoot.onAppsScanFinished(exitCode)
         }
+    }
+
+    Timer {
+        id: smartQueryTimer
+        interval: 45
+        repeat: false
+        onTriggered: paletteRoot.runSmartQuery()
+    }
+
+    Process {
+        id: smartQueryProc
+        running: false
+        stdout: StdioCollector {
+            id: smartQueryOut
+            waitForEnd: true
+        }
+        onExited: function(exitCode, exitStatus) {
+            if (paletteRoot._smartInFlightId !== paletteRoot._smartReqId) {
+                if (paletteRoot.shown && !paletteRoot.closing && paletteRoot.query.trim().length > 0
+                        && !paletteRoot.commandMode && !paletteRoot.helpVisible)
+                    paletteRoot.runSmartQuery()
+                return
+            }
+            if (!paletteRoot.shown || paletteRoot.closing || exitCode !== 0)
+                return
+            var text = String(smartQueryOut.text || "").trim()
+            if (text.length === 0 || text.charAt(0) !== "{")
+                return
+            try {
+                var data = JSON.parse(text)
+                paletteRoot._smartMode = String(data.mode || "")
+                paletteRoot._smartInstant = data.instant || null
+                paletteRoot._smartItems = Array.isArray(data.items) ? data.items : []
+                paletteRoot.rebuild(false)
+            } catch (e) {}
+        }
+    }
+
+    function scheduleSmartQuery() {
+        paletteRoot._smartReqId++
+        paletteRoot._userMovedSelection = false
+        var q = paletteRoot.query.trim()
+        if (q.length === 0 || paletteRoot.commandMode || paletteRoot.helpVisible) {
+            smartQueryTimer.stop()
+            paletteRoot._smartInstant = null
+            paletteRoot._smartItems = []
+            paletteRoot._smartMode = ""
+            return
+        }
+        // Instant evaluation for `=` prefix; 45ms debounce for general typing
+        if (q.charAt(0) === "=") {
+            smartQueryTimer.stop()
+            paletteRoot.runSmartQuery()
+        } else {
+            smartQueryTimer.restart()
+        }
+    }
+
+    function runSmartQuery() {
+        var q = paletteRoot.query.trim()
+        if (q.length === 0 || paletteRoot.commandMode || paletteRoot.helpVisible)
+            return
+        if (smartQueryProc.running)
+            return
+        paletteRoot._smartInFlightId = paletteRoot._smartReqId
+        smartQueryProc.command = [paletteRoot.searchCtlPath, "search", "query", q, "--limit", "24"]
+        smartQueryProc.running = true
+    }
+
+    function copyInstantAnswer() {
+        if (!paletteRoot._smartInstant)
+            return
+        var val = String(paletteRoot._smartInstant.copyValue || paletteRoot._smartInstant.title || "")
+        if (val.length === 0)
+            return
+        ClipboardService.setText(val)
+        paletteRoot.showStatus("palette.commandpalette.copied_value", { value: val }, false)
+        paletteRoot.requestClose()
     }
 
     // ========================================================================
@@ -1008,6 +1101,71 @@ PanelWindow {
     }
 
     function searchRows() {
+        var rows = []
+
+        // Symbol / Emoji / Nerd Fonts picker mode (`:...` or `nf ...`)
+        if (paletteRoot.symbolMode) {
+            var syms = paletteRoot._smartItems || []
+            if (syms.length > 0) {
+                rows.push(paletteRoot.headerRow(I18n.t("palette.commandpalette.symbols_section"), syms.length))
+                for (var si = 0; si < syms.length; ++si) {
+                    var s = syms[si]
+                    rows.push({
+                        kind: "item",
+                        category: "symbols",
+                        id: String(s.id || ("sym:" + si)),
+                        title: String(s.title || ""),
+                        subtitle: String(s.subtitle || ""),
+                        glyph: String(s.icon || "✨"),
+                        iconSource: "",
+                        hint: I18n.t("palette.commandpalette.enter_copy_short"),
+                        handler: "copyValue",
+                        copyValue: String(s.copyValue || ""),
+                        payload: String(s.copyValue || ""),
+                        favoriteId: "",
+                        recordable: false,
+                        danger: false
+                    })
+                }
+                return rows
+            }
+            return [paletteRoot.hintRow("hint:no-symbols",
+                I18n.t("wallpaperpicker.nothing_found"),
+                I18n.t("palette.commandpalette.symbol_hint"),
+                "✨")]
+        }
+
+        // Native Markdown notes full-text search matches (shown in "all" category)
+        if (activeCategory === "all" && Array.isArray(paletteRoot._smartItems) && paletteRoot._smartItems.length > 0) {
+            var noteRows = []
+            for (var ni = 0; ni < paletteRoot._smartItems.length; ++ni) {
+                var n = paletteRoot._smartItems[ni]
+                if (!n || n.kind !== "note")
+                    continue
+                noteRows.push({
+                    kind: "item",
+                    category: "notes",
+                    id: "note:" + String(n.id || ni),
+                    title: String(n.title || ""),
+                    subtitle: String(n.subtitle || ""),
+                    glyph: String(n.icon || "󰈙"),
+                    iconSource: "",
+                    hint: I18n.t("sidepanel.tabs.notes"),
+                    handler: "openNote",
+                    payload: String(n.id || ""),
+                    copyValue: String(n.copyValue || ""),
+                    favoriteId: "",
+                    recordable: false,
+                    danger: false
+                })
+            }
+            if (noteRows.length > 0) {
+                rows.push(paletteRoot.headerRow(I18n.t("sidepanel.tabs.notes"), noteRows.length))
+                for (var nj = 0; nj < noteRows.length; ++nj)
+                    rows.push(noteRows[nj])
+            }
+        }
+
         var categories = activeCategory === "all"
             ? ["apps", "actions", "settings", "windows", "workspaces", "widgets"]
             : [activeCategory]
@@ -1020,7 +1178,6 @@ PanelWindow {
             widgets: activeCategory === "all" ? 12 : 80
         }
 
-        var rows = []
         for (var c = 0; c < categories.length; ++c) {
             var category = categories[c]
             var source = paletteRoot.sourceItems(category)
@@ -1049,6 +1206,8 @@ PanelWindow {
         }
 
         if (rows.length === 0) {
+            if (paletteRoot._smartInstant !== null)
+                return []
             var q = paletteRoot.query.trim()
             return [paletteRoot.hintRow("hint:no-results",
                 I18n.t("wallpaperpicker.nothing_found"),
@@ -1188,6 +1347,7 @@ PanelWindow {
     }
 
     function moveSelection(delta) {
+        paletteRoot._userMovedSelection = true
         // Build the list of selectable (item) row indices so that PageUp and
         // PageDown can jump by several entries while skipping headers/hints.
         var selectable = []
@@ -1292,6 +1452,10 @@ PanelWindow {
                 paletteRoot.showStatus(parsed.errorKey, parsed.errorParams, true)
             else
                 paletteRoot.showStatus("palette.commandpalette.incomplete_command", true)
+            return
+        }
+        if (paletteRoot._smartInstant !== null && !paletteRoot._userMovedSelection) {
+            paletteRoot.copyInstantAnswer()
             return
         }
         var item = paletteRoot.selectedItem()
@@ -1496,7 +1660,17 @@ PanelWindow {
             return
         var handler = String(item.handler || "")
 
-        if (handler === "launchApp") {
+        if (handler === "copyValue") {
+            var val = String(item.copyValue || item.payload || "")
+            if (val.length > 0)
+                ClipboardService.setText(val)
+        } else if (handler === "openNote") {
+            var noteId = String(item.payload || "")
+            if (noteId.length > 0)
+                NotesService.selectNote(noteId)
+            if (paletteRoot.sidePanel && typeof paletteRoot.sidePanel.open === "function")
+                paletteRoot.sidePanel.open("notes")
+        } else if (handler === "launchApp") {
             paletteRoot.launchApp(String(item.payload || ""))
         } else if (handler === "openControlCenter") {
             if (paletteRoot.controlCenter) paletteRoot.controlCenter.open()
@@ -1869,6 +2043,7 @@ PanelWindow {
                             paletteRoot.query = searchField.text
                             if (paletteRoot.helpVisible && searchField.text !== "")
                                 paletteRoot.helpVisible = false
+                            paletteRoot.scheduleSmartQuery()
                             paletteRoot.rebuild(false)
                         }
                     }
@@ -1883,7 +2058,7 @@ PanelWindow {
                     anchors.right: parent.right
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: paletteRoot.commandMode || paletteRoot.helpVisible
+                    visible: paletteRoot.commandMode || paletteRoot.helpVisible || paletteRoot.symbolMode || paletteRoot.calcMode
                     width: modeLabel.implicitWidth + 14
                     height: 20
                     radius: 10
@@ -1892,7 +2067,9 @@ PanelWindow {
                     Text {
                         id: modeLabel
                         anchors.centerIn: parent
-                        text: paletteRoot.commandMode ? "CMD" : "?"
+                        text: paletteRoot.commandMode ? "CMD"
+                            : (paletteRoot.helpVisible ? "?"
+                            : (paletteRoot.symbolMode ? "SYM" : "CALC"))
                         color: Theme.accent
                         font.pixelSize: 9
                         font.bold: true
@@ -1961,12 +2138,93 @@ PanelWindow {
                 Item { Layout.fillWidth: true }
             }
 
+            // ---------------- Instant Answer Banner (Calculator / Converter) ----------------
+            Rectangle {
+                id: instantBanner
+                visible: paletteRoot._smartInstant !== null && !paletteRoot.helpVisible && !paletteRoot.commandMode
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 64 : 0
+                radius: Theme.radiusMd
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                               instantMouse.containsMouse ? 0.19 : 0.13)
+                border.width: 1
+                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.38)
+
+                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                MouseArea {
+                    id: instantMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: paletteRoot.copyInstantAnswer()
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 12
+
+                    Rectangle {
+                        Layout.preferredWidth: 38
+                        Layout.preferredHeight: 38
+                        radius: Theme.radiusSm + 2
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                        Text {
+                            anchors.centerIn: parent
+                            text: paletteRoot._smartInstant ? String(paletteRoot._smartInstant.icon || "󰇀") : "󰇀"
+                            color: Theme.accent
+                            font.family: Theme.fontMono
+                            font.pixelSize: 19
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            Layout.fillWidth: true
+                            text: paletteRoot._smartInstant ? String(paletteRoot._smartInstant.subtitle || "") : ""
+                            color: Theme.textMuted
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: paletteRoot._smartInstant ? String(paletteRoot._smartInstant.title || "") : ""
+                            color: Theme.text
+                            font.family: Theme.fontMono
+                            font.pixelSize: 20
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Rectangle {
+                        implicitWidth: copyHintLbl.implicitWidth + 14
+                        implicitHeight: 22
+                        radius: 11
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                        Text {
+                            id: copyHintLbl
+                            anchors.centerIn: parent
+                            text: I18n.t("palette.commandpalette.enter_copy_instant")
+                            color: Theme.accent
+                            font.pixelSize: 9
+                            font.bold: true
+                        }
+                    }
+                }
+            }
+
             // ---------------- Results (single delegate for every category) ----------------
             ListView {
                 id: resultList
+                visible: paletteRoot.rows.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(paletteRoot.listMaxHeight,
-                    Math.max(paletteRoot.listMinHeight, paletteRoot.rowsHeight))
+                Layout.preferredHeight: visible ? Math.min(paletteRoot.listMaxHeight,
+                    Math.max(paletteRoot.listMinHeight, paletteRoot.rowsHeight)) : 0
                 clip: true
                 model: paletteRoot.rows
                 spacing: 1

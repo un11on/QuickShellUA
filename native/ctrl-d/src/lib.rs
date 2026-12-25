@@ -6,6 +6,7 @@ mod wifi;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::io::{self, BufRead, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -63,23 +64,30 @@ enum Subsystem {
 
 #[derive(Clone)]
 struct Emitter {
-    out: Arc<Mutex<io::BufWriter<io::Stdout>>>,
+    sink: Arc<dyn Fn(String) + Send + Sync>,
 }
 
 impl Emitter {
     fn new() -> Self {
+        let out = Arc::new(Mutex::new(io::BufWriter::new(io::stdout())));
         Self {
-            out: Arc::new(Mutex::new(io::BufWriter::new(io::stdout()))),
+            sink: Arc::new(move |line: String| {
+                if let Ok(mut w) = out.lock() {
+                    let _ = w.write_all(line.as_bytes());
+                    let _ = w.write_all(b"\n");
+                    let _ = w.flush();
+                }
+            }),
         }
+    }
+
+    fn with_sink(sink: Arc<dyn Fn(String) + Send + Sync>) -> Self {
+        Self { sink }
     }
 
     fn emit(&self, ev: &OutEvent) {
         if let Ok(line) = serde_json::to_string(ev) {
-            if let Ok(mut w) = self.out.lock() {
-                let _ = w.write_all(line.as_bytes());
-                let _ = w.write_all(b"\n");
-                let _ = w.flush();
-            }
+            (self.sink)(line);
         }
     }
 }
@@ -452,7 +460,30 @@ fn reply_err(emitter: &Emitter, id: JsonValue, msg: &str) {
 }
 
 pub fn run(_args: &[String]) -> i32 {
-    let emitter = Emitter::new();
+    let (tx, rx) = mpsc::channel::<String>();
+    thread::spawn(move || {
+        let stdin = io::stdin();
+        for line_res in stdin.lock().lines() {
+            let Ok(line) = line_res else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let shutdown = Arc::new(AtomicBool::new(false));
+    run_core(Emitter::new(), rx, shutdown);
+    std::process::exit(0);
+}
+
+pub fn run_embedded(
+    rx: mpsc::Receiver<String>,
+    emit: Arc<dyn Fn(String) + Send + Sync>,
+    shutdown: Arc<AtomicBool>,
+) {
+    run_core(Emitter::with_sink(emit), rx, shutdown);
+}
+
+fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBool>) {
     let conn = Connection::system().ok();
 
     // 1. Emit initial full snapshot immediately
@@ -465,9 +496,9 @@ pub fn run(_args: &[String]) -> i32 {
     emitter.emit(&snap);
 
     // 2. Start D-Bus signal watcher + debouncer
-    let (tx, rx) = mpsc::channel();
+    let (tx, sub_rx) = mpsc::channel();
     spawn_dbus_watcher(tx, emitter.clone());
-    spawn_debouncer(rx, emitter.clone());
+    spawn_debouncer(sub_rx, emitter.clone());
 
     // 3. Start kernel inotify watcher for backlight (0% CPU idle)
     let br_emitter = emitter.clone();
@@ -477,20 +508,17 @@ pub fn run(_args: &[String]) -> i32 {
         });
     });
 
-    // 4. Read NDJSON commands from stdin; exit cleanly on EOF
-    let stdin = io::stdin();
-    for line_res in stdin.lock().lines() {
-        let Ok(line) = line_res else {
+    // 4. Read NDJSON commands; return cleanly on channel close or shutdown
+    for line in rx {
+        if shutdown.load(Ordering::Relaxed) {
             break;
-        };
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
         match serde_json::from_str::<InCommand>(trimmed) {
             Ok(cmd) => {
-                // Execute potentially blocking D-Bus operations (connect/pair)
-                // on a short-lived thread so stdin stays responsive.
                 let is_slow = matches!(
                     cmd.cmd.as_str(),
                     "wifi.connect" | "wifi.disconnect" | "bt.connect" | "bt.disconnect" | "bt.pair"
@@ -510,7 +538,4 @@ pub fn run(_args: &[String]) -> i32 {
             }
         }
     }
-
-    // Clean exit on EOF (stdin closed by parent QuickShell process)
-    std::process::exit(0);
 }

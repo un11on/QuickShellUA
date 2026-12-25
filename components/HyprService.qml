@@ -1,27 +1,17 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 // ============================================================================
-// HyprService — единый клиент нативного Rust-демона `bin/hypr-d`.
-//
-// Подключается напрямую к UNIX-сокетам Hyprland (`.socket.sock` /
-// `.socket2.sock`) и системным LED-индикаторам CapsLock/NumLock без спавна
-// `hyprctl` (0% CPU в простое).
-//
-// Если `bin/hypr-d` отсутствует или упал, `active === false`, и потребители
-// (`OsdService`, `EffectGovernor`, `MonitorManager`) автоматически используют
-// встроенный fallback.
+// HyprService — клиент встроенного сервиса `hypr` внутри `bin/qsua daemon`.
 // ============================================================================
 QtObject {
     id: root
 
     readonly property string binaryPath: Quickshell.shellDir + "/bin/qsua"
     property bool active: false
-    property bool daemonRunning: false
+    readonly property bool daemonRunning: DaemonService.running
     property bool available: false
-    property int _restartAttempts: 0
     property int _nextReqId: 1
     property var _callbacks: ({})
 
@@ -43,16 +33,7 @@ QtObject {
     signal fullscreenUpdated(bool active)
     signal ledsUpdated(bool capsLock, bool numLock)
 
-    function _handleLine(line) {
-        var text = String(line || "").trim()
-        if (text.length === 0 || text.charAt(0) !== "{")
-            return
-        var msg
-        try {
-            msg = JSON.parse(text)
-        } catch (e) {
-            return
-        }
+    function _handleMessage(msg) {
         if (!msg || typeof msg !== "object")
             return
 
@@ -69,7 +50,6 @@ QtObject {
                 root.numLock = msg.leds.numLock === true
             }
             root.active = true
-            root._restartAttempts = 0
             root.snapshotReceived()
         } else if (msg.type === "workspaces") {
             root.workspaces = Array.isArray(msg.workspaces) ? msg.workspaces : []
@@ -118,7 +98,7 @@ QtObject {
     }
 
     function sendCommand(cmd, args, callback) {
-        if (!root.active || !daemonProc.running) {
+        if (!root.active || !DaemonService.running) {
             if (typeof callback === "function")
                 callback(false, null, "hypr-d unavailable")
             return false
@@ -126,13 +106,11 @@ QtObject {
         var reqId = root._nextReqId++
         if (typeof callback === "function")
             root._callbacks[String(reqId)] = callback
-        var payload = JSON.stringify({
+        return DaemonService.send("hypr", {
             id: reqId,
             cmd: String(cmd || ""),
             args: args && typeof args === "object" ? args : ({})
         })
-        daemonProc.write(payload + "\n")
-        return true
     }
 
     function pollLeds(cb) { return root.sendCommand("leds.poll", {}, cb) }
@@ -173,38 +151,14 @@ QtObject {
         return root.sendCommand("hypr.monitors.apply", { rules: Array.isArray(rules) ? rules : [] }, cb)
     }
 
-    property Process daemonProc: Process {
-        stdinEnabled: true
-        command: ["sh", "-c", "[ -x \"$1\" ] && exec \"$1\" hypr || exit 127", "sh", root.binaryPath]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) { root._handleLine(line) }
-        }
-        onStarted: root.daemonRunning = true
-        onExited: function(code) {
-            root.daemonRunning = false
-            root.active = false
-            root._failAllPending("hypr-d exited (" + code + ")")
-            if (code === 127)
-                return
-            if (root._restartAttempts < 5) {
-                root._restartAttempts++
-                restartTimer.interval = Math.min(30000, 1000 * Math.pow(2, root._restartAttempts - 1))
-                restartTimer.restart()
-            }
-        }
-    }
-
-    property Timer restartTimer: Timer {
-        interval: 2000
-        repeat: false
-        onTriggered: {
-            if (!daemonProc.running)
-                daemonProc.running = true
-        }
-    }
-
     Component.onCompleted: {
-        daemonProc.running = true
+        DaemonService.registerService(
+            "hypr",
+            function(msg) { root._handleMessage(msg) },
+            function(code) {
+                root.active = false
+                root._failAllPending("qsua daemon exited (" + code + ")")
+            }
+        )
     }
 }
