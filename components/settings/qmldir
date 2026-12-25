@@ -3,3 +3,9 @@ PanelConstructor 1.0 PanelConstructor.qml
 StyledSlider 1.0 StyledSlider.qml
 DisplayCanvas 1.0 DisplayCanvas.qml
 DisplaySettingsPanel 1.0 DisplaySettingsPanel.qml
+SettingsSearchAnchor 1.0 SettingsSearchAnchor.qml
+SettingsPageHeader 1.0 SettingsPageHeader.qml
+SettingsCard 1.0 SettingsCard.qml
+SettingsToggleRow 1.0 SettingsToggleRow.qml
+SettingsSliderRow 1.0 SettingsSliderRow.qml
+SettingsSegmentedRow 1.0 SettingsSegmentedRow.qml

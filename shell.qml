@@ -247,6 +247,146 @@ ShellRoot {
     Component.onCompleted: {
         Qt.callLater(root.reconcileScreens)
         WallpaperService.initialize()
+        root.registerSurfaces()
+    }
+
+    function registerSurfaces() {
+        SurfaceRouter.register({
+            id: "controlCenter",
+            aliases: ["cc", "settings", "controlcenter"],
+            exclusiveGroup: "modal",
+            open: function(params) {
+                var page = ""
+                if (typeof params === "string") {
+                    page = params
+                } else if (params && typeof params === "object") {
+                    if (params.page !== undefined) page = String(params.page || "")
+                    if (params.settingId !== undefined && String(params.settingId) !== "") {
+                        SurfaceRouter.pendingSettingId = String(params.settingId)
+                        SurfaceRouter.pendingSubTab = String(params.subTab || "")
+                    }
+                }
+                root._openControlCenterDirect(page)
+            },
+            close: function() { root._closeControlCenterDirect() },
+            isOpen: function() { return controlCenter.visible || controlCenter._wantOpen || root.ccPendingOpen },
+            forceUnload: function() { ccLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: ccLoader.loaded,
+                    keepAlive: ccLoader.keepAlive,
+                    warmCached: ccLoader.warmCached,
+                    page: controlCenter.currentPage
+                }
+            }
+        })
+
+        SurfaceRouter.register({
+            id: "sidePanel",
+            aliases: ["sidebar", "ai", "weather", "notes", "timer"],
+            exclusiveGroup: "modal",
+            open: function(params) {
+                var tab = (typeof params === "string") ? params
+                    : (params && params.tab ? String(params.tab) : "")
+                sidePanel._openDirect(tab)
+            },
+            close: function() { sidePanel._closeDirect() },
+            isOpen: function() { return sidePanel.opened || sidePanel._wantOpen },
+            forceUnload: function() { sidePanelLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: sidePanelLoader.loaded,
+                    keepAlive: sidePanelLoader.keepAlive,
+                    warmCached: sidePanelLoader.warmCached,
+                    activeTab: sidePanelLoader.item ? sidePanelLoader.item.activeTab : ""
+                }
+            }
+        })
+
+        SurfaceRouter.register({
+            id: "wallpaperPicker",
+            aliases: ["wallpaper", "wallpapers", "picker"],
+            exclusiveGroup: "modal",
+            open: function() { wallpaperPicker._openDirect() },
+            close: function() { wallpaperPicker._closeDirect() },
+            isOpen: function() { return (wallpaperPicker.shown && !wallpaperPicker.closing) || wallpaperPicker._wantOpen },
+            forceUnload: function() { wallpaperPickerLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: wallpaperPickerLoader.loaded,
+                    keepAlive: wallpaperPickerLoader.keepAlive,
+                    warmCached: wallpaperPickerLoader.warmCached
+                }
+            }
+        })
+
+        SurfaceRouter.register({
+            id: "workspaceOverview",
+            aliases: ["overview", "workspaces-overview"],
+            exclusiveGroup: "modal",
+            open: function() { workspaceOverview._openDirect() },
+            close: function() { workspaceOverview._closeDirect() },
+            isOpen: function() { return (workspaceOverview.shown && !workspaceOverview.closing) || workspaceOverview._wantOpen },
+            forceUnload: function() { workspaceOverviewLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: workspaceOverviewLoader.loaded,
+                    keepAlive: workspaceOverviewLoader.keepAlive,
+                    warmCached: workspaceOverviewLoader.warmCached
+                }
+            }
+        })
+
+        SurfaceRouter.register({
+            id: "commandPalette",
+            aliases: ["palette", "launcher"],
+            exclusiveGroup: "modal",
+            open: function() { commandPalette._openDirect() },
+            close: function() { commandPalette._closeDirect() },
+            isOpen: function() { return (commandPalette.shown && !commandPalette.closing) || commandPalette._wantOpen },
+            forceUnload: function() { commandPaletteLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: commandPaletteLoader.loaded,
+                    keepAlive: commandPaletteLoader.keepAlive,
+                    warmCached: commandPaletteLoader.warmCached
+                }
+            }
+        })
+
+        SurfaceRouter.register({
+            id: "powerOverlay",
+            aliases: ["power"],
+            exclusiveGroup: "modal",
+            open: function() { powerOverlay._openDirect() },
+            close: function() { powerOverlay._closeDirect() },
+            isOpen: function() { return (powerOverlay.shown && !powerOverlay.closing) || powerOverlay._wantOpen },
+            forceUnload: function() { powerOverlayLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: powerOverlayLoader.loaded,
+                    keepAlive: powerOverlayLoader.keepAlive,
+                    warmCached: powerOverlayLoader.warmCached
+                }
+            }
+        })
+
+        SurfaceRouter.register({
+            id: "clipboard",
+            aliases: ["clipboardmanager", "clip"],
+            exclusiveGroup: "modal",
+            open: function() { clipboardManager._openDirect() },
+            close: function() { clipboardManager._closeDirect() },
+            isOpen: function() { return (clipboardManager.shown && !clipboardManager.closing) || clipboardManager._wantOpen },
+            forceUnload: function() { clipboardLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: clipboardLoader.loaded,
+                    keepAlive: clipboardLoader.keepAlive,
+                    warmCached: clipboardLoader.warmCached
+                }
+            }
+        })
     }
 
     // Background notification server must exist even without any window open.
@@ -438,12 +578,48 @@ ShellRoot {
         function ccStatus(): string {
             return JSON.stringify({
                 visible: controlCenter.visible,
-                loaded: ccLoader.item !== null,
+                loaded: ccLoader.loaded,
                 active: ccLoader.active,
+                keepAlive: ccLoader.keepAlive,
+                warmCached: ccLoader.warmCached,
                 wantOpen: controlCenter._wantOpen,
                 pendingOpen: root.ccPendingOpen,
-                page: controlCenter.currentPage
+                page: controlCenter.currentPage,
+                pendingSettingId: SurfaceRouter.pendingSettingId
             })
+        }
+
+        function surfaces(): string {
+            return JSON.stringify(SurfaceRouter.snapshot())
+        }
+
+        function forceUnload(name: string): string {
+            var list = SurfaceRouter.forceUnload(name)
+            return JSON.stringify({ unloaded: list, snapshot: SurfaceRouter.snapshot() })
+        }
+
+        function openSetting(page: string, settingId: string): string {
+            SurfaceRouter.openSetting(page, settingId, "")
+            return JSON.stringify({
+                visible: controlCenter.visible,
+                page: controlCenter.currentPage,
+                pendingSettingId: SurfaceRouter.pendingSettingId
+            })
+        }
+
+        function openSubTab(page: string, subTab: string): string {
+            SurfaceRouter.openSetting(page, "", subTab)
+            return JSON.stringify({
+                visible: controlCenter.visible,
+                page: controlCenter.currentPage,
+                pendingSubTab: SurfaceRouter.pendingSubTab
+            })
+        }
+
+        function ccNav(): string {
+            if (!ccLoader.item || typeof ccLoader.item.navState !== "function")
+                return JSON.stringify({ loaded: false })
+            return JSON.stringify(ccLoader.item.navState())
         }
 
         function vizState(): string {
@@ -510,52 +686,25 @@ ShellRoot {
         onOpenControlCenterRequested: root.openControlCenter()
     }
 
-    // Спільний відкладений GC після deferred-знищення вивантажених PanelWindow.
-    Timer {
-        id: lazyGcTimer
-        interval: 600
-        repeat: false
-        onTriggered: gc()
-    }
-
-    // Висувна бічна панель (Intelligence + Погода + Нотатки + Таймер) — ліниве завантаження + вивантаження
-    Loader {
+    // Висувна бічна панель (Intelligence + Погода + Нотатки + Таймер) — двофазний IdleLazyLoader (40 с теплий кеш)
+    IdleLazyLoader {
         id: sidePanelLoader
-        active: false
-        onLoaded: {
-            sidePanel._apply()
-        }
-        onStatusChanged: {
-            if (status === Loader.Null) {
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
-        }
+        sourceUrl: "components/SidePanel.qml"
+        unloadDelay: 40000
+        isItemIdle: function(it) { return !it.shown && !it.closing }
+        onItemLoaded: sidePanel._apply()
     }
     Connections {
         target: sidePanelLoader.item
         function onShownChanged() { sidePanel._sync() }
         function onClosingChanged() { sidePanel._sync() }
     }
-    Timer {
-        id: sidePanelUnloadTimer
-        interval: 280
-        repeat: false
-        onTriggered: {
-            if (!sidePanel._wantOpen && (!sidePanelLoader.item || (!sidePanelLoader.item.shown && !sidePanelLoader.item.closing))) {
-                sidePanelLoader.active = false
-                sidePanelLoader.setSource("")
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
-        }
-    }
     QtObject {
         id: sidePanel
         property bool _wantOpen: false
         property string _pendingTab: ""
         readonly property bool opened: sidePanelLoader.item ? sidePanelLoader.item.opened : false
-        readonly property bool loaded: sidePanelLoader.status === Loader.Ready
+        readonly property bool loaded: sidePanelLoader.loaded
         function _apply() {
             if (!sidePanelLoader.item) return
             if (_wantOpen) {
@@ -570,30 +719,28 @@ ShellRoot {
             if (!sidePanelLoader.item) return
             if (!sidePanelLoader.item.shown && !sidePanelLoader.item.closing) {
                 _wantOpen = false
-                sidePanelUnloadTimer.restart()
+                sidePanelLoader.wanted = false
+                SurfaceRouter.notifyClosed("sidePanel")
             }
         }
-        function open(tab) {
-            sidePanelUnloadTimer.stop()
+        function _openDirect(tab) {
+            if (topBar && typeof topBar.closeAllPopups === "function")
+                topBar.closeAllPopups()
             _pendingTab = (tab !== undefined && tab !== null) ? String(tab) : ""
             _wantOpen = true
-            if (sidePanelLoader.item) {
+            sidePanelLoader.wanted = true
+            if (sidePanelLoader.item)
                 _apply()
-            } else {
-                sidePanelLoader.setSource("components/SidePanel.qml")
-                sidePanelLoader.active = true
-            }
         }
-        function close() {
+        function _closeDirect() {
             _wantOpen = false
+            sidePanelLoader.wanted = false
             if (sidePanelLoader.item)
                 sidePanelLoader.item.close()
-            sidePanelUnloadTimer.restart()
         }
-        function toggle() {
-            if (opened || _wantOpen) close()
-            else open("")
-        }
+        function open(tab) { SurfaceRouter.open("sidePanel", tab) }
+        function close() { SurfaceRouter.close("sidePanel") }
+        function toggle() { SurfaceRouter.toggle("sidePanel", "") }
     }
     IpcHandler {
         target: "sidebar"
@@ -603,6 +750,7 @@ ShellRoot {
         function status(): string {
             return JSON.stringify({
                 loaded: sidePanel.loaded,
+                keepAlive: sidePanelLoader.keepAlive,
                 loaderStatus: sidePanelLoader.status,
                 opened: sidePanel.opened,
                 activeTab: sidePanelLoader.item ? sidePanelLoader.item.activeTab : ""
@@ -615,54 +763,63 @@ ShellRoot {
         id: notificationPopup
     }
 
-    // Control Center — вікно налаштувань (ліниве завантаження + вивантаження)
+    // Control Center — вікно налаштувань (двофазний IdleLazyLoader, 40 с теплий кеш)
     property bool ccPendingOpen: false
     property string ccPendingPage: ""
 
-    // Єдина надійна точка відкриття: строго open (ніколи не toggle).
-    function openControlCenter(tabOrPage) {
-        ccUnloadTimer.stop()
-        ccGcTimer.stop()
+    function _openControlCenterDirect(tabOrPage) {
+        if (topBar && typeof topBar.closeAllPopups === "function")
+            topBar.closeAllPopups()
         var page = (tabOrPage === undefined || tabOrPage === null) ? "" : String(tabOrPage)
         ccPendingOpen = true
         if (page !== "") {
             ccPendingPage = page
             controlCenter.currentPage = page
         }
+        controlCenter._wantOpen = true
+        ccLoader.wanted = true
         if (ccLoader.item) {
             if (ccPendingPage !== "" && ccLoader.item.currentPage !== ccPendingPage)
                 ccLoader.item.currentPage = ccPendingPage
-            controlCenter._wantOpen = true
             ccPendingOpen = false
             ccPendingPage = ""
             ccLoader.item.open()
-        } else {
-            ccLoader.setSource("components/ControlCenter.qml")
-            ccLoader.active = true
         }
     }
 
-    // Єдина точка закриття: закриває вікно й запускає 280 мс таймер вивантаження.
-    function closeControlCenter() {
+    function _closeControlCenterDirect() {
         ccPendingOpen = false
         ccPendingPage = ""
         controlCenter._wantOpen = false
+        ccLoader.wanted = false
         if (ccLoader.item)
             ccLoader.item.close()
-        ccUnloadTimer.restart()
+    }
+
+    // Єдина надійна точка відкриття: строго open через SurfaceRouter (ніколи не toggle).
+    function openControlCenter(tabOrPage) {
+        SurfaceRouter.open("controlCenter", tabOrPage)
+    }
+
+    // Єдина точка закриття через SurfaceRouter.
+    function closeControlCenter() {
+        SurfaceRouter.close("controlCenter")
     }
 
     function toggleControlCenter() {
-        if (controlCenter.visible || controlCenter._wantOpen || ccPendingOpen)
-            closeControlCenter()
-        else
-            openControlCenter()
+        SurfaceRouter.toggle("controlCenter")
     }
 
-    Loader {
+    IdleLazyLoader {
         id: ccLoader
-        active: false
-        onLoaded: {
+        sourceUrl: "components/ControlCenter.qml"
+        unloadDelay: 40000
+        isItemIdle: function(it) { return !it.visible }
+        beforeUnload: function(it) {
+            if (it && typeof it.unloadPage === "function")
+                it.unloadPage()
+        }
+        onItemLoaded: function(item) {
             if (controlCenter.currentPage !== "" && item.currentPage !== controlCenter.currentPage)
                 item.currentPage = controlCenter.currentPage
             if (root.ccPendingOpen) {
@@ -678,12 +835,6 @@ ShellRoot {
                 item.close()
             }
         }
-        onStatusChanged: {
-            if (status === Loader.Null) {
-                Qt.callLater(gc)
-                ccGcTimer.restart()
-            }
-        }
     }
     Connections {
         target: ccLoader.item
@@ -693,31 +844,6 @@ ShellRoot {
         function onCurrentPageChanged() {
             if (ccLoader.item)
                 controlCenter.currentPage = ccLoader.item.currentPage
-        }
-    }
-    Timer {
-        id: ccUnloadTimer
-        interval: 280
-        repeat: false
-        onTriggered: {
-            if (!root.ccPendingOpen && !controlCenter._wantOpen
-                    && (!ccLoader.item || !ccLoader.item.visible)) {
-                if (ccLoader.item && typeof ccLoader.item.unloadPage === "function")
-                    ccLoader.item.unloadPage()
-                ccLoader.active = false
-                ccLoader.setSource("")
-                Qt.callLater(gc)
-                ccGcTimer.restart()
-            }
-        }
-    }
-    Timer {
-        id: ccGcTimer
-        interval: 600
-        repeat: false
-        onTriggered: {
-            if (!ccLoader.active && !ccLoader.item)
-                gc()
         }
     }
     QtObject {
@@ -735,13 +861,12 @@ ShellRoot {
                 _wantOpen = true
                 root.ccPendingOpen = false
                 root.ccPendingPage = ""
-                ccUnloadTimer.stop()
+                ccLoader.wanted = true
             } else {
-                // Будь-який спосіб закриття (×, Esc, клік поза вікном, IPC)
-                // синхронізує зовнішній флаг і запускає вивантаження.
                 _wantOpen = false
                 root.ccPendingOpen = false
-                ccUnloadTimer.restart()
+                ccLoader.wanted = false
+                SurfaceRouter.notifyClosed("controlCenter")
             }
         }
         function open(page) { root.openControlCenter(page) }
@@ -752,18 +877,12 @@ ShellRoot {
     // ============================================================
     // Ленивые окна: WallpaperPicker (Wallpaper Studio), WorkspaceOverview, CommandPalette
     // ============================================================
-    Loader {
+    IdleLazyLoader {
         id: wallpaperPickerLoader
-        active: false
-        onLoaded: {
-            wallpaperPicker._apply()
-        }
-        onStatusChanged: {
-            if (status === Loader.Null) {
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
-        }
+        sourceUrl: "components/WallpaperPicker.qml"
+        unloadDelay: 40000
+        isItemIdle: function(it) { return !it.shown && !it.closing }
+        onItemLoaded: wallpaperPicker._apply()
     }
     Connections {
         target: wallpaperPickerLoader.item
@@ -783,63 +902,40 @@ ShellRoot {
         }
         function _sync() {
             if (!wallpaperPickerLoader.item) return
-            // Закриття зсередини самої студії (Escape, хрестик, вибір фону)
-            // теж скидає _wantOpen, щоб Loader вивантажив вікно й звільнив
-            // ресурси (декодовані зображення, модель каруселі).
             if (!wallpaperPickerLoader.item.shown && !wallpaperPickerLoader.item.closing) {
                 _wantOpen = false
-                unloadTimer.restart()
+                wallpaperPickerLoader.wanted = false
+                SurfaceRouter.notifyClosed("wallpaperPicker")
             }
         }
-        function open() {
-            unloadTimer.stop()
+        function _openDirect() {
+            if (topBar && typeof topBar.closeAllPopups === "function")
+                topBar.closeAllPopups()
             _wantOpen = true
-            if (wallpaperPickerLoader.item) {
+            wallpaperPickerLoader.wanted = true
+            if (wallpaperPickerLoader.item)
                 _apply()
-            } else {
-                wallpaperPickerLoader.setSource("components/WallpaperPicker.qml")
-                wallpaperPickerLoader.active = true
-            }
         }
-        function close() {
+        function _closeDirect() {
             _wantOpen = false
+            wallpaperPickerLoader.wanted = false
             if (wallpaperPickerLoader.item) wallpaperPickerLoader.item.close()
-            unloadTimer.restart()
         }
-        function toggle() {
-            if (shown && !closing) close(); else open()
-        }
-        property Timer unloadTimer: Timer {
-            interval: 280
-            repeat: false
-            onTriggered: {
-                if (!wallpaperPicker._wantOpen && (!wallpaperPickerLoader.item
-                        || (!wallpaperPickerLoader.item.shown && !wallpaperPickerLoader.item.closing))) {
-                    wallpaperPickerLoader.active = false
-                    wallpaperPickerLoader.setSource("")
-                    Qt.callLater(gc)
-                    lazyGcTimer.restart()
-                }
-            }
-        }
+        function open() { SurfaceRouter.open("wallpaperPicker") }
+        function close() { SurfaceRouter.close("wallpaperPicker") }
+        function toggle() { SurfaceRouter.toggle("wallpaperPicker") }
     }
     Connections {
         target: WallpaperService
         function onOpenPickerRequested() { wallpaperPicker.open() }
     }
 
-    Loader {
+    IdleLazyLoader {
         id: workspaceOverviewLoader
-        active: false
-        onLoaded: {
-            workspaceOverview._apply()
-        }
-        onStatusChanged: {
-            if (status === Loader.Null) {
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
-        }
+        sourceUrl: "components/WorkspaceOverview.qml"
+        unloadDelay: 40000
+        isItemIdle: function(it) { return !it.shown && !it.closing }
+        onItemLoaded: workspaceOverview._apply()
     }
     Connections {
         target: workspaceOverviewLoader.item
@@ -861,58 +957,40 @@ ShellRoot {
             if (!workspaceOverviewLoader.item) return
             if (!workspaceOverviewLoader.item.shown && !workspaceOverviewLoader.item.closing) {
                 _wantOpen = false
-                unloadTimer.restart()
+                workspaceOverviewLoader.wanted = false
+                SurfaceRouter.notifyClosed("workspaceOverview")
             }
         }
-        function open() {
-            unloadTimer.stop()
+        function _openDirect() {
+            if (topBar && typeof topBar.closeAllPopups === "function")
+                topBar.closeAllPopups()
             _wantOpen = true
-            if (workspaceOverviewLoader.item) {
+            workspaceOverviewLoader.wanted = true
+            if (workspaceOverviewLoader.item)
                 _apply()
-            } else {
-                workspaceOverviewLoader.setSource("components/WorkspaceOverview.qml")
-                workspaceOverviewLoader.active = true
-            }
         }
-        function close() {
+        function _closeDirect() {
             _wantOpen = false
+            workspaceOverviewLoader.wanted = false
             if (workspaceOverviewLoader.item) workspaceOverviewLoader.item.close()
-            unloadTimer.restart()
         }
-        function toggle() {
-            if (shown && !closing) close(); else open()
-        }
-        property Timer unloadTimer: Timer {
-            interval: 250
-            repeat: false
-            onTriggered: {
-                if (!workspaceOverview._wantOpen && (!workspaceOverviewLoader.item
-                        || (!workspaceOverviewLoader.item.shown && !workspaceOverviewLoader.item.closing))) {
-                    workspaceOverviewLoader.active = false
-                    workspaceOverviewLoader.setSource("")
-                    Qt.callLater(gc)
-                    lazyGcTimer.restart()
-                }
-            }
-        }
+        function open() { SurfaceRouter.open("workspaceOverview") }
+        function close() { SurfaceRouter.close("workspaceOverview") }
+        function toggle() { SurfaceRouter.toggle("workspaceOverview") }
     }
 
-    Loader {
+    IdleLazyLoader {
         id: commandPaletteLoader
-        active: false
-        onLoaded: {
+        sourceUrl: "components/palette/CommandPalette.qml"
+        unloadDelay: 40000
+        isItemIdle: function(it) { return !it.shown && !it.closing && !it._pending }
+        onItemLoaded: function(item) {
             item.topBar = topBar
             item.controlCenter = controlCenter
             item.wallpaperPicker = wallpaperPicker
             item.workspaceOverview = workspaceOverview
             item.sidePanel = sidePanel
             commandPalette._apply()
-        }
-        onStatusChanged: {
-            if (status === Loader.Null) {
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
         }
     }
     Connections {
@@ -935,56 +1013,35 @@ ShellRoot {
             if (!commandPaletteLoader.item.shown && !commandPaletteLoader.item.closing
                     && !commandPaletteLoader.item._pending) {
                 _wantOpen = false
-                unloadTimer.restart()
+                commandPaletteLoader.wanted = false
+                SurfaceRouter.notifyClosed("commandPalette")
             }
         }
-        function open() {
-            unloadTimer.stop()
+        function _openDirect() {
+            if (topBar && typeof topBar.closeAllPopups === "function")
+                topBar.closeAllPopups()
             _wantOpen = true
-            if (commandPaletteLoader.item) {
+            commandPaletteLoader.wanted = true
+            if (commandPaletteLoader.item)
                 _apply()
-            } else {
-                commandPaletteLoader.setSource("components/palette/CommandPalette.qml")
-                commandPaletteLoader.active = true
-            }
         }
-        function close() {
+        function _closeDirect() {
             _wantOpen = false
+            commandPaletteLoader.wanted = false
             if (commandPaletteLoader.item) commandPaletteLoader.item.close()
-            unloadTimer.restart()
         }
-        function toggle() {
-            if (shown && !closing) close(); else open()
-        }
-        property Timer unloadTimer: Timer {
-            interval: 260
-            repeat: false
-            onTriggered: {
-                if (!commandPalette._wantOpen && (!commandPaletteLoader.item
-                        || (!commandPaletteLoader.item.shown && !commandPaletteLoader.item.closing
-                            && !commandPaletteLoader.item._pending))) {
-                    commandPaletteLoader.active = false
-                    commandPaletteLoader.setSource("")
-                    Qt.callLater(gc)
-                    lazyGcTimer.restart()
-                }
-            }
-        }
+        function open() { SurfaceRouter.open("commandPalette") }
+        function close() { SurfaceRouter.close("commandPalette") }
+        function toggle() { SurfaceRouter.toggle("commandPalette") }
     }
 
-    // Power Overlay (Super + Esc): ленивый Loader, 0 CPU / 0 RAM в закрытом состоянии.
-    Loader {
+    // Power Overlay (Super + Esc): двофазний IdleLazyLoader (40 с теплий кеш).
+    IdleLazyLoader {
         id: powerOverlayLoader
-        active: false
-        onLoaded: {
-            powerOverlay._apply()
-        }
-        onStatusChanged: {
-            if (status === Loader.Null) {
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
-        }
+        sourceUrl: "components/PowerOverlay.qml"
+        unloadDelay: 40000
+        isItemIdle: function(it) { return !it.shown && !it.closing }
+        onItemLoaded: powerOverlay._apply()
     }
     Connections {
         target: powerOverlayLoader.item
@@ -1005,40 +1062,26 @@ ShellRoot {
             if (!powerOverlayLoader.item) return
             if (!powerOverlayLoader.item.shown && !powerOverlayLoader.item.closing) {
                 _wantOpen = false
-                unloadTimer.restart()
+                powerOverlayLoader.wanted = false
+                SurfaceRouter.notifyClosed("powerOverlay")
             }
         }
-        function open() {
-            unloadTimer.stop()
+        function _openDirect() {
+            if (topBar && typeof topBar.closeAllPopups === "function")
+                topBar.closeAllPopups()
             _wantOpen = true
-            if (powerOverlayLoader.item) {
+            powerOverlayLoader.wanted = true
+            if (powerOverlayLoader.item)
                 _apply()
-            } else {
-                powerOverlayLoader.setSource("components/PowerOverlay.qml")
-                powerOverlayLoader.active = true
-            }
         }
-        function close() {
+        function _closeDirect() {
             _wantOpen = false
+            powerOverlayLoader.wanted = false
             if (powerOverlayLoader.item) powerOverlayLoader.item.close()
-            unloadTimer.restart()
         }
-        function toggle() {
-            if (shown && !closing) close(); else open()
-        }
-        property Timer unloadTimer: Timer {
-            interval: 240
-            repeat: false
-            onTriggered: {
-                if (!powerOverlay._wantOpen && (!powerOverlayLoader.item
-                        || (!powerOverlayLoader.item.shown && !powerOverlayLoader.item.closing))) {
-                    powerOverlayLoader.active = false
-                    powerOverlayLoader.setSource("")
-                    Qt.callLater(gc)
-                    lazyGcTimer.restart()
-                }
-            }
-        }
+        function open() { SurfaceRouter.open("powerOverlay") }
+        function close() { SurfaceRouter.close("powerOverlay") }
+        function toggle() { SurfaceRouter.toggle("powerOverlay") }
     }
 
     // IPC для Power Overlay: qs ipc call power toggle|open|close
@@ -1102,41 +1145,24 @@ ShellRoot {
     }
 
     // Clipboard Manager — історія буфера обміну на базі нативного qsua clip (Super + C).
-    // Ліниве завантаження + повне вивантаження UI після закриття (+ gc()).
+    // Двофазний IdleLazyLoader (40 с теплий кеш + повне вивантаження й gc()).
     readonly property bool _unifiedDaemonBoot: DaemonService.running
     readonly property bool _clipDaemonBoot: ClipboardService.ready
-    Loader {
+    IdleLazyLoader {
         id: clipboardLoader
-        active: false
-        onLoaded: {
+        sourceUrl: "components/clipboard/ClipboardManager.qml"
+        unloadDelay: 40000
+        isItemIdle: function(it) { return !it.shown && !it.closing }
+        onItemLoaded: function(item) {
             item.topBar = topBar
             item.palette = commandPalette
             clipboardManager._apply()
-        }
-        onStatusChanged: {
-            if (status === Loader.Null) {
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
         }
     }
     Connections {
         target: clipboardLoader.item
         function onShownChanged() { clipboardManager._sync() }
         function onClosingChanged() { clipboardManager._sync() }
-    }
-    Timer {
-        id: clipboardUnloadTimer
-        interval: 280
-        repeat: false
-        onTriggered: {
-            if (!clipboardManager._wantOpen && (!clipboardLoader.item || (!clipboardLoader.item.shown && !clipboardLoader.item.closing))) {
-                clipboardLoader.active = false
-                clipboardLoader.setSource("")
-                Qt.callLater(gc)
-                lazyGcTimer.restart()
-            }
-        }
     }
     QtObject {
         id: clipboardManager
@@ -1152,29 +1178,27 @@ ShellRoot {
             if (!clipboardLoader.item) return
             if (!clipboardLoader.item.shown && !clipboardLoader.item.closing) {
                 _wantOpen = false
-                clipboardUnloadTimer.restart()
+                clipboardLoader.wanted = false
+                SurfaceRouter.notifyClosed("clipboard")
             }
         }
-        function open() {
-            clipboardUnloadTimer.stop()
+        function _openDirect() {
+            if (topBar && typeof topBar.closeAllPopups === "function")
+                topBar.closeAllPopups()
             _wantOpen = true
-            if (clipboardLoader.item) {
+            clipboardLoader.wanted = true
+            if (clipboardLoader.item)
                 _apply()
-            } else {
-                clipboardLoader.setSource("components/clipboard/ClipboardManager.qml")
-                clipboardLoader.active = true
-            }
         }
-        function close() {
+        function _closeDirect() {
             _wantOpen = false
+            clipboardLoader.wanted = false
             if (clipboardLoader.item)
                 clipboardLoader.item.close()
-            clipboardUnloadTimer.restart()
         }
-        function toggle() {
-            if (shown || _wantOpen) close()
-            else open()
-        }
+        function open() { SurfaceRouter.open("clipboard") }
+        function close() { SurfaceRouter.close("clipboard") }
+        function toggle() { SurfaceRouter.toggle("clipboard") }
     }
 
     // IPC для Clipboard Manager: quickshell ipc call clipboard toggle|open|close

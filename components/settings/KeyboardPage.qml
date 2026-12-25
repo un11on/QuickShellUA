@@ -564,25 +564,13 @@ Item {
         ColumnLayout {
             id: content
             x: 20
-            y: 20
+            y: 12
             width: page.width - 40
-            spacing: 16
+            spacing: 12
 
-            // ---------------- Заголовок ----------------
-            Text {
-                text: I18n.t("palette.palettedata.keyboard_layouts")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-            Text {
-                font.family: Theme.fontUi
-                Layout.fillWidth: true
-                text: I18n.t("settings.keyboardpage.manage_languages_switching_order_and_the_pan")
-                color: Theme.textSub
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
+            SettingsPageHeader {
+                title: I18n.t("palette.palettedata.keyboard_layouts")
+                subtitle: I18n.t("settings.keyboardpage.manage_languages_switching_order_and_the_pan")
             }
 
             // ---------------- Поточна розкладка ----------------
@@ -622,7 +610,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 4
 
-                        SectionTitle { text: I18n.t("settings.keyboardpage.current_layout") }
+                        SectionTitle {
+                            text: I18n.t("settings.keyboardpage.current_layout")
+                            SettingsSearchAnchor { settingId: "keyboard.current" }
+                        }
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -714,7 +705,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        SectionTitle { text: I18n.t("settings.keyboardpage.layouts_2") }
+                        SectionTitle {
+                            text: I18n.t("settings.keyboardpage.layouts_2")
+                            SettingsSearchAnchor { settingId: "keyboard.layouts" }
+                        }
                         Item { Layout.fillWidth: true }
                         Text {
                             text: kbRoot.draftLayouts.length + " / " + KbLogic.MAX_LAYOUTS
@@ -1110,7 +1104,10 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    SectionTitle { text: I18n.t("settings.keyboardpage.switching_hotkey") }
+                    SectionTitle {
+                        text: I18n.t("settings.keyboardpage.switching_hotkey")
+                        SettingsSearchAnchor { settingId: "keyboard.hotkey" }
+                    }
 
                     Text {
                         font.family: Theme.fontUi
@@ -1482,7 +1479,10 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    SectionTitle { text: I18n.t("settings.keyboardpage.language_indicator") }
+                    SectionTitle {
+                        text: I18n.t("settings.keyboardpage.language_indicator")
+                        SettingsSearchAnchor { settingId: "keyboard.indicator" }
+                    }
 
                     RowLayout {
                         Layout.fillWidth: true

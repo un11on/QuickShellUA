@@ -3,11 +3,24 @@ import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import ".."
 
+// ============================================================================
+// PanelPage — легка, сучасна й компактна сторінка налаштувань верхньої/бічної
+// панелі QuickShellUA:
+//   1. Заголовок із кнопкою «Скинути панель» у шапці.
+//   2. Єдина компактна картка «Макет і вигляд» (Стиль, Щільність, Положення).
+//   3. Інтерактивний конструктор «Live Bar Canvas + Inspector» (PanelConstructor).
+//   4. Стиль індикатора робочих столів (5 візуальних міні-карток).
+//   5. Геометрія у 2-колонковій сітці з pill-бейджами значень.
+//   6. Компактне автоскриття та згортаний акордеон «Додаткові налаштування».
+// ============================================================================
 Item {
     id: panelRoot
     anchors.fill: parent
     Layout.fillWidth: true
     Layout.fillHeight: true
+
+    readonly property int animMs: Theme.animEnabled ? 150 : 0
+    property bool advExpanded: false
 
     // ============ Режими щільності (тільки геометрія/інтервали) ============
     function applyDensity(key) {
@@ -23,27 +36,26 @@ Item {
         Config.setProp("Panel.density", key)
     }
 
-    // Скидання параметрів панелі до значень за замовчуванням (геометрія, розміщення, поведінка).
-    // Теми, пресети та кольорове оформлення не чіпаються — керується на сторінці «Зовнішній вигляд».
+    // Скидання параметрів панелі до значень за замовчуванням (100% сумісно з Config)
     function resetPanel() {
         var d = Config.defaults.Panel
         var keys = [
             "height", "marginTop", "marginLeft", "marginRight",
             "maxWidth", "density", "workspaceStyle",
-            "position",
+            "position", "barStyle",
             "autoHide", "autoHideDelay", "autoHideShowDelay", "autoHideEdgeZone",
             "blockSpacing", "islandPadH", "islandSpacing"
         ]
-        for (var i = 0; i < keys.length; ++i)
-            Config.setProp("Panel." + keys[i], d[keys[i]])
+        for (var i = 0; i < keys.length; ++i) {
+            if (d[keys[i]] !== undefined)
+                Config.setProp("Panel." + keys[i], d[keys[i]])
+        }
         Config.setPanelLayout(Config.defaults.Panel.layout)
     }
 
-    property bool advExpanded: false
-
-    // ============ Переиспользуемый slider-ряд ============
-    component ParamSlider: RowLayout {
-        id: psRoot
+    // ============ Компактний 2-рядковий слайдер для 2-колонкової сітки ============
+    component CompactSlider: ColumnLayout {
+        id: csRoot
 
         property string label: ""
         property real from: 0
@@ -51,76 +63,86 @@ Item {
         property real value: 0
         property string prop: ""
         property real step: 1
-        property var format: null   // function(value) -> string; null -> округление
+        property string unit: "px"
+        property var format: null
 
-        spacing: 10
+        Layout.fillWidth: true
+        spacing: 5
 
-        // Держимо внутрішній слайдер синхронізованим із Config навіть після того,
-        // як користувач перетягнув його (drag ламає value-прив'язку — відновлюємо)
-        onValueChanged: Qt.callLater(function() { psCtrl.value = psRoot.value })
+        onValueChanged: Qt.callLater(function() { csCtrl.value = csRoot.value })
 
-        Text {
-            font.family: Theme.fontUi
-            text: psRoot.label
-            color: Theme.textSub
-            font.pixelSize: 12
-            Layout.preferredWidth: 150
-            elide: Text.ElideRight
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            Text {
+                Layout.fillWidth: true
+                text: csRoot.label
+                color: Theme.textSub
+                font.family: Theme.fontUi
+                font.pixelSize: 11
+                elide: Text.ElideRight
+            }
+
+            Rectangle {
+                height: 20
+                width: Math.max(44, valTxt.implicitWidth + 14)
+                radius: 10
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+
+                Text {
+                    id: valTxt
+                    anchors.centerIn: parent
+                    text: csRoot.format
+                        ? String(csRoot.format(csRoot.value))
+                        : (String(Math.round(csRoot.value)) + (csRoot.unit ? (" " + csRoot.unit) : ""))
+                    color: Theme.accent
+                    font.family: Theme.fontMono
+                    font.pixelSize: 10
+                    font.bold: true
+                }
+            }
         }
 
         Slider {
-            id: psCtrl
+            id: csCtrl
             Layout.fillWidth: true
-            from: psRoot.from
-            to: psRoot.to
-            stepSize: psRoot.step
-            value: psRoot.value
-            onMoved: {
-                Config.setProp(psRoot.prop, psCtrl.value)
-            }
+            Layout.preferredHeight: 20
+            from: csRoot.from
+            to: csRoot.to
+            stepSize: csRoot.step
+            value: csRoot.value
+            onMoved: Config.setProp(csRoot.prop, csCtrl.value)
 
             background: Rectangle {
-                x: psCtrl.leftPadding
-                y: psCtrl.topPadding + psCtrl.availableHeight / 2 - height / 2
-                width: psCtrl.availableWidth
-                height: 6
+                x: csCtrl.leftPadding
+                y: csCtrl.topPadding + csCtrl.availableHeight / 2 - height / 2
+                width: csCtrl.availableWidth
+                height: 5
                 radius: 3
-                color: Theme.bgSurface
+                color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.9)
 
                 Rectangle {
-                    width: psCtrl.visualPosition * parent.width
+                    width: csCtrl.visualPosition * parent.width
                     height: parent.height
                     radius: 3
                     color: Theme.accent
                 }
             }
             handle: Rectangle {
-                x: psCtrl.leftPadding + psCtrl.visualPosition * (psCtrl.availableWidth - width)
-                y: psCtrl.topPadding + psCtrl.availableHeight / 2 - height / 2
-                implicitWidth: 16
-                implicitHeight: 16
-                radius: 8
-                color: psCtrl.pressed ? Theme.accentHover : Theme.text
+                x: csCtrl.leftPadding + csCtrl.visualPosition * (csCtrl.availableWidth - width)
+                y: csCtrl.topPadding + csCtrl.availableHeight / 2 - height / 2
+                implicitWidth: 14
+                implicitHeight: 14
+                radius: 7
+                color: csCtrl.pressed ? Theme.accentHover : Theme.text
                 border.color: Theme.accent
                 border.width: 2
             }
         }
-
-        Text {
-            text: psRoot.format
-                ? String(psRoot.format(psRoot.value))
-                : String(Math.round(psRoot.value))
-            color: Theme.textSub
-            font.pixelSize: 11
-            font.family: Theme.fontMono
-            horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 52
-            elide: Text.ElideRight
-        }
     }
 
     // ============ Прев'ю стилю індикатора робочих столів ============
-    // Кольори лише з Theme, без власних палітр.
     component WorkspaceStylePreview: Row {
         id: preview
 
@@ -145,7 +167,7 @@ Item {
 
                 width: preview.style === "segments" ? (active ? 14 : 10)
                     : preview.style === "bars" ? 7 : 13
-                height: 22
+                height: 20
 
                 Rectangle {
                     visible: preview.style === "smart"
@@ -163,7 +185,7 @@ Item {
                 Text {
                     visible: preview.style === "smart"
                     anchors.centerIn: parent
-                    text: cell.index + 1
+                    text: String(cell.index + 1)
                     color: cell.active ? Theme.textDark : Theme.textSub
                     font.family: Theme.fontMono
                     font.pixelSize: 8
@@ -202,7 +224,7 @@ Item {
                     anchors.centerIn: parent
                     width: 3
                     height: cell.active ? 14 : (cell.occupied ? 10 : 7)
-                    radius: 1.5
+                    radius: 1
                     color: cell.stateColor
                 }
             }
@@ -213,8 +235,9 @@ Item {
     Flickable {
         id: pageScroll
         anchors.fill: parent
-        contentHeight: contentCol.implicitHeight + 40
+        contentHeight: contentCol.implicitHeight + 36
         clip: true
+        interactive: !panelBuilder.isDragging
         boundsBehavior: Flickable.StopAtBounds
 
         ScrollBar.vertical: ScrollBar {
@@ -230,151 +253,307 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 20
+            y: 16
             width: pageScroll.width - 40
-            spacing: 16
+            spacing: 12
 
-            // --- Заголовок ---
-            Text {
-                text: I18n.t("settingssidebar.panel")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
+            // --- 1. Єдина легка шапка сторінки + ghost-кнопка скидання справа ---
+            SettingsPageHeader {
+                title: I18n.t("settingssidebar.panel")
+                subtitle: I18n.t("settings.panelpage.top_panel_geometry_and_position")
+                actionText: I18n.t("settings.panelpage.reset_panel")
+                actionIcon: "󰜺"
+                actionDanger: true
+                onActionClicked: panelRoot.resetPanel()
             }
 
-            Text {
-                font.family: Theme.fontUi
-                text: I18n.t("settings.panelpage.top_panel_geometry_and_position")
-                color: Theme.textSub
-                font.pixelSize: 12
-            }
-
-            // --- Стиль панелі (Острівці / Суцільна) ---
+            // --- 2. Єдина компактна картка «Макет і вигляд» ---
             Rectangle {
+                id: layoutLookCard
                 Layout.fillWidth: true
-                Layout.preferredHeight: barStyleCol.implicitHeight + 28
+                Layout.preferredHeight: layoutLookCol.implicitHeight + 24
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Theme.softBorder
                 border.width: 1
 
                 ColumnLayout {
-                    id: barStyleCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
+                    id: layoutLookCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 12
+                    spacing: 10
 
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            text: I18n.t("settings.panelpage.bar_style")
-                            color: Theme.textMuted
-                            font.pixelSize: 11
-                            font.bold: true
-                            font.family: Theme.fontMono
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Text {
-                            font.family: Theme.fontUi
-                            text: I18n.t("settings.panelpage.bar_style_hint")
-                            color: Theme.textMuted
-                            font.pixelSize: 10
-                        }
+                    Text {
+                        text: I18n.t("settings.panelpage.layout_and_appearance")
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.letterSpacing: 0.4
                     }
 
+                    // Рядок A: Стиль панелі + Щільність у компактних сегментах
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: 16
 
-                        Repeater {
-                            model: [
-                                {
-                                    key: "islands",
-                                    labelKey: "settings.panelpage.bar_style_islands",
-                                    descKey: "settings.panelpage.bar_style_islands_desc",
-                                    icon: "󰕮"
-                                },
-                                {
-                                    key: "solid",
-                                    labelKey: "settings.panelpage.bar_style_solid",
-                                    descKey: "settings.panelpage.bar_style_solid_desc",
-                                    icon: "󰪞"
-                                }
-                            ]
+                        // Стиль (Острівці / Суцільна)
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 2
+                            spacing: 5
 
-                            delegate: Rectangle {
-                                id: styleCard
-                                required property var modelData
-                                readonly property bool active: Config.panelBarStyle === modelData.key
+                            SettingsSearchAnchor { settingId: "panel.style" }
 
+                            Text {
+                                text: I18n.t("settings.panelpage.bar_style")
+                                color: Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                            }
+
+                            Rectangle {
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                Layout.preferredWidth: 1
-                                Layout.preferredHeight: 54
-                                height: 54
-                                implicitHeight: 54
+                                Layout.preferredHeight: 34
                                 radius: Theme.radiusSm
-                                color: styleCard.active
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                    : (styleMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                                border.color: styleCard.active
-                                    ? Theme.glassBorderFocus
-                                    : (styleMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
-                                border.width: styleCard.active ? 2 : 1
-
-                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                                color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
+                                border.width: 1
+                                border.color: Theme.softBorder
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
-                                    spacing: 10
+                                    anchors.margins: 3
+                                    spacing: 3
 
-                                    Text {
-                                        text: styleCard.modelData.icon
-                                        color: styleCard.active ? Theme.accent : Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 16
+                                    Repeater {
+                                        model: [
+                                            { key: "islands", labelKey: "settings.panelpage.bar_style_islands", icon: "󰕮" },
+                                            { key: "solid",   labelKey: "settings.panelpage.bar_style_solid",   icon: "󰪞" }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            id: styleSeg
+                                            required property var modelData
+                                            readonly property bool active: Config.panelBarStyle === modelData.key
+
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            radius: 5
+                                            color: active
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+                                                : (styleMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06) : "transparent")
+                                            border.width: active ? 1 : 0
+                                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+
+                                            Behavior on color { ColorAnimation { duration: panelRoot.animMs } }
+
+                                            Row {
+                                                anchors.centerIn: parent
+                                                spacing: 6
+
+                                                Text {
+                                                    text: styleSeg.modelData.icon
+                                                    color: styleSeg.active ? Theme.accent : Theme.textMuted
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 13
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                                Text {
+                                                    text: I18n.t(styleSeg.modelData.labelKey)
+                                                    color: styleSeg.active ? Theme.text : Theme.textSub
+                                                    font.family: Theme.fontUi
+                                                    font.pixelSize: 11
+                                                    font.bold: styleSeg.active
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: styleMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: Config.setProp("Panel.barStyle", styleSeg.modelData.key)
+                                            }
+                                        }
                                     }
+                                }
+                            }
+                        }
 
-                                    ColumnLayout {
+                        // Щільність (Компактний / Звичайний / Просторий)
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 3
+                            spacing: 5
+
+                            SettingsSearchAnchor { settingId: "panel.density" }
+
+                            Text {
+                                text: I18n.t("settings.panelpage.density_mode")
+                                color: Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 34
+                                radius: Theme.radiusSm
+                                color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
+                                border.width: 1
+                                border.color: Theme.softBorder
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 3
+                                    spacing: 3
+
+                                    Repeater {
+                                        model: [
+                                            { key: "compact",  labelKey: "settings.panelpage.density_compact",  icon: "󰛁" },
+                                            { key: "normal",   labelKey: "settings.panelpage.density_normal",   icon: "󰡨" },
+                                            { key: "spacious", labelKey: "settings.panelpage.density_spacious", icon: "󰛂" }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            id: densSeg
+                                            required property var modelData
+                                            readonly property bool active: Config.panelDensity === modelData.key
+
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            radius: 5
+                                            color: active
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+                                                : (densMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06) : "transparent")
+                                            border.width: active ? 1 : 0
+                                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+
+                                            Behavior on color { ColorAnimation { duration: panelRoot.animMs } }
+
+                                            Row {
+                                                anchors.centerIn: parent
+                                                spacing: 5
+
+                                                Text {
+                                                    text: densSeg.modelData.icon
+                                                    color: densSeg.active ? Theme.accent : Theme.textMuted
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 12
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                                Text {
+                                                    text: I18n.t(densSeg.modelData.labelKey)
+                                                    color: densSeg.active ? Theme.text : Theme.textSub
+                                                    font.family: Theme.fontUi
+                                                    font.pixelSize: 11
+                                                    font.bold: densSeg.active
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: densMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: panelRoot.applyDensity(densSeg.modelData.key)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Тонкий розділювач
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.65)
+                    }
+
+                    // Рядок B: Положення панелі (Верх / Низ / Ліворуч / Праворуч) — по одній чистій іконці
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Text {
+                            text: I18n.t("settings.panelpage.panel_position")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 32
+                            radius: Theme.radiusSm
+                            color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
+                            border.width: 1
+                            border.color: Theme.softBorder
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 3
+                                spacing: 3
+
+                                Repeater {
+                                    model: [
+                                        { key: "top",    labelKey: "settings.panelpage.top",    icon: "󰁝" },
+                                        { key: "bottom", labelKey: "settings.panelpage.bottom", icon: "󰁅" },
+                                        { key: "left",   labelKey: "settings.panelpage.left",   icon: "󰁍" },
+                                        { key: "right",  labelKey: "settings.panelpage.right",  icon: "󰁔" }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: posSeg
+                                        required property var modelData
+                                        readonly property bool active: Config.panelPosition === modelData.key
+
                                         Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        spacing: 2
+                                        Layout.fillHeight: true
+                                        radius: 5
+                                        color: active
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+                                            : (posMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06) : "transparent")
+                                        border.width: active ? 1 : 0
+                                        border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
 
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: I18n.t(styleCard.modelData.labelKey)
-                                            color: styleCard.active ? Theme.text : Theme.textSub
-                                            font.family: Theme.fontUi
-                                            font.pixelSize: 12
-                                            font.bold: styleCard.active
-                                            elide: Text.ElideRight
+                                        Behavior on color { ColorAnimation { duration: panelRoot.animMs } }
+
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: 5
+
+                                            Text {
+                                                text: posSeg.modelData.icon
+                                                color: posSeg.active ? Theme.accent : Theme.textMuted
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 12
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            Text {
+                                                text: I18n.t(posSeg.modelData.labelKey)
+                                                color: posSeg.active ? Theme.text : Theme.textSub
+                                                font.family: Theme.fontUi
+                                                font.pixelSize: 11
+                                                font.bold: posSeg.active
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
                                         }
 
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: I18n.t(styleCard.modelData.descKey)
-                                            color: Theme.textMuted
-                                            font.family: Theme.fontUi
-                                            font.pixelSize: 10
-                                            elide: Text.ElideRight
+                                        MouseArea {
+                                            id: posMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Config.setProp("Panel.position", posSeg.modelData.key)
                                         }
                                     }
-                                }
-
-                                MouseArea {
-                                    id: styleMa
-                                    anchors.fill: parent
-                                    z: 10
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: Config.setProp("Panel.barStyle", styleCard.modelData.key)
                                 }
                             }
                         }
@@ -382,115 +561,17 @@ Item {
                 }
             }
 
-            // --- Режим щільності ---
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: densityCol.implicitHeight + 28
-                radius: Theme.radiusMd
-                color: Theme.glassCard
-                border.color: Theme.softBorder
-                border.width: 1
-
-                ColumnLayout {
-                    id: densityCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            text: I18n.t("settings.panelpage.density_mode")
-                            color: Theme.textMuted
-                            font.pixelSize: 11
-                            font.bold: true
-                            font.family: Theme.fontMono
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Text {
-                            font.family: Theme.fontUi
-                            text: I18n.t("settings.panelpage.geometry_only_manual_changes_below_are_avail")
-                            color: Theme.textMuted
-                            font.pixelSize: 10
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        Repeater {
-                            model: [
-                                { key: "compact",  labelKey: "settings.panelpage.density_compact",  icon: "󰛁" },
-                                { key: "normal",   labelKey: "settings.panelpage.density_normal",   icon: "󰡨" },
-                                { key: "spacious", labelKey: "settings.panelpage.density_spacious", icon: "󰛂" }
-                            ]
-
-                            delegate: Rectangle {
-                                id: densCard
-                                required property var modelData
-
-                                readonly property bool active:
-                                    Config.panelDensity === modelData.key
-
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 120
-                                Layout.preferredWidth: 180
-                                height: 40
-                                radius: Theme.radiusSm
-                                color: densMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                                border.color: active ? Theme.glassBorderFocus
-                                            : densMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
-                                border.width: active ? 2 : 1
-
-                                scale: densMa.pressed ? 0.95 : 1.0
-                                Behavior on scale { NumberAnimation { duration: Theme.animFast } }
-
-                                RowLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 6
-
-                                    Text {
-                                        text: densCard.modelData.icon
-                                        color: densCard.active ? Theme.accent : Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 13
-                                    }
-                                    Text {
-                                        font.family: Theme.fontUi
-                                        text: (densCard.modelData && densCard.modelData.labelKey)
-                                              ? I18n.t(densCard.modelData.labelKey) : ""
-                                        color: densCard.active ? Theme.text : Theme.textSub
-                                        font.pixelSize: 11
-                                        font.bold: densCard.active
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: densMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: panelRoot.applyDensity(densCard.modelData.key)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // --- Конструктор панелі ---
+            // --- 3. Інтерактивний конструктор панелі (Live Bar Canvas + Inspector) ---
             PanelConstructor {
+                id: panelBuilder
                 Layout.fillWidth: true
+                SettingsSearchAnchor { settingId: "panel.constructor" }
             }
 
-            // --- Стиль індикатора робочих столів ---
+            // --- 4. Стиль індикатора робочих столів (5 компактних візуальних міні-карток) ---
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: wsStyleCol.implicitHeight + 28
+                Layout.preferredHeight: wsStyleCol.implicitHeight + 24
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Theme.softBorder
@@ -498,16 +579,34 @@ Item {
 
                 ColumnLayout {
                     id: wsStyleCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 12
+                    spacing: 10
 
-                    Text {
-                        text: I18n.t("settings.panelpage.workspace_indicator_style")
-                        color: Theme.textMuted
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.family: Theme.fontMono
+                    SettingsSearchAnchor { settingId: "panel.workspaces" }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        Text {
+                            text: I18n.t("settings.panelpage.workspace_indicator_style")
+                            color: Theme.textMuted
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.family: Theme.fontMono
+                            font.letterSpacing: 0.4
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            font.family: Theme.fontUi
+                            text: I18n.t("settings.panelpage.colors_opacity_and_accent_are_inherited_from")
+                            color: Theme.textMuted
+                            font.pixelSize: 10
+                        }
                     }
 
                     RowLayout {
@@ -526,34 +625,33 @@ Item {
                             delegate: Rectangle {
                                 id: wsStyleCard
                                 required property var modelData
-
-                                readonly property bool active:
-                                    Config.panelWorkspaceStyle === modelData.key
+                                readonly property bool active: Config.panelWorkspaceStyle === modelData.key
 
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 118
-                                Layout.preferredWidth: 148
-                                Layout.preferredHeight: 88
+                                Layout.minimumWidth: 96
+                                Layout.preferredHeight: 74
                                 radius: Theme.radiusSm
-                                color: wsStyleMa.containsMouse
-                                    ? Theme.glassCardHover : Theme.glassCard
-                                border.color: active
-                                    ? Theme.glassBorderFocus
+                                color: active
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
                                     : (wsStyleMa.containsMouse
-                                        ? Theme.glassBorderHover : Theme.softBorder)
-                                border.width: active ? 2 : 1
+                                        ? Theme.glassCardHover
+                                        : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.42))
+                                border.color: active
+                                    ? Theme.accent
+                                    : (wsStyleMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
+                                border.width: active ? 1.5 : 1
 
-                                scale: wsStyleMa.pressed ? 0.97 : 1.0
-                                Behavior on scale { NumberAnimation { duration: Theme.animFast } }
+                                Behavior on color { ColorAnimation { duration: panelRoot.animMs } }
+                                Behavior on border.color { ColorAnimation { duration: panelRoot.animMs } }
 
                                 ColumnLayout {
                                     anchors.fill: parent
-                                    anchors.margins: 8
-                                    spacing: 4
+                                    anchors.margins: 7
+                                    spacing: 3
 
                                     Item {
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: 24
+                                        Layout.preferredHeight: 22
 
                                         WorkspaceStylePreview {
                                             anchors.centerIn: parent
@@ -564,11 +662,10 @@ Item {
                                     Text {
                                         font.family: Theme.fontUi
                                         Layout.fillWidth: true
-                                        text: (wsStyleCard.modelData && wsStyleCard.modelData.labelKey)
-                                              ? I18n.t(wsStyleCard.modelData.labelKey) : ""
-                                        color: active ? Theme.text : Theme.textSub
+                                        text: I18n.t(wsStyleCard.modelData.labelKey)
+                                        color: wsStyleCard.active ? Theme.text : Theme.textSub
                                         font.pixelSize: 10
-                                        font.bold: active
+                                        font.bold: wsStyleCard.active
                                         horizontalAlignment: Text.AlignHCenter
                                         elide: Text.ElideRight
                                     }
@@ -589,31 +686,18 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        Config.setProp("Panel.workspaceStyle",
-                                                       wsStyleCard.modelData.key)
-                                    }
+                                    onClicked: Config.setProp("Panel.workspaceStyle", wsStyleCard.modelData.key)
                                 }
                             }
                         }
                     }
-
-                    Text {
-                        font.family: Theme.fontUi
-                        Layout.fillWidth: true
-                        text: I18n.t("settings.panelpage.colors_opacity_and_accent_are_inherited_from")
-                        color: Theme.textMuted
-                        font.pixelSize: 9
-                        font.italic: true
-                        wrapMode: Text.WordWrap
-                    }
                 }
             }
 
-            // --- Геометрія: основні налаштування завжди видимі ---
+            // --- 5. Геометрія: компактна 2-колонкова сітка з pill-бейджами ---
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: geoCol.implicitHeight + 28
+                Layout.preferredHeight: geoCol.implicitHeight + 24
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: Theme.softBorder
@@ -621,80 +705,225 @@ Item {
 
                 ColumnLayout {
                     id: geoCol
-                    anchors.fill: parent
-                    anchors.margins: 14
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 12
                     spacing: 10
+
+                    SettingsSearchAnchor { settingId: "panel.geometry" }
 
                     Text {
                         text: I18n.t("settings.panelpage.geometry")
                         color: Theme.textMuted
-                        font.pixelSize: 11
+                        font.pixelSize: 10
                         font.bold: true
                         font.family: Theme.fontMono
+                        font.letterSpacing: 0.4
                     }
 
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.panel_height")
-                        from: 24; to: 64
-                        value: Config.panelHeight
-                        prop: "Panel.height"
-                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 20
+                        rowSpacing: 10
 
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.max_width")
-                        from: 0; to: 2560
-                        step: 40
-                        value: Config.panelMaxWidth
-                        prop: "Panel.maxWidth"
-                        format: {
-                            var _lang = I18n.language
-                            return function(v) {
-                                return v > 0 ? Math.round(v) : I18n.t("settings.mediaplayerpage.auto")
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.panel_height")
+                            from: 24; to: 64
+                            value: Config.panelHeight
+                            prop: "Panel.height"
+                        }
+
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.max_width")
+                            from: 0; to: 2560; step: 40
+                            value: Config.panelMaxWidth
+                            prop: "Panel.maxWidth"
+                            format: {
+                                var _lang = I18n.language
+                                return function(v) {
+                                    return v > 0 ? (Math.round(v) + " px") : I18n.t("settings.mediaplayerpage.auto")
+                                }
                             }
                         }
-                    }
 
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.top_margin")
-                        from: 0; to: 24
-                        value: Config.panelMarginTop
-                        prop: "Panel.marginTop"
-                    }
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.top_margin")
+                            from: 0; to: 24
+                            value: Config.panelMarginTop
+                            prop: "Panel.marginTop"
+                        }
 
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.left_margin")
-                        from: 0; to: 40
-                        value: Config.panelMarginLeft
-                        prop: "Panel.marginLeft"
-                    }
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.left_margin")
+                            from: 0; to: 40
+                            value: Config.panelMarginLeft
+                            prop: "Panel.marginLeft"
+                        }
 
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.right_margin")
-                        from: 0; to: 40
-                        value: Config.panelMarginRight
-                        prop: "Panel.marginRight"
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.right_margin")
+                            from: 0; to: 40
+                            value: Config.panelMarginRight
+                            prop: "Panel.marginRight"
+                        }
+
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.padding_inside_islands")
+                            from: 4; to: 24
+                            value: Config.panelIslandPadH
+                            prop: "Panel.islandPadH"
+                        }
                     }
                 }
             }
 
-            // --- Додаткові налаштування: сворачуваний розділ (за замовчуванням згорнуті) ---
+            // --- 6. Автоскриття панелі (компактна 1-рядкова картка, розкривається при вмиканні) ---
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: advCol.implicitHeight + 28
+                Layout.preferredHeight: ahCol.implicitHeight + 22
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.softBorder
+                border.width: 1
+
+                ColumnLayout {
+                    id: ahCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 11
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            text: "󰥔"
+                            color: Config.panelAutoHide ? Theme.accent : Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 16
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                text: I18n.t("settings.panelpage.auto_hide_panel")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
+                                font.bold: true
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.panelpage.hide_at_the_screen_edge_appear_under_the_cur")
+                                color: Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        // Компактний перемикач
+                        Rectangle {
+                            width: 40
+                            height: 22
+                            radius: 11
+                            color: Config.panelAutoHide
+                                ? Theme.accent
+                                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.9)
+                            border.width: 1
+                            border.color: Config.panelAutoHide ? Theme.accent : Theme.softBorder
+
+                            Behavior on color { ColorAnimation { duration: panelRoot.animMs } }
+
+                            Rectangle {
+                                x: Config.panelAutoHide ? parent.width - width - 3 : 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16
+                                height: 16
+                                radius: 8
+                                color: Config.panelAutoHide ? Theme.textDark : Theme.textSub
+                                Behavior on x { NumberAnimation { duration: panelRoot.animMs; easing.type: Easing.OutCubic } }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Config.setProp("Panel.autoHide", !Config.panelAutoHide)
+                            }
+                        }
+                    }
+
+                    GridLayout {
+                        visible: Config.panelAutoHide
+                        Layout.fillWidth: true
+                        columns: 3
+                        columnSpacing: 16
+                        rowSpacing: 8
+
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.hide_delay_ms")
+                            from: 0; to: 2000; step: 50
+                            unit: "ms"
+                            value: Config.panelAutoHideDelay
+                            prop: "Panel.autoHideDelay"
+                        }
+
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.show_delay_ms")
+                            from: 0; to: 1000; step: 50
+                            unit: "ms"
+                            value: Config.panelAutoHideShowDelay
+                            prop: "Panel.autoHideShowDelay"
+                        }
+
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.edge_trigger_zone_pixels")
+                            from: 0; to: 60; step: 2
+                            unit: "px"
+                            value: Config.panelAutoHideEdgeZone
+                            prop: "Panel.autoHideEdgeZone"
+                        }
+                    }
+
+                    Text {
+                        font.family: Theme.fontUi
+                        visible: Config.panelAutoHide
+                        text: I18n.t("settings.panelpage.the_panel_will_not_hide_while_any_related_po")
+                        color: Theme.textMuted
+                        font.pixelSize: 10
+                        font.italic: true
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
+            // --- 7. Додаткові налаштування: акуратний згортаний акордеон ---
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: advCol.implicitHeight + 22
                 radius: Theme.radiusMd
                 color: Theme.glassCard
                 border.color: advHover.hovered ? Theme.glassBorderHover : Theme.softBorder
                 border.width: 1
 
+                Behavior on border.color { ColorAnimation { duration: panelRoot.animMs } }
+
                 ColumnLayout {
                     id: advCol
-                    anchors.fill: parent
-                    anchors.margins: 14
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 11
                     spacing: 10
 
-                    // --- Заголовок розділу (клікабельний) ---
                     RowLayout {
-                        id: advHeader
                         Layout.fillWidth: true
                         spacing: 8
 
@@ -707,10 +936,12 @@ Item {
 
                         Text {
                             text: I18n.t("settings.panelpage.additional_settings")
+                            SettingsSearchAnchor { settingId: "panel.extra,panel.clock" }
                             color: Theme.textMuted
-                            font.pixelSize: 11
+                            font.pixelSize: 10
                             font.bold: true
                             font.family: Theme.fontMono
+                            font.letterSpacing: 0.4
                         }
 
                         Item { Layout.fillWidth: true }
@@ -722,8 +953,6 @@ Item {
                             font.pixelSize: 10
                         }
 
-                        // Tap/Hover-handler замість MouseArea: MouseArea с anchors.fill
-                        // всередині layout — undefined behavior (anchors у layout-оцінок)
                         TapHandler {
                             onTapped: panelRoot.advExpanded = !panelRoot.advExpanded
                         }
@@ -743,228 +972,29 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
-                    ParamSlider {
+                    GridLayout {
                         visible: panelRoot.advExpanded
-                        label: I18n.t("settings.panelpage.gap_right_block_ai")
-                        from: 0; to: 32
-                        value: Config.panelBlockSpacing
-                        prop: "Panel.blockSpacing"
-                    }
-
-                    ParamSlider {
-                        visible: panelRoot.advExpanded
-                        label: I18n.t("settings.panelpage.padding_inside_islands")
-                        from: 4; to: 24
-                        value: Config.panelIslandPadH
-                        prop: "Panel.islandPadH"
-                    }
-
-                    ParamSlider {
-                        visible: panelRoot.advExpanded
-                        label: I18n.t("settings.panelpage.spacing_between_elements")
-                        from: 0; to: 16
-                        value: Config.panelIslandSpacing
-                        prop: "Panel.islandSpacing"
-                    }
-                }
-            }
-
-            // --- Скидання панелі ---
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-
-                Item { Layout.fillWidth: true }
-
-                Rectangle {
-                    width: pResetRow.implicitWidth + 20
-                    height: 32
-                    radius: Theme.radiusSm
-                    color: pResetMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
-                    border.color: pResetMa.containsMouse ? Theme.accentRed : Theme.softBorder
-                    border.width: 1
-
-                    RowLayout {
-                        id: pResetRow
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        Text { text: "󰜺"; color: Theme.accentRed; font.family: Theme.fontMono; font.pixelSize: 14 }
-                        Text { text: I18n.t("settings.panelpage.reset_panel"); color: Theme.text; font.pixelSize: 11; font.bold: true ; font.family: Theme.fontUi }
-                    }
-
-                    MouseArea {
-                        id: pResetMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: panelRoot.resetPanel()
-                    }
-                }
-            }
-
-            // --- Положение панели ---
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: posCol.implicitHeight + 28
-                radius: Theme.radiusMd
-                color: Theme.glassCard
-                border.color: Theme.softBorder
-                border.width: 1
-
-                ColumnLayout {
-                    id: posCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
-
-                    Text {
-                        text: I18n.t("settings.panelpage.panel_position")
-                        color: Theme.textMuted
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.family: Theme.fontMono
-                    }
-
-                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        columns: 2
+                        columnSpacing: 20
+                        rowSpacing: 10
 
-                        Repeater {
-                            model: [
-                                { key: "top",    label: I18n.t("settings.panelpage.top"),    icon: "▲" },
-                                { key: "bottom", label: I18n.t("settings.panelpage.bottom"),     icon: "▼" },
-                                { key: "left",   label: I18n.t("settings.panelpage.left"), icon: "◀" },
-                                { key: "right",  label: I18n.t("settings.panelpage.right"),icon: "▶" }
-                            ]
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.gap_right_block_ai")
+                            from: 0; to: 32
+                            value: Config.panelBlockSpacing
+                            prop: "Panel.blockSpacing"
+                        }
 
-                            delegate: Rectangle {
-                                id: posCard
-                                required property var modelData
-
-                                readonly property bool active: Config.panelPosition === modelData.key
-
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 100
-                                height: 40
-                                radius: Theme.radiusSm
-                                color: posMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                                border.color: active ? Theme.glassBorderFocus
-                                            : posMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
-                                border.width: active ? 2 : 1
-
-                                scale: posMa.pressed ? 0.95 : 1.0
-                                Behavior on scale { NumberAnimation { duration: Theme.animFast } }
-
-                                RowLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 6
-
-                                    Text {
-                                        text: posCard.modelData.icon
-                                        color: active ? Theme.accent : Theme.textSub
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 13
-                                    }
-                                    Text {
-                                        font.family: Theme.fontUi
-                                        text: posCard.modelData.label
-                                        color: active ? Theme.text : Theme.textSub
-                                        font.pixelSize: 11
-                                        font.bold: active
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: posMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    Config.setProp("Panel.position", posCard.modelData.key)
-                                }
-                                }
-                            }
+                        CompactSlider {
+                            label: I18n.t("settings.panelpage.spacing_between_elements")
+                            from: 0; to: 16
+                            value: Config.panelIslandSpacing
+                            prop: "Panel.islandSpacing"
                         }
                     }
                 }
             }
-
-            // --- Автоскриття панелі ---
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: ahCol.implicitHeight + 28
-                radius: Theme.radiusMd
-                color: Theme.glassCard
-                border.color: Theme.softBorder
-                border.width: 1
-
-                ColumnLayout {
-                    id: ahCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        ToggleTile {
-                            Layout.fillWidth: true
-                            icon: "󰥔"
-                            title: I18n.t("settings.panelpage.auto_hide_panel")
-                            subtitle: I18n.t("settings.panelpage.hide_at_the_screen_edge_appear_under_the_cur")
-                            active: Config.panelAutoHide
-                            onClicked: Config.setProp("Panel.autoHide", !Config.panelAutoHide)
-                        }
-
-                        Text {
-                            text: Config.panelAutoHide ? I18n.t("settings.panelpage.on") : I18n.t("settings.panelpage.off")
-                            color: Config.panelAutoHide ? Theme.accent : Theme.textMuted
-                            font.pixelSize: 10
-                            font.bold: true
-                            font.family: Theme.fontMono
-                        }
-                    }
-
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.hide_delay_ms")
-                        from: 0; to: 2000; step: 50
-                        value: Config.panelAutoHideDelay
-                        prop: "Panel.autoHideDelay"
-                        visible: Config.panelAutoHide
-                    }
-
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.show_delay_ms")
-                        from: 0; to: 1000; step: 50
-                        value: Config.panelAutoHideShowDelay
-                        prop: "Panel.autoHideShowDelay"
-                        visible: Config.panelAutoHide
-                    }
-
-                    ParamSlider {
-                        label: I18n.t("settings.panelpage.edge_trigger_zone_pixels")
-                        from: 0; to: 60; step: 2
-                        value: Config.panelAutoHideEdgeZone
-                        prop: "Panel.autoHideEdgeZone"
-                        visible: Config.panelAutoHide
-                    }
-
-                    Text {
-                        font.family: Theme.fontUi
-                        visible: Config.panelAutoHide
-                        text: I18n.t("settings.panelpage.the_panel_will_not_hide_while_any_related_po")
-                        color: Theme.textMuted
-                        font.pixelSize: 9
-                        font.italic: true
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                }
-            }
-
-
 
             Item { Layout.fillHeight: true }
         }

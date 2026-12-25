@@ -12,8 +12,13 @@ import "."
 // Compact centered PanelWindow (no fullscreen scrim/blur), lazy-loaded by
 // shell.qml so it consumes 0 CPU and 0 RAM when closed.
 // ============================================================================
-PanelWindow {
+ShellOverlayWindow {
     id: root
+
+    overlayOpen: root.shown && !root.closing
+    exclusiveFocus: false
+    focusTarget: keyScope
+    onRequestClose: root.countingDown ? root.cancelCountdown() : root.close()
 
     property bool shown: false
     property bool closing: false
@@ -86,10 +91,7 @@ PanelWindow {
     implicitWidth: 620
     implicitHeight: contentCol.implicitHeight + 36
 
-    WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-power"
-    WlrLayershell.keyboardFocus: root.shown
-        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     HyprlandFocusGrab {
         id: focusGrab
@@ -111,11 +113,6 @@ PanelWindow {
         root.closing = false
         root.shown = true
         uptimeFile.reload()
-        Qt.callLater(function() {
-            if (root.shown && !root.closing)
-                keyScope.forceActiveFocus()
-        })
-        focusTimer.restart()
     }
 
     function close() {
@@ -212,16 +209,6 @@ PanelWindow {
         onTriggered: {
             root.closing = false
             root.shown = false
-        }
-    }
-
-    Timer {
-        id: focusTimer
-        interval: 60
-        repeat: false
-        onTriggered: {
-            if (root.shown && !root.closing)
-                keyScope.forceActiveFocus()
         }
     }
 

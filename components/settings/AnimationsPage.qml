@@ -165,23 +165,13 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 20
+            y: 12
             width: pageScroll.width - 40
-            spacing: 16
+            spacing: 12
 
-            // --- Заголовок ---
-            Text {
-                text: I18n.t("settingssidebar.animations")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-            Text {
-                font.family: Theme.fontUi
-                text: I18n.t("settings.animationspage.adjust_the_speed_and_style_of_shell_transiti")
-                color: Theme.textSub
-                font.pixelSize: 12
+            SettingsPageHeader {
+                title: I18n.t("settingssidebar.animations")
+                subtitle: I18n.t("settings.animationspage.adjust_the_speed_and_style_of_shell_transiti")
             }
 
             // --- Загальні налаштування ---
@@ -198,6 +188,8 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 14
                     spacing: 12
+
+                    SettingsSearchAnchor { settingId: "animations.general,animations.curve" }
 
                     Text {
                         text: I18n.t("settings.animationspage.general")
@@ -345,6 +337,8 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 14
                     spacing: 12
+
+                    SettingsSearchAnchor { settingId: "animations.categories" }
 
                     Text {
                         text: I18n.t("settings.animationspage.category")

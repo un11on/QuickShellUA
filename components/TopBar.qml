@@ -365,16 +365,14 @@ PanelWindow {
     function _createHistory() {
         notificationsUnloadTimer.stop()
         if (notificationHistory) {
+            _configurePopup(notificationHistory, anchorForModule("notifications"), false)
             notificationHistory.openHistory()
             return
         }
         var obj = notificationHistoryComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         notificationHistory = obj
-        var anchor = (barWindow.notifAnchorItem && barWindow.notifAnchorItem.visible && barWindow.notifAnchorItem.width > 0)
-            ? barWindow.notifAnchorItem
-            : ((rightZone && rightZone.visible && rightZone.width > 0) ? rightZone : topRightFallbackAnchor)
-        _configurePopup(obj, anchor, false)
+        _configurePopup(obj, anchorForModule("notifications"), false)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.notificationHistoryOpen) barWindow.notificationHistoryOpen = false
         })
@@ -419,21 +417,42 @@ PanelWindow {
             mediaUnloadTimer.restart()
         }
     }
-    function _popupAnchorTarget(preferredItem) {
-        if (preferredItem && preferredItem.visible && preferredItem.width > 0 && preferredItem.height > 0)
-            return preferredItem
-        if (barWindow.clockAnchorItem && barWindow.clockAnchorItem.visible && barWindow.clockAnchorItem.width > 0)
-            return barWindow.clockAnchorItem
+    // Єдиний резолвер якоря для попапів панелі:
+    // 1) кнопка самого модуля, якщо він увімкнений і видимий на TopBar;
+    // 2) інакше — модуль годинника (clock), тобто рівно позиція CONTROL CENTER;
+    // 3) якщо навіть годинника немає — центр самого TopBar (barContent).
+    function hasModuleAnchor(moduleId) {
+        var item = null
+        if (moduleId === "notifications") item = barWindow.notifAnchorItem
+        else if (moduleId === "wifi") item = barWindow.wifiAnchorItem
+        else if (moduleId === "bluetooth") item = barWindow.btAnchorItem
+        else if (moduleId === "audio") item = barWindow.soundAnchorItem
+        else if (moduleId === "clock") item = barWindow.clockAnchorItem
+        else if (moduleId === "media") item = barWindow.mediaAnchorItem
+        return (item && item.visible && item.width > 0 && item.height > 0) ? item : null
+    }
+
+    function anchorForModule(moduleId) {
+        var direct = barWindow.hasModuleAnchor(moduleId)
+        if (direct)
+            return direct
+        var clock = barWindow.hasModuleAnchor("clock")
+        if (clock)
+            return clock
         return barContent
     }
 
     function _createWifi() {
         wifiUnloadTimer.stop()
-        if (wifiMenu) { wifiMenu.visible = true; return }
+        if (wifiMenu) {
+            _configurePopup(wifiMenu, anchorForModule("wifi"), false)
+            wifiMenu.visible = true
+            return
+        }
         var obj = wifiComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         wifiMenu = obj
-        _configurePopup(obj, _popupAnchorTarget(barWindow.wifiAnchorItem || rightZone), false)
+        _configurePopup(obj, anchorForModule("wifi"), false)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.wifiOpen) barWindow.wifiOpen = false
         })
@@ -441,11 +460,15 @@ PanelWindow {
     }
     function _createBluetooth() {
         bluetoothUnloadTimer.stop()
-        if (bluetoothMenu) { bluetoothMenu.visible = true; return }
+        if (bluetoothMenu) {
+            _configurePopup(bluetoothMenu, anchorForModule("bluetooth"), false)
+            bluetoothMenu.visible = true
+            return
+        }
         var obj = bluetoothComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         bluetoothMenu = obj
-        _configurePopup(obj, _popupAnchorTarget(barWindow.btAnchorItem || rightZone), false)
+        _configurePopup(obj, anchorForModule("bluetooth"), false)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.bluetoothOpen) barWindow.bluetoothOpen = false
         })
@@ -453,11 +476,15 @@ PanelWindow {
     }
     function _createAudio() {
         audioUnloadTimer.stop()
-        if (audioMenu) { audioMenu.visible = true; return }
+        if (audioMenu) {
+            _configurePopup(audioMenu, anchorForModule("audio"), true)
+            audioMenu.visible = true
+            return
+        }
         var obj = audioComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         audioMenu = obj
-        _configurePopup(obj, _popupAnchorTarget(barWindow.soundAnchorItem || rightZone), true)
+        _configurePopup(obj, anchorForModule("audio"), true)
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.audioOpen) barWindow.audioOpen = false
         })
@@ -517,55 +544,23 @@ PanelWindow {
     }
 
     function openWifiMenu() {
-        if (Config.screenshotMode) {
-            if (notificationHistoryOpen) notificationHistoryOpen = false
-            if (mediaOpen) mediaOpen = false
-            if (bluetoothOpen) bluetoothOpen = false
-            if (audioOpen) audioOpen = false
-            wifiOpen = true
-        } else {
-            openPopup("wifi")
-        }
+        openPopup("wifi")
     }
 
     function openBluetoothMenu() {
-        if (Config.screenshotMode) {
-            if (notificationHistoryOpen) notificationHistoryOpen = false
-            if (mediaOpen) mediaOpen = false
-            if (wifiOpen) wifiOpen = false
-            if (audioOpen) audioOpen = false
-            bluetoothOpen = true
-        } else {
-            openPopup("bluetooth")
-        }
+        openPopup("bluetooth")
     }
 
     function openAudioMenu(tab) {
         if (tab === "output" || tab === "input" || tab === "streams")
             AudioService.lastTab = tab
-        if (Config.screenshotMode) {
-            if (notificationHistoryOpen) notificationHistoryOpen = false
-            if (mediaOpen) mediaOpen = false
-            if (wifiOpen) wifiOpen = false
-            if (bluetoothOpen) bluetoothOpen = false
-            audioOpen = true
-        } else {
-            openPopup("audio")
-        }
+        openPopup("audio")
         if (audioMenu && (tab === "output" || tab === "input" || tab === "streams"))
             audioMenu.currentTab = tab
     }
 
     function openNotificationHistory() {
-        if (Config.screenshotMode) {
-            if (mediaOpen) mediaOpen = false
-            if (wifiOpen) wifiOpen = false
-            if (bluetoothOpen) bluetoothOpen = false
-            if (audioOpen) audioOpen = false
-            notificationHistoryOpen = true
-        } else {
-            openPopup("notifications")
-        }
+        openPopup("notifications")
     }
 
     function openPowerPanel() {

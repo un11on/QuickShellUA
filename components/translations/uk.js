@@ -296,7 +296,16 @@ var dict = {
         "wallpapers": "Шпалери",
         "widgets": "Віджети",
         "animations": "Анімації",
-        "about": "Про оболонку"
+        "about": "Про оболонку",
+        "sub_themes_palette": "Теми та палітра",
+        "sub_effects_style": "Ефекти та стиль",
+        "group_panel_space": "Панель і простір",
+        "sub_panel_layout": "Макет і стиль",
+        "sub_panel_builder": "Конструктор",
+        "group_devices": "Пристрої",
+        "sub_media_player": "Плеєр",
+        "sub_media_lyrics": "Тексти пісень",
+        "sub_media_visualizer": "Візуалізатор"
     },
     "studiosearchfield": {
         "search_by_name": "Пошук за назвою…"
@@ -1541,7 +1550,28 @@ var dict = {
             "left_zone": "ЛІВА ЗОНА",
             "center_zone": "ЦЕНТРАЛЬНА ЗОНА",
             "right_zone": "ПРАВА ЗОНА",
-            "zone": "ЗОНА"
+            "zone": "ЗОНА",
+            "zone_left_short": "Ліва",
+            "zone_center_short": "Центр",
+            "zone_right_short": "Права",
+            "zone_top": "Верх",
+            "zone_bottom": "Низ",
+            "zone_empty": "Порожньо",
+            "drop_here": "Сюди",
+            "drop_to_remove": "ВІДПУСТІТЬ, ЩОБ ПРИБРАТИ",
+            "add_module": "ДОДАТИ МОДУЛЬ",
+            "remove_from_bar": "Прибрати",
+            "inspector_hint": "Натисніть на модуль вище, щоб налаштувати його вигляд або позицію",
+            "size_label": "Розмір:",
+            "size_compact": "Компакт",
+            "size_normal": "Норма",
+            "size_expanded": "Широкий",
+            "display_label": "Відображення:",
+            "display_icon": "Іконка",
+            "display_text": "Текст",
+            "display_both": "Іконка + Текст",
+            "cover_full": "Обкладинка",
+            "artist_full": "Виконавець"
         },
         "panelpage": {
             "top_panel_geometry_and_position": "Геометрія та розташування верхньої панелі",
@@ -1574,10 +1604,10 @@ var dict = {
             "spacing_between_elements": "Відстань між елементами",
             "reset_panel": "Скинути панель",
             "panel_position": "ПОЛОЖЕННЯ ПАНЕЛІ",
-            "top": "▲ Верх",
-            "bottom": "▼ Низ",
-            "left": "◀ Ліворуч",
-            "right": "▶ Праворуч",
+            "top": "Верх",
+            "bottom": "Низ",
+            "left": "Ліворуч",
+            "right": "Праворуч",
             "auto_hide_panel": "Автоскриття панелі",
             "hide_at_the_screen_edge_appear_under_the_cur": "Приховати у край екрана, з’являтись під курсором",
             "on": "УВІМКНО",
@@ -1593,7 +1623,8 @@ var dict = {
             "workspace_dots": "Мінімальні крапки",
             "workspace_segments": "Сегменти",
             "workspace_blocks": "Блоки",
-            "workspace_bars": "Смужки"
+            "workspace_bars": "Смужки",
+            "layout_and_appearance": "МАКЕТ І ВИГЛЯД"
         },
         "systemmonitorpage": {
             "packages": "Пакети",
@@ -3024,5 +3055,11 @@ var dict = {
             "col_total": "Загалом",
             "no_laps": "Натискайте «Коло» під час роботи секундоміра"
         }
+    },
+    "settingsSearch": {
+        "placeholder": "Пошук налаштувань…",
+        "shortcut_hint": "Ctrl+F",
+        "no_results": "Нічого не знайдено",
+        "results_count": "Знайдено: {count}"
     }
 }

@@ -309,28 +309,18 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 20
+            y: 12
             width: pageScroll.width - 40
-            spacing: 16
+            spacing: 12
 
-            Text {
-                text: I18n.t("settingssidebar.about")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-            Text {
-                Layout.fillWidth: true
-                text: I18n.t("settings.aboutpage.description")
-                color: Theme.textSub
-                font.pixelSize: 12
-                font.family: Theme.fontUi
-                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            SettingsPageHeader {
+                title: I18n.t("settingssidebar.about")
+                subtitle: I18n.t("settings.aboutpage.description")
             }
 
             InfoCard {
                 title: I18n.t("settings.aboutpage.updates_title")
+                SettingsSearchAnchor { settingId: "about.updates" }
 
                 InfoRow {
                     label: I18n.t("settings.aboutpage.current_version")
@@ -443,6 +433,7 @@ Item {
 
             InfoCard {
                 title: I18n.t("settings.aboutpage.screenshot_mode_section")
+                SettingsSearchAnchor { settingId: "about.screenshot_mode" }
 
                 Item {
                     Layout.fillWidth: true
@@ -517,6 +508,7 @@ Item {
 
             InfoCard {
                 title: I18n.t("settings.aboutpage.keybinds_title")
+                SettingsSearchAnchor { settingId: "about.keybinds" }
 
                 Repeater {
                     model: [

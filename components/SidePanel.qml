@@ -19,8 +19,13 @@ import "."
 // НЕ зсуває тайлінг Hyprland. Підтримує кнопку «Закріпити» (pin), закриття
 // по Esc або кліку поза панеллю. Усі токени суворо з `Theme.*`.
 // ============================================================================
-PanelWindow {
+ShellOverlayWindow {
     id: root
+
+    overlayOpen: root.opened
+    exclusiveFocus: false
+    focusTarget: keyScope
+    onRequestClose: root.close()
 
     property bool shown: false
     property bool closing: false
@@ -66,11 +71,7 @@ PanelWindow {
         right: 10
     }
 
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "quickshell-sidebar"
-    WlrLayershell.keyboardFocus: root.opened
-        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     HyprlandFocusGrab {
         id: focusGrab

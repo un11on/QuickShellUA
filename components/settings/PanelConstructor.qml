@@ -3,79 +3,135 @@ import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import ".."
 
+// ============================================================================
+// PanelConstructor — інтерактивний візуальний конструктор «Live Bar Canvas +
+// Inspector» для верхньої/бічної панелі QuickShellUA.
+//
+// Повністю сумісний з Config.panelLayout / Config.setPanelLayout /
+// Config.setLayoutModuleProp / Config.applyPanelPreset.
+// ============================================================================
 Rectangle {
     id: constructorRoot
 
     Layout.fillWidth: true
-    implicitHeight: mainCol.implicitHeight + 32
+    implicitHeight: mainCol.implicitHeight + 28
     Layout.preferredHeight: implicitHeight
     radius: Theme.radiusMd
     color: Theme.glassCard
     border.color: Theme.softBorder
     border.width: 1
 
-    // Текущая раскладка из Config
     readonly property var layout: Config.normalizeLayout(Config.panelLayout)
+    readonly property bool isSolidBar: Config.panelBarStyle === "solid"
+    readonly property bool isVerticalPanel: Config.panelPosition === "left" || Config.panelPosition === "right"
+    readonly property int animMs: Theme.animEnabled ? 150 : 0
 
-    // Состояние перетаскивания (Drag and Drop)
-    property bool isDragging: false
+    // Вибраний модуль для панелі-інспектора
+    property string selectedModuleId: ""
+
+    readonly property var selectedInfo: {
+        var sid = constructorRoot.selectedModuleId
+        if (!sid)
+            return null
+        var cur = constructorRoot.layout
+        var zones = ["left", "center", "right"]
+        for (var z = 0; z < zones.length; ++z) {
+            var zn = zones[z]
+            var list = cur[zn] || []
+            for (var i = 0; i < list.length; ++i) {
+                if (list[i] && list[i].id === sid)
+                    return { mod: list[i], zone: zn, index: i, count: list.length }
+            }
+        }
+        return null
+    }
+
+    // Стан перетягування (Drag-and-Drop)
+    // isDragging блокує зовнішній Flickable ще з моменту натискання на чіп,
+    // а _dragging активується після порогу >6 px для ghost-прев'ю й лінії вставки.
+    property bool _dragging: false
+    property bool _chipPressed: false
+    readonly property bool isDragging: _dragging || _chipPressed
     property string dragId: ""
     property string dragFromZone: ""
     property int dragFromIndex: -1
     property string dragTargetZone: ""
     property int dragTargetIndex: -1
-    property real dragGlobalX: 0
-    property real dragGlobalY: 0
+    property real dragLocalX: 0
+    property real dragLocalY: 0
 
-    // Метаданные модулей
+    // Позиція вертикальної лінії-індикатора вставки в координатах constructorRoot
+    property bool dropLineVisible: false
+    property real dropLineX: 0
+    property real dropLineY: 0
+    property real dropLineH: 24
+
+    function cancelDrag() {
+        constructorRoot._dragging = false
+        constructorRoot._chipPressed = false
+        constructorRoot.dropLineVisible = false
+        constructorRoot.dragId = ""
+        constructorRoot.dragFromZone = ""
+        constructorRoot.dragFromIndex = -1
+        constructorRoot.dragTargetZone = ""
+        constructorRoot.dragTargetIndex = -1
+    }
+
+    Component.onDestruction: constructorRoot.cancelDrag()
+
+    // Метадані модулів (100% сумісні з існуючими ключами)
     readonly property var moduleMeta: ({
-        "workspaces":    { name: I18n.t("settings.panelconstructor.workspaces"),    icon: "󰮯", desc: I18n.t("settings.panelconstructor.hyprland_workspace_switcher") },
-        "activewindow":  { name: I18n.t("settings.panelconstructor.active_window"),   icon: "󰖲", desc: I18n.t("settings.panelconstructor.title_of_the_currently_active_window") },
-        "clock":         { name: I18n.t("settings.panelconstructor.clock_date"), icon: "󰥔", desc: I18n.t("settings.panelconstructor.time_calendar_and_menu_button") },
-        "wifi":          { name: "Wi-Fi",           icon: "󰤨", desc: I18n.t("settings.panelconstructor.network_status_and_list_of_access_points") },
-        "bluetooth":     { name: "Bluetooth",       icon: "󰂯", desc: I18n.t("settings.panelconstructor.bluetooth_status_and_devices") },
-        "volume":        { name: I18n.t("audiocontrolpopup.volume"),        icon: "󰕾", desc: I18n.t("settings.panelconstructor.volume_level_and_switch") },
-        "notifications": { name: I18n.t("notificationtoastcard.notifications"),      icon: "󰂚", desc: I18n.t("settings.panelconstructor.bell_and_unread_counter") },
-        "tray":          { name: I18n.t("settings.panelconstructor.system_tray"),  icon: "󱊖", desc: I18n.t("settings.panelconstructor.application_icons_sni") },
-        "ai":            { name: I18n.t("settings.panelconstructor.ai_button"),       icon: "󰚩", desc: I18n.t("settings.panelconstructor.quick_ai_assistant_access") },
-        "mediaplayer":   { name: I18n.t("settingssidebar.media_player"),      icon: "󰎆", desc: I18n.t("settings.panelconstructor.mpris_cover_art_track_and_controls") },
+        "workspaces":     { name: I18n.t("settings.panelconstructor.workspaces"),      icon: "󰮯", desc: I18n.t("settings.panelconstructor.hyprland_workspace_switcher") },
+        "activewindow":   { name: I18n.t("settings.panelconstructor.active_window"),   icon: "󰖲", desc: I18n.t("settings.panelconstructor.title_of_the_currently_active_window") },
+        "clock":          { name: I18n.t("settings.panelconstructor.clock_date"),      icon: "󰥔", desc: I18n.t("settings.panelconstructor.time_calendar_and_menu_button") },
+        "wifi":           { name: "Wi-Fi",                                             icon: "󰤨", desc: I18n.t("settings.panelconstructor.network_status_and_list_of_access_points") },
+        "bluetooth":      { name: "Bluetooth",                                         icon: "󰂯", desc: I18n.t("settings.panelconstructor.bluetooth_status_and_devices") },
+        "volume":         { name: I18n.t("audiocontrolpopup.volume"),                  icon: "󰕾", desc: I18n.t("settings.panelconstructor.volume_level_and_switch") },
+        "notifications":  { name: I18n.t("notificationtoastcard.notifications"),       icon: "󰂚", desc: I18n.t("settings.panelconstructor.bell_and_unread_counter") },
+        "tray":           { name: I18n.t("settings.panelconstructor.system_tray"),     icon: "󱊖", desc: I18n.t("settings.panelconstructor.application_icons_sni") },
+        "ai":             { name: I18n.t("settings.panelconstructor.ai_button"),       icon: "󰚩", desc: I18n.t("settings.panelconstructor.quick_ai_assistant_access") },
+        "mediaplayer":    { name: I18n.t("settingssidebar.media_player"),              icon: "󰎆", desc: I18n.t("settings.panelconstructor.mpris_cover_art_track_and_controls") },
         "keyboardlayout": { name: I18n.t("settings.panelconstructor.language_layout"), icon: "󰌌", desc: I18n.t("settings.panelconstructor.current_keyboard_layout_indicator") }
     })
 
     function getMeta(id) {
-        return moduleMeta[id] || { name: id, icon: "󰏤", desc: "" }
+        return moduleMeta[id] || { name: String(id || ""), icon: "󰏤", desc: "" }
     }
 
-    function presetLabel(preset) {
-        if (preset === "Minimal")
-            return I18n.t("settings.panelconstructor.preset_minimal")
-        if (preset === "Classic")
-            return I18n.t("settings.panelconstructor.preset_classic")
-        if (preset === "Cyber")
-            return I18n.t("settings.panelconstructor.preset_cyber")
-        if (preset === "Full Control")
-            return I18n.t("settings.panelconstructor.preset_full_control")
-        return String(preset || "")
+    function zoneLabel(zoneKey) {
+        if (constructorRoot.isVerticalPanel) {
+            if (zoneKey === "left") return I18n.t("settings.panelconstructor.zone_top")
+            if (zoneKey === "center") return I18n.t("settings.panelconstructor.zone_center_short")
+            return I18n.t("settings.panelconstructor.zone_bottom")
+        }
+        if (zoneKey === "left") return I18n.t("settings.panelconstructor.zone_left_short")
+        if (zoneKey === "center") return I18n.t("settings.panelconstructor.zone_center_short")
+        return I18n.t("settings.panelconstructor.zone_right_short")
     }
 
-    // Операции с раскладкой
+    function defaultZoneFor(id) {
+        if (id === "workspaces" || id === "activewindow") return "left"
+        if (id === "clock") return "center"
+        return "right"
+    }
+
+    // ================= Операції з розкладкою =================
     function moveModule(id, toZone, toIndex) {
         var cur = Config.normalizeLayout(Config.panelLayout)
         var zones = ["left", "center", "right", "disabled"]
         var targetMod = null
 
-        for (var z = 0; z < zones.length; z++) {
+        for (var z = 0; z < zones.length; ++z) {
             var zn = zones[z]
             var list = cur[zn]
-            for (var i = 0; i < list.length; i++) {
-                if (list[i].id === id) {
+            for (var i = 0; i < list.length; ++i) {
+                if (list[i] && list[i].id === id) {
                     targetMod = list.splice(i, 1)[0]
                     break
                 }
             }
             if (targetMod) break
         }
-
         if (!targetMod) return
 
         targetMod.enabled = (toZone !== "disabled")
@@ -91,7 +147,6 @@ Rectangle {
         var cur = Config.normalizeLayout(Config.panelLayout)
         if (!cur[zone] || fromIdx < 0 || fromIdx >= cur[zone].length) return
         if (toIdx < 0 || toIdx >= cur[zone].length || fromIdx === toIdx) return
-
         var item = cur[zone].splice(fromIdx, 1)[0]
         cur[zone].splice(toIdx, 0, item)
         Config.setPanelLayout(cur)
@@ -101,33 +156,26 @@ Rectangle {
         Config.setLayoutModuleProp(id, prop, val)
     }
 
-    // Явное удаление модуля с панели. Не toggle: модуль гарантированно
-    // убирается из Left/Center/Right и возвращается в список доступных
-    // (disabled) с сохранением своих настроек.
     function removeModule(id) {
         var cur = Config.normalizeLayout(Config.panelLayout)
         var activeZones = ["left", "center", "right"]
         var removed = null
 
-        for (var z = 0; z < activeZones.length; z++) {
+        for (var z = 0; z < activeZones.length; ++z) {
             var list = cur[activeZones[z]]
             for (var i = list.length - 1; i >= 0; --i) {
                 if (list[i] && list[i].id === id) {
-                    var item = list.splice(i, 1)[0]
-                    if (!removed)
-                        removed = item
+                    var it = list.splice(i, 1)[0]
+                    if (!removed) removed = it
                 }
             }
         }
 
-        // Убираем возможные устаревшие дубликаты из disabled, затем
-        // добавляем один канонический экземпляр обратно в доступные.
         var disabled = []
-        for (var d = 0; d < cur.disabled.length; d++) {
+        for (var d = 0; d < cur.disabled.length; ++d) {
             var dm = cur.disabled[d]
             if (dm && dm.id === id) {
-                if (!removed)
-                    removed = dm
+                if (!removed) removed = dm
             } else {
                 disabled.push(dm)
             }
@@ -138,1186 +186,1472 @@ Rectangle {
             removed.enabled = false
             cur.disabled.push(removed)
         }
+        if (constructorRoot.selectedModuleId === id)
+            constructorRoot.selectedModuleId = ""
 
         Config.setPanelLayout(cur)
     }
 
-    function toggleModule(id) {
+    function addModule(id) {
         var cur = Config.normalizeLayout(Config.panelLayout)
-        var inDisabled = false
-        for (var i = 0; i < cur.disabled.length; i++) {
-            if (cur.disabled[i].id === id) {
-                inDisabled = true
+        var targetZone = constructorRoot.defaultZoneFor(id)
+        var idx = cur[targetZone] ? cur[targetZone].length : 0
+        constructorRoot.moveModule(id, targetZone, idx)
+        constructorRoot.selectedModuleId = id
+    }
+
+    // ================= Drag-and-Drop рушій =================
+    function beginDrag(id, fromZone, fromIdx, localX, localY) {
+        constructorRoot.dragId = id
+        constructorRoot.dragFromZone = fromZone
+        constructorRoot.dragFromIndex = fromIdx
+        constructorRoot._dragging = true
+        constructorRoot.updateDrag(localX, localY)
+    }
+
+    function _zoneBox(key) {
+        if (key === "left") return zoneLeft
+        if (key === "center") return zoneCenter
+        if (key === "right") return zoneRight
+        return null
+    }
+
+    function updateDrag(localX, localY) {
+        constructorRoot.dragLocalX = localX
+        constructorRoot.dragLocalY = localY
+
+        var zones = ["left", "center", "right"]
+        var hitZone = ""
+        for (var z = 0; z < zones.length; ++z) {
+            var box = constructorRoot._zoneBox(zones[z])
+            if (!box) continue
+            var p = constructorRoot.mapToItem(box, localX, localY)
+            if (p.x >= -6 && p.x <= box.width + 6 && p.y >= -10 && p.y <= box.height + 10) {
+                hitZone = zones[z]
                 break
             }
         }
-        if (inDisabled) {
-            var targetZone = "right"
-            if (id === "workspaces" || id === "activewindow") targetZone = "left"
-            else if (id === "clock") targetZone = "center"
-            moveModule(id, targetZone, cur[targetZone] ? cur[targetZone].length : 0)
-        } else {
-            moveModule(id, "disabled", cur.disabled.length)
+
+        if (hitZone !== "") {
+            constructorRoot.dragTargetZone = hitZone
+            var targetBox = constructorRoot._zoneBox(hitZone)
+            var res = targetBox.computeDropPoint(localX, localY)
+            constructorRoot.dragTargetIndex = res.index
+            constructorRoot.dropLineVisible = res.hasIndicator
+            constructorRoot.dropLineX = res.lineX
+            constructorRoot.dropLineY = res.lineY
+            constructorRoot.dropLineH = res.lineH
+            return
         }
+
+        // Перевірка скидання в док доступних модулів (видалення з панелі)
+        if (constructorRoot.dragFromZone !== "disabled" && dockBox) {
+            var dp = constructorRoot.mapToItem(dockBox, localX, localY)
+            if (dp.x >= 0 && dp.x <= dockBox.width && dp.y >= 0 && dp.y <= dockBox.height) {
+                constructorRoot.dragTargetZone = "disabled"
+                constructorRoot.dragTargetIndex = -1
+                constructorRoot.dropLineVisible = false
+                return
+            }
+        }
+
+        constructorRoot.dragTargetZone = ""
+        constructorRoot.dragTargetIndex = -1
+        constructorRoot.dropLineVisible = false
     }
 
-    ColumnLayout {
-        id: mainCol
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: 16
-        spacing: 16
+    function finishDrag() {
+        var wasDragging = constructorRoot._dragging
+        var id = constructorRoot.dragId
+        var fromZone = constructorRoot.dragFromZone
+        var fromIdx = constructorRoot.dragFromIndex
+        var toZone = constructorRoot.dragTargetZone
+        var toIdx = constructorRoot.dragTargetIndex
 
-        // --- Заголовок секции ---
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
+        constructorRoot.cancelDrag()
+        if (!wasDragging || toZone === "") return
 
-            Text {
-                text: "󰅩"
-                color: Theme.accent
-                font.family: Theme.fontMono
-                font.pixelSize: 16
-            }
-
-            Text {
-                text: I18n.t("settings.panelconstructor.panel_constructor_lego")
-                color: Theme.text
-                font.pixelSize: 13
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Text {
-                font.family: Theme.fontUi
-                text: I18n.t("settings.panelconstructor.drag_modules_or_use_the_control_buttons")
-                color: Theme.textMuted
-                font.pixelSize: 10
-            }
+        if (toZone === "disabled") {
+            constructorRoot.removeModule(id)
+            return
         }
-
-        // --- Пресеты панели ---
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: presetCol.implicitHeight + 20
-            Layout.preferredHeight: implicitHeight
-            radius: Theme.radiusSm
-            color: Theme.glassCardHover
-            border.color: Theme.softBorder
-            border.width: 1
-
-            ColumnLayout {
-                id: presetCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 10
-                spacing: 8
-
-                RowLayout {
-                    Layout.fillWidth: true
-
-                    Text {
-                        text: I18n.t("settings.panelconstructor.ready_presets")
-                        color: Theme.textMuted
-                        font.pixelSize: 10
-                        font.bold: true
-                        font.family: Theme.fontMono
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Text {
-                        text: I18n.t("settings.panelconstructor.active_value", {
-                            preset: constructorRoot.presetLabel(Config.panelPreset)
-                        })
-                        color: Theme.accent
-                        font.pixelSize: 10
-                        font.family: Theme.fontMono
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Repeater {
-                        model: [
-                            { key: "Minimal",      labelKey: "settings.panelconstructor.preset_minimal",      icon: "󰒲", hint: I18n.t("settings.panelconstructor.basic_only") },
-                            { key: "Classic",      labelKey: "settings.panelconstructor.preset_classic",      icon: "󰕰", hint: I18n.t("settings.panelconstructor.classic_layout") },
-                            { key: "Cyber",        labelKey: "settings.panelconstructor.preset_cyber",        icon: "󰚩", hint: I18n.t("settings.panelconstructor.expanded_cyber_style") },
-                            { key: "Full Control",  labelKey: "settings.panelconstructor.preset_full_control", icon: "󱐋", hint: I18n.t("settings.panelconstructor.all_modules") }
-                        ]
-
-                        delegate: Rectangle {
-                            id: pBtn
-                            required property var modelData
-
-                            readonly property bool active: Config.panelPreset === modelData.key
-
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 34
-                            implicitHeight: 34
-                            radius: Theme.radiusSm
-                            color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                 : (pMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                            border.color: active ? Theme.accent : (pMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
-                            border.width: active ? 1.5 : 1
-
-                            scale: pMa.pressed ? 0.96 : 1.0
-                            Behavior on scale { NumberAnimation { duration: Theme.animFast } }
-
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                Text {
-                                    text: pBtn.modelData.icon
-                                    color: pBtn.active ? Theme.accent : Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 12
-                                }
-                                Text {
-                                    text: (pBtn.modelData && pBtn.modelData.labelKey)
-                                          ? I18n.t(pBtn.modelData.labelKey) : ""
-                                    color: pBtn.active ? Theme.text : Theme.textSub
-                                    font.pixelSize: 11
-                                    font.bold: pBtn.active
-                                    font.family: Theme.fontMono
-                                }
-                            }
-
-                            MouseArea {
-                                id: pMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: Config.applyPanelPreset(pBtn.modelData.key)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // --- Настройка отступов между блоками ---
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 46
-                implicitHeight: 46
-                radius: Theme.radiusSm
-                color: Theme.glassCardHover
-                border.color: Theme.softBorder
-                border.width: 1
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 10
-
-                    Text {
-                        font.family: Theme.fontUi
-                        text: I18n.t("settings.panelconstructor.spacing_between_blocks")
-                        color: Theme.textSub
-                        font.pixelSize: 11
-                    }
-
-                    StyledSlider {
-                        Layout.fillWidth: true
-                        from: 0; to: 32; stepSize: 1
-                        value: Config.panelBlockSpacing
-                        onMoved: Config.setProp("Panel.blockSpacing", value)
-                    }
-
-                    Text {
-                        text: Config.panelBlockSpacing + " px"
-                        color: Theme.accent
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
-                        Layout.preferredWidth: 42
-                        horizontalAlignment: Text.AlignRight
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 46
-                implicitHeight: 46
-                radius: Theme.radiusSm
-                color: Theme.glassCardHover
-                border.color: Theme.softBorder
-                border.width: 1
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 10
-
-                    Text {
-                        font.family: Theme.fontUi
-                        text: I18n.t("settings.panelconstructor.padding_inside_the_island")
-                        color: Theme.textSub
-                        font.pixelSize: 11
-                    }
-
-                    StyledSlider {
-                        Layout.fillWidth: true
-                        from: 0; to: 24; stepSize: 1
-                        value: Config.panelIslandSpacing
-                        onMoved: Config.setProp("Panel.islandSpacing", value)
-                    }
-
-                    Text {
-                        text: Config.panelIslandSpacing + " px"
-                        color: Theme.accent
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
-                        Layout.preferredWidth: 42
-                        horizontalAlignment: Text.AlignRight
-                    }
-                }
-            }
-        }
-
-        // --- Три зоны LEGO-конструктора ---
-        RowLayout {
-            id: zonesRow
-            Layout.fillWidth: true
-            implicitHeight: Math.max(leftZoneBox.implicitHeight, centerZoneBox.implicitHeight, rightZoneBox.implicitHeight, 120)
-            Layout.preferredHeight: implicitHeight
-            spacing: 12
-
-            // Левая зона
-            ZoneContainer {
-                id: leftZoneBox
-                zoneName: "left"
-                zoneTitle: I18n.t("settings.panelconstructor.left_zone")
-                zoneIcon: "󰁍"
-                modules: constructorRoot.layout.left
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-            }
-
-            // Центральная зона
-            ZoneContainer {
-                id: centerZoneBox
-                zoneName: "center"
-                zoneTitle: I18n.t("settings.panelconstructor.center_zone")
-                zoneIcon: "󰁊"
-                modules: constructorRoot.layout.center
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-            }
-
-            // Правая зона
-            ZoneContainer {
-                id: rightZoneBox
-                zoneName: "right"
-                zoneTitle: I18n.t("settings.panelconstructor.right_zone")
-                zoneIcon: "󰁔"
-                modules: constructorRoot.layout.right
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-            }
-        }
-
-        // --- Отключённые / Доступные модули ---
-        Rectangle {
-            id: disabledShelf
-            Layout.fillWidth: true
-            implicitHeight: disabledCol.implicitHeight + 24
-            Layout.preferredHeight: implicitHeight
-            radius: Theme.radiusSm
-            color: constructorRoot.isDragging && constructorRoot.dragTargetZone === "disabled"
-                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08)
-                : Theme.glassCardHover
-            border.color: constructorRoot.isDragging && constructorRoot.dragTargetZone === "disabled"
-                ? Theme.accent : Theme.softBorder
-            border.width: constructorRoot.isDragging && constructorRoot.dragTargetZone === "disabled" ? 2 : 1
-
-            ColumnLayout {
-                id: disabledCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 12
-                spacing: 10
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Text {
-                        text: "󰏤"
-                        color: Theme.textMuted
-                        font.family: Theme.fontMono
-                        font.pixelSize: 13
-                    }
-
-                    Text {
-                        text: I18n.t("settings.panelconstructor.disabled_modules_count", {
-                            count: constructorRoot.layout.disabled.length
-                        })
-                        color: Theme.textMuted
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.family: Theme.fontMono
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Text {
-                        font.family: Theme.fontUi
-                        text: I18n.t("settings.panelconstructor.press_to_add_a_module_to_the_panel")
-                        color: Theme.textMuted
-                        font.pixelSize: 10
-                    }
-                }
-
-                // Список отключённых карточек
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Repeater {
-                        model: constructorRoot.layout.disabled
-
-                        delegate: Rectangle {
-                            id: disCard
-                            required property var modelData
-                            required property int index
-
-                            readonly property var meta: constructorRoot.getMeta(modelData.id)
-
-                            width: disRow.implicitWidth + 18
-                            height: 36
-                            radius: Theme.radiusSm
-                            color: disMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                            border.color: disMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
-                            border.width: 1
-
-                            RowLayout {
-                                id: disRow
-                                anchors.centerIn: parent
-                                spacing: 8
-                                z: 1
-
-                                Text {
-                                    text: disCard.meta.icon
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 13
-                                }
-
-                                Text {
-                                    text: disCard.meta.name
-                                    color: Theme.textSub
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                }
-
-                                Rectangle {
-                                    id: addBtn
-                                    width: 22
-                                    height: 22
-                                    radius: 11
-                                    color: addMa.containsMouse ? Theme.accent : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
-                                    border.color: Theme.accent
-                                    border.width: 1
-                                    z: 10
-
-                                    Text {
-                                        font.family: Theme.fontUi
-                                        anchors.centerIn: parent
-                                        text: "+"
-                                        color: addMa.containsMouse ? Theme.textDark : Theme.accent
-                                        font.bold: true
-                                        font.pixelSize: 13
-                                    }
-
-                                    MouseArea {
-                                        id: addMa
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        z: 11
-                                        onClicked: constructorRoot.toggleModule(disCard.modelData.id)
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: disMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                acceptedButtons: Qt.LeftButton
-                                z: -1
-                                onClicked: constructorRoot.toggleModule(disCard.modelData.id)
-
-                                onPressAndHold: {
-                                    constructorRoot.startDrag(disCard.modelData.id, "disabled", disCard.index, disMa)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    font.family: Theme.fontUi
-                    visible: constructorRoot.layout.disabled.length === 0
-                    text: I18n.t("settings.panelconstructor.all_modules_are_active_on_the_panel")
-                    color: Theme.textMuted
-                    font.pixelSize: 10
-                    font.italic: true
-                }
-            }
-        }
+        var adjusted = toIdx
+        if (fromZone === toZone && fromIdx >= 0 && adjusted > fromIdx)
+            adjusted = Math.max(0, adjusted - 1)
+        if (fromZone === toZone && adjusted === fromIdx)
+            return
+        constructorRoot.moveModule(id, toZone, adjusted)
+        constructorRoot.selectedModuleId = id
     }
 
-    // ============================================================
-    // КОМПОНЕНТ ЗОНЫ (Left / Center / Right)
-    // ============================================================
-    component ZoneContainer: Rectangle {
-        id: zoneBox
+    // ================= Компонент зони на Live Bar Canvas =================
+    component BarCanvasZone: Rectangle {
+        id: zoneRoot
 
-        property string zoneName: "left"
-        property string zoneTitle: I18n.t("settings.panelconstructor.zone")
-        property string zoneIcon: ""
+        property string zoneKey: "left"
         property var modules: []
+        readonly property bool isDropTarget: constructorRoot._dragging && constructorRoot.dragTargetZone === zoneKey
+        readonly property bool isEmpty: !modules || modules.length === 0
 
-        readonly property bool isDropTarget: constructorRoot.isDragging && constructorRoot.dragTargetZone === zoneName
+        // Точний 2D hit-test для багаторядкового Flow (враховує і Y-смугу ряду, і X-середину чіпа).
+        function computeDropPoint(rootX, rootY) {
+            var count = chipRep.count
+            if (count === 0)
+                return { index: 0, hasIndicator: false, lineX: 0, lineY: 0, lineH: 24 }
+
+            var flowPt = constructorRoot.mapToItem(chipFlow, rootX, rootY)
+            var halfGap = chipFlow.spacing * 0.5
+            var items = []
+            for (var i = 0; i < count; ++i) {
+                var ch = chipRep.itemAt(i)
+                if (ch)
+                    items.push({ idx: i, item: ch })
+            }
+            if (items.length === 0)
+                return { index: 0, hasIndicator: false, lineX: 0, lineY: 0, lineH: 24 }
+
+            // 1) Курсор вище першого ряду -> вставка на початок (індекс 0)
+            var first = items[0].item
+            if (flowPt.y < first.y - halfGap) {
+                var startPt = chipFlow.mapToItem(constructorRoot, first.x - 3, first.y + 2)
+                return {
+                    index: 0,
+                    hasIndicator: true,
+                    lineX: startPt.x,
+                    lineY: startPt.y,
+                    lineH: Math.max(20, first.height - 4)
+                }
+            }
+
+            // 2) Курсор нижче останнього ряду -> вставка в кінець списку
+            var last = items[items.length - 1].item
+            if (flowPt.y > last.y + last.height + halfGap) {
+                var endPt = chipFlow.mapToItem(constructorRoot, last.x + last.width + 2, last.y + 2)
+                return {
+                    index: count,
+                    hasIndicator: true,
+                    lineX: endPt.x,
+                    lineY: endPt.y,
+                    lineH: Math.max(20, last.height - 4)
+                }
+            }
+
+            // 3) Збираємо чіпи, у чию вертикальну смугу потрапив курсор
+            var rowItems = []
+            for (var r = 0; r < items.length; ++r) {
+                var c = items[r].item
+                if (flowPt.y >= c.y - halfGap && flowPt.y <= c.y + c.height + halfGap)
+                    rowItems.push(items[r])
+            }
+
+            // Якщо курсор потрапив точно на межу між рядами — обираємо найближчий ряд по Y
+            if (rowItems.length === 0) {
+                var bestDist = 1e9
+                var bestRowY = first.y
+                for (var b = 0; b < items.length; ++b) {
+                    var cy = items[b].item.y + items[b].item.height * 0.5
+                    var d = Math.abs(flowPt.y - cy)
+                    if (d < bestDist) {
+                        bestDist = d
+                        bestRowY = items[b].item.y
+                    }
+                }
+                for (var k = 0; k < items.length; ++k) {
+                    if (Math.abs(items[k].item.y - bestRowY) <= 4)
+                        rowItems.push(items[k])
+                }
+            }
+
+            // 4) Усередині знайденого ряду порівнюємо X із серединою кожного чіпа
+            for (var m = 0; m < rowItems.length; ++m) {
+                var entry = rowItems[m]
+                var ci = entry.item
+                if (flowPt.x < ci.x + ci.width * 0.5) {
+                    var beforePt = chipFlow.mapToItem(constructorRoot, ci.x - 3, ci.y + 2)
+                    return {
+                        index: entry.idx,
+                        hasIndicator: true,
+                        lineX: beforePt.x,
+                        lineY: beforePt.y,
+                        lineH: Math.max(20, ci.height - 4)
+                    }
+                }
+            }
+
+            // Правіше всіх чіпів цього ряду -> вставка одразу після останнього чіпа в цьому ж ряду
+            var rowLast = rowItems[rowItems.length - 1]
+            var rlItem = rowLast.item
+            var afterRowPt = chipFlow.mapToItem(constructorRoot, rlItem.x + rlItem.width + 2, rlItem.y + 2)
+            return {
+                index: rowLast.idx + 1,
+                hasIndicator: true,
+                lineX: afterRowPt.x,
+                lineY: afterRowPt.y,
+                lineH: Math.max(20, rlItem.height - 4)
+            }
+        }
 
         Layout.fillWidth: true
-        Layout.minimumWidth: 160
-        implicitWidth: 180
-        implicitHeight: Math.max(120, zoneCol.implicitHeight + 20)
-        Layout.preferredHeight: implicitHeight
-        radius: Theme.radiusSm
-        color: isDropTarget ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.08) : Theme.glassCardHover
-        border.color: isDropTarget ? Theme.accent : Theme.softBorder
-        border.width: isDropTarget ? 2 : 1
+        Layout.fillHeight: true
+        Layout.minimumWidth: 110
+        implicitHeight: Math.max(58, zoneCol.implicitHeight + 14)
+
+        radius: constructorRoot.isSolidBar ? 6 : Theme.radiusSm
+        color: zoneRoot.isDropTarget
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.13)
+            : (constructorRoot.isSolidBar
+                ? "transparent"
+                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.65))
+        border.width: constructorRoot.isSolidBar ? (zoneRoot.isDropTarget ? 1 : 0) : 1
+        border.color: zoneRoot.isDropTarget
+            ? Theme.accent
+            : Qt.rgba(Theme.glassBorder.r, Theme.glassBorder.g, Theme.glassBorder.b, 0.75)
+
+        Behavior on color { ColorAnimation { duration: constructorRoot.animMs } }
+        Behavior on border.color { ColorAnimation { duration: constructorRoot.animMs } }
 
         ColumnLayout {
             id: zoneCol
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 10
-            spacing: 8
+            anchors.margins: 7
+            spacing: 6
 
-            // Шапка зоны
+            // Мікро-шапка зони
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 5
 
                 Text {
-                    text: zoneBox.zoneIcon
-                    color: Theme.accent
+                    text: constructorRoot.zoneLabel(zoneRoot.zoneKey).toUpperCase()
+                    color: zoneRoot.isDropTarget ? Theme.accent : Theme.textMuted
                     font.family: Theme.fontMono
-                    font.pixelSize: 12
+                    font.pixelSize: 9
+                    font.bold: true
+                    font.letterSpacing: 0.5
                 }
 
-                Text {
-                    text: zoneBox.zoneTitle
-                    color: Theme.text
-                    font.pixelSize: 11
-                    font.bold: true
-                    font.family: Theme.fontMono
+                Rectangle {
+                    visible: !zoneRoot.isEmpty
+                    width: Math.max(15, cntTxt.implicitWidth + 6)
+                    height: 14
+                    radius: 7
+                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+
+                    Text {
+                        id: cntTxt
+                        anchors.centerIn: parent
+                        text: String(zoneRoot.modules.length)
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 9
+                    }
                 }
 
                 Item { Layout.fillWidth: true }
+            }
 
-                Rectangle {
-                    width: countText.implicitWidth + 8
-                    height: 16
-                    radius: 8
-                    color: Theme.glassCard
-                    border.color: Theme.softBorder
-                    border.width: 1
+            // Порожня зона (акуратна підказка)
+            Rectangle {
+                visible: zoneRoot.isEmpty
+                Layout.fillWidth: true
+                Layout.preferredHeight: 28
+                radius: Theme.radiusSm
+                color: zoneRoot.isDropTarget
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                    : "transparent"
+                border.width: 1
+                border.color: zoneRoot.isDropTarget
+                    ? Theme.accent
+                    : Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.65)
 
-                    Text {
-                        id: countText
-                        anchors.centerIn: parent
-                        text: String(zoneBox.modules.length)
-                        color: zoneBox.modules.length > 0 ? Theme.accent : Theme.textMuted
-                        font.pixelSize: 9
-                        font.bold: true
-                        font.family: Theme.fontMono
-                    }
+                Text {
+                    anchors.centerIn: parent
+                    text: zoneRoot.isDropTarget
+                        ? I18n.t("settings.panelconstructor.drop_here")
+                        : I18n.t("settings.panelconstructor.zone_empty")
+                    color: zoneRoot.isDropTarget ? Theme.accent : Theme.textMuted
+                    font.family: Theme.fontUi
+                    font.pixelSize: 10
+                    font.bold: zoneRoot.isDropTarget
                 }
             }
 
-            // Разделительная линия
-            Rectangle {
+            // Горизонтальний потік компактних 1-рядкових чіпів
+            Flow {
+                id: chipFlow
+                visible: !zoneRoot.isEmpty
                 Layout.fillWidth: true
-                height: 1
-                color: Theme.softBorder
-            }
-
-            // Список карточек модулей в этой зоне
-            ColumnLayout {
-                id: cardsCol
-                Layout.fillWidth: true
-                spacing: 8
+                spacing: 5
 
                 Repeater {
-                    model: zoneBox.modules
+                    id: chipRep
+                    model: zoneRoot.modules
 
-                    delegate: ColumnLayout {
-                        id: cardDelegate
+                    delegate: Rectangle {
+                        id: modChip
                         required property var modelData
                         required property int index
 
-                        Layout.fillWidth: true
-                        spacing: 4
+                        readonly property var meta: constructorRoot.getMeta(modelData.id)
+                        readonly property bool selected: constructorRoot.selectedModuleId === modelData.id
+                        readonly property bool beingDragged: constructorRoot._dragging && constructorRoot.dragId === modelData.id
+                        readonly property bool hovered: chipMa.containsMouse || rmMa.containsMouse
+                        // Суворо незмінна ширина у всіх станах (idle / hover / pressed / selected):
+                        // 8 px зліва + іконка/назва + 4 px зазор + фіксований слот 18 px під × + 4 px справа
+                        readonly property int fixedWidth: Math.min(chipFlow.width, Math.ceil(chipRow.implicitWidth) + 34)
 
-                        // Индикатор места вставки сверху
+                        height: 28
+                        implicitWidth: fixedWidth
+                        width: fixedWidth
+                        radius: 14
+                        opacity: beingDragged ? 0.32 : 1.0
+                        color: selected
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                            : (hovered
+                                ? Theme.glassCardHover
+                                : Qt.rgba(Theme.glassCard.r, Theme.glassCard.g, Theme.glassCard.b, 0.92))
+                        border.width: 1
+                        border.color: selected
+                            ? Theme.accent
+                            : (hovered ? Theme.glassBorderHover : Theme.softBorder)
+
+                        Behavior on color { ColorAnimation { duration: constructorRoot.animMs } }
+                        Behavior on border.color { ColorAnimation { duration: constructorRoot.animMs } }
+                        Behavior on opacity { NumberAnimation { duration: constructorRoot.animMs } }
+
+                        RowLayout {
+                            id: chipRow
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 5
+
+                            Text {
+                                text: modChip.meta.icon
+                                color: modChip.selected ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 12
+                            }
+
+                            Text {
+                                text: modChip.meta.name
+                                color: modChip.selected ? Theme.text : Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                Layout.maximumWidth: 112
+                            }
+                        }
+
+                        // Перетягування та вибір по кліку (preventStealing блокує перехоплення Flickable)
+                        MouseArea {
+                            id: chipMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+
+                            property real pressX: 0
+                            property real pressY: 0
+                            property bool dragged: false
+
+                            onPressed: function(mouse) {
+                                pressX = mouse.x
+                                pressY = mouse.y
+                                dragged = false
+                                constructorRoot._chipPressed = true
+                            }
+                            onPositionChanged: function(mouse) {
+                                if (!pressed) return
+                                if (!dragged) {
+                                    var dx = mouse.x - pressX
+                                    var dy = mouse.y - pressY
+                                    if (dx * dx + dy * dy > 36) {
+                                        dragged = true
+                                        var pt = modChip.mapToItem(constructorRoot, mouse.x, mouse.y)
+                                        constructorRoot.beginDrag(
+                                            modChip.modelData.id,
+                                            zoneRoot.zoneKey,
+                                            modChip.index,
+                                            pt.x, pt.y)
+                                    }
+                                }
+                                if (dragged) {
+                                    var pt2 = modChip.mapToItem(constructorRoot, mouse.x, mouse.y)
+                                    constructorRoot.updateDrag(pt2.x, pt2.y)
+                                }
+                            }
+                            onReleased: {
+                                if (dragged) {
+                                    constructorRoot.finishDrag()
+                                } else {
+                                    constructorRoot._chipPressed = false
+                                    constructorRoot.selectedModuleId = modChip.selected
+                                        ? "" : modChip.modelData.id
+                                }
+                                dragged = false
+                            }
+                            onCanceled: {
+                                constructorRoot.cancelDrag()
+                                dragged = false
+                            }
+                        }
+
+                        // Фіксований слот 18×18 під × (ніколи не змінює ширину чіпа; вище по z за drag MouseArea)
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 3
-                            implicitHeight: 3
-                            radius: 1.5
-                            color: Theme.accent
-                            visible: constructorRoot.isDragging
-                                     && constructorRoot.dragTargetZone === zoneBox.zoneName
-                                     && constructorRoot.dragTargetIndex === cardDelegate.index
-                        }
-
-                        // Сама карточка LEGO-модуля
-                        ModuleCard {
-                            Layout.fillWidth: true
-                            modData: cardDelegate.modelData
-                            zone: zoneBox.zoneName
-                            itemIndex: cardDelegate.index
-                        }
-
-                        // Индикатор места вставки снизу (для последнего элемента)
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 3
-                            implicitHeight: 3
-                            radius: 1.5
-                            color: Theme.accent
-                            visible: constructorRoot.isDragging
-                                     && constructorRoot.dragTargetZone === zoneBox.zoneName
-                                     && constructorRoot.dragTargetIndex === (cardDelegate.index + 1)
-                                     && cardDelegate.index === (zoneBox.modules.length - 1)
-                        }
-                    }
-                }
-
-                // Если зона пуста
-                Rectangle {
-                    visible: zoneBox.modules.length === 0
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 60
-                    implicitHeight: 60
-                    radius: Theme.radiusSm
-                    color: "transparent"
-                    border.color: Theme.softBorder
-                    border.width: 1
-
-                    Text {
-                        font.family: Theme.fontUi
-                        anchors.centerIn: parent
-                        text: I18n.t("settings.panelconstructor.empty_area_drag_a_module_here")
-                        color: Theme.textMuted
-                        font.pixelSize: 9
-                        font.italic: true
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-            }
-        }
-
-        // Отслеживание наведения при drag-and-drop
-        MouseArea {
-            anchors.fill: parent
-            enabled: constructorRoot.isDragging
-            hoverEnabled: true
-            acceptedButtons: Qt.NoButton
-            onPositionChanged: (mouse) => {
-                if (!constructorRoot.isDragging) return
-                constructorRoot.dragTargetZone = zoneBox.zoneName
-                // Рассчитываем индекс вставки
-                var count = zoneBox.modules.length
-                if (count === 0) {
-                    constructorRoot.dragTargetIndex = 0
-                } else {
-                    var relY = mouse.y - cardsCol.y
-                    var idx = Math.floor((relY / Math.max(1, cardsCol.height)) * count)
-                    constructorRoot.dragTargetIndex = Math.max(0, Math.min(count, idx))
-                }
-            }
-        }
-    }
-
-    // ============================================================
-    // КАРТОЧКА МОДУЛЯ (LEGO BLOCK)
-    // ============================================================
-    component ModuleCard: Rectangle {
-        id: cardRoot
-
-        property var modData: ({})
-        property string zone: "left"
-        property int itemIndex: 0
-
-        readonly property var meta: constructorRoot.getMeta(modData.id)
-        readonly property bool isBeingDragged: constructorRoot.isDragging && constructorRoot.dragId === modData.id
-        readonly property int mediaTitleLen: modData.maxTitleLength === undefined
-            ? 28 : Number(modData.maxTitleLength)
-
-        Layout.fillWidth: true
-        implicitWidth: 160
-        implicitHeight: cardContentCol.implicitHeight + 16
-        Layout.preferredHeight: implicitHeight
-
-        radius: Theme.radiusSm
-        color: cardMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-        border.color: isBeingDragged ? Theme.accent : (cardMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder)
-        border.width: isBeingDragged ? 2 : 1
-        opacity: isBeingDragged ? 0.35 : 1.0
-
-        ColumnLayout {
-            id: cardContentCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 8
-            spacing: 6
-            z: 1
-
-            // Верхняя строка: Grip, иконка, название, кнопки включения/удаления
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                z: 2
-
-                // Grip handle для перетаскивания
-                Item {
-                    width: 14
-                    height: 18
-                    Layout.alignment: Qt.AlignVCenter
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰍜"
-                        color: gripMa.containsMouse ? Theme.accent : Theme.textMuted
-                        font.family: Theme.fontMono
-                        font.pixelSize: 12
-                    }
-
-                    MouseArea {
-                        id: gripMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.SizeAllCursor
-                        onPressed: (mouse) => {
-                            constructorRoot.startDrag(cardRoot.modData.id, cardRoot.zone, cardRoot.itemIndex, gripMa)
-                        }
-                    }
-                }
-
-                // Иконка модуля
-                Text {
-                    text: cardRoot.meta.icon
-                    color: Theme.accent
-                    font.family: Theme.fontMono
-                    font.pixelSize: 13
-                    Layout.alignment: Qt.AlignVCenter
-                }
-
-                // Название модуля
-                Text {
-                    text: cardRoot.meta.name
-                    color: Theme.text
-                    font.family: Theme.fontMono
-                    font.pixelSize: 11
-                    font.bold: true
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                }
-
-                // Кнопка отключения (крестик)
-                Rectangle {
-                    width: 20
-                    height: 20
-                    radius: 10
-                    color: offMa.containsMouse ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.2) : "transparent"
-                    border.color: offMa.containsMouse ? Theme.accentRed : "transparent"
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰅖"
-                        color: offMa.containsMouse ? Theme.accentRed : Theme.textMuted
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
-                    }
-
-                    MouseArea {
-                        id: offMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: constructorRoot.removeModule(cardRoot.modData.id)
-                    }
-                }
-            }
-
-            // Вторая строка: выбор размера и отображения.
-            // Компактные отступы нужны, чтобы минимальная ширина ряда
-            // (C/N/E + іконка/T/іконка+T) не перевищувала внутрішню
-            // ширину картки: інакше ColumnLayout викладає рядки ширше
-            // картки й кнопка × виходить за її межі.
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                // Размер: Compact / Normal / Expanded
-                RowLayout {
-                    spacing: 1
-
-                    Repeater {
-                        model: [
-                            { key: "compact",  label: "C" },
-                            { key: "normal",   label: "N" },
-                            { key: "expanded", label: "E" }
-                        ]
-
-                        delegate: Rectangle {
-                            id: szBtn
-                            required property var modelData
-
-                            readonly property bool active: (cardRoot.modData.size || "normal") === modelData.key
-
-                            width: 20
+                            id: rmBtn
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 18
                             height: 18
-                            radius: 3
-                            color: active ? Theme.accent : (szMa.containsMouse ? Theme.glassCardActive : Theme.glassCard)
-                            border.color: active ? Theme.accent : Theme.softBorder
-                            border.width: 1
+                            radius: 9
+                            z: 10
+                            enabled: !constructorRoot._dragging
+                            opacity: constructorRoot._dragging
+                                ? 0.0
+                                : ((modChip.hovered || modChip.selected) ? 1.0 : 0.35)
+                            color: rmMa.containsMouse
+                                ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.22)
+                                : "transparent"
+
+                            Behavior on opacity { NumberAnimation { duration: constructorRoot.animMs } }
+                            Behavior on color { ColorAnimation { duration: constructorRoot.animMs } }
 
                             Text {
                                 anchors.centerIn: parent
-                                text: szBtn.modelData.label
-                                color: szBtn.active ? Theme.textDark : Theme.textSub
+                                text: "×"
+                                color: rmMa.containsMouse ? Theme.accentRed : Theme.textMuted
                                 font.family: Theme.fontMono
-                                font.pixelSize: 9
-                                font.bold: szBtn.active
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
                             }
 
                             MouseArea {
-                                id: szMa
+                                id: rmMa
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                preventStealing: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: constructorRoot.updateModuleProp(cardRoot.modData.id, "size", szBtn.modelData.key)
-                            }
-                        }
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                // Отображение: Icon / Text / Icon + Text
-                RowLayout {
-                    spacing: 1
-
-                    Repeater {
-                        model: [
-                            { key: "icon", label: "󰏤" },
-                            { key: "text", label: "T" },
-                            { key: "both", label: "󰏤+T" }
-                        ]
-
-                        delegate: Rectangle {
-                            id: dispBtn
-                            required property var modelData
-
-                            readonly property bool active: (cardRoot.modData.display || "both") === modelData.key
-
-                            width: modelData.key === "both" ? 28 : 20
-                            height: 18
-                            radius: 3
-                            color: active ? Theme.accent : (dispMa.containsMouse ? Theme.glassCardActive : Theme.glassCard)
-                            border.color: active ? Theme.accent : Theme.softBorder
-                            border.width: 1
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: dispBtn.modelData.label
-                                color: dispBtn.active ? Theme.textDark : Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 9
-                                font.bold: dispBtn.active
-                            }
-
-                            MouseArea {
-                                id: dispMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: constructorRoot.updateModuleProp(cardRoot.modData.id, "display", dispBtn.modelData.key)
+                                onClicked: constructorRoot.removeModule(modChip.modelData.id)
                             }
                         }
                     }
                 }
             }
-
-            // Додаткові налаштування медіаплеєра.
-            // Раніше всі контроли були в одному RowLayout із мінімальною
-            // шириною ~235 px. Внутрішня ширина картки — 144 px, тому
-            // ColumnLayout викладав рядок ширше картки: кнопка × у верхньому
-            // ряду зсувалася за межі картки й не отримувала кліків.
-            // Два компактні ряди тримають мінімальну ширину < 144 px.
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 18
-                spacing: 4
-                z: 1
-                visible: cardRoot.modData.id === "mediaplayer"
-
-                Text {
-                    text: I18n.t("settings.panelconstructor.media")
-                    color: Theme.textMuted
-                    font.pixelSize: 8
-                    font.bold: true
-                    font.family: Theme.fontMono
-                    Layout.minimumWidth: 0
-                    elide: Text.ElideRight
-                }
-
-                // Обкладинка
-                Rectangle {
-                    readonly property bool active: cardRoot.modData.showArt !== false
-                    width: 42; height: 18; radius: 3
-                    Layout.preferredWidth: 42
-                    Layout.preferredHeight: 18
-                    Layout.alignment: Qt.AlignVCenter
-                    color: artMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                    border.color: active ? Theme.accent : Theme.softBorder
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: I18n.t("settings.panelconstructor.cover")
-                        color: parent.active ? Theme.accent : Theme.textMuted
-                        font.pixelSize: 8
-                        font.family: Theme.fontMono
-                        font.bold: parent.active
-                    }
-
-                    MouseArea {
-                        id: artMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: constructorRoot.updateModuleProp(cardRoot.modData.id, "showArt", !parent.active)
-                    }
-                }
-
-                // Виконавець
-                Rectangle {
-                    readonly property bool active: cardRoot.modData.showArtist !== false
-                    width: 36; height: 18; radius: 3
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 18
-                    Layout.alignment: Qt.AlignVCenter
-                    color: artistMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                    border.color: active ? Theme.accent : Theme.softBorder
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: I18n.t("settings.panelconstructor.disp")
-                        color: parent.active ? Theme.accent : Theme.textMuted
-                        font.pixelSize: 8
-                        font.family: Theme.fontMono
-                        font.bold: parent.active
-                    }
-
-                    MouseArea {
-                        id: artistMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: constructorRoot.updateModuleProp(cardRoot.modData.id, "showArtist", !parent.active)
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 18
-                spacing: 4
-                z: 1
-                visible: cardRoot.modData.id === "mediaplayer"
-
-                Text {
-                    text: I18n.t("settings.panelconstructor.title")
-                    color: Theme.textMuted
-                    font.pixelSize: 8
-                    font.family: Theme.fontMono
-                    Layout.minimumWidth: 0
-                    elide: Text.ElideRight
-                }
-
-                // Обмеження довжини назви: ∞ / 16 / 24 / 32 символи
-                RowLayout {
-                    spacing: 2
-
-                    Repeater {
-                        model: [
-                            { len: 0,  label: "∞" },
-                            { len: 16, label: "16" },
-                            { len: 24, label: "24" },
-                            { len: 32, label: "32" }
-                        ]
-
-                        delegate: Rectangle {
-                            id: lenBtn
-                            required property var modelData
-
-                            readonly property bool active: cardRoot.mediaTitleLen === modelData.len
-
-                            width: modelData.label === "∞" ? 18 : 20
-                            height: 18
-                            Layout.preferredWidth: modelData.label === "∞" ? 18 : 20
-                            Layout.preferredHeight: 18
-                            Layout.alignment: Qt.AlignVCenter
-                            radius: 3
-                            color: active ? Theme.accent : (lenMa.containsMouse ? Theme.glassCardActive : Theme.glassCard)
-                            border.color: active ? Theme.accent : Theme.softBorder
-                            border.width: 1
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: lenBtn.modelData.label
-                                color: lenBtn.active ? Theme.textDark : Theme.textSub
-                                font.family: Theme.fontMono
-                                font.pixelSize: 8
-                                font.bold: lenBtn.active
-                            }
-
-                            MouseArea {
-                                id: lenMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: constructorRoot.updateModuleProp(cardRoot.modData.id, "maxTitleLength", lenBtn.modelData.len)
-                            }
-                        }
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-            }
-
-            // Третья строка: кнопки перемещения между зонами и изменения порядка
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                // Перемещение между зонами
-                RowLayout {
-                    spacing: 2
-
-                    // В левую зону
-                    Rectangle {
-                        visible: cardRoot.zone !== "left"
-                        width: 20; height: 18; radius: 3
-                        color: toLeftMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.softBorder; border.width: 1
-
-                        Text { anchors.centerIn: parent; text: "◀"; color: Theme.accent; font.pixelSize: 8 }
-                        MouseArea {
-                            id: toLeftMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: constructorRoot.moveModule(cardRoot.modData.id, "left", constructorRoot.layout.left.length)
-                        }
-                    }
-
-                    // В центральную зону
-                    Rectangle {
-                        visible: cardRoot.zone !== "center"
-                        width: 20; height: 18; radius: 3
-                        color: toCenterMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.softBorder; border.width: 1
-
-                        Text { anchors.centerIn: parent; text: "●"; color: Theme.accent; font.pixelSize: 8 }
-                        MouseArea {
-                            id: toCenterMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: constructorRoot.moveModule(cardRoot.modData.id, "center", constructorRoot.layout.center.length)
-                        }
-                    }
-
-                    // В правую зону
-                    Rectangle {
-                        visible: cardRoot.zone !== "right"
-                        width: 20; height: 18; radius: 3
-                        color: toRightMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.softBorder; border.width: 1
-
-                        Text { anchors.centerIn: parent; text: "▶"; color: Theme.accent; font.pixelSize: 8 }
-                        MouseArea {
-                            id: toRightMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: constructorRoot.moveModule(cardRoot.modData.id, "right", constructorRoot.layout.right.length)
-                        }
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                // Кнопки перемещения вверх / вниз (альтернатива drag-and-drop)
-                RowLayout {
-                    spacing: 2
-
-                    // Вверх
-                    Rectangle {
-                        width: 20; height: 18; radius: 3
-                        color: upMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.softBorder; border.width: 1
-                        opacity: cardRoot.itemIndex > 0 ? 1.0 : 0.4
-
-                        Text { anchors.centerIn: parent; text: "▲"; color: Theme.textSub; font.pixelSize: 8 }
-                        MouseArea {
-                            id: upMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            enabled: cardRoot.itemIndex > 0
-                            onClicked: constructorRoot.reorderModule(cardRoot.zone, cardRoot.itemIndex, cardRoot.itemIndex - 1)
-                        }
-                    }
-
-                    // Вниз
-                    Rectangle {
-                        readonly property int maxIdx: (constructorRoot.layout[cardRoot.zone] ? constructorRoot.layout[cardRoot.zone].length : 0) - 1
-                        width: 20; height: 18; radius: 3
-                        color: downMa.containsMouse ? Theme.glassCardActive : Theme.glassCard
-                        border.color: Theme.softBorder; border.width: 1
-                        opacity: cardRoot.itemIndex < maxIdx ? 1.0 : 0.4
-
-                        Text { anchors.centerIn: parent; text: "▼"; color: Theme.textSub; font.pixelSize: 8 }
-                        MouseArea {
-                            id: downMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            enabled: cardRoot.itemIndex < cardRoot.maxIdx
-                            onClicked: constructorRoot.reorderModule(cardRoot.zone, cardRoot.itemIndex, cardRoot.itemIndex + 1)
-                        }
-                    }
-                }
-            }
-        }
-
-        MouseArea {
-            id: cardMa
-            anchors.fill: parent
-            hoverEnabled: true
-            z: -1
         }
     }
 
-    // ============================================================
-    // ЛОГИКА DRAG & DROP
-    // ============================================================
-    function startDrag(id, fromZone, fromIdx, sourceItem) {
-        dragId = id
-        dragFromZone = fromZone
-        dragFromIndex = fromIdx
-        dragTargetZone = fromZone
-        dragTargetIndex = fromIdx
-        isDragging = true
-    }
+    // ================= Основний вміст конструктора =================
+    ColumnLayout {
+        id: mainCol
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 14
+        spacing: 12
 
-    function endDrag() {
-        if (!isDragging) return
-        if (dragTargetZone && dragTargetIndex >= 0) {
-            moveModule(dragId, dragTargetZone, dragTargetIndex)
-        }
-        isDragging = false
-        dragId = ""
-        dragFromZone = ""
-        dragFromIndex = -1
-        dragTargetZone = ""
-        dragTargetIndex = -1
-    }
-
-    // Окно захвата мыши во время перетаскивания
-    MouseArea {
-        id: globalDragCatcher
-        anchors.fill: parent
-        visible: constructorRoot.isDragging
-        enabled: constructorRoot.isDragging
-        hoverEnabled: true
-        cursorShape: Qt.ClosedHandCursor
-        z: 999
-
-        onPositionChanged: (mouse) => {
-            constructorRoot.dragGlobalX = mouse.x
-            constructorRoot.dragGlobalY = mouse.y
-
-            // Проверяем, над какой зоной находится мышь
-            var leftPos = leftZoneBox.mapFromItem(constructorRoot, mouse.x, mouse.y)
-            var centerPos = centerZoneBox.mapFromItem(constructorRoot, mouse.x, mouse.y)
-            var rightPos = rightZoneBox.mapFromItem(constructorRoot, mouse.x, mouse.y)
-            var disPos = disabledShelf.mapFromItem(constructorRoot, mouse.x, mouse.y)
-
-            if (leftPos.x >= 0 && leftPos.x <= leftZoneBox.width && leftPos.y >= 0 && leftPos.y <= leftZoneBox.height) {
-                constructorRoot.dragTargetZone = "left"
-            } else if (centerPos.x >= 0 && centerPos.x <= centerZoneBox.width && centerPos.y >= 0 && centerPos.y <= centerZoneBox.height) {
-                constructorRoot.dragTargetZone = "center"
-            } else if (rightPos.x >= 0 && rightPos.x <= rightZoneBox.width && rightPos.y >= 0 && rightPos.y <= rightZoneBox.height) {
-                constructorRoot.dragTargetZone = "right"
-            } else if (disPos.x >= 0 && disPos.x <= disabledShelf.width && disPos.y >= 0 && disPos.y <= disabledShelf.height) {
-                constructorRoot.dragTargetZone = "disabled"
-                constructorRoot.dragTargetIndex = constructorRoot.layout.disabled.length
-            }
-        }
-
-        onReleased: {
-            constructorRoot.endDrag()
-        }
-    }
-
-    // Всплывающий фантомный блок во время перетаскивания
-    Rectangle {
-        visible: constructorRoot.isDragging
-        x: constructorRoot.dragGlobalX - width / 2
-        y: constructorRoot.dragGlobalY - height / 2
-        width: 140
-        height: 34
-        radius: Theme.radiusSm
-        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.25)
-        border.color: Theme.accent
-        border.width: 2
-        z: 1000
-
+        // --- 1. Шапка + пілюлі пресетів в один рядок ---
         RowLayout {
-            anchors.centerIn: parent
-            spacing: 6
+            Layout.fillWidth: true
+            spacing: 10
 
             Text {
-                text: constructorRoot.getMeta(constructorRoot.dragId).icon
+                text: "󰅩"
                 color: Theme.accent
                 font.family: Theme.fontMono
-                font.pixelSize: 13
+                font.pixelSize: 15
             }
 
             Text {
-                text: constructorRoot.getMeta(constructorRoot.dragId).name
+                text: I18n.t("settings.panelconstructor.panel_constructor_lego")
                 color: Theme.text
                 font.family: Theme.fontMono
                 font.pixelSize: 11
                 font.bold: true
+                font.letterSpacing: 0.4
+            }
+
+            Item { Layout.fillWidth: true }
+
+            // Пілюлі готових пресетів без зайвих вкладених рамок
+            Row {
+                spacing: 4
+
+                Repeater {
+                    model: [
+                        { key: "Minimal",      labelKey: "settings.panelconstructor.preset_minimal",      icon: "󰒲" },
+                        { key: "Classic",      labelKey: "settings.panelconstructor.preset_classic",      icon: "󰕰" },
+                        { key: "Cyber",        labelKey: "settings.panelconstructor.preset_cyber",        icon: "󰚩" },
+                        { key: "Full Control", labelKey: "settings.panelconstructor.preset_full_control", icon: "󱐋" }
+                    ]
+
+                    delegate: Rectangle {
+                        id: pBtn
+                        required property var modelData
+                        readonly property bool active: Config.panelPreset === modelData.key
+
+                        height: 26
+                        width: pRow.implicitWidth + 14
+                        radius: 13
+                        color: active
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                            : (pMa.containsMouse
+                                ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+                                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.45))
+                        border.width: 1
+                        border.color: active
+                            ? Theme.accent
+                            : (pMa.containsMouse ? Theme.glassBorderHover : "transparent")
+
+                        Behavior on color { ColorAnimation { duration: constructorRoot.animMs } }
+                        Behavior on border.color { ColorAnimation { duration: constructorRoot.animMs } }
+
+                        Row {
+                            id: pRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            Text {
+                                text: pBtn.modelData.icon
+                                color: pBtn.active ? Theme.accent : Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: I18n.t(pBtn.modelData.labelKey)
+                                color: pBtn.active ? Theme.text : Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                font.bold: pBtn.active
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        MouseArea {
+                            id: pMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.applyPanelPreset(pBtn.modelData.key)
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- 2. Міні-слайдери відступів (2 колонки, без важких коробок) ---
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 18
+
+            // Між блоками
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    text: I18n.t("settings.panelconstructor.spacing_between_blocks")
+                    color: Theme.textMuted
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                }
+
+                StyledSlider {
+                    Layout.fillWidth: true
+                    from: 0; to: 32; stepSize: 1
+                    value: Config.panelBlockSpacing
+                    onMoved: Config.setProp("Panel.blockSpacing", value)
+                }
+
+                Rectangle {
+                    width: 42
+                    height: 20
+                    radius: 10
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: Config.panelBlockSpacing + " px"
+                        color: Theme.accent
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        font.bold: true
+                    }
+                }
+            }
+
+            // Всередині острівця
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    text: I18n.t("settings.panelconstructor.padding_inside_the_island")
+                    color: Theme.textMuted
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                }
+
+                StyledSlider {
+                    Layout.fillWidth: true
+                    from: 0; to: 24; stepSize: 1
+                    value: Config.panelIslandSpacing
+                    onMoved: Config.setProp("Panel.islandSpacing", value)
+                }
+
+                Rectangle {
+                    width: 42
+                    height: 20
+                    radius: 10
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: Config.panelIslandSpacing + " px"
+                        color: Theme.accent
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        font.bold: true
+                    }
+                }
+            }
+        }
+
+        // --- 3. Горизонтальний інтерактивний макет панелі (Live Bar Canvas) ---
+        Rectangle {
+            id: barCanvas
+            Layout.fillWidth: true
+            implicitHeight: zonesRow.implicitHeight + 16
+            Layout.preferredHeight: implicitHeight
+            radius: Theme.radiusMd
+            color: constructorRoot.isSolidBar
+                ? Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.78)
+                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.28)
+            border.width: 1
+            border.color: constructorRoot.isSolidBar
+                ? Theme.glassBorder
+                : Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.75)
+
+            Behavior on color { ColorAnimation { duration: constructorRoot.animMs } }
+
+            RowLayout {
+                id: zonesRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 8
+                spacing: constructorRoot.isSolidBar ? 0 : 8
+
+                BarCanvasZone {
+                    id: zoneLeft
+                    zoneKey: "left"
+                    modules: constructorRoot.layout.left
+                }
+
+                // Тонкий розділювач у режимі «Суцільна»
+                Rectangle {
+                    visible: constructorRoot.isSolidBar
+                    Layout.preferredWidth: 1
+                    Layout.fillHeight: true
+                    Layout.topMargin: 6
+                    Layout.bottomMargin: 6
+                    Layout.leftMargin: 4
+                    Layout.rightMargin: 4
+                    color: Theme.softBorder
+                }
+
+                BarCanvasZone {
+                    id: zoneCenter
+                    zoneKey: "center"
+                    modules: constructorRoot.layout.center
+                }
+
+                Rectangle {
+                    visible: constructorRoot.isSolidBar
+                    Layout.preferredWidth: 1
+                    Layout.fillHeight: true
+                    Layout.topMargin: 6
+                    Layout.bottomMargin: 6
+                    Layout.leftMargin: 4
+                    Layout.rightMargin: 4
+                    color: Theme.softBorder
+                }
+
+                BarCanvasZone {
+                    id: zoneRight
+                    zoneKey: "right"
+                    modules: constructorRoot.layout.right
+                }
+            }
+        }
+
+        // --- 4. Єдина компактна панель-інспектор обраного модуля ---
+        Rectangle {
+            id: inspectorBox
+            Layout.fillWidth: true
+            readonly property bool hasSelection: constructorRoot.selectedInfo !== null
+            implicitHeight: hasSelection ? (inspectorCol.implicitHeight + 20) : 34
+            Layout.preferredHeight: implicitHeight
+            radius: Theme.radiusSm
+            color: hasSelection
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.065)
+                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.30)
+            border.width: 1
+            border.color: hasSelection
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28)
+                : Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.6)
+            clip: true
+
+            Behavior on implicitHeight { NumberAnimation { duration: constructorRoot.animMs; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: constructorRoot.animMs } }
+            Behavior on border.color { ColorAnimation { duration: constructorRoot.animMs } }
+
+            // 1-рядкова підказка, коли нічого не вибрано
+            RowLayout {
+                visible: !inspectorBox.hasSelection
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                spacing: 8
+
+                Text {
+                    text: "󰋼"
+                    color: Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 13
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: I18n.t("settings.panelconstructor.inspector_hint")
+                    color: Theme.textMuted
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                }
+            }
+
+            // Інспектор активного модуля
+            ColumnLayout {
+                id: inspectorCol
+                visible: inspectorBox.hasSelection
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 10
+                spacing: 9
+
+                readonly property var info: constructorRoot.selectedInfo
+                readonly property var mod: info ? info.mod : null
+                readonly property string modId: mod ? String(mod.id) : ""
+                readonly property var meta: constructorRoot.getMeta(modId)
+                readonly property string modZone: info ? info.zone : "left"
+                readonly property int modIdx: info ? info.index : 0
+                readonly property int modCount: info ? info.count : 0
+                readonly property string modSize: mod && mod.size ? String(mod.size) : "normal"
+                readonly property string modDisplay: mod && mod.display ? String(mod.display) : "both"
+                readonly property int mediaLen: (mod && mod.maxTitleLength !== undefined)
+                    ? Number(mod.maxTitleLength) : 28
+
+                // Рядок A: назва модуля + зсув ←/→ + перемикач зони + прибрати
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Text {
+                        text: inspectorCol.meta.icon
+                        color: Theme.accent
+                        font.family: Theme.fontMono
+                        font.pixelSize: 15
+                    }
+
+                    Text {
+                        text: inspectorCol.meta.name
+                        color: Theme.text
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                        font.bold: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: inspectorCol.meta.desc
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                    }
+
+                    // Швидкий зсув ← / → усередині зони
+                    Row {
+                        spacing: 3
+
+                        Rectangle {
+                            readonly property bool canMove: inspectorCol.modIdx > 0
+                            width: 24; height: 24; radius: 6
+                            opacity: canMove ? 1.0 : 0.35
+                            color: leftShiftMa.containsMouse && canMove
+                                ? Theme.glassCardHover
+                                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
+                            border.width: 1
+                            border.color: Theme.softBorder
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "←"
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 12
+                            }
+                            MouseArea {
+                                id: leftShiftMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: parent.canMove ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: {
+                                    if (parent.canMove)
+                                        constructorRoot.reorderModule(inspectorCol.modZone, inspectorCol.modIdx, inspectorCol.modIdx - 1)
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            readonly property bool canMove: inspectorCol.modIdx < inspectorCol.modCount - 1
+                            width: 24; height: 24; radius: 6
+                            opacity: canMove ? 1.0 : 0.35
+                            color: rightShiftMa.containsMouse && canMove
+                                ? Theme.glassCardHover
+                                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
+                            border.width: 1
+                            border.color: Theme.softBorder
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "→"
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 12
+                            }
+                            MouseArea {
+                                id: rightShiftMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: parent.canMove ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: {
+                                    if (parent.canMove)
+                                        constructorRoot.reorderModule(inspectorCol.modZone, inspectorCol.modIdx, inspectorCol.modIdx + 1)
+                                }
+                            }
+                        }
+                    }
+
+                    // Сегментний перемикач зони (Ліво | Центр | Право)
+                    Rectangle {
+                        height: 24
+                        width: zoneSegRow.implicitWidth + 4
+                        radius: 6
+                        color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.65)
+                        border.width: 1
+                        border.color: Theme.softBorder
+
+                        Row {
+                            id: zoneSegRow
+                            anchors.centerIn: parent
+                            spacing: 2
+
+                            Repeater {
+                                model: ["left", "center", "right"]
+
+                                delegate: Rectangle {
+                                    id: zSeg
+                                    required property string modelData
+                                    readonly property bool active: inspectorCol.modZone === modelData
+
+                                    height: 20
+                                    width: zSegTxt.implicitWidth + 12
+                                    radius: 4
+                                    color: active
+                                        ? Theme.accent
+                                        : (zSegMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
+
+                                    Text {
+                                        id: zSegTxt
+                                        anchors.centerIn: parent
+                                        text: constructorRoot.zoneLabel(zSeg.modelData)
+                                        color: zSeg.active ? Theme.textDark : Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                        font.bold: zSeg.active
+                                    }
+
+                                    MouseArea {
+                                        id: zSegMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (!zSeg.active && inspectorCol.modId !== "")
+                                                constructorRoot.moveModule(inspectorCol.modId, zSeg.modelData, -1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Прибрати з панелі
+                    Rectangle {
+                        height: 24
+                        width: rmActionRow.implicitWidth + 12
+                        radius: 6
+                        color: rmActionMa.containsMouse
+                            ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.18)
+                            : "transparent"
+                        border.width: 1
+                        border.color: rmActionMa.containsMouse ? Theme.accentRed : Theme.softBorder
+
+                        Row {
+                            id: rmActionRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            Text {
+                                text: "󰅖"
+                                color: Theme.accentRed
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: I18n.t("settings.panelconstructor.remove_from_bar")
+                                color: rmActionMa.containsMouse ? Theme.accentRed : Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                font.bold: true
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        MouseArea {
+                            id: rmActionMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (inspectorCol.modId !== "")
+                                    constructorRoot.removeModule(inspectorCol.modId)
+                            }
+                        }
+                    }
+                }
+
+                // Рядок B: зрозумілі сегментні перемикачі Розміру та Відображення
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
+
+                    // Розмір: Компакт / Норма / Широкий
+                    RowLayout {
+                        spacing: 6
+
+                        Text {
+                            text: I18n.t("settings.panelconstructor.size_label")
+                            color: Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                        }
+
+                        Rectangle {
+                            height: 26
+                            width: sizeSegRow.implicitWidth + 4
+                            radius: 6
+                            color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.65)
+                            border.width: 1
+                            border.color: Theme.softBorder
+
+                            Row {
+                                id: sizeSegRow
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { key: "compact",  labelKey: "settings.panelconstructor.size_compact" },
+                                        { key: "normal",   labelKey: "settings.panelconstructor.size_normal" },
+                                        { key: "expanded", labelKey: "settings.panelconstructor.size_expanded" }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: szSeg
+                                        required property var modelData
+                                        readonly property bool active: inspectorCol.modSize === modelData.key
+
+                                        height: 22
+                                        width: szTxt.implicitWidth + 14
+                                        radius: 4
+                                        color: active
+                                            ? Theme.accent
+                                            : (szMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
+
+                                        Text {
+                                            id: szTxt
+                                            anchors.centerIn: parent
+                                            text: I18n.t(szSeg.modelData.labelKey)
+                                            color: szSeg.active ? Theme.textDark : Theme.textSub
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: 10
+                                            font.bold: szSeg.active
+                                        }
+
+                                        MouseArea {
+                                            id: szMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: constructorRoot.updateModuleProp(inspectorCol.modId, "size", szSeg.modelData.key)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Відображення: Іконка / Текст / Іконка + Текст (без зламаного гліфа ||)
+                    RowLayout {
+                        spacing: 6
+
+                        Text {
+                            text: I18n.t("settings.panelconstructor.display_label")
+                            color: Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                        }
+
+                        Rectangle {
+                            height: 26
+                            width: dispSegRow.implicitWidth + 4
+                            radius: 6
+                            color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.65)
+                            border.width: 1
+                            border.color: Theme.softBorder
+
+                            Row {
+                                id: dispSegRow
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { key: "icon", icon: "󰀻", labelKey: "settings.panelconstructor.display_icon" },
+                                        { key: "text", icon: "󰊄", labelKey: "settings.panelconstructor.display_text" },
+                                        { key: "both", icon: "󰕰", labelKey: "settings.panelconstructor.display_both" }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: dpSeg
+                                        required property var modelData
+                                        readonly property bool active: inspectorCol.modDisplay === modelData.key
+
+                                        height: 22
+                                        width: dpRow.implicitWidth + 14
+                                        radius: 4
+                                        color: active
+                                            ? Theme.accent
+                                            : (dpMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
+
+                                        Row {
+                                            id: dpRow
+                                            anchors.centerIn: parent
+                                            spacing: 4
+
+                                            Text {
+                                                text: dpSeg.modelData.icon
+                                                color: dpSeg.active ? Theme.textDark : Theme.textMuted
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 11
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            Text {
+                                                text: I18n.t(dpSeg.modelData.labelKey)
+                                                color: dpSeg.active ? Theme.textDark : Theme.textSub
+                                                font.family: Theme.fontUi
+                                                font.pixelSize: 10
+                                                font.bold: dpSeg.active
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: dpMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: constructorRoot.updateModuleProp(inspectorCol.modId, "display", dpSeg.modelData.key)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                // Рядок C: специфічні опції Медіаплеєра (лише коли обраний mediaplayer)
+                Rectangle {
+                    visible: inspectorCol.modId === "mediaplayer"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.7)
+                }
+
+                RowLayout {
+                    visible: inspectorCol.modId === "mediaplayer"
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Text {
+                        text: I18n.t("settings.panelconstructor.media")
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        font.bold: true
+                    }
+
+                    // Обкладинка
+                    Rectangle {
+                        readonly property bool active: inspectorCol.mod ? (inspectorCol.mod.showArt !== false) : true
+                        height: 24
+                        width: artTxt.implicitWidth + 18
+                        radius: 12
+                        color: active
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                            : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.5)
+                        border.width: 1
+                        border.color: active ? Theme.accent : Theme.softBorder
+
+                        Text {
+                            id: artTxt
+                            anchors.centerIn: parent
+                            text: I18n.t("settings.panelconstructor.cover_full")
+                            color: parent.active ? Theme.accent : Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+                            font.bold: parent.active
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: constructorRoot.updateModuleProp("mediaplayer", "showArt", !parent.active)
+                        }
+                    }
+
+                    // Виконавець
+                    Rectangle {
+                        readonly property bool active: inspectorCol.mod ? (inspectorCol.mod.showArtist !== false) : true
+                        height: 24
+                        width: artistTxt.implicitWidth + 18
+                        radius: 12
+                        color: active
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                            : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.5)
+                        border.width: 1
+                        border.color: active ? Theme.accent : Theme.softBorder
+
+                        Text {
+                            id: artistTxt
+                            anchors.centerIn: parent
+                            text: I18n.t("settings.panelconstructor.artist_full")
+                            color: parent.active ? Theme.accent : Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+                            font.bold: parent.active
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: constructorRoot.updateModuleProp("mediaplayer", "showArtist", !parent.active)
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    // Довжина назви: ∞ / 16 / 24 / 32
+                    Text {
+                        text: I18n.t("settings.panelconstructor.title")
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                    }
+
+                    Rectangle {
+                        height: 24
+                        width: lenSegRow.implicitWidth + 4
+                        radius: 6
+                        color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.65)
+                        border.width: 1
+                        border.color: Theme.softBorder
+
+                        Row {
+                            id: lenSegRow
+                            anchors.centerIn: parent
+                            spacing: 2
+
+                            Repeater {
+                                model: [
+                                    { len: 0,  label: "∞" },
+                                    { len: 16, label: "16" },
+                                    { len: 24, label: "24" },
+                                    { len: 32, label: "32" }
+                                ]
+
+                                delegate: Rectangle {
+                                    id: lenSeg
+                                    required property var modelData
+                                    readonly property bool active: inspectorCol.mediaLen === modelData.len
+
+                                    height: 20
+                                    width: 26
+                                    radius: 4
+                                    color: active
+                                        ? Theme.accent
+                                        : (lenMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent")
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: lenSeg.modelData.label
+                                        color: lenSeg.active ? Theme.textDark : Theme.textSub
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 10
+                                        font.bold: lenSeg.active
+                                    }
+
+                                    MouseArea {
+                                        id: lenMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: constructorRoot.updateModuleProp("mediaplayer", "maxTitleLength", lenSeg.modelData.len)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- 5. Док доступних (вимкнених) модулів ---
+        Rectangle {
+            id: dockBox
+            Layout.fillWidth: true
+            readonly property bool dropRemoveHover: constructorRoot._dragging && constructorRoot.dragTargetZone === "disabled"
+            readonly property bool hasDisabled: constructorRoot.layout.disabled && constructorRoot.layout.disabled.length > 0
+            implicitHeight: dockRow.implicitHeight + 12
+            Layout.preferredHeight: implicitHeight
+            radius: Theme.radiusSm
+            color: dropRemoveHover
+                ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.12)
+                : "transparent"
+            border.width: dropRemoveHover ? 1 : 0
+            border.color: Theme.accentRed
+
+            RowLayout {
+                id: dockRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 6
+                spacing: 10
+
+                Text {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 5
+                    text: dockBox.dropRemoveHover
+                        ? I18n.t("settings.panelconstructor.drop_to_remove")
+                        : I18n.t("settings.panelconstructor.add_module")
+                    color: dockBox.dropRemoveHover ? Theme.accentRed : Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 10
+                    font.bold: true
+                }
+
+                Text {
+                    visible: !dockBox.hasDisabled && !dockBox.dropRemoveHover
+                    Layout.alignment: Qt.AlignVCenter
+                    text: I18n.t("settings.panelconstructor.all_modules_are_active_on_the_panel")
+                    color: Theme.textMuted
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                }
+
+                Flow {
+                    visible: dockBox.hasDisabled
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: constructorRoot.layout.disabled
+
+                        delegate: Rectangle {
+                            id: dockChip
+                            required property var modelData
+                            readonly property var meta: constructorRoot.getMeta(modelData.id)
+                            readonly property bool beingDragged: constructorRoot._dragging && constructorRoot.dragId === modelData.id
+
+                            readonly property int fixedWidth: Math.ceil(dockChipRow.implicitWidth) + 16
+                            height: 26
+                            implicitWidth: fixedWidth
+                            width: fixedWidth
+                            radius: 13
+                            opacity: beingDragged ? 0.3 : 1.0
+                            color: dockMa.containsMouse
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.5)
+                            border.width: 1
+                            border.color: dockMa.containsMouse ? Theme.accent : Theme.softBorder
+
+                            Behavior on color { ColorAnimation { duration: constructorRoot.animMs } }
+                            Behavior on border.color { ColorAnimation { duration: constructorRoot.animMs } }
+
+                            Row {
+                                id: dockChipRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                Text {
+                                    text: "+"
+                                    color: dockMa.containsMouse ? Theme.accent : Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    font.weight: Font.Bold
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                Text {
+                                    text: dockChip.meta.icon
+                                    color: dockMa.containsMouse ? Theme.accent : Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                Text {
+                                    text: dockChip.meta.name
+                                    color: dockMa.containsMouse ? Theme.text : Theme.textSub
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+
+                            MouseArea {
+                                id: dockMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+
+                                property real pressX: 0
+                                property real pressY: 0
+                                property bool dragged: false
+
+                                onPressed: function(mouse) {
+                                    pressX = mouse.x
+                                    pressY = mouse.y
+                                    dragged = false
+                                    constructorRoot._chipPressed = true
+                                }
+                                onPositionChanged: function(mouse) {
+                                    if (!pressed) return
+                                    if (!dragged) {
+                                        var dx = mouse.x - pressX
+                                        var dy = mouse.y - pressY
+                                        if (dx * dx + dy * dy > 36) {
+                                            dragged = true
+                                            var pt = dockChip.mapToItem(constructorRoot, mouse.x, mouse.y)
+                                            constructorRoot.beginDrag(dockChip.modelData.id, "disabled", -1, pt.x, pt.y)
+                                        }
+                                    }
+                                    if (dragged) {
+                                        var pt2 = dockChip.mapToItem(constructorRoot, mouse.x, mouse.y)
+                                        constructorRoot.updateDrag(pt2.x, pt2.y)
+                                    }
+                                }
+                                onReleased: {
+                                    if (dragged) {
+                                        constructorRoot.finishDrag()
+                                    } else {
+                                        constructorRoot._chipPressed = false
+                                        constructorRoot.addModule(dockChip.modelData.id)
+                                    }
+                                    dragged = false
+                                }
+                                onCanceled: {
+                                    constructorRoot.cancelDrag()
+                                    dragged = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= Яскрава вертикальна лінія-індикатор місця вставки =================
+    Rectangle {
+        id: dropIndicator
+        visible: constructorRoot._dragging && constructorRoot.dropLineVisible
+        z: 180
+        x: constructorRoot.dropLineX
+        y: constructorRoot.dropLineY
+        width: 3
+        height: constructorRoot.dropLineH
+        radius: 2
+        color: Theme.accent
+    }
+
+    // ================= Напівпрозорий Ghost-чіп під курсором =================
+    Rectangle {
+        id: dragGhost
+        visible: constructorRoot._dragging
+        z: 200
+        readonly property var meta: constructorRoot.getMeta(constructorRoot.dragId)
+
+        x: constructorRoot.dragLocalX - width * 0.5
+        y: constructorRoot.dragLocalY - height * 0.5
+        width: ghostRow.implicitWidth + 20
+        height: 30
+        radius: 15
+        scale: 1.04
+        color: Qt.rgba(Theme.glassPopupSolid.r, Theme.glassPopupSolid.g, Theme.glassPopupSolid.b, 0.92)
+        border.width: 1.5
+        border.color: constructorRoot.dragTargetZone === "disabled" ? Theme.accentRed : Theme.accent
+
+        Row {
+            id: ghostRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            Text {
+                text: dragGhost.meta.icon
+                color: constructorRoot.dragTargetZone === "disabled" ? Theme.accentRed : Theme.accent
+                font.family: Theme.fontMono
+                font.pixelSize: 12
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                text: dragGhost.meta.name
+                color: Theme.text
+                font.family: Theme.fontUi
+                font.pixelSize: 11
+                font.bold: true
+                anchors.verticalCenter: parent.verticalCenter
             }
         }
     }

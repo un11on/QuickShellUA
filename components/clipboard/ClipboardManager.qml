@@ -15,8 +15,20 @@ import "ClipboardFormat.js" as ClipboardFormat
 // pushes updates immediately via NDJSON. Images render directly from cached
 // 320px thumbnails (thumbs/<sha256>.png) and blobs (blobs/<sha256>.bin).
 // ============================================================================
-PanelWindow {
+ShellOverlayWindow {
     id: root
+
+    overlayOpen: root.shown && !root.closing
+    exclusiveFocus: true
+    focusTarget: searchField
+    onRequestClose: {
+        if (root.previewOpen)
+            root.closePreview()
+        else if (root.confirmAction !== "")
+            root.confirmCancel()
+        else
+            root.dismissOverlay()
+    }
 
     // Optional host references, wired by shell.qml. Both are null-safe.
     property var topBar: null
@@ -113,16 +125,12 @@ PanelWindow {
         bottom: true
     }
 
-    WlrLayershell.layer: WlrLayer.Overlay
     // Навмисно поза префіксом "quickshell": загальне правило ^quickshell.*
     // у hyprland.lua вмикає фоновий blur. Цей namespace не збігається з ним,
     // тому робочий стіл за Clipboard Manager лишається чітким без зміни
     // глобальних налаштувань Hyprland і без впливу на інші компоненти.
     WlrLayershell.namespace: "qsua-clipboard"
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.exclusiveZone: 0
-    WlrLayershell.keyboardFocus: (root.shown && !root.closing)
-        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     // ========================================================================
     // Open / close / lifecycle
@@ -179,7 +187,7 @@ PanelWindow {
         })
     }
 
-    function requestClose() {
+    function dismissOverlay() {
         if (!root.shown || root.closing)
             return
         root.resetPreview()
@@ -193,12 +201,12 @@ PanelWindow {
     }
 
     function close() {
-        root.requestClose()
+        root.dismissOverlay()
     }
 
     function toggle() {
         if (root.shown)
-            root.requestClose()
+            root.dismissOverlay()
         else
             root.open()
     }
@@ -244,13 +252,6 @@ PanelWindow {
             root.closing = false
             root.clearContent()
         }
-    }
-
-    // Fallback for closing the image preview when focus is not on previewView.
-    Shortcut {
-        sequence: "Escape"
-        enabled: root.shown && !root.closing && root.previewOpen
-        onActivated: root.closePreview()
     }
 
     Timer {
@@ -482,7 +483,7 @@ PanelWindow {
         if (!ClipboardFormat.isSafeId(id))
             return
         if (ClipboardService.copyItem(id)) {
-            root.requestClose()
+            root.dismissOverlay()
         } else {
             root.showStatus("clipboard.clipboardmanager.failed_to_copy_entry", true)
         }
@@ -581,7 +582,7 @@ PanelWindow {
         }
 
         if (event.key === Qt.Key_Escape) {
-            root.requestClose()
+            root.dismissOverlay()
             event.accepted = true
             return
         }
@@ -639,7 +640,7 @@ PanelWindow {
     // popup при кліку поза карткою.
     MouseArea {
         anchors.fill: parent
-        onClicked: if (!Config.screenshotMode) root.requestClose()
+        onClicked: if (!Config.screenshotMode) root.dismissOverlay()
     }
 
     Rectangle {

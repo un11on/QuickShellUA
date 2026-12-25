@@ -45,25 +45,13 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 20
+            y: 12
             width: pageScroll.width - 40
-            spacing: 16
+            spacing: 12
 
-            Text {
-                text: I18n.t("language.title")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: I18n.t("language.description")
-                color: Theme.textSub
-                font.pixelSize: 12
-                font.family: Theme.fontUi
-                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            SettingsPageHeader {
+                title: I18n.t("language.title")
+                subtitle: I18n.t("language.description")
             }
 
             Rectangle {
@@ -91,6 +79,7 @@ Item {
                         spacing: 2
                         Text {
                             text: I18n.t("language.available")
+                SettingsSearchAnchor { settingId: "language.interface" }
                             color: Theme.text
                             font.family: Theme.fontUi
                             font.pixelSize: 13

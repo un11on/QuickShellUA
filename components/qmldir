@@ -36,7 +36,7 @@ NotificationToastCard 1.0 NotificationToastCard.qml
 IconBtn 1.0 IconBtn.qml
 Island 1.0 Island.qml
 AudioVisualizer 1.0 AudioVisualizer.qml
-SettingsSidebar 1.0 SettingsSidebar.qml
+SettingsSidebar 1.0 settings/SettingsSidebar.qml
 StatRow 1.0 StatRow.qml
 CalendarPage 1.0 CalendarPage.qml
 MonitorPage 1.0 MonitorPage.qml
@@ -68,3 +68,6 @@ singleton AppVersion 1.0 AppVersion.qml
 singleton HttpClient 1.0 HttpClient.qml
 singleton DaemonService 1.0 DaemonService.qml
 singleton ClipboardService 1.0 ClipboardService.qml
+singleton SurfaceRouter 1.0 SurfaceRouter.qml
+IdleLazyLoader 1.0 IdleLazyLoader.qml
+ShellOverlayWindow 1.0 ShellOverlayWindow.qml

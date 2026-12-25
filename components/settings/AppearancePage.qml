@@ -439,13 +439,53 @@ Item {
 
     // --- Вкладки «Студії оформлення» (0: Бібліотека, 1: Кольори, 2: Градієнти, 3: Ефекти) ---
     property int activeTab: 0
+
+    function _syncSidebarSubItem() {
+        SurfaceRouter.activeSubItem = (appearanceRoot.activeTab === 3)
+            ? "appearance.effects" : "appearance.themes"
+    }
+
+    function _applyPendingTab() {
+        var sub = String(SurfaceRouter.pendingSubTab || "").trim().toLowerCase()
+        var sid = String(SurfaceRouter.pendingSettingId || "")
+        if (sub === "themes")
+            appearanceRoot.activeTab = 0
+        else if (sub === "colors")
+            appearanceRoot.activeTab = 1
+        else if (sub === "gradient")
+            appearanceRoot.activeTab = 2
+        else if (sub === "effects")
+            appearanceRoot.activeTab = 3
+        else if (sid === "appearance.presets")
+            appearanceRoot.activeTab = 0
+        else if (sid === "appearance.colors" || sid === "appearance.opacity"
+                 || sid === "appearance.borders" || sid === "appearance.fonts"
+                 || sid === "appearance.reset")
+            appearanceRoot.activeTab = 1
+        else if (sid === "appearance.gradient")
+            appearanceRoot.activeTab = 2
+        else if (sid === "appearance.effects")
+            appearanceRoot.activeTab = 3
+        appearanceRoot._syncSidebarSubItem()
+    }
+
+    Component.onCompleted: appearanceRoot._applyPendingTab()
+    Connections {
+        target: SurfaceRouter
+        function onPendingSettingIdChanged() { appearanceRoot._applyPendingTab() }
+        function onPendingSubTabChanged() { appearanceRoot._applyPendingTab() }
+        function onSettingJumpRequested(settingId, subTab, seq) { appearanceRoot._applyPendingTab() }
+    }
     readonly property var studioTabs: [
         { icon: "󰏘", label: I18n.t("settings.appearancepage.tab_library") },
         { icon: "󰌁", label: I18n.t("settings.appearancepage.tab_colors") },
         { icon: "󰉦", label: I18n.t("settings.appearancepage.tab_gradients") },
         { icon: "󰑮", label: I18n.t("settings.appearancepage.tab_effects") }
     ]
-    onActiveTabChanged: pageScroll.contentY = 0
+    onActiveTabChanged: {
+        pageScroll.contentY = 0
+        appearanceRoot._syncSidebarSubItem()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -455,79 +495,15 @@ Item {
         anchors.bottomMargin: 14
         spacing: 10
 
-        // --- Компактна шапка (Appearance Studio) ---
-        Rectangle {
+        // --- Єдина легка шапка (Appearance Studio) ---
+        SettingsPageHeader {
             id: studioHeader
-            Layout.fillWidth: true
-            Layout.preferredHeight: headerCol.implicitHeight + 18
-            radius: Theme.radiusMd
-            color: Theme.glassCard
-            border.color: Theme.softBorder
-            border.width: 1
-
-            ColumnLayout {
-                id: headerCol
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                anchors.topMargin: 9
-                anchors.bottomMargin: 9
-                spacing: 0
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-
-                        Text {
-                            text: I18n.t("settings.appearancepage.appearance_studio")
-                            color: Theme.text
-                            font.pixelSize: 17
-                            font.bold: true
-                            font.family: Theme.fontMono
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: I18n.t("settings.appearancepage.manage_the_palette_gradient_and_custom_theme")
-                            color: Theme.textSub
-                            font.pixelSize: 10
-                            font.family: Theme.fontMono
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    // Компактна дія: скидання
-                    Rectangle {
-                        Layout.preferredHeight: 30
-                        Layout.preferredWidth: resetThemeRow.implicitWidth + 20
-                        radius: Theme.radiusSm
-                        color: resetThemeMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : Theme.glassCard
-                        border.color: resetThemeMa.containsMouse ? Theme.accentRed : Theme.softBorder
-                        border.width: 1
-
-                        RowLayout {
-                            id: resetThemeRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Text { text: "󰜺"; color: Theme.accentRed; font.family: Theme.fontMono; font.pixelSize: 12 }
-                            Text { text: I18n.t("settings.appearancepage.reset"); color: Theme.text; font.pixelSize: 10; font.bold: true; font.family: Theme.fontMono }
-                        }
-
-                        MouseArea {
-                            id: resetThemeMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: Config.reset()
-                        }
-                    }
-                }
-            }
+            title: I18n.t("settings.appearancepage.appearance_studio")
+            subtitle: I18n.t("settings.appearancepage.manage_the_palette_gradient_and_custom_theme")
+            actionText: I18n.t("settings.appearancepage.reset")
+            actionIcon: "󰜺"
+            actionDanger: true
+            onActionClicked: Config.reset()
         }
 
         // --- Компактна pill-панель підвкладок (по ширині вмісту, ліворуч) ---
@@ -699,6 +675,8 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 11
                     spacing: 9
+
+                    SettingsSearchAnchor { settingId: "appearance.colors,appearance.opacity,appearance.borders,appearance.fonts,appearance.reset" }
 
                     Text {
                         text: I18n.t("settings.appearancepage.color_studio")
@@ -891,6 +869,8 @@ Item {
                         anchors.fill: parent
                         anchors.margins: 14
                         spacing: 12
+
+                        SettingsSearchAnchor { settingId: "appearance.gradient" }
 
                         Text {
                             text: I18n.t("settings.appearancepage.gradient_studio")
@@ -1250,6 +1230,7 @@ Item {
                             Text {
                                 font.family: Theme.fontUi
                                 text: I18n.t("settings.appearancepage.theme_visual_effects")
+                                SettingsSearchAnchor { settingId: "appearance.effects" }
                                 color: Theme.text
                                 font.pixelSize: 13
                                 font.bold: true
@@ -1948,6 +1929,7 @@ Item {
                             text: appearanceRoot.currentPresetName() === "Custom"
                                   ? I18n.t("settings.appearancepage.custom_theme_name")
                                   : appearanceRoot.currentPresetName()
+                            SettingsSearchAnchor { settingId: "appearance.presets" }
                             color: appearanceRoot.currentPresetName() === "Custom"
                                    ? Theme.accentYellow : Theme.accent
                             font.pixelSize: 10

@@ -398,26 +398,13 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 20
+            y: 12
             width: pageScroll.width - 40
-            spacing: 16
+            spacing: 12
 
-            // --- Заголовок ---
-            Text {
-                text: I18n.t("settingssidebar.media_player")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-
-            Text {
-                font.family: Theme.fontUi
-                Layout.fillWidth: true
-                text: I18n.t("settings.mediaplayerpage.a_compact_block_in_topbar_and_a_large_contro")
-                color: Theme.textSub
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
+            SettingsPageHeader {
+                title: I18n.t("settingssidebar.media_player")
+                subtitle: I18n.t("settings.mediaplayerpage.a_compact_block_in_topbar_and_a_large_contro")
             }
 
             // ============================================================
@@ -441,7 +428,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: I18n.t("settings.mediaplayerpage.topbar_player") }
+                        CardTitle {
+                        text: I18n.t("settings.mediaplayerpage.topbar_player")
+                        SettingsSearchAnchor { settingId: "media.topbar" }
+                    }
                         Item { Layout.fillWidth: true }
                         Text {
                             text: I18n.t("settings.mediaplayerpage.lego_zone_value", { zone: mediaRoot.moduleZoneLabel() })
@@ -616,7 +606,10 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    CardTitle { text: I18n.t("settings.mediaplayerpage.lyrics") }
+                    CardTitle {
+                        text: I18n.t("settings.mediaplayerpage.lyrics")
+                        SettingsSearchAnchor { settingId: "media.lyrics" }
+                    }
 
                     SwitchRow {
                         label: I18n.t("settings.mediaplayerpage.show_lyrics")
@@ -640,7 +633,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: I18n.t("settings.mediaplayerpage.style_presets") }
+                        CardTitle {
+                            text: I18n.t("settings.mediaplayerpage.style_presets")
+                            SettingsSearchAnchor { settingId: "media.lyrics_style" }
+                        }
                         Item { Layout.fillWidth: true }
                         Text {
                             text: mediaRoot.currentLyricsPresetLabel()
@@ -1118,6 +1114,8 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
+                    SettingsSearchAnchor { settingId: "media.visualizer" }
+
                     CardTitle { text: I18n.t("settings.mediaplayerpage.visualizer_title") }
 
                     Text {
@@ -1211,6 +1209,8 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 14
                     spacing: 10
+
+                    SettingsSearchAnchor { settingId: "media.behavior" }
 
                     CardTitle { text: I18n.t("settings.mediaplayerpage.behavior") }
 

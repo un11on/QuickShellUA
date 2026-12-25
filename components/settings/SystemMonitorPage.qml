@@ -15,6 +15,53 @@ Item {
     property int tab: 0
     property bool _storageAcquired: false
 
+    readonly property var _tabSubIds: [
+        "monitoring.overview",
+        "monitoring.packages",
+        "monitoring.processes",
+        "monitoring.storage",
+        "monitoring.cpu",
+        "monitoring.gpu",
+        "monitoring.network",
+        "monitoring.battery"
+    ]
+
+    function _syncSidebarSubItem() {
+        var idx = root.tab
+        if (idx >= 0 && idx < root._tabSubIds.length)
+            SurfaceRouter.activeSubItem = root._tabSubIds[idx]
+    }
+
+    function _applyPendingSubTab() {
+        var sub = String(SurfaceRouter.pendingSubTab || "").trim().toLowerCase()
+        if (sub === "") {
+            root._syncSidebarSubItem()
+            return
+        }
+        var map = {
+            overview: 0,
+            packages: 1,
+            processes: 2,
+            storage: 3,
+            disks: 3,
+            cpu: 4,
+            gpu: 5,
+            network: 6,
+            battery: 7
+        }
+        if (map[sub] !== undefined) {
+            root.tab = map[sub]
+            root._syncSidebarSubItem()
+            SurfaceRouter.clearPendingSetting()
+        }
+    }
+
+    Connections {
+        target: SurfaceRouter
+        function onPendingSubTabChanged() { root._applyPendingSubTab() }
+        function onSettingJumpRequested(settingId, subTab, seq) { root._applyPendingSubTab() }
+    }
+
     readonly property var tabs: [
         { label: I18n.t("settingssidebar.overview"),    icon: "󰕮" },
         { label: I18n.t("settings.systemmonitorpage.packages"),   icon: "󰏖" },
@@ -43,8 +90,12 @@ Item {
     }
 
     onActiveChanged: syncConsumers()
-    onTabChanged: syncConsumers()
+    onTabChanged: {
+        syncConsumers()
+        root._syncSidebarSubItem()
+    }
     Component.onCompleted: {
+        root._applyPendingSubTab()
         BatteryMonitor.ensureDetected()
         syncConsumers()
     }

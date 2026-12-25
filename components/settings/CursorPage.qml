@@ -257,24 +257,13 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 20
+            y: 12
             width: pageScroll.width - 40
-            spacing: 16
+            spacing: 12
 
-            Text {
-                text: I18n.t("cursor.title")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-            Text {
-                Layout.fillWidth: true
-                text: I18n.t("cursor.description")
-                color: Theme.textSub
-                font.pixelSize: 12
-                font.family: Theme.fontUi
-                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            SettingsPageHeader {
+                title: I18n.t("cursor.title")
+                subtitle: I18n.t("cursor.description")
             }
 
             // ===== Low-theme offer =====
@@ -335,6 +324,7 @@ Item {
             // ===== Installed themes =====
             InfoCard {
                 id: themesCard
+                SettingsSearchAnchor { settingId: "cursor.themes,cursor.size" }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -545,6 +535,7 @@ Item {
             // ===== Local install =====
             InfoCard {
                 title: I18n.t("cursor.install_title")
+                SettingsSearchAnchor { settingId: "cursor.install" }
 
                 Text {
                     Layout.fillWidth: true

@@ -13,14 +13,44 @@ PanelWindow {
         visible = true
     }
     function close() {
+        navSidebar.clearSearch()
         visible = false
     }
     function toggle() {
-        visible = !visible
+        if (visible) close()
+        else open()
+    }
+    function openSetting(pageId, settingId, subTab) {
+        if (pageId && String(pageId).length > 0)
+            ccWindow.currentPage = String(pageId)
+        SurfaceRouter.pendingSettingId = String(settingId || "")
+        SurfaceRouter.pendingSubTab = String(subTab || "")
+        if (SurfaceRouter.pendingSettingId !== "") {
+            SurfaceRouter.pendingSettingSeq++
+            SurfaceRouter.settingJumpRequested(
+                SurfaceRouter.pendingSettingId,
+                SurfaceRouter.pendingSubTab,
+                SurfaceRouter.pendingSettingSeq)
+        }
+        visible = true
     }
     function unloadPage() {
         pageLoader.active = false
         pageLoader.setSource("")
+    }
+    function navState() {
+        return {
+            currentPage: ccWindow.currentPage,
+            activeSubItem: SurfaceRouter.activeSubItem,
+            breadcrumb: navSidebar.breadcrumb,
+            expandedGroups: navSidebar.expandedGroups,
+            searchMode: navSidebar.searchMode,
+            pageStatus: pageLoader.status,
+            pageReady: pageLoader.status === Loader.Ready && pageLoader.item !== null,
+            pageWidth: pageLoader.item ? Math.round(pageLoader.item.width) : 0,
+            pageHeight: pageLoader.item ? Math.round(pageLoader.item.height) : 0,
+            pageChildCount: (pageLoader.item && pageLoader.item.children) ? pageLoader.item.children.length : 0
+        }
     }
 
     // Все всплывающие окна закрыты при запуске — открывается только по действию пользователя
@@ -47,6 +77,7 @@ PanelWindow {
 
     // --- Внутреннее состояние ---
     property string currentPage: "monitors"
+    readonly property string pendingSettingId: SurfaceRouter.pendingSettingId
     property bool _openedOnce: false
     onVisibleChanged: if (visible) _openedOnce = true
 
@@ -58,7 +89,18 @@ PanelWindow {
     Shortcut {
         sequence: "Escape"
         enabled: ccWindow.visible
-        onActivated: ccWindow.close()
+        onActivated: {
+            if (navSidebar.searchMode)
+                navSidebar.clearSearch()
+            else
+                ccWindow.close()
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: ccWindow.visible
+        onActivated: navSidebar.focusSearch()
     }
 
     // --- Закрытие по клику вне окна ---
@@ -116,93 +158,147 @@ PanelWindow {
             anchors.margins: 18
             spacing: 18
 
-            // --- Sidebar ---
+            // --- Sidebar (дерево категорій із підпунктами) ---
             SettingsSidebar {
                 id: navSidebar
                 currentPage: ccWindow.currentPage
                 onPageRequested: function(pageName) {
                     ccWindow.currentPage = pageName
                 }
+                onSettingSelected: function(pageId, settingId, subTab) {
+                    ccWindow.openSetting(pageId, settingId, subTab)
+                }
+                onNavItemActivated: function(pageId, subItemId, settingId, subTab) {
+                    ccWindow.currentPage = pageId
+                    if (settingId !== "" || subTab !== "")
+                        ccWindow.openSetting(pageId, settingId, subTab)
+                }
             }
 
             // --- Контент ---
-            Item {
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
+                spacing: 4
 
-                // Кнопка закрытия
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.topMargin: 4
-                    anchors.rightMargin: 4
-                    width: 28; height: 28; radius: 14
-                    color: closeMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : "transparent"
-                    z: 10
+                // Тонка строка хлібних крихт + кнопка закриття ✕
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 28
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 4
+                    spacing: 6
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: "✕"
-                        color: closeMa.containsMouse ? Theme.accentRed : Theme.textMuted
-                        font.pixelSize: 14
+                    Row {
+                        visible: navSidebar.breadcrumb.group.length > 0
+                        spacing: 6
+                        Layout.alignment: Qt.AlignVCenter
+
+                        Text {
+                            text: navSidebar.breadcrumb.group
+                            color: Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        Text {
+                            text: "›"
+                            color: Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        Text {
+                            text: navSidebar.breadcrumb.leaf
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
 
-                    MouseArea {
-                        id: closeMa
+                    Item { Layout.fillWidth: true }
+
+                    // Кнопка закриття
+                    Rectangle {
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
+                        radius: 14
+                        color: closeMa.containsMouse ? Qt.rgba(0.95, 0.55, 0.66, 0.2) : "transparent"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "✕"
+                            color: closeMa.containsMouse ? Theme.accentRed : Theme.textMuted
+                            font.pixelSize: 14
+                        }
+
+                        MouseArea {
+                            id: closeMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: ccWindow.close()
+                        }
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+
+                    // --- Лоадер страниц ---
+                    Loader {
+                        id: pageLoader
                         anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: ccWindow.close()
-                    }
-                }
+                        active: ccWindow.visible
+                        onLoaded: {
+                            var pageKey = ccWindow.currentPage
+                            if (item && pageKey === "monitoring") {
+                                item.active = Qt.binding(function() {
+                                    return ccWindow.visible && ccWindow.currentPage === pageKey
+                                })
+                            }
+                        }
+                        onStatusChanged: {
+                            if (status === Loader.Error) {
+                                console.error("ControlCenter: failed to load page '" + ccWindow.currentPage + "' (" + source + ")")
+                            } else if (status === Loader.Null) {
+                                Qt.callLater(gc)
+                            }
+                        }
 
-                // --- Лоадер страниц ---
-                Loader {
-                    id: pageLoader
-                    anchors.fill: parent
-                    active: ccWindow.visible
-                    onLoaded: {
-                        var pageKey = ccWindow.currentPage
-                        if (item && pageKey === "monitoring") {
-                            item.active = Qt.binding(function() {
-                                return ccWindow.visible && ccWindow.currentPage === pageKey
-                            })
+                        source: {
+                            if (!active) return ""
+                            switch (ccWindow.currentPage) {
+                                case "monitoring": return "settings/SystemMonitorPage.qml"
+                                case "appearance": return "settings/AppearancePage.qml"
+                                case "panel":      return "settings/PanelPage.qml"
+                                case "media":      return "settings/MediaPlayerPage.qml"
+                                case "notifications": return "settings/NotificationsPage.qml"
+                                case "keyboard":   return "settings/KeyboardPage.qml"
+                                case "monitors":   return "settings/MonitorsPage.qml"
+                                case "cursor":     return "settings/CursorPage.qml"
+                                case "language":   return "settings/LanguagePage.qml"
+                                case "wallpaper":  return "settings/WallpaperPage.qml"
+                                case "widgets":    return "settings/WidgetsPage.qml"
+                                case "animations": return "settings/AnimationsPage.qml"
+                                case "about":      return "settings/AboutPage.qml"
+                                default:           return ""
+                            }
+                        }
+
+                        // Плавная смена
+                        opacity: 1
+                        Behavior on opacity {
+                            NumberAnimation { duration: Theme.animFast }
                         }
                     }
-                    onStatusChanged: {
-                        if (status === Loader.Null)
-                            Qt.callLater(gc)
-                    }
-
-                    source: {
-                        if (!active) return ""
-                        switch (ccWindow.currentPage) {
-                            case "monitoring": return "settings/SystemMonitorPage.qml"
-                            case "appearance": return "settings/AppearancePage.qml"
-                            case "panel":      return "settings/PanelPage.qml"
-                            case "media":      return "settings/MediaPlayerPage.qml"
-                            case "notifications": return "settings/NotificationsPage.qml"
-                            case "keyboard":   return "settings/KeyboardPage.qml"
-                            case "monitors":   return "settings/MonitorsPage.qml"
-                            case "cursor":     return "settings/CursorPage.qml"
-                            case "language":   return "settings/LanguagePage.qml"
-                            case "wallpaper":  return "settings/WallpaperPage.qml"
-                            case "widgets":    return "settings/WidgetsPage.qml"
-                            case "animations": return "settings/AnimationsPage.qml"
-                            case "about":      return "settings/AboutPage.qml"
-                            default:           return ""
-                        }
-                    }
-
-
-                    // Плавная смена
-                    opacity: 1
-                    Behavior on opacity {
-                        NumberAnimation { duration: Theme.animFast }
-                    }
                 }
-
             }
         }
     }

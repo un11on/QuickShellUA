@@ -290,7 +290,16 @@ var dict = {
         "wallpapers": "Wallpapers",
         "widgets": "Widgets",
         "animations": "Animations",
-        "about": "About"
+        "about": "About",
+        "sub_themes_palette": "Themes & Palette",
+        "sub_effects_style": "Effects & Style",
+        "group_panel_space": "Panel & Workspace",
+        "sub_panel_layout": "Layout & Style",
+        "sub_panel_builder": "Builder",
+        "group_devices": "Devices",
+        "sub_media_player": "Player",
+        "sub_media_lyrics": "Lyrics",
+        "sub_media_visualizer": "Visualizer"
     },
     "studiosearchfield": {
         "search_by_name": "Search by name..."
@@ -1513,7 +1522,28 @@ var dict = {
             "left_zone": "LEFT ZONE",
             "center_zone": "CENTER ZONE",
             "right_zone": "RIGHT ZONE",
-            "zone": "ZONE"
+            "zone": "ZONE",
+            "zone_left_short": "Left",
+            "zone_center_short": "Center",
+            "zone_right_short": "Right",
+            "zone_top": "Top",
+            "zone_bottom": "Bottom",
+            "zone_empty": "Empty",
+            "drop_here": "Drop here",
+            "drop_to_remove": "DROP TO REMOVE",
+            "add_module": "ADD MODULE",
+            "remove_from_bar": "Remove",
+            "inspector_hint": "Click a module above to customize its appearance or position",
+            "size_label": "Size:",
+            "size_compact": "Compact",
+            "size_normal": "Normal",
+            "size_expanded": "Wide",
+            "display_label": "Display:",
+            "display_icon": "Icon",
+            "display_text": "Text",
+            "display_both": "Icon + Text",
+            "cover_full": "Cover art",
+            "artist_full": "Artist"
         },
         "panelpage": {
             "top_panel_geometry_and_position": "Top panel geometry and position",
@@ -1546,10 +1576,10 @@ var dict = {
             "spacing_between_elements": "Spacing between elements",
             "reset_panel": "Reset panel",
             "panel_position": "PANEL POSITION",
-            "top": "▲ Top",
-            "bottom": "▼ Bottom",
-            "left": "◀ Left",
-            "right": "▶ Right",
+            "top": "Top",
+            "bottom": "Bottom",
+            "left": "Left",
+            "right": "Right",
             "auto_hide_panel": "Auto-hide panel",
             "hide_at_the_screen_edge_appear_under_the_cur": "Hide at the screen edge, appear under the cursor",
             "on": "ON",
@@ -1565,7 +1595,8 @@ var dict = {
             "workspace_dots": "Minimal Dots",
             "workspace_segments": "Segments",
             "workspace_blocks": "Blocks",
-            "workspace_bars": "Bars"
+            "workspace_bars": "Bars",
+            "layout_and_appearance": "LAYOUT & APPEARANCE"
         },
         "systemmonitorpage": {
             "packages": "Packages",
@@ -2976,5 +3007,11 @@ var dict = {
             "col_total": "Total",
             "no_laps": "Press Lap while the stopwatch is running"
         }
+    },
+    "settingsSearch": {
+        "placeholder": "Search settings…",
+        "shortcut_hint": "Ctrl+F",
+        "no_results": "No settings found",
+        "results_count": "{count} matches"
     }
 }

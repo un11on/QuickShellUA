@@ -579,18 +579,134 @@ fn build_osc_payload(tokens: &HashMap<String, (u8, u8, u8)>) -> String {
     s
 }
 
-/// Safely broadcasts OSC 4/10/11/12 sequences to all open PTYs owned by current UID
-/// using O_WRONLY | O_NONBLOCK | O_NOCTTY so it can never block or hang.
+/// Decodes Linux `tty_nr` from `/proc/<pid>/stat` (field 7) into `(major, minor)`.
+fn decode_tty_nr(tty_nr: u64) -> (u32, u32) {
+    let major = ((tty_nr >> 8) & 0xfff) as u32;
+    let minor = ((tty_nr & 0xff) | ((tty_nr >> 12) & 0xfff00)) as u32;
+    (major, minor)
+}
+
+/// Parses `(comm, tty_nr)` from a `/proc/<pid>/stat` line.
+/// Handles spaces and parentheses inside `comm` by splitting on the last `')'`.
+fn parse_proc_stat(stat: &str) -> Option<(String, u64)> {
+    let lparen = stat.find('(')?;
+    let rparen = stat.rfind(')')?;
+    if rparen <= lparen {
+        return None;
+    }
+    let comm = stat[lparen + 1..rparen].to_string();
+    let rest = stat.get(rparen + 2..)?;
+    // Fields after ") " start at field 3 (state):
+    // [0]=state(3), [1]=ppid(4), [2]=pgrp(5), [3]=session(6), [4]=tty_nr(7)
+    let tty_str = rest.split_whitespace().nth(4)?;
+    let tty_i64: i64 = tty_str.parse().ok()?;
+    let tty_nr = if tty_i64 > 0 { tty_i64 as u64 } else { 0 };
+    Some((comm, tty_nr))
+}
+
+/// Returns true for non-interactive listener daemons whose PTYs must never receive OSC codes.
+fn is_excluded_daemon_comm(comm: &str) -> bool {
+    matches!(
+        comm,
+        "kwrited" | "kded5" | "kded6" | "systemd" | "dbus-daemon" | "dbus-broker"
+    ) || comm.starts_with("kwrited")
+}
+
+/// Pure filter helper: removes any PTY minor held by excluded daemons (e.g. `kwrited`).
+fn filter_pty_set(
+    candidates: std::collections::HashSet<u32>,
+    excluded: &std::collections::HashSet<u32>,
+) -> std::collections::HashSet<u32> {
+    candidates
+        .into_iter()
+        .filter(|m| !excluded.contains(m))
+        .collect()
+}
+
+/// Collects Unix98 PTY minor numbers (`/dev/pts/<minor>`, major 136) that belong to
+/// live interactive user processes, strictly excluding `kwrited` and similar daemons
+/// (both by controlling `tty_nr` and by inspecting `/proc/<pid>/fd/*`).
+fn collect_active_terminal_ptys(my_uid: u32) -> std::collections::HashSet<u32> {
+    use std::collections::HashSet;
+
+    let mut candidates: HashSet<u32> = HashSet::new();
+    let mut excluded: HashSet<u32> = HashSet::new();
+
+    let Ok(proc_entries) = fs::read_dir("/proc") else {
+        return candidates;
+    };
+
+    for entry in proc_entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_str) = name.to_str() else { continue };
+        if !pid_str.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let pid_path = entry.path();
+        let Ok(meta) = fs::metadata(&pid_path) else { continue };
+        if meta.uid() != my_uid {
+            continue;
+        }
+        let Ok(stat) = fs::read_to_string(pid_path.join("stat")) else { continue };
+        let Some((comm, tty_nr)) = parse_proc_stat(&stat) else { continue };
+
+        let is_kwrited = comm.starts_with("kwrited");
+        if is_kwrited {
+            if tty_nr > 0 {
+                let (maj, min) = decode_tty_nr(tty_nr);
+                if maj == 136 {
+                    excluded.insert(min);
+                }
+            }
+            if let Ok(fds) = fs::read_dir(pid_path.join("fd")) {
+                for fd_entry in fds.flatten() {
+                    if let Ok(target) = fs::read_link(fd_entry.path()) {
+                        if let Some(s) = target.to_str() {
+                            if let Some(rest) = s.strip_prefix("/dev/pts/") {
+                                if let Ok(minor) = rest.parse::<u32>() {
+                                    excluded.insert(minor);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+
+        if is_excluded_daemon_comm(&comm) {
+            continue;
+        }
+
+        if tty_nr > 0 {
+            let (maj, min) = decode_tty_nr(tty_nr);
+            if maj == 136 {
+                candidates.insert(min);
+            }
+        }
+    }
+
+    filter_pty_set(candidates, &excluded)
+}
+
+/// Safely broadcasts OSC 4/10/11/12 sequences only to active interactive user terminal PTYs
+/// using O_WRONLY | O_NONBLOCK | O_NOCTTY so it can never block or spam `kwrited`.
 fn broadcast_osc_to_ptys(tokens: &HashMap<String, (u8, u8, u8)>) -> usize {
     let payload = build_osc_payload(tokens);
     let bytes = payload.as_bytes();
     let my_uid = unsafe { libc::geteuid() };
+    let allowed = collect_active_terminal_ptys(my_uid);
+    if allowed.is_empty() {
+        return 0;
+    }
+
     let Ok(entries) = fs::read_dir("/dev/pts") else { return 0 };
     let mut count = 0usize;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else { continue };
-        if !name_str.chars().all(|c| c.is_ascii_digit()) {
+        let Ok(minor) = name_str.parse::<u32>() else { continue };
+        if !allowed.contains(&minor) {
             continue;
         }
         let path = entry.path();
@@ -1315,5 +1431,47 @@ mod tests {
         assert!(osc.contains("\x1b]10;#eef2f8\x07"));
         assert!(osc.contains("\x1b]11;#0a0e14\x07"));
         assert!(osc.contains("\x1b]12;#79adf2\x07"));
+    }
+
+    #[test]
+    fn decode_tty_nr_unix98_pty_major_136() {
+        // major=136, minor=0 -> (136 << 8) | 0 = 34816
+        assert_eq!(decode_tty_nr(136 << 8), (136, 0));
+        // major=136, minor=7 -> (136 << 8) | 7 = 34823
+        assert_eq!(decode_tty_nr((136 << 8) | 7), (136, 7));
+        // high minor bits: major=136, minor=300 (0x12c -> low 0x2c, high 0x100 << 12)
+        let encoded = (136u64 << 8) | (300u64 & 0xff) | ((300u64 & 0xfff00) << 12);
+        assert_eq!(decode_tty_nr(encoded), (136, 300));
+    }
+
+    #[test]
+    fn parse_proc_stat_and_filter_kwrited() {
+        use std::collections::HashSet;
+
+        let stat_zsh = "1234 (zsh) S 1000 1234 1234 34819 1234 4194304";
+        let (comm, tty) = parse_proc_stat(stat_zsh).expect("zsh stat");
+        assert_eq!(comm, "zsh");
+        assert_eq!(decode_tty_nr(tty), (136, 3));
+        assert!(!is_excluded_daemon_comm(&comm));
+
+        let stat_parens = "5678 (my (term)) S 1000 5678 5678 34821 5678 0";
+        let (comm2, tty2) = parse_proc_stat(stat_parens).expect("parens stat");
+        assert_eq!(comm2, "my (term)");
+        assert_eq!(decode_tty_nr(tty2), (136, 5));
+
+        let stat_kwrited = "9999 (kwrited) S 1 9999 9999 34820 9999 0";
+        let (comm3, tty3) = parse_proc_stat(stat_kwrited).expect("kwrited stat");
+        assert_eq!(comm3, "kwrited");
+        assert_eq!(decode_tty_nr(tty3), (136, 4));
+        assert!(is_excluded_daemon_comm(&comm3));
+        assert!(is_excluded_daemon_comm("kded6"));
+        assert!(is_excluded_daemon_comm("systemd"));
+
+        let candidates: HashSet<u32> = [3, 4, 5].into_iter().collect();
+        let excluded: HashSet<u32> = [4].into_iter().collect();
+        let filtered = filter_pty_set(candidates, &excluded);
+        assert!(filtered.contains(&3));
+        assert!(filtered.contains(&5));
+        assert!(!filtered.contains(&4));
     }
 }

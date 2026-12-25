@@ -271,6 +271,7 @@ Item {
             // Selector chips (also include disabled displays)
             Text {
                 text: I18n.t("settings.monitorspage.displays")
+                SettingsSearchAnchor { settingId: "monitors.displays" }
                 color: Theme.textMuted
                 font.family: Theme.fontMono
                 font.pixelSize: 9
@@ -379,6 +380,7 @@ Item {
                         Layout.fillWidth: true
                         icon: "󰍹"
                         title: I18n.t("settings.monitorspage.multiple_monitor_mode")
+                        SettingsSearchAnchor { settingId: "monitors.multimonitor" }
                         subtitle: I18n.t("settings.monitorspage.pin_topbar_to_the_primary_display")
                         active: Config.monitorsMultiMonitorMode
                         onClicked: Config.setProp("Monitors.multiMonitorMode", !Config.monitorsMultiMonitorMode)
@@ -436,6 +438,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: I18n.t("settings.monitorspage.lock_screen_title")
+                                SettingsSearchAnchor { settingId: "monitors.lockscreen" }
                                 color: Theme.text
                                 font.family: Theme.fontUi
                                 font.pixelSize: 13
@@ -539,6 +542,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: I18n.t("settings.monitorspage.lock_timeout_label")
+                                SettingsSearchAnchor { settingId: "monitors.lock_timeout,monitors.lock_suspend" }
                                 color: Theme.text
                                 font.family: Theme.fontUi
                                 font.pixelSize: 12

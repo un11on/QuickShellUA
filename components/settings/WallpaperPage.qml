@@ -370,6 +370,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: I18n.t("settings.wallpaperpage.collection")
+                            SettingsSearchAnchor { settingId: "wallpaper.collection,wallpaper.gallery,wallpaper.picker" }
                             color: Theme.textMuted
                             font.family: Theme.fontMono
                             font.pixelSize: 10
@@ -869,6 +870,7 @@ Item {
                     WidgetSwitch {
                         Layout.fillWidth: true
                         text: I18n.t("settings.wallpaperpage.auto_colors_title")
+                        SettingsSearchAnchor { settingId: "wallpaper.colors,wallpaper.scheme" }
                         checked: Config.wallpaperAutoColors
                         onToggled: {
                             Config.setProp("Wallpaper.autoColors", checked)
@@ -1164,6 +1166,8 @@ Item {
                             anchors.margins: 12
                             spacing: 10
 
+                            SettingsSearchAnchor { settingId: "wallpaper.sync" }
+
                             WidgetSwitch {
                                 Layout.fillWidth: true
                                 text: I18n.t("settings.wallpaperpage.sys_theme_title")
@@ -1402,6 +1406,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: I18n.t("settings.wallpaperpage.transition_style_label")
+                            SettingsSearchAnchor { settingId: "wallpaper.transition" }
                             color: Theme.text
                             font.family: Theme.fontUi
                             font.pixelSize: 11

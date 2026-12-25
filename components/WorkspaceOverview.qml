@@ -34,8 +34,14 @@ import "."
 // даних. Hyprland-команди надсилаються лише після явного кліку/Enter.
 // ============================================================================
 
-PanelWindow {
+ShellOverlayWindow {
     id: root
+
+    overlayOpen: root.shown && !root.closing
+    keyboardFocusActive: root.keyboardActive
+    exclusiveFocus: true
+    focusTarget: keyCatcher
+    onRequestClose: root.dragMode ? root.cancelDrag() : root.close()
 
     // ================= Публічне API =================
 
@@ -291,20 +297,12 @@ PanelWindow {
         bottom: true
     }
 
-    WlrLayershell.layer: WlrLayer.Overlay
     // Навмисно поза префіксом "quickshell": у hyprland.lua загальне правило
     // ^quickshell.* увімкнює фоновий blur. Цей namespace не збігається з ним,
     // тому Overview лишається чітким без зміни глобальних правил Hyprland і
     // без впливу на розмиття інших компонентів QuickShellUA.
     WlrLayershell.namespace: "qsua-workspaceoverview"
-    // Не враховуємо зарезервовану зону панелі: оверлей має покривати весь екран.
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.exclusiveZone: 0
-    // Exclusive потрібен, щоб Esc працював одразу. Фокус знімається
-    // синхронно з початком закриття (keyboardActive = false), тому після
-    // закриття не лишається захопленого вводу.
-    WlrLayershell.keyboardFocus: root.keyboardActive
-        ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     // ================= Дані =================
 
@@ -1782,13 +1780,6 @@ PanelWindow {
                 event.accepted = true
             }
         }
-    }
-
-    // Резервний обробник Esc, якщо фокус із якоїсь причини не дійшов до Item.
-    Shortcut {
-        sequence: "Escape"
-        enabled: root.shown
-        onActivated: root.close()
     }
 
     // ================= Таймери / очищення =================

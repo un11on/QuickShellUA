@@ -9,6 +9,7 @@ import ".."
 import "."
 import "../widgets"
 import "PaletteData.js" as PaletteData
+import "../settings/SettingsSearch.js" as SettingsSearch
 
 // ============================================================================
 // QuickShellUA Command Palette.
@@ -27,8 +28,13 @@ import "PaletteData.js" as PaletteData
 // No shell is spawned, no user text is concatenated into a command line and
 // no second service/controller is created here.
 // ============================================================================
-PanelWindow {
+ShellOverlayWindow {
     id: paletteRoot
+
+    overlayOpen: paletteRoot.shown && !paletteRoot.closing
+    exclusiveFocus: true
+    focusTarget: searchField
+    onRequestClose: paletteRoot.handleEscape()
 
     // Host references are wired by shell.qml. They are deliberately plain
     // object references so the palette never creates duplicate components.
@@ -142,12 +148,8 @@ PanelWindow {
         bottom: true
     }
 
-    WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-palette"
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.exclusiveZone: 0
-    WlrLayershell.keyboardFocus: (paletteRoot.shown && !paletteRoot.closing)
-        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     PaletteStore {
         id: store
@@ -230,18 +232,18 @@ PanelWindow {
         closeTimer.restart()
     }
 
-    function requestClose() {
+    function dismissOverlay() {
         paletteRoot._pending = null
         paletteRoot.beginClose()
     }
 
     function close() {
-        paletteRoot.requestClose()
+        paletteRoot.dismissOverlay()
     }
 
     function toggle() {
         if (paletteRoot.shown)
-            paletteRoot.requestClose()
+            paletteRoot.dismissOverlay()
         else
             paletteRoot.open()
     }
@@ -411,7 +413,7 @@ PanelWindow {
             return
         ClipboardService.setText(val)
         paletteRoot.showStatus("palette.commandpalette.copied_value", { value: val }, false)
-        paletteRoot.requestClose()
+        paletteRoot.dismissOverlay()
     }
 
     // ========================================================================
@@ -1191,6 +1193,36 @@ PanelWindow {
                     matches.push(source[i])
                 }
             }
+            if (category === "settings" && paletteRoot.query.trim().length > 0) {
+                var deepLimit = activeCategory === "settings" ? 40 : 6
+                var deepMinScore = activeCategory === "settings" ? 45 : 75
+                var deepHits = SettingsSearch.searchSettings(paletteRoot.query, I18n.language, deepLimit, "")
+                for (var dh = 0; dh < deepHits.length; ++dh) {
+                    var hit = deepHits[dh]
+                    if (!hit || hit.score < deepMinScore)
+                        continue
+                    matches.push({
+                        kind: "item",
+                        category: "settings",
+                        id: "setting:" + hit.id,
+                        title: hit.title,
+                        subtitle: hit.section,
+                        glyph: hit.icon || "󰒓",
+                        iconSource: "",
+                        hint: hit.pageLabel || "",
+                        handler: "openSettingDeep",
+                        payload: {
+                            pageId: hit.pageId,
+                            settingId: hit.id,
+                            subTab: hit.subTab || ""
+                        },
+                        favoriteId: "",
+                        recordable: false,
+                        danger: false,
+                        _score: hit.score * 4
+                    })
+                }
+            }
             if (matches.length === 0)
                 continue
             matches.sort(function(a, b) {
@@ -1473,7 +1505,7 @@ PanelWindow {
             paletteRoot.rebuild(false)
             return
         }
-        paletteRoot.requestClose()
+        paletteRoot.dismissOverlay()
     }
 
     function toggleFavorite() {
@@ -1675,10 +1707,13 @@ PanelWindow {
         } else if (handler === "openControlCenter") {
             if (paletteRoot.controlCenter) paletteRoot.controlCenter.open()
         } else if (handler === "openSettingsPage") {
-            if (paletteRoot.controlCenter) {
-                paletteRoot.controlCenter.currentPage = String(item.payload || "overview")
-                paletteRoot.controlCenter.open()
-            }
+            SurfaceRouter.open("controlCenter", String(item.payload || "monitors"))
+        } else if (handler === "openSettingDeep") {
+            var p = item.payload || ({})
+            SurfaceRouter.openSetting(
+                String(p.pageId || "monitors"),
+                String(p.settingId || ""),
+                String(p.subTab || ""))
         } else if (handler === "openWorkspaceOverview") {
             if (paletteRoot.workspaceOverview) paletteRoot.workspaceOverview.open()
         } else if (handler === "openWallpaper") {
@@ -1892,7 +1927,7 @@ PanelWindow {
         }
         MouseArea {
             anchors.fill: parent
-            onClicked: if (!Config.screenshotMode) paletteRoot.requestClose()
+            onClicked: if (!Config.screenshotMode) paletteRoot.dismissOverlay()
         }
     }
 

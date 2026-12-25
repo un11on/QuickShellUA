@@ -302,25 +302,13 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 20
+            y: 12
             width: pageScroll.width - 40
-            spacing: 16
+            spacing: 12
 
-            // --- Заголовок ---
-            Text {
-                text: I18n.t("notificationtoastcard.notifications")
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
-                font.family: Theme.fontMono
-            }
-            Text {
-                font.family: Theme.fontUi
-                Layout.fillWidth: true
-                text: I18n.t("settings.notificationspage.notification_history_and_popups_the_entire_l")
-                color: Theme.textSub
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
+            SettingsPageHeader {
+                title: I18n.t("notificationtoastcard.notifications")
+                subtitle: I18n.t("settings.notificationspage.notification_history_and_popups_the_entire_l")
             }
 
             // ============================================================
@@ -346,7 +334,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: I18n.t("settings.notificationspage.live_preview") }
+                        CardTitle {
+                        text: I18n.t("settings.notificationspage.live_preview")
+                        SettingsSearchAnchor { settingId: "notifications.preview,notifications.dnd" }
+                    }
                         Item { Layout.fillWidth: true }
                         Text {
                             text: I18n.t("settings.notificationspage.theme_value", {
@@ -541,7 +532,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        CardTitle { text: I18n.t("settings.notificationspage.notification_style") }
+                        CardTitle {
+                        text: I18n.t("settings.notificationspage.notification_style")
+                        SettingsSearchAnchor { settingId: "notifications.style" }
+                    }
                         Item { Layout.fillWidth: true }
                         Text {
                             text: notificationsRoot.styleText(Config.notificationsStyle)
@@ -717,7 +711,10 @@ Item {
                     anchors.margins: 14
                     spacing: 10
 
-                    CardTitle { text: I18n.t("settings.notificationspage.screen_position") }
+                    CardTitle {
+                        text: I18n.t("settings.notificationspage.screen_position")
+                        SettingsSearchAnchor { settingId: "notifications.position" }
+                    }
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -801,7 +798,10 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
-                    CardTitle { text: I18n.t("settings.notificationspage.size_2") }
+                    CardTitle {
+                        text: I18n.t("settings.notificationspage.size_2")
+                        SettingsSearchAnchor { settingId: "notifications.size" }
+                    }
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -889,6 +889,7 @@ Item {
 
                     ParamSlider {
                         label: I18n.t("settings.notificationspage.display_duration")
+                        SettingsSearchAnchor { settingId: "notifications.osd" }
                         from: 1000; to: 30000; step: 500
                         value: NotificationAppearance.clampDuration(Config.notificationsDuration)
                         prop: "Notifications.duration"
@@ -1033,7 +1034,7 @@ Item {
                                     radius: Theme.radiusSm
                                     color: selected
                                         ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                                        : (posMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface)
+                                        : (osdPosMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface)
                                     border.color: selected ? Theme.accent : Theme.softBorder
                                     border.width: 1
 
@@ -1047,7 +1048,7 @@ Item {
                                     }
 
                                     MouseArea {
-                                        id: posMa
+                                        id: osdPosMa
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
@@ -1060,6 +1061,7 @@ Item {
 
                     ParamSlider {
                         label: I18n.t("settings.notificationspage.display_duration")
+                        SettingsSearchAnchor { settingId: "notifications.osd" }
                         from: 800; to: 5000; step: 100
                         value: Config.osdTimeout
                         prop: "Osd.timeout"

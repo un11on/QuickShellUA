@@ -132,7 +132,7 @@ Item {
                 }
             }
 
-            Text { text: I18n.t("settings.widgetspage.catalog"); color: Theme.textMuted; font.pixelSize: 10; font.bold: true ; font.family: Theme.fontUi }
+            Text { text: I18n.t("settings.widgetspage.catalog"); color: Theme.textMuted; font.pixelSize: 10; font.bold: true ; font.family: Theme.fontUi; SettingsSearchAnchor { settingId: "widgets.catalog" } }
 
             Flow {
                 Layout.fillWidth: true
@@ -203,7 +203,7 @@ Item {
                 }
             }
 
-            Text { text: I18n.t("settings.widgetspage.my_widgets"); color: Theme.textMuted; font.pixelSize: 10; font.bold: true ; font.family: Theme.fontUi }
+            Text { text: I18n.t("settings.widgetspage.my_widgets"); color: Theme.textMuted; font.pixelSize: 10; font.bold: true ; font.family: Theme.fontUi; SettingsSearchAnchor { settingId: "widgets.instances" } }
 
             ColumnLayout {
                 Layout.fillWidth: true
