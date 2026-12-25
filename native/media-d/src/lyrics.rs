@@ -114,9 +114,10 @@ fn strip_bracketed_noise(input: &str) -> String {
         "radio edit", "explicit", "clean", "hd", "4k", "mv", "visualizer",
         "feat.", "feat ", "ft.", "ft ", "with ", "prod.", "bonus track", "live",
         "acoustic", "version", "edit", "mix", "ost", "soundtrack",
+        "リマスター", "デジタル", "ベスト",
     ];
     let mut s = input.to_string();
-    for (open, close) in [('(', ')'), ('[', ']'), ('【', '】')] {
+    for (open, close) in [('(', ')'), ('[', ']'), ('<', '>'), ('【', '】')] {
         loop {
             let Some(start) = s.find(open) else { break };
             let Some(rel_end) = s[start + open.len_utf8()..].find(close) else { break };

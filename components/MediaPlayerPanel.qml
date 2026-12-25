@@ -55,8 +55,7 @@ PopupWindow {
         ? String(player.trackAlbum || "").trim() : ""
     readonly property string appName: hasPlayer && player
         ? String(player.identity || player.desktopEntry || "").trim() : ""
-    readonly property string artUrl: hasPlayer && player && player.trackArtUrl
-        ? String(player.trackArtUrl) : ""
+    readonly property string artUrl: MediaService.resolvedArtUrl
     readonly property string mediaIcon: isVideo ? "󰕧" : "󰝚"
 
     readonly property real trackLength: hasPlayer && player.lengthSupported
@@ -408,6 +407,62 @@ PopupWindow {
         return path + ".lrc"
     }
 
+    property int lyricsRequestId: 0
+
+    Timer {
+        id: lyricsWatchdogTimer
+        interval: 9000
+        repeat: false
+        onTriggered: {
+            if (root.lyricsState === "loading") {
+                root.abortLyricsRequest()
+                root.lyricsState = "error"
+            }
+        }
+    }
+
+    function cleanMetaText(raw) {
+        var s = String(raw || "").trim()
+        if (s === "")
+            return ""
+        // Strip <...> (e.g. Spotify JP remaster tags like id<2016デジタル・リマスター>)
+        s = s.replace(/<[^>]*>/g, " ")
+        // Strip bracketed noise like (Remastered 2016), [Live], 【Official】
+        s = s.replace(/[\(\[【][^\)\]】]*(remaster|live|edit|version|audio|video|official|explicit|clean|bonus|acoustic|mix|feat\.?|ft\.?|リマスター|デジタル|ベスト)[^\)\]】]*[\)\]】]/gi, " ")
+        // Strip trailing "- Remastered ..." or "feat. ..."
+        s = s.replace(/\s*[-–—]\s*(remaster(ed)?|radio edit|live|acoustic|bonus track|deluxe).*$/i, "")
+        s = s.replace(/\s+(feat\.?|ft\.?)\s+.*$/i, "")
+        return s.replace(/\s+/g, " ").trim()
+    }
+
+    function _pickBestLrclibCandidate(list, targetDur) {
+        if (!Array.isArray(list) || list.length === 0)
+            return null
+        var best = null
+        var bestScore = -1e9
+        for (var i = 0; i < list.length; ++i) {
+            var item = list[i]
+            if (!item) continue
+            var hasSynced = String(item.syncedLyrics || "").trim().length > 0
+            var hasPlain = String(item.plainLyrics || "").trim().length > 0
+            if (!hasSynced && !hasPlain)
+                continue
+            var score = hasSynced ? 100.0 : 40.0
+            var dur = Number(item.duration) || 0
+            if (targetDur > 0 && dur > 0) {
+                var diff = Math.abs(dur - targetDur)
+                if (diff <= 3.0) score += 40.0
+                else if (diff <= 8.0) score += 20.0 - diff
+                else score -= Math.min(60.0, diff)
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = item
+            }
+        }
+        return best
+    }
+
     function resetLyrics() {
         root.abortLyricsRequest()
         root.lyricsState = "idle"
@@ -416,6 +471,8 @@ PopupWindow {
     }
 
     function abortLyricsRequest() {
+        root.lyricsRequestId++
+        lyricsWatchdogTimer.stop()
         if (root.lyricsRequest) {
             try {
                 root.lyricsRequest.abort()
@@ -435,8 +492,7 @@ PopupWindow {
             return
         }
         root.lyricsOpen = true
-        if (root.lyricsState !== "ready" && root.lyricsState !== "loading"
-                && Config.mediaPlayerLyricsAutoFetch)
+        if (root.lyricsState !== "ready" && root.lyricsState !== "loading")
             root.requestLyrics()
     }
 
@@ -457,9 +513,11 @@ PopupWindow {
     function requestLyrics() {
         if (!root.hasPlayer)
             return
+        root.abortLyricsRequest()
+        var reqId = root.lyricsRequestId
         var key = root.lyricKey()
         var cached = root.lyricsCache[key]
-        if (cached) {
+        if (cached && cached.raw && String(cached.raw).trim().length > 0) {
             root.applyLyrics(cached.raw)
             return
         }
@@ -467,6 +525,7 @@ PopupWindow {
         root.lyricsState = "loading"
         root.lyricsTimed = false
         root.lyricsLines = []
+        lyricsWatchdogTimer.restart()
 
         var localPath = root.localLyricsPath()
         if (localPath.length > 0) {
@@ -479,33 +538,55 @@ PopupWindow {
                 txt = ""
             }
             if (txt && String(txt).trim().length > 0) {
+                lyricsWatchdogTimer.stop()
                 root.applyLyrics(txt)
                 return
             }
         }
 
-        root.fetchNetworkLyrics(key, true)
+        root.fetchNetworkLyrics(key, reqId, 0)
     }
 
-    function fetchNetworkLyrics(key, detailed) {
+    // 4-stage LRCLIB + lyrics.ovh fallback:
+    //   stage 0: /api/get (exact artist, title, album, duration)
+    //   stage 1: /api/search?track_name=<clean>&artist_name=<artist> (duration-scored, synced priority)
+    //   stage 2: /api/search?q=<artist> <cleanTitle> (rescues JP/alt releases)
+    //   stage 3: lyrics.ovh fallback
+    function fetchNetworkLyrics(key, reqId, stage) {
+        if (reqId !== root.lyricsRequestId || root.lyricKey() !== key)
+            return
         var artist = root.hasPlayer ? String(root.player.trackArtist || "").trim() : ""
         if (artist.length === 0 && root.hasPlayer)
             artist = String(root.player.trackAlbumArtist || "").trim()
-        var title = root.hasPlayer ? String(root.player.trackTitle || "").trim() : ""
+        var rawTitle = root.hasPlayer ? String(root.player.trackTitle || "").trim() : ""
+        var cleanTitle = root.cleanMetaText(rawTitle)
+        if (cleanTitle === "") cleanTitle = rawTitle
+        var cleanAlbum = root.cleanMetaText(root.hasPlayer ? String(root.player.trackAlbum || "") : "")
 
-        if (artist.length === 0 || title.length === 0) {
+        if (artist.length === 0 || rawTitle.length === 0) {
+            lyricsWatchdogTimer.stop()
             root.lyricsState = "unavailable"
             return
         }
 
-        var url = "https://lrclib.net/api/get?artist_name=" + encodeURIComponent(artist)
-                + "&track_name=" + encodeURIComponent(title)
-        if (detailed) {
-            var album = root.hasPlayer ? String(root.player.trackAlbum || "").trim() : ""
-            if (album.length > 0)
-                url += "&album_name=" + encodeURIComponent(album)
+        if (stage >= 3) {
+            root.fetchLyricsOvh(key, reqId)
+            return
+        }
+
+        var url = ""
+        if (stage === 0) {
+            url = "https://lrclib.net/api/get?artist_name=" + encodeURIComponent(artist)
+                + "&track_name=" + encodeURIComponent(rawTitle)
+            if (cleanAlbum.length > 0)
+                url += "&album_name=" + encodeURIComponent(cleanAlbum)
             if (root.trackLength > 0)
                 url += "&duration=" + String(Math.round(root.trackLength))
+        } else if (stage === 1) {
+            url = "https://lrclib.net/api/search?track_name=" + encodeURIComponent(cleanTitle)
+                + "&artist_name=" + encodeURIComponent(artist)
+        } else {
+            url = "https://lrclib.net/api/search?q=" + encodeURIComponent(artist + " " + cleanTitle)
         }
 
         var xhr = new XMLHttpRequest()
@@ -516,7 +597,7 @@ PopupWindow {
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
-            if (root.lyricsRequest !== xhr)
+            if (root.lyricsRequest !== xhr || reqId !== root.lyricsRequestId)
                 return
             root.lyricsRequest = null
             if (root.lyricKey() !== key)
@@ -529,52 +610,60 @@ PopupWindow {
                 } catch (e) {
                     data = null
                 }
-                if (!data) {
-                    root.lyricsState = "error"
-                    return
+                if (stage === 0) {
+                    var synced0 = data ? String(data.syncedLyrics || "") : ""
+                    var plain0 = data ? String(data.plainLyrics || "") : ""
+                    if (synced0.length > 0) {
+                        lyricsWatchdogTimer.stop()
+                        root.applyLyrics(synced0)
+                        return
+                    }
+                    if (plain0.length > 0) {
+                        lyricsWatchdogTimer.stop()
+                        root.applyLyrics(plain0)
+                        return
+                    }
+                } else {
+                    var best = root._pickBestLrclibCandidate(data, root.trackLength)
+                    if (best) {
+                        var s1 = String(best.syncedLyrics || "")
+                        var p1 = String(best.plainLyrics || "")
+                        lyricsWatchdogTimer.stop()
+                        root.applyLyrics(s1.length > 0 ? s1 : p1)
+                        return
+                    }
                 }
-                var synced = String(data.syncedLyrics || "")
-                var plain = String(data.plainLyrics || "")
-                if (synced.length > 0)
-                    root.applyLyrics(synced)
-                else if (plain.length > 0)
-                    root.applyLyrics(plain)
-                else
-                    root.lyricsState = "unavailable"
-            } else if (xhr.status === 404 && detailed) {
-                // Другий запит — без альбому/тривалості, але з тими самими
-                // точними виконавцем і назвою. Жодного "першого-ліпшого" результату.
-                root.fetchNetworkLyrics(key, false)
-            } else if (xhr.status === 404) {
-                root.fetchLyricsOvh(key)
-            } else {
-                root.fetchLyricsOvh(key)
             }
+            // Advance to next fallback stage
+            root.fetchNetworkLyrics(key, reqId, stage + 1)
         }
         xhr.ontimeout = function() {
-            if (root.lyricsRequest === xhr) {
+            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
                 root.lyricsRequest = null
-                root.fetchLyricsOvh(key)
+                root.fetchNetworkLyrics(key, reqId, stage + 1)
             }
         }
         xhr.onerror = function() {
-            if (root.lyricsRequest === xhr) {
+            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
                 root.lyricsRequest = null
-                root.fetchLyricsOvh(key)
+                root.fetchNetworkLyrics(key, reqId, stage + 1)
             }
         }
         xhr.send()
     }
 
-    function fetchLyricsOvh(key) {
-        if (!root.hasPlayer)
+    function fetchLyricsOvh(key, reqId) {
+        if (!root.hasPlayer || reqId !== root.lyricsRequestId)
             return
         var artist = String(root.player.trackArtist || "").trim()
         if (artist.length === 0)
             artist = String(root.player.trackAlbumArtist || "").trim()
-        var title = String(root.player.trackTitle || "").trim()
+        var title = root.cleanMetaText(root.player.trackTitle)
+        if (title.length === 0)
+            title = String(root.player.trackTitle || "").trim()
 
         if (artist.length === 0 || title.length === 0) {
+            lyricsWatchdogTimer.stop()
             root.lyricsState = "unavailable"
             return
         }
@@ -591,9 +680,10 @@ PopupWindow {
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
-            if (root.lyricsRequest !== xhr)
+            if (root.lyricsRequest !== xhr || reqId !== root.lyricsRequestId)
                 return
             root.lyricsRequest = null
+            lyricsWatchdogTimer.stop()
             if (root.lyricKey() !== key)
                 return
 
@@ -611,21 +701,21 @@ PopupWindow {
                     root.lyricsState = "unavailable"
             } else if (xhr.status === 404) {
                 root.lyricsState = "unavailable"
-            } else if (xhr.status === 429) {
-                root.lyricsState = "error"
             } else {
                 root.lyricsState = "error"
             }
         }
         xhr.ontimeout = function() {
-            if (root.lyricsRequest === xhr) {
+            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
                 root.lyricsRequest = null
+                lyricsWatchdogTimer.stop()
                 root.lyricsState = "error"
             }
         }
         xhr.onerror = function() {
-            if (root.lyricsRequest === xhr) {
+            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
                 root.lyricsRequest = null
+                lyricsWatchdogTimer.stop()
                 root.lyricsState = "error"
             }
         }
@@ -847,6 +937,10 @@ PopupWindow {
                         asynchronous: true
                         cache: false
                         opacity: status === Image.Ready ? 1 : 0
+                        onStatusChanged: {
+                            if (status === Image.Error && source != "")
+                                MediaService.reportArtError(source)
+                        }
 
                         Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
                     }

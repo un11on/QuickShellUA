@@ -1,8 +1,11 @@
 pragma Singleton
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Mpris
 
-// MPRIS player selection is independent from TopBar/MediaPlayerPanel.
+// MPRIS player selection + reliable album art resolver (Spotify URL normalization,
+// late MPRIS updates, curl cache fallback on Image.Error, iTunes fallback for empty artUrl).
 QtObject {
     id: root
 
@@ -21,6 +24,201 @@ QtObject {
     readonly property bool playing: hasPlayer
         && (player.isPlaying === true || player.playbackState === MprisPlaybackState.Playing)
     readonly property string mediaType: root.detectMediaType(player)
+
+    // ================= RELIABLE ALBUM ART PIPELINE =================
+    readonly property string rawArtUrl: hasPlayer && player && player.trackArtUrl
+        ? String(player.trackArtUrl).trim() : ""
+    readonly property string normalizedArtUrl: root.normalizeArtUrl(root.rawArtUrl)
+    readonly property string trackArtKey: {
+        if (!root.hasPlayer || !root.player) return ""
+        var a = String(root.player.trackArtist || root.player.trackAlbumArtist || "").trim()
+        var t = String(root.player.trackTitle || "").trim()
+        return a + "|" + t
+    }
+
+    property string _cachedLocalArtUrl: ""
+    property string _fallbackArtUrl: ""
+    property var _fallbackArtCache: ({})
+    property int _artRetryStage: 0      // 0=direct, 1=curl-cache, 2=itunes-fallback
+    property int _artRequestGen: 0
+    property var _itunesXhr: null
+
+    readonly property string resolvedArtUrl: {
+        if (root._cachedLocalArtUrl !== "")
+            return root._cachedLocalArtUrl
+        if (root.normalizedArtUrl !== "")
+            return root.normalizedArtUrl
+        return root._fallbackArtUrl
+    }
+
+    function normalizeArtUrl(raw) {
+        var u = String(raw || "").trim()
+        if (u === "")
+            return ""
+        // Spotify MPRIS often emits open.spotify.com/image/<hash> which breaks Qt Image
+        u = u.replace(/^https?:\/\/open\.spotify\.com\/image\//i, "https://i.scdn.co/image/")
+        u = u.replace(/^http:\/\/i\.scdn\.co\/image\//i, "https://i.scdn.co/image/")
+        return u
+    }
+
+    function _cleanTrackTitle(raw) {
+        var s = String(raw || "").trim()
+        s = s.replace(/<[^>]*>/g, " ")
+        s = s.replace(/[\(\[【][^\)\]】]*(remaster|live|edit|version|feat\.?|ft\.?|リマスター|デジタル)[^\)\]】]*[\)\]】]/gi, " ")
+        s = s.replace(/\s*[-–—]\s*(remaster(ed)?|radio edit|live|acoustic).*$/i, "")
+        return s.replace(/\s+/g, " ").trim()
+    }
+
+    function _resetArtState() {
+        root._artRequestGen++
+        root._artRetryStage = 0
+        root._cachedLocalArtUrl = ""
+        root._fallbackArtUrl = ""
+        artRetryTimer.stop()
+        emptyArtTimer.stop()
+        if (artCurlProc.running)
+            artCurlProc.running = false
+        if (root._itunesXhr) {
+            try { root._itunesXhr.abort() } catch (e) {}
+            root._itunesXhr = null
+        }
+        // Check in-memory iTunes fallback cache if MPRIS artUrl is empty
+        var k = root.trackArtKey
+        if (root.normalizedArtUrl === "" && k !== "" && k !== "|") {
+            if (root._fallbackArtCache[k])
+                root._fallbackArtUrl = root._fallbackArtCache[k]
+            else
+                emptyArtTimer.restart()
+        }
+    }
+
+    onTrackArtKeyChanged: root._resetArtState()
+    onNormalizedArtUrlChanged: {
+        // Spotify often delivers mpris:artUrl 200-800ms after track metadata
+        if (root.normalizedArtUrl !== "") {
+            emptyArtTimer.stop()
+            root._artRetryStage = 0
+            root._cachedLocalArtUrl = ""
+        } else if (root.trackArtKey !== "" && root.trackArtKey !== "|") {
+            emptyArtTimer.restart()
+        }
+    }
+
+    function reportArtError(failedUrl) {
+        var failed = String(failedUrl || "")
+        if (failed === "")
+            return
+        if (root._artRetryStage === 0 && root.normalizedArtUrl !== ""
+                && root.normalizedArtUrl.indexOf("http") === 0) {
+            root._artRetryStage = 1
+            artRetryTimer.interval = 500
+            artRetryTimer.restart()
+        } else if (root._artRetryStage < 2) {
+            root._artRetryStage = 2
+            artRetryTimer.interval = 1500
+            artRetryTimer.restart()
+        }
+    }
+
+    function _downloadArtViaCurl(url) {
+        if (!url || url.indexOf("http") !== 0 || artCurlProc.running)
+            return
+        var gen = root._artRequestGen
+        var hash = 0
+        for (var i = 0; i < url.length; ++i)
+            hash = ((hash << 5) - hash + url.charCodeAt(i)) | 0
+        var hex = (hash >>> 0).toString(16)
+        var dir = Quickshell.cacheDir + "/media-art"
+        var dest = dir + "/" + hex + ".img"
+        artCurlProc.reqGen = gen
+        artCurlProc.destPath = dest
+        artCurlProc.command = [
+            "sh", "-c",
+            "mkdir -p -- \"$1\" && curl -fsSL --max-time 6 -A 'QuickShellUA/1.6' -o \"$2.tmp\" \"$3\" && mv -f -- \"$2.tmp\" \"$2\"",
+            "sh", dir, dest, url
+        ]
+        artCurlProc.running = true
+    }
+
+    function _fetchItunesArtFallback() {
+        if (!root.hasPlayer || !root.player)
+            return
+        var k = root.trackArtKey
+        if (k === "" || k === "|")
+            return
+        if (root._fallbackArtCache[k]) {
+            root._fallbackArtUrl = root._fallbackArtCache[k]
+            return
+        }
+        var artist = String(root.player.trackArtist || root.player.trackAlbumArtist || "").trim()
+        var title = root._cleanTrackTitle(root.player.trackTitle)
+        if (title === "")
+            return
+        var term = (artist !== "" ? (artist + " " + title) : title)
+        var url = "https://itunes.apple.com/search?term=" + encodeURIComponent(term) + "&entity=song&limit=3"
+        var gen = root._artRequestGen
+        var xhr = new XMLHttpRequest()
+        root._itunesXhr = xhr
+        xhr.open("GET", url)
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return
+            if (root._itunesXhr === xhr)
+                root._itunesXhr = null
+            if (gen !== root._artRequestGen || xhr.status !== 200)
+                return
+            try {
+                var data = JSON.parse(xhr.responseText)
+                if (data && Array.isArray(data.results) && data.results.length > 0) {
+                    var art = String(data.results[0].artworkUrl100 || "")
+                    if (art !== "") {
+                        art = art.replace("100x100", "600x600")
+                        root._fallbackArtCache[k] = art
+                        root._fallbackArtUrl = art
+                    }
+                }
+            } catch (e) {}
+        }
+        xhr.send()
+    }
+
+    property Timer emptyArtTimer: Timer {
+        id: emptyArtTimer
+        interval: 900
+        repeat: false
+        onTriggered: {
+            if (root.normalizedArtUrl === "" && root._cachedLocalArtUrl === "" && root._fallbackArtUrl === "")
+                root._fetchItunesArtFallback()
+        }
+    }
+
+    property Timer artRetryTimer: Timer {
+        id: artRetryTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            if (root._artRetryStage === 1 && root.normalizedArtUrl !== "")
+                root._downloadArtViaCurl(root.normalizedArtUrl)
+            else if (root._artRetryStage === 2)
+                root._fetchItunesArtFallback()
+        }
+    }
+
+    property Process artCurlProc: Process {
+        id: artCurlProc
+        property int reqGen: 0
+        property string destPath: ""
+        onExited: function(code, status) {
+            if (artCurlProc.reqGen !== root._artRequestGen)
+                return
+            if (code === 0 && artCurlProc.destPath !== "") {
+                root._cachedLocalArtUrl = "file://" + artCurlProc.destPath + "?v=" + root._artRequestGen
+            } else {
+                root._artRetryStage = 2
+                root._fetchItunesArtFallback()
+            }
+        }
+    }
 
     function detectMediaType(p) {
         if (!p) return "music"

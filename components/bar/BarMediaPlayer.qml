@@ -164,8 +164,7 @@ Item {
             a = String(player.trackAlbumArtist || "").trim()
         return a
     }
-    readonly property string artUrl:
-        hasPlayer && player && player.trackArtUrl ? String(player.trackArtUrl) : ""
+    readonly property string artUrl: MediaService.resolvedArtUrl
 
     readonly property bool showText: modDisplay !== "icon" && root.showTitle
     readonly property bool showLead: modDisplay !== "text"
@@ -288,6 +287,10 @@ Item {
                 asynchronous: true
                 cache: false
                 opacity: (root.showArt && status === Image.Ready) ? 1 : 0
+                onStatusChanged: {
+                    if (status === Image.Error && source != "")
+                        MediaService.reportArtError(source)
+                }
 
                 Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
             }
