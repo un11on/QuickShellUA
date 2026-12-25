@@ -10,36 +10,44 @@
 ![License](https://img.shields.io/badge/license-GPL--3.0--only-blue?style=flat-square)
 
 <p align="center">
-  <img src="assets/screenshots/control-center-home.png" alt="QuickShellUA Control Center home screen on Hyprland" width="86%">
+  <img src="assets/screenshots/hero.webp" alt="QuickShellUA desktop on Hyprland with top bar, clock, live media player and desktop widgets" width="100%">
 </p>
-
-## Screenshots
-
-### Control Center
-
 <p align="center">
-  <img src="assets/screenshots/photo_2026-12-23_15-23-45.jpg" alt="QuickShellUA Control Center monitoring tab" width="74%">
+  <sub><b>QuickShellUA on Hyprland</b> — modular top bar, live media player and desktop widgets over a native wallpaper layer.</sub>
 </p>
 
-### System Monitor
+## Showcase
 
-<p align="center">
-  <img src="assets/screenshots/system-monitor-disks.jpg" alt="QuickShellUA System Monitor disks tab" width="49%">
-  <img src="assets/screenshots/system-monitor-graphics.jpg" alt="QuickShellUA System Monitor graphics tab" width="49%">
-</p>
-
-### Appearance and Widgets
-
-<p align="center">
-  <img src="assets/screenshots/settings-appearance.jpg" alt="QuickShellUA Appearance settings and theme library" width="49%">
-  <img src="assets/screenshots/widgets-catalog.jpg" alt="QuickShellUA widget catalog" width="49%">
-</p>
-
-### Interface Language
-
-<p align="center">
-  <img src="assets/screenshots/interface-language.jpg" alt="QuickShellUA interface language settings" width="70%">
-</p>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/control-center.webp" alt="QuickShellUA Control Center with Wi-Fi, Bluetooth, microphone, Do Not Disturb, volume and brightness controls" width="100%">
+      <br>
+      <b>Control Center</b><br>
+      <sub>Quick toggles and sliders over the desktop, with Calendar, Monitoring and Power tabs.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/panel-builder.webp" alt="QuickShellUA Panel Constructor with Classic preset, bar zones and workspace indicator styles" width="100%">
+      <br>
+      <b>Panel Builder</b><br>
+      <sub>Arrange bar modules across left, center and right zones with spacing, padding and workspace style presets.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/system-monitor.webp" alt="QuickShellUA System Monitor overview with CPU, RAM, GPU, VRAM, temperature and network graphs" width="100%">
+      <br>
+      <b>System Monitor</b><br>
+      <sub>Live CPU, memory, GPU, temperature and network telemetry alongside disks, processes, packages and battery views.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/appearance-studio.webp" alt="QuickShellUA Appearance Studio showing the theme library with Arctic Frost presets" width="100%">
+      <br>
+      <b>Appearance Studio</b><br>
+      <sub>Browse the built-in theme library and tune colors, gradients and shader effects that apply live.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Features
 

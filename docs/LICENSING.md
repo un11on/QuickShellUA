@@ -29,7 +29,7 @@
 ### Іконки, шрифти, зображення й відео
 
 - Іконки в інтерфейсі — Unicode-символи Nerd Font; файли шрифту не постачаються.
-- У `assets/screenshots/` включено сім JPEG-скриншотів інтерфейсу проєкту: `control-center-home.jpg`, `control-center-monitoring.jpg`, `settings-appearance.jpg`, `system-monitor-disks.jpg`, `system-monitor-graphics.jpg`, `widgets-catalog.jpg`, `interface-language.jpg`. Це матеріали проєкту; перед публікацією власник має підтвердити, що на них немає сторонніх зображень із несумісними ліцензіями (наприклад, обкладинок музики чи чужих шпалер).
+- У `assets/screenshots/` включено п'ять WebP-скриншотів інтерфейсу проєкту: `hero.webp`, `control-center.webp`, `panel-builder.webp`, `system-monitor.webp`, `appearance-studio.webp`. Це матеріали проєкту; перед публікацією власник має підтвердити, що на них немає сторонніх зображень із несумісними ліцензіями (наприклад, обкладинок музики чи чужих шпалер).
 - Демонстраційне відео `assets/demo/quickshellua-demo.mp4` (~102 МБ) є матеріалом проєкту, ігнорується Git (`assets/demo/*.mp4`) і публікується як GitHub Release asset `demo-2026-12-18`; до складу Git-репозиторію та встановлення воно не входить.
 - Користувацькі шпалери завантажуються з папки користувача, а не з репозиторію.
 
