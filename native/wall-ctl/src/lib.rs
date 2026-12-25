@@ -10,7 +10,7 @@ use std::env;
 use std::fs;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process;
 use std::time::UNIX_EPOCH;
 
 const MAX_SCAN_FILES: usize = 2000;
@@ -105,31 +105,6 @@ fn generate_thumb_rust(src: &Path, dst: &Path, thumb_width: u32) -> Result<(), S
     let mut enc = JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY);
     enc.encode_image(&rgb).map_err(|e| format!("encode failed: {e}"))?;
     drop(writer);
-    fs::rename(&tmp_path, dst).map_err(|e| {
-        let _ = fs::remove_file(&tmp_path);
-        format!("rename failed: {e}")
-    })?;
-    Ok(())
-}
-
-fn generate_thumb_magick(src: &Path, dst: &Path, thumb_width: u32) -> Result<(), String> {
-    let tmp_path = dst.with_extension(format!("tmp.{}.jpg", process::id()));
-    let status = Command::new("magick")
-        .arg(src)
-        .args([
-            "-auto-orient",
-            "-thumbnail",
-            &format!("{thumb_width}x>"),
-            "-quality",
-            &JPEG_QUALITY.to_string(),
-        ])
-        .arg(&tmp_path)
-        .status()
-        .map_err(|e| format!("magick spawn failed: {e}"))?;
-    if !status.success() {
-        let _ = fs::remove_file(&tmp_path);
-        return Err("magick failed".to_string());
-    }
     fs::rename(&tmp_path, dst).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
         format!("rename failed: {e}")
@@ -252,13 +227,7 @@ fn cmd_scan(args: &[String]) -> i32 {
             let thumb_str = if thumb_path.is_file() {
                 thumb_path.to_string_lossy().into_owned()
             } else {
-                let res = if fmt == "AVIF" {
-                    generate_thumb_magick(&path, &thumb_path, thumb_width)
-                } else {
-                    generate_thumb_rust(&path, &thumb_path, thumb_width)
-                        .or_else(|_| generate_thumb_magick(&path, &thumb_path, thumb_width))
-                };
-                match res {
+                match generate_thumb_rust(&path, &thumb_path, thumb_width) {
                     Ok(()) => thumb_path.to_string_lossy().into_owned(),
                     Err(_) => {
                         // If both header probe and decode failed, skip corrupt file
@@ -297,15 +266,10 @@ fn cmd_scan(args: &[String]) -> i32 {
 }
 
 fn query_hyprland_monitors() -> Result<Vec<(String, u32, u32)>, String> {
-    let out = Command::new("hyprctl")
-        .args(["monitors", "-j"])
-        .output()
-        .map_err(|e| format!("failed to run hyprctl: {e}"))?;
-    if !out.status.success() {
-        return Err("hyprctl monitors -j failed".to_string());
-    }
+    let raw = hypr_ipc::request("j/monitors")
+        .map_err(|e| format!("failed to query Hyprland monitors socket: {e}"))?;
     let val: serde_json::Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid hyprctl JSON: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| format!("invalid Hyprland monitors JSON: {e}"))?;
     let arr = val.as_array().ok_or("monitors JSON is not an array")?;
     let mut res = Vec::new();
     for m in arr {
@@ -471,24 +435,15 @@ fn cmd_apply(args: &[String]) -> i32 {
         };
 
         let spec = format!("{mon},{apply_path},{fit_arg}");
-        let out = Command::new("hyprctl")
-            .args(["hyprpaper", "wallpaper", &spec])
-            .output();
-        match out {
-            Ok(o) if o.status.success() => applied.push(mon),
-            Ok(o) => {
-                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                let msg = if err.is_empty() {
-                    String::from_utf8_lossy(&o.stdout).trim().to_string()
-                } else {
-                    err
-                };
+        match hypr_ipc::request(&format!("hyprpaper wallpaper {spec}")) {
+            Ok(resp) if hypr_ipc::is_ok_response(&resp) => applied.push(mon),
+            Ok(resp) => {
                 return print_apply_err(
-                    &format!("hyprctl hyprpaper failed: {msg}"),
-                    o.status.code().unwrap_or(1),
+                    &format!("hyprpaper socket error: {}", resp.trim()),
+                    1,
                 );
             }
-            Err(e) => return print_apply_err(&format!("failed to run hyprctl: {e}"), 1),
+            Err(e) => return print_apply_err(&format!("failed to contact Hyprland socket: {e}"), 1),
         }
     }
 

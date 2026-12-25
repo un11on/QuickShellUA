@@ -45,7 +45,7 @@ PanelWindow {
             label: I18n.t("poweroverlay.suspend"),
             danger: false,
             instant: false,
-            cmd: ["systemctl", "suspend"]
+            powerAction: "suspend"
         },
         {
             key: "reboot",
@@ -53,7 +53,7 @@ PanelWindow {
             label: I18n.t("poweroverlay.reboot"),
             danger: false,
             instant: false,
-            cmd: ["systemctl", "reboot"]
+            powerAction: "reboot"
         },
         {
             key: "shutdown",
@@ -61,7 +61,7 @@ PanelWindow {
             label: I18n.t("poweroverlay.shutdown"),
             danger: true,
             instant: false,
-            cmd: ["systemctl", "poweroff"]
+            powerAction: "poweroff"
         },
         {
             key: "logout",
@@ -69,7 +69,7 @@ PanelWindow {
             label: I18n.t("poweroverlay.logout"),
             danger: false,
             instant: false,
-            cmd: ["hyprctl", "dispatch", "exit"]
+            hyprExit: true
         }
     ]
 
@@ -163,7 +163,15 @@ PanelWindow {
             LockService.lockDeferred()
             return
         }
-        if (!actionProc.running) {
+        if (act.powerAction) {
+            CtrlService.systemPower(act.powerAction)
+            return
+        }
+        if (act.hyprExit) {
+            HyprService.dispatch("exit", "")
+            return
+        }
+        if (act.cmd && !actionProc.running) {
             actionProc.command = act.cmd
             actionProc.running = true
         }

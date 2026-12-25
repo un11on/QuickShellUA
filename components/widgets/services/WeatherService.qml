@@ -131,16 +131,13 @@ QtObject {
             return
         }
 
-        var geo = new XMLHttpRequest()
-        geo.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language=" + encodeURIComponent(I18n.language) + "&name="
-                 + encodeURIComponent(city), true)
-        geo.timeout = 10000
-        geo.onreadystatechange = function() {
-            if (geo.readyState !== XMLHttpRequest.DONE)
-                return
-            if (geo.status >= 200 && geo.status < 300) {
+        HttpClient.get("https://geocoding-api.open-meteo.com/v1/search", {
+            timeout: 10,
+            query: { count: "1", language: "uk", name: city }
+        }, function(res) {
+            if (res.ok) {
                 try {
-                    var json = JSON.parse(geo.responseText)
+                    var json = JSON.parse(res.body)
                     if (!json.results || json.results.length === 0) {
                         root.update(key, { loading: false, requesting: false, errorKey: "widgets.widgetsettingeditor.city_not_found", errorParams: ({}) })
                         return
@@ -151,23 +148,18 @@ QtObject {
                 } catch (e) {
                     root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.geocoder_response_error", errorParams: ({}) })
                 }
+            } else if (res.timeout) {
+                root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.geocoder_timeout", errorParams: ({}) })
             } else {
                 root.update(key, {
                     loading: false,
                     requesting: false,
-                    errorKey: geo.status === 0 ? "widgets.widgetsettingeditor.no_internet_connection"
+                    errorKey: res.status === 0 ? "widgets.widgetsettingeditor.no_internet_connection"
                                                : "widgets.services.weatherservice.geocoder_http_error_value",
-                    errorParams: geo.status === 0 ? ({}) : { status: geo.status }
+                    errorParams: res.status === 0 ? ({}) : { status: res.status }
                 })
             }
-        }
-        geo.onerror = function() {
-            root.update(key, { loading: false, requesting: false, errorKey: "widgets.widgetsettingeditor.no_internet_connection", errorParams: ({}) })
-        }
-        geo.ontimeout = function() {
-            root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.geocoder_timeout", errorParams: ({}) })
-        }
-        geo.send()
+        })
     }
 
     function requestForecast(key, latitude, longitude, cityLabel) {
@@ -176,19 +168,14 @@ QtObject {
             return
         var unit = (entry.settings.temperatureUnit || "celsius") === "fahrenheit"
                 ? "fahrenheit" : "celsius"
-        var request = new XMLHttpRequest()
         var url = "https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code"
                 + "&latitude=" + encodeURIComponent(latitude)
                 + "&longitude=" + encodeURIComponent(longitude)
                 + "&temperature_unit=" + unit
-        request.open("GET", url, true)
-        request.timeout = 10000
-        request.onreadystatechange = function() {
-            if (request.readyState !== XMLHttpRequest.DONE)
-                return
-            if (request.status >= 200 && request.status < 300) {
+        HttpClient.get(url, { timeout: 10 }, function(res) {
+            if (res.ok) {
                 try {
-                    var json = JSON.parse(request.responseText)
+                    var json = JSON.parse(res.body)
                     var current = json.current
                     if (!current)
                         throw new Error("missing current")
@@ -204,23 +191,18 @@ QtObject {
                 } catch (e) {
                     root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.invalid_weather_response", errorParams: ({}) })
                 }
+            } else if (res.timeout) {
+                root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.weather_service_timeout", errorParams: ({}) })
             } else {
                 root.update(key, {
                     loading: false,
                     requesting: false,
-                    errorKey: request.status === 0 ? "widgets.widgetsettingeditor.no_internet_connection"
-                                                   : "widgets.services.weatherservice.weather_http_error_value",
-                    errorParams: request.status === 0 ? ({}) : { status: request.status }
+                    errorKey: res.status === 0 ? "widgets.widgetsettingeditor.no_internet_connection"
+                                               : "widgets.services.weatherservice.weather_http_error_value",
+                    errorParams: res.status === 0 ? ({}) : { status: res.status }
                 })
             }
-        }
-        request.onerror = function() {
-            root.update(key, { loading: false, requesting: false, errorKey: "widgets.widgetsettingeditor.no_internet_connection", errorParams: ({}) })
-        }
-        request.ontimeout = function() {
-            root.update(key, { loading: false, requesting: false, errorKey: "widgets.services.weatherservice.weather_service_timeout", errorParams: ({}) })
-        }
-        request.send()
+        })
     }
 
     function refreshAll() {

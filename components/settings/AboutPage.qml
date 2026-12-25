@@ -183,7 +183,8 @@ Item {
         updateCurlProc.reqGen = root._updateReqGen
         updateCurlProc.outBuf = ""
         updateCurlProc.command = [
-            "curl", "-fsSL", "--max-time", "8",
+            Quickshell.shellDir + "/bin/qsua", "http", "get",
+            "--timeout", "8",
             "-H", "Accept: application/vnd.github+json",
             "-H", "X-GitHub-Api-Version: 2022-11-28",
             "-H", "User-Agent: QuickShellUA",

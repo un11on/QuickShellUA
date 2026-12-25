@@ -209,12 +209,6 @@ QtObject {
             // ---- GPU Аудіо-візуалізатор (bars | mirror | wave) ----
             "visualizerStyle": "bars"
         },
-        "LocalAI": {
-            // Локальний OpenAI-сумісний endpoint (наприклад, LM Studio).
-            "endpoint": "http://127.0.0.1:1234/v1/chat/completions",
-            "model": "local-model",
-            "timeoutMs": 30000
-        },
         "Wallpaper": {
             // Папка колекції (лише вона сканується, maxdepth 1).
             // Порожнє значення = папку обирає користувач через системний діалог.
@@ -1001,13 +995,6 @@ QtObject {
         ? settings.MediaPlayer.closeOnEscape === true : defaults.MediaPlayer.closeOnEscape
     property string mediaPlayerVisualizerStyle: (settings && settings.MediaPlayer && settings.MediaPlayer.visualizerStyle)
         ? String(settings.MediaPlayer.visualizerStyle) : "bars"
-    // Local AI (LM Studio, OpenAI-compatible endpoint)
-    property string aiEndpoint: (settings && settings.LocalAI && settings.LocalAI.endpoint)
-        ? String(settings.LocalAI.endpoint) : defaults.LocalAI.endpoint
-    property string aiModel: (settings && settings.LocalAI && settings.LocalAI.model)
-        ? String(settings.LocalAI.model) : defaults.LocalAI.model
-    property int    aiTimeoutMs: (settings && settings.LocalAI && settings.LocalAI.timeoutMs !== undefined)
-        ? Number(settings.LocalAI.timeoutMs) : defaults.LocalAI.timeoutMs
     // Wallpaper Studio
     property string wallpaperFolder: (settings && settings.Wallpaper && settings.Wallpaper.folder !== undefined)
         ? String(settings.Wallpaper.folder) : defaults.Wallpaper.folder

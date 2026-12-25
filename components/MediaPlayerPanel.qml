@@ -589,24 +589,17 @@ PopupWindow {
             url = "https://lrclib.net/api/search?q=" + encodeURIComponent(artist + " " + cleanTitle)
         }
 
-        var xhr = new XMLHttpRequest()
-        root.lyricsRequest = xhr
-        xhr.open("GET", url)
-        xhr.timeout = 8000
-
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE)
-                return
-            if (root.lyricsRequest !== xhr || reqId !== root.lyricsRequestId)
+        var req = HttpClient.get(url, { timeout: 8 }, function(res) {
+            if (root.lyricsRequest !== req || reqId !== root.lyricsRequestId)
                 return
             root.lyricsRequest = null
             if (root.lyricKey() !== key)
                 return
 
-            if (xhr.status === 200) {
+            if (res.ok && res.status === 200) {
                 var data = null
                 try {
-                    data = JSON.parse(xhr.responseText)
+                    data = JSON.parse(res.body)
                 } catch (e) {
                     data = null
                 }
@@ -636,20 +629,8 @@ PopupWindow {
             }
             // Advance to next fallback stage
             root.fetchNetworkLyrics(key, reqId, stage + 1)
-        }
-        xhr.ontimeout = function() {
-            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
-                root.lyricsRequest = null
-                root.fetchNetworkLyrics(key, reqId, stage + 1)
-            }
-        }
-        xhr.onerror = function() {
-            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
-                root.lyricsRequest = null
-                root.fetchNetworkLyrics(key, reqId, stage + 1)
-            }
-        }
-        xhr.send()
+        })
+        root.lyricsRequest = req
     }
 
     function fetchLyricsOvh(key, reqId) {
@@ -672,25 +653,18 @@ PopupWindow {
             + encodeURIComponent(artist) + "/"
             + encodeURIComponent(title)
 
-        var xhr = new XMLHttpRequest()
-        root.lyricsRequest = xhr
-        xhr.open("GET", url)
-        xhr.timeout = 8000
-
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE)
-                return
-            if (root.lyricsRequest !== xhr || reqId !== root.lyricsRequestId)
+        var req = HttpClient.get(url, { timeout: 8 }, function(res) {
+            if (root.lyricsRequest !== req || reqId !== root.lyricsRequestId)
                 return
             root.lyricsRequest = null
             lyricsWatchdogTimer.stop()
             if (root.lyricKey() !== key)
                 return
 
-            if (xhr.status === 200) {
+            if (res.ok && res.status === 200) {
                 var data = null
                 try {
-                    data = JSON.parse(xhr.responseText)
+                    data = JSON.parse(res.body)
                 } catch (e) {
                     data = null
                 }
@@ -699,27 +673,13 @@ PopupWindow {
                     root.applyLyrics(text)
                 else
                     root.lyricsState = "unavailable"
-            } else if (xhr.status === 404) {
+            } else if (res.status === 404) {
                 root.lyricsState = "unavailable"
             } else {
                 root.lyricsState = "error"
             }
-        }
-        xhr.ontimeout = function() {
-            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
-                root.lyricsRequest = null
-                lyricsWatchdogTimer.stop()
-                root.lyricsState = "error"
-            }
-        }
-        xhr.onerror = function() {
-            if (root.lyricsRequest === xhr && reqId === root.lyricsRequestId) {
-                root.lyricsRequest = null
-                lyricsWatchdogTimer.stop()
-                root.lyricsState = "error"
-            }
-        }
-        xhr.send()
+        })
+        root.lyricsRequest = req
     }
 
     function parseLyrics(raw) {

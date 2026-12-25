@@ -383,6 +383,53 @@ fn handle_command(
                 Err(e) => Err(e),
             }
         }
+        "system.power" => {
+            let Some(c) = conn else {
+                return reply_err(emitter, cmd.id, "system D-Bus unavailable");
+            };
+            let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("");
+            let method = match action {
+                "suspend" => "Suspend",
+                "reboot" => "Reboot",
+                "poweroff" => "PowerOff",
+                other => return reply_err(emitter, cmd.id, &format!("unsupported power action: {other}")),
+            };
+            c.call_method(
+                Some("org.freedesktop.login1"),
+                "/org/freedesktop/login1",
+                Some("org.freedesktop.login1.Manager"),
+                method,
+                &(false,),
+            )
+            .map(|_| ())
+            .map_err(|e| format!("logind {method} failed: {e}"))
+        }
+        "notify.send" => {
+            let app_name = args.get("appName").and_then(|v| v.as_str()).unwrap_or("QuickShellUA");
+            let icon = args.get("icon").and_then(|v| v.as_str()).unwrap_or("");
+            let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+            let body = args.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            let timeout_ms = args.get("timeoutMs").and_then(|v| v.as_i64()).unwrap_or(5000) as i32;
+            let session = Connection::session()
+                .map_err(|e| format!("session D-Bus unavailable: {e}"));
+            match session {
+                Ok(sc) => {
+                    let actions: Vec<&str> = Vec::new();
+                    let hints: std::collections::HashMap<&str, zbus::zvariant::Value<'_>> =
+                        std::collections::HashMap::new();
+                    sc.call_method(
+                        Some("org.freedesktop.Notifications"),
+                        "/org/freedesktop/Notifications",
+                        Some("org.freedesktop.Notifications"),
+                        "Notify",
+                        &(app_name, 0u32, icon, summary, body, actions, hints, timeout_ms),
+                    )
+                    .map(|_| ())
+                    .map_err(|e| format!("Notify D-Bus call failed: {e}"))
+                }
+                Err(e) => Err(e),
+            }
+        }
         other => Err(format!("unknown command: {other}")),
     };
 

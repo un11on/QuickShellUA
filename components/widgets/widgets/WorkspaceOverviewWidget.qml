@@ -36,138 +36,59 @@ Item {
         return a !== "" ? a : "unknown"
     }
 
-    Process {
-        id: wsProc
-        running: false
-        command: ["sh", "-c", "hyprctl workspaces -j 2>/dev/null"]
-        stdout: StdioCollector { id: wsOutput }
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode === 0) {
-                try {
-                    var parsed = JSON.parse(wsOutput.text)
-                    var result = []
-                    for (var i = 0; i < parsed.length; i++) {
-                        var entry = {
-                            id: parsed[i].id,
-                            // Не підставляємо назву з .id для від'ємних/відсутніх —
-                            // інакше спец-столі отримають однаковий ключ "-1".
-                            name: String(parsed[i].name !== undefined
-                                ? parsed[i].name : ""),
-                            type: String(parsed[i].type || "normal"),
-                            address: String(parsed[i].address || ""),
-                            windows: parsed[i].windows || 0,
-                            monitor: parsed[i].monitor || "",
-                            hasfullscreen: parsed[i].hasfullscreen || false
-                        }
-                        if (entry.name === "") {
-                            var rawId = Number(entry.id)
-                            if (!isNaN(rawId) && rawId >= 0)
-                                entry.name = String(rawId)
-                        }
-                        entry.key = root.workspaceKey(entry)
-                        result.push(entry)
-                    }
-                    // Числові спершу за номером, іменовані потім за назвою (за ключем).
-                    result.sort(function(a, b) {
-                        var na = Number(a.key), nb = Number(b.key)
-                        if (!isNaN(na) && !isNaN(nb))
-                            return na - nb
-                        return String(a.key).localeCompare(String(b.key))
-                    })
-                    root.workspaces = result
-                } catch(e) {
-                    root.workspaces = []
-                }
+    function _syncFromHypr() {
+        var parsed = Array.isArray(HyprService.workspaces) ? HyprService.workspaces : []
+        var result = []
+        for (var i = 0; i < parsed.length; i++) {
+            var entry = {
+                id: parsed[i].id,
+                name: String(parsed[i].name !== undefined ? parsed[i].name : ""),
+                type: String(parsed[i].type || "normal"),
+                address: String(parsed[i].address || ""),
+                windows: parsed[i].windows || 0,
+                monitor: parsed[i].monitor || "",
+                hasfullscreen: parsed[i].hasfullscreen || false
             }
-        }
-    }
-
-    Process {
-        id: activeProc
-        running: false
-        command: ["sh", "-c", "hyprctl activeworkspace -j 2>/dev/null"]
-        stdout: StdioCollector { id: activeOutput }
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode === 0) {
-                try {
-                    var parsed = JSON.parse(activeOutput.text)
-                    // C-04: ключ замість числа — `parsed.id || 1` для спец-столів
-                    // (id=-1/NaN) підставляв 1, тобто хибне підсвічування.
-                    root.activeWorkspaceKey = root.workspaceKey(parsed)
-                } catch(e) {}
+            if (entry.name === "") {
+                var rawId = Number(entry.id)
+                if (!isNaN(rawId) && rawId >= 0)
+                    entry.name = String(rawId)
             }
+            entry.key = root.workspaceKey(entry)
+            result.push(entry)
         }
+        result.sort(function(a, b) {
+            var na = Number(a.key), nb = Number(b.key)
+            if (!isNaN(na) && !isNaN(nb))
+                return na - nb
+            return String(a.key).localeCompare(String(b.key))
+        })
+        root.workspaces = result
+        if (HyprService.activeWorkspace)
+            root.activeWorkspaceKey = root.workspaceKey(HyprService.activeWorkspace)
     }
 
     function refresh() {
-        if (!wsProc.running)
-            wsProc.running = true
-        if (!activeProc.running)
-            activeProc.running = true
+        root._syncFromHypr()
     }
 
-    // C-04: приймає ключ ідентичності. Числовий ключ перемикається по номеру,
-    // як і раніше; іменованому/special стіл передаємо назвою. Переключення
-    // спец-столів простим `workspace <назва>` підтримує Hyprland не завжди —
-    // це обмеження команди, а не логіки ідентичності.
     function switchWorkspace(wsKey) {
         var k = String(wsKey !== undefined && wsKey !== null ? wsKey : "")
         if (k === "")
             return
-        switchProc.command = ["hyprctl", "dispatch", "workspace", k]
-        switchProc.running = true
+        HyprService.dispatch("workspace", k)
     }
 
-    Process {
-        id: switchProc
-        running: false
-        onExited: function(exitCode, exitStatus) {
-            root.refresh()
-        }
+    Connections {
+        target: HyprService
+        enabled: !root.previewMode
+        function onSnapshotReceived() { root._syncFromHypr() }
+        function onWorkspacesUpdated() { root._syncFromHypr() }
     }
 
-    // Hyprland socket listener for live updates
-    Process {
-        id: socketListener
-        running: !root.previewMode
-        command: ["sh", "-c", "socat -u UNIX-CONNECT:$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock - 2>/dev/null"]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: data => {
-                var line = String(data)
-                if (line.indexOf("workspace") >= 0 || line.indexOf("createworkspace") >= 0 ||
-                    line.indexOf("destroyworkspace") >= 0 || line.indexOf("openwindow") >= 0 ||
-                    line.indexOf("closewindow") >= 0 || line.indexOf("movewindow") >= 0) {
-                    refreshDebounce.restart()
-                }
-            }
-        }
-        onExited: function(exitCode, exitStatus) {
-            if (!root.previewMode)
-                socketRestartTimer.restart()
-        }
-    }
-
-    Timer {
-        id: socketRestartTimer
-        interval: 3000
-        repeat: false
-        onTriggered: if (!root.previewMode) socketListener.running = true
-    }
-
-    Timer {
-        id: refreshDebounce
-        interval: 150
-        repeat: false
-        onTriggered: root.refresh()
-    }
-
-    Timer {
-        interval: 5000
-        repeat: true
-        running: !root.previewMode
-        triggeredOnStart: true
-        onTriggered: root.refresh()
+    Component.onCompleted: {
+        if (!root.previewMode)
+            root._syncFromHypr()
     }
 
     ColumnLayout {

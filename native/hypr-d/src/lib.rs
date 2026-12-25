@@ -1,10 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
-use std::env;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -110,47 +108,16 @@ impl Emitter {
     }
 }
 
-fn hypr_dir() -> Option<PathBuf> {
-    let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
-        .ok()
-        .filter(|s| !s.trim().is_empty())?;
-    let rt = env::var("XDG_RUNTIME_DIR")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| {
-            let uid = unsafe { libc::getuid() };
-            format!("/run/user/{uid}")
-        });
-    let p = PathBuf::from(rt).join("hypr").join(&sig);
-    if p.exists() {
-        return Some(p);
-    }
-    let tmp = PathBuf::from("/tmp/hypr").join(sig);
-    tmp.exists().then_some(tmp)
+fn hypr_dir() -> Option<std::path::PathBuf> {
+    hypr_ipc::hypr_dir()
 }
 
 fn hypr_request(cmd: &str) -> Result<String, String> {
-    let dir = hypr_dir().ok_or_else(|| "Hyprland session not found".to_string())?;
-    let sock = dir.join(".socket.sock");
-    let mut stream = UnixStream::connect(&sock)
-        .map_err(|e| format!("failed to connect to {}: {e}", sock.display()))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-    stream
-        .write_all(cmd.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let mut resp = String::new();
-    stream
-        .read_to_string(&mut resp)
-        .map_err(|e| e.to_string())?;
-    Ok(resp)
+    hypr_ipc::request(cmd)
 }
 
 fn hypr_json(query: &str) -> JsonValue {
-    hypr_request(query)
-        .ok()
-        .and_then(|s| serde_json::from_str::<JsonValue>(&s).ok())
-        .unwrap_or(JsonValue::Null)
+    hypr_ipc::json(query)
 }
 
 fn read_active_window() -> ActiveWindowState {
@@ -529,7 +496,7 @@ pub fn run(_args: &[String]) -> i32 {
                 emitter.emit(&OutEvent::Leds { data: leds.clone() });
                 reply_ok(&emitter, cmd.id, serde_json::to_value(leds).ok());
             }
-            "hypr.query" => {
+            "hypr.query" | "query" => {
                 let q = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
                 if q.is_empty() {
                     reply_err(&emitter, cmd.id, "missing query".to_string());
@@ -544,7 +511,7 @@ pub fn run(_args: &[String]) -> i32 {
                     }
                 }
             }
-            "hypr.dispatch" => {
+            "hypr.dispatch" | "dispatch" => {
                 let raw_cmd = if let Some(c) = args.get("command").and_then(|v| v.as_str()) {
                     c.to_string()
                 } else {
@@ -557,6 +524,78 @@ pub fn run(_args: &[String]) -> i32 {
                     }
                 };
                 match hypr_request(&raw_cmd) {
+                    Ok(resp) => reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string()))),
+                    Err(e) => reply_err(&emitter, cmd.id, e),
+                }
+            }
+            "hypr.eval" | "eval" => {
+                let code = args.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                if code.is_empty() {
+                    reply_err(&emitter, cmd.id, "missing code".to_string());
+                } else {
+                    match hypr_ipc::eval(code) {
+                        Ok(resp) => {
+                            let trimmed = resp.trim().to_string();
+                            if hypr_ipc::is_ok_response(&trimmed) {
+                                reply_ok(&emitter, cmd.id, Some(JsonValue::String(trimmed)));
+                            } else {
+                                reply_err(&emitter, cmd.id, trimmed);
+                            }
+                        }
+                        Err(e) => reply_err(&emitter, cmd.id, e),
+                    }
+                }
+            }
+            "hypr.keyword" | "keyword" => {
+                let key = args.get("key").and_then(|v| v.as_str()).unwrap_or("");
+                let value = args.get("value").and_then(|v| v.as_str()).unwrap_or("");
+                if key.is_empty() {
+                    reply_err(&emitter, cmd.id, "missing key".to_string());
+                } else {
+                    match hypr_ipc::keyword(key, value) {
+                        Ok(resp) => {
+                            let trimmed = resp.trim().to_string();
+                            if hypr_ipc::is_ok_response(&trimmed) {
+                                reply_ok(&emitter, cmd.id, Some(JsonValue::String(trimmed)));
+                            } else {
+                                reply_err(&emitter, cmd.id, trimmed);
+                            }
+                        }
+                        Err(e) => reply_err(&emitter, cmd.id, e),
+                    }
+                }
+            }
+            "hypr.batch" | "batch" => {
+                let cmds: Vec<String> = args
+                    .get("commands")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match hypr_ipc::batch(&cmds) {
+                    Ok(resp) => reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string()))),
+                    Err(e) => reply_err(&emitter, cmd.id, e),
+                }
+            }
+            "hypr.setcursor" | "setcursor" => {
+                let theme = args.get("theme").and_then(|v| v.as_str()).unwrap_or("");
+                let size = args.get("size").and_then(|v| v.as_u64()).unwrap_or(24) as u32;
+                if theme.is_empty() {
+                    reply_err(&emitter, cmd.id, "missing theme".to_string());
+                } else {
+                    match hypr_ipc::setcursor(theme, size) {
+                        Ok(resp) => reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string()))),
+                        Err(e) => reply_err(&emitter, cmd.id, e),
+                    }
+                }
+            }
+            "hypr.switchxkblayout" | "switchxkblayout" => {
+                let device = args.get("device").and_then(|v| v.as_str()).unwrap_or("current");
+                let lcmd = args.get("cmd").and_then(|v| v.as_str()).unwrap_or("next");
+                match hypr_ipc::switchxkblayout(device, lcmd) {
                     Ok(resp) => reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string()))),
                     Err(e) => reply_err(&emitter, cmd.id, e),
                 }

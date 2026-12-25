@@ -101,7 +101,6 @@ QtObject {
             return
         }
         lockProc.kind = kind
-        var hyprKey = kind === "capslock" ? "capsLock" : "numLock"
         lockProc.command = [
             "sh", "-c",
             "on=0; " +
@@ -109,14 +108,6 @@ QtObject {
             "  [ -r \"$f\" ] || continue; " +
             "  v=$(cat \"$f\" 2>/dev/null); [ \"$v\" = \"1\" ] && on=1; " +
             "done; " +
-            "if [ \"$on\" = \"0\" ] && command -v hyprctl >/dev/null 2>&1; then " +
-            "  if command -v jq >/dev/null 2>&1; then " +
-            "    hv=$(hyprctl devices -j 2>/dev/null | jq -r '(.keyboards | map(select(.main == true)) | .[0]." + hyprKey + ") // (.keyboards | any(." + hyprKey + " == true))' 2>/dev/null); " +
-            "    [ \"$hv\" = \"true\" ] && on=1; " +
-            "  else " +
-            "    hyprctl devices -j 2>/dev/null | grep -Eq '\"" + hyprKey + "\"[[:space:]]*:[[:space:]]*true' && on=1; " +
-            "  fi; " +
-            "fi; " +
             "printf '%s' \"$on\""
         ]
         lockProc.running = true

@@ -136,11 +136,37 @@ QtObject {
     }
 
     function pollLeds(cb) { return root.sendCommand("leds.poll", {}, cb) }
-    function query(q, cb) { return root.sendCommand("hypr.query", { query: String(q || "") }, cb) }
+    function query(q, cb) { return root.sendCommand("query", { query: String(q || "") }, cb) }
     function dispatch(dispatcher, arg, cb) {
-        return root.sendCommand("hypr.dispatch", {
+        return root.sendCommand("dispatch", {
             dispatcher: String(dispatcher || ""),
             arg: String(arg || "")
+        }, cb)
+    }
+    function evalLua(code, cb) {
+        return root.sendCommand("eval", { code: String(code || "") }, cb)
+    }
+    function keyword(key, value, cb) {
+        return root.sendCommand("keyword", {
+            key: String(key || ""),
+            value: String(value !== undefined && value !== null ? value : "")
+        }, cb)
+    }
+    function batch(commands, cb) {
+        return root.sendCommand("batch", {
+            commands: Array.isArray(commands) ? commands : []
+        }, cb)
+    }
+    function setCursor(theme, size, cb) {
+        return root.sendCommand("setcursor", {
+            theme: String(theme || ""),
+            size: Number(size || 24)
+        }, cb)
+    }
+    function switchXkbLayout(device, cmd, cb) {
+        return root.sendCommand("switchxkblayout", {
+            device: String(device || "current"),
+            cmd: String(cmd || "next")
         }, cb)
     }
     function applyMonitors(rules, cb) {

@@ -79,45 +79,31 @@ ColumnLayout {
         }
 
         root.citySearchRunning = true
-        var request = new XMLHttpRequest()
-        request.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=5&language=" + encodeURIComponent(I18n.language) + "&name="
-                     + encodeURIComponent(query), true)
-        request.timeout = 10000
-        request.onreadystatechange = function() {
-            if (request.readyState !== XMLHttpRequest.DONE || generation !== root.searchGeneration)
+        HttpClient.get("https://geocoding-api.open-meteo.com/v1/search", {
+            timeout: 10,
+            query: { count: "5", language: "uk", name: query }
+        }, function(res) {
+            if (generation !== root.searchGeneration)
                 return
             root.citySearchRunning = false
-            if (request.status >= 200 && request.status < 300) {
+            if (res.ok) {
                 try {
-                    var json = JSON.parse(request.responseText)
+                    var json = JSON.parse(res.body)
                     root.citySuggestions = json.results || []
                     if (root.citySuggestions.length === 0)
                         root.setCityError("widgets.widgetsettingeditor.city_not_found")
                 } catch (e) {
                     root.setCityError("widgets.widgetsettingeditor.invalid_geocoder_response")
                 }
-            } else {
-                if (request.status === 0) {
-                    root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
-                } else {
-                    root.setCityError("widgets.widgetsettingeditor.geocoder_http_error_value",
-                                      { status: request.status })
-                }
-            }
-        }
-        request.onerror = function() {
-            if (generation === root.searchGeneration) {
-                root.citySearchRunning = false
-                root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
-            }
-        }
-        request.ontimeout = function() {
-            if (generation === root.searchGeneration) {
-                root.citySearchRunning = false
+            } else if (res.timeout) {
                 root.setCityError("widgets.widgetsettingeditor.city_search_timeout")
+            } else if (res.status === 0) {
+                root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
+            } else {
+                root.setCityError("widgets.widgetsettingeditor.geocoder_http_error_value",
+                                  { status: res.status })
             }
-        }
-        request.send()
+        })
     }
 
     function chooseSuggestion(item) {
@@ -178,17 +164,14 @@ ColumnLayout {
         // Explicit Save also resolves and persists coordinates when the user
         // typed a city but did not click a suggestion.
         root.citySearchRunning = true
-        var request = new XMLHttpRequest()
-        request.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language=" + encodeURIComponent(I18n.language) + "&name="
-                     + encodeURIComponent(city), true)
-        request.timeout = 10000
-        request.onreadystatechange = function() {
-            if (request.readyState !== XMLHttpRequest.DONE)
-                return
+        HttpClient.get("https://geocoding-api.open-meteo.com/v1/search", {
+            timeout: 10,
+            query: { count: "1", language: "uk", name: city }
+        }, function(res) {
             root.citySearchRunning = false
-            if (request.status >= 200 && request.status < 300) {
+            if (res.ok) {
                 try {
-                    var json = JSON.parse(request.responseText)
+                    var json = JSON.parse(res.body)
                     if (!json.results || json.results.length === 0) {
                         root.setCityError("widgets.widgetsettingeditor.city_not_found")
                         return
@@ -202,24 +185,15 @@ ColumnLayout {
                 } catch (e) {
                     root.setCityError("widgets.widgetsettingeditor.invalid_geocoder_response")
                 }
+            } else if (res.timeout) {
+                root.setCityError("widgets.widgetsettingeditor.city_search_timeout")
+            } else if (res.status === 0) {
+                root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
             } else {
-                if (request.status === 0) {
-                    root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
-                } else {
-                    root.setCityError("widgets.widgetsettingeditor.geocoder_http_error_value",
-                                      { status: request.status })
-                }
+                root.setCityError("widgets.widgetsettingeditor.geocoder_http_error_value",
+                                  { status: res.status })
             }
-        }
-        request.onerror = function() {
-            root.citySearchRunning = false
-            root.setCityError("widgets.widgetsettingeditor.no_internet_connection")
-        }
-        request.ontimeout = function() {
-            root.citySearchRunning = false
-            root.setCityError("widgets.widgetsettingeditor.city_search_timeout")
-        }
-        request.send()
+        })
     }
 
     onInstanceIdChanged: Qt.callLater(root.syncDrafts)

@@ -289,30 +289,7 @@ QtObject {
 
     // Initial load of index.json + active note
     property Process initProc: Process {
-        command: [
-            "python3", "-c",
-            "import json, os, sys\n" +
-            "d = sys.argv[1]\n" +
-            "os.makedirs(d, mode=0o700, exist_ok=True)\n" +
-            "idx_p = os.path.join(d, 'index.json')\n" +
-            "data = {'notes': [], 'activeId': '', 'fontSize': 13}\n" +
-            "if os.path.isfile(idx_p):\n" +
-            "    try:\n" +
-            "        data = json.load(open(idx_p, 'r', encoding='utf-8'))\n" +
-            "    except Exception:\n" +
-            "        pass\n" +
-            "aid = data.get('activeId', '')\n" +
-            "notes = data.get('notes', [])\n" +
-            "if not aid and notes:\n" +
-            "    aid = notes[0].get('id', '')\n" +
-            "content = ''\n" +
-            "if aid:\n" +
-            "    np = os.path.join(d, os.path.basename(aid) + '.md')\n" +
-            "    if os.path.isfile(np):\n" +
-            "        content = open(np, 'r', encoding='utf-8', errors='replace').read()\n" +
-            "print(json.dumps({'data': data, 'activeId': aid, 'content': content}))\n",
-            root.notesDir
-        ]
+        command: [Quickshell.shellDir + "/bin/qsua", "notes", "init", root.notesDir]
         stdout: StdioCollector { id: initOut; waitForEnd: true }
         onExited: {
             root.loaded = true
@@ -357,14 +334,7 @@ QtObject {
 
     property Process loadNoteProc: Process {
         property string noteId: ""
-        command: [
-            "python3", "-c",
-            "import os, sys\n" +
-            "p = os.path.join(sys.argv[1], os.path.basename(sys.argv[2]) + '.md')\n" +
-            "if os.path.isfile(p):\n" +
-            "    sys.stdout.write(open(p, 'r', encoding='utf-8', errors='replace').read())\n",
-            root.notesDir, loadNoteProc.noteId
-        ]
+        command: [Quickshell.shellDir + "/bin/qsua", "notes", "read", root.notesDir, loadNoteProc.noteId]
         stdout: StdioCollector { id: loadOut; waitForEnd: true }
         onExited: {
             if (loadNoteProc.noteId === root.activeId)
@@ -375,27 +345,7 @@ QtObject {
     property Process saveProc: Process {
         property string jobPayload: ""
         stdinEnabled: true
-        command: [
-            "python3", "-c",
-            "import json, os, sys\n" +
-            "job = json.loads(sys.stdin.readline())\n" +
-            "d = job['dir']\n" +
-            "os.makedirs(d, mode=0o700, exist_ok=True)\n" +
-            "nid = os.path.basename(job.get('noteId', ''))\n" +
-            "if nid:\n" +
-            "    p = os.path.join(d, nid + '.md')\n" +
-            "    tmp = p + '.tmp'\n" +
-            "    with open(tmp, 'w', encoding='utf-8') as f:\n" +
-            "        f.write(job.get('content', ''))\n" +
-            "    os.replace(tmp, p)\n" +
-            "idx = job.get('indexJson', '')\n" +
-            "if idx:\n" +
-            "    ip = os.path.join(d, 'index.json')\n" +
-            "    itmp = ip + '.tmp'\n" +
-            "    with open(itmp, 'w', encoding='utf-8') as f:\n" +
-            "        f.write(idx)\n" +
-            "    os.replace(itmp, ip)\n"
-        ]
+        command: [Quickshell.shellDir + "/bin/qsua", "notes", "save"]
         onStarted: {
             write(saveProc.jobPayload + "\n")
         }
@@ -410,16 +360,7 @@ QtObject {
 
     property Process deleteProc: Process {
         property string noteId: ""
-        command: [
-            "python3", "-c",
-            "import os, sys\n" +
-            "p = os.path.join(sys.argv[1], os.path.basename(sys.argv[2]) + '.md')\n" +
-            "try:\n" +
-            "    os.remove(p)\n" +
-            "except FileNotFoundError:\n" +
-            "    pass\n",
-            root.notesDir, deleteProc.noteId
-        ]
+        command: [Quickshell.shellDir + "/bin/qsua", "notes", "delete", root.notesDir, deleteProc.noteId]
     }
 
     Component.onCompleted: initProc.running = true

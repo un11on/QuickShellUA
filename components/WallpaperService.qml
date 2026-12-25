@@ -378,16 +378,11 @@ QtObject {
         root.restoreAttempts = 0
         root.restorePolls = 0
         root._stopLegacyWallpaperDaemons()
-        root._detectAvif()
+        root.avifChecked = true
+        root.supportsAvif = false
         root.refreshCurrent()
         restoreTimer.restart()
         startupOpenTimer.restart()
-    }
-
-    function _detectAvif() {
-        if (root.avifChecked || avifProc.running)
-            return
-        avifProc.running = true
     }
 
     function requestOpenPicker() {
@@ -464,37 +459,11 @@ QtObject {
     readonly property string wallCtlPath: Quickshell.shellDir + "/bin/qsua"
 
     function _startFind(gen, canonicalFolder) {
-        var exts = ["png", "jpg", "jpeg", "webp", "bmp"]
-        if (root.supportsAvif)
-            exts.push("avif")
-
-        var patterns = []
-        for (var i = 0; i < exts.length; ++i)
-            patterns.push("-iname '*." + exts[i] + "'")
-
-        // Пріоритет: нативний Rust-движок bin/wall-ctl (паралельне читання
-        // заголовків + кешовані мініатюри у ~/.cache/quickshell-wallpapers/).
-        // Якщо бінарник відсутній — акуратний fallback на find + magick.
-        var filter = "-maxdepth 1 -type f -readable -size +0c \\( "
-                + patterns.join(" -o ") + " \\)"
-        var script = "wallctl=\"$1\"; dir=\"$2\"; " +
-            "if [ -x \"$wallctl\" ]; then " +
-                "exec \"$wallctl\" wall scan \"$dir\" --thumb-width 560; " +
-            "fi; " +
-            "if command -v magick >/dev/null 2>&1; then " +
-                "find \"$dir\" " + filter + " -print0 " +
-                "| xargs -0 -r -n 1 magick identify -ping -quiet -format '%w|%h|%m|%B|%i\\n' 2>/dev/null " +
-                "| head -n 2000; " +
-            "else " +
-                "find \"$dir\" " + filter + " -print " +
-                "| head -n 2000; " +
-            "fi"
-
         if (scanProc.running)
             scanProc.running = false
         scanProc.generation = gen
         scanProc.folder = canonicalFolder
-        scanProc.command = ["sh", "-c", script, "sh", root.wallCtlPath, canonicalFolder]
+        scanProc.command = [root.wallCtlPath, "wall", "scan", canonicalFolder, "--thumb-width", "560"]
         scanProc.running = true
     }
 
@@ -631,17 +600,6 @@ QtObject {
         }
     }
 
-    property Process avifProc: Process {
-        command: ["sh", "-c",
-            "p=$(qmake6 -query QT_INSTALL_PLUGINS 2>/dev/null); " +
-            "[ -n \"$p\" ] || p=$(qtpaths6 --query QT_INSTALL_PLUGINS 2>/dev/null); " +
-            "[ -n \"$p\" ] || exit 1; ls \"$p\"/imageformats/*avif* >/dev/null 2>&1"]
-        onExited: function(code, status) {
-            root.avifChecked = true
-            root.supportsAvif = (code === 0)
-        }
-    }
-
     property Process checkProc: Process {
         property int generation: -1
         stdout: StdioCollector { id: checkOut; waitForEnd: true }
@@ -698,8 +656,18 @@ QtObject {
             root.activePaths = map
             return
         }
-        if (!currentProc.running)
-            currentProc.running = true
+        HyprService.query("hyprpaper listactive", function(ok, data, err) {
+            if (!ok) {
+                root.backendReady = false
+                root.backendErrorKey = "wallpaperservice.hyprpaper_unavailable_detail"
+                root.backendErrorParams = { detail: String(err || "").trim() }
+                return
+            }
+            root.backendReady = true
+            root.backendErrorKey = ""
+            root.backendErrorParams = ({})
+            root._ingestActive(typeof data === "string" ? data : String(data || ""))
+        })
     }
 
     function _ingestActive(text) {
@@ -723,26 +691,6 @@ QtObject {
         }
     }
 
-    property Process currentProc: Process {
-        command: ["hyprctl", "hyprpaper", "listactive"]
-        stdout: StdioCollector { id: currentOut; waitForEnd: true }
-        stderr: StdioCollector { id: currentErr; waitForEnd: true }
-        onExited: function(code, status) {
-            if (code !== 0) {
-                root.backendReady = false
-                root.backendErrorKey = "wallpaperservice.hyprpaper_unavailable_detail"
-                root.backendErrorParams = {
-                    detail: String(currentErr.text || "").trim()
-                }
-                return
-            }
-            root.backendReady = true
-            root.backendErrorKey = ""
-            root.backendErrorParams = ({})
-            root._ingestActive(currentOut.text)
-        }
-    }
-
     // ================= APPLY =================
     function _abortApply() {
         root.applyGeneration++
@@ -750,10 +698,6 @@ QtObject {
         verifyDelay.stop()
         if (applyProc.running)
             applyProc.running = false
-        if (verifyProc.running)
-            verifyProc.running = false
-        if (monitorsProc.running)
-            monitorsProc.running = false
         root.applying = false
         root.pendingApply = null
     }
@@ -881,23 +825,36 @@ QtObject {
         var pending = root.pendingApply
         var monArg = pending ? pending.monitor : "All"
         var modeArg = pending ? pending.mode : "fill"
-        var script = "wallctl=\"$1\"; src=\"$2\"; mon=\"$3\"; mode=\"$4\"; cache=\"$5\"; shift 5; " +
-            "if [ -x \"$wallctl\" ]; then " +
-                "exec \"$wallctl\" wall apply --path \"$src\" --monitor \"$mon\" --mode \"$mode\" --cache-dir \"$cache\"; " +
-            "fi; " +
-            "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
-            "for spec in \"$@\"; do hyprctl hyprpaper wallpaper \"$spec\" || exit $?; done"
-        var cmd = ["sh", "-c", script, "sh", root.wallCtlPath, src, monArg, modeArg, root.cacheFolder]
-        for (var i = 0; i < specs.length; ++i)
-            cmd.push(specs[i])
-        return cmd
+        return [root.wallCtlPath, "wall", "apply",
+                "--path", src, "--monitor", monArg, "--mode", modeArg,
+                "--cache-dir", root.cacheFolder]
     }
 
     function _fetchMonitorSizes() {
-        if (monitorsProc.running)
-            monitorsProc.running = false
-        monitorsProc.generation = root.applyGeneration
-        monitorsProc.running = true
+        var gen = root.applyGeneration
+        HyprService.query("j/monitors", function(ok, data) {
+            if (!root.applying || !root.pendingApply
+                    || gen !== root.applyGeneration
+                    || (root.pendingApply.mode !== "center"
+                        && root.pendingApply.mode !== "stretch"))
+                return
+            if (!ok || !Array.isArray(data)) {
+                root._failApply("wallpaperservice.could_not_get_monitor_sizes")
+                return
+            }
+            var sizes = {}
+            for (var i = 0; i < data.length; ++i) {
+                var m = data[i]
+                if (!m || !m.name)
+                    continue
+                sizes[m.name] = {
+                    width: Number(m.width) || 0,
+                    height: Number(m.height) || 0
+                }
+            }
+            root.pendingApply.sizes = sizes
+            root._startCenterApply()
+        })
     }
 
     function _startCenterApply() {
@@ -908,7 +865,6 @@ QtObject {
         }
 
         var outdir = root.cacheFolder
-        var specs = []
         var expected = {}
         for (var i = 0; i < pending.monitors.length; ++i) {
             var mon = pending.monitors[i]
@@ -917,33 +873,15 @@ QtObject {
                 root._failApply("wallpaperservice.missing_monitor_size", { monitor: mon })
                 return
             }
-            specs.push(mon + "|" + size.width + "x" + size.height)
             expected[mon] = pending.mode === "stretch"
                     ? root._stretchCachePath(mon)
                     : root._centerCachePath(mon)
         }
         pending.expected = expected
 
-        var script = "wallctl=\"$1\"; src=\"$2\"; outdir=\"$3\"; mode=\"$4\"; monarg=\"$5\"; shift 5; " +
-            "if [ -x \"$wallctl\" ]; then " +
-                "exec \"$wallctl\" wall apply --path \"$src\" --monitor \"$monarg\" --mode \"$mode\" --cache-dir \"$outdir\"; " +
-            "fi; " +
-            "if [ ! -f \"$src\" ] || [ ! -r \"$src\" ]; then exit 44; fi; " +
-            "if ! command -v magick >/dev/null 2>&1; then exit 45; fi; " +
-            "mkdir -p \"$outdir\" || exit 1; " +
-            "for spec in \"$@\"; do " +
-            "mon=\"${spec%%|*}\"; size=\"${spec##*|}\"; " +
-            "if [ \"$mode\" = \"stretch\" ]; then " +
-            "out=\"$outdir/stretch-${mon}.jpg\"; " +
-            "magick \"$src\" -background \"#000000\" -alpha remove -alpha off -resize \"${size}!\" \"$out\" || exit $?; " +
-            "else out=\"$outdir/center-${mon}.jpg\"; " +
-            "magick \"$src\" -background \"#000000\" -alpha remove -alpha off -gravity center -extent \"$size\" \"$out\" || exit $?; fi; " +
-            "hyprctl hyprpaper wallpaper \"${mon},${out},cover\" || exit $?; " +
-            "done"
-
-        var cmd = ["sh", "-c", script, "sh", root.wallCtlPath, pending.path, outdir, pending.mode, pending.monitor]
-        for (var j = 0; j < specs.length; ++j)
-            cmd.push(specs[j])
+        var cmd = [root.wallCtlPath, "wall", "apply",
+                   "--path", pending.path, "--monitor", pending.monitor,
+                   "--mode", pending.mode, "--cache-dir", outdir]
 
         root._setApplyStatus(pending.mode === "stretch"
                 ? "wallpaperservice.applying_stretched_image"
@@ -1006,10 +944,6 @@ QtObject {
         root.pendingApply = null
         if (applyProc.running)
             applyProc.running = false
-        if (verifyProc.running)
-            verifyProc.running = false
-        if (monitorsProc.running)
-            monitorsProc.running = false
         root.lastApplyOk = false
         root._setApplyStatus("")
         root.applyErrorKey = String(key || "wallpaperservice.could_not_apply_wallpaper")
@@ -1076,21 +1010,15 @@ QtObject {
         }
     }
 
-    property Process verifyProc: Process {
-        property int generation: -1
-        command: ["hyprctl", "hyprpaper", "listactive"]
-        stdout: StdioCollector { id: verifyOut; waitForEnd: true }
-        stderr: StdioCollector { id: verifyErr; waitForEnd: true }
-        onExited: function(code, status) {
-            if (!root.applying || !root.pendingApply
-                    || verifyProc.generation !== root.applyGeneration)
+    function _runVerifyQuery(gen) {
+        HyprService.query("hyprpaper listactive", function(ok, data) {
+            if (!root.applying || !root.pendingApply || gen !== root.applyGeneration)
                 return
-            if (code !== 0) {
+            if (!ok) {
                 root._failApply("wallpaperservice.could_not_verify_hyprpaper_state")
                 return
             }
-
-            var actual = root._parseActiveMap(verifyOut.text)
+            var actual = root._parseActiveMap(typeof data === "string" ? data : String(data || ""))
             var expected = root.pendingApply.expected || {}
             var missing = []
             var keys = Object.keys(expected)
@@ -1099,7 +1027,6 @@ QtObject {
                 if (actual[mon] !== expected[mon])
                     missing.push(mon)
             }
-
             if (missing.length > 0) {
                 if (root.verifyAttempts < 4) {
                     root.verifyAttempts++
@@ -1111,43 +1038,7 @@ QtObject {
                 return
             }
             root._commitApply()
-        }
-    }
-
-    property Process monitorsProc: Process {
-        property int generation: -1
-        command: ["hyprctl", "monitors", "-j"]
-        stdout: StdioCollector { id: monitorsOut; waitForEnd: true }
-        stderr: StdioCollector { id: monitorsErr; waitForEnd: true }
-        onExited: function(code, status) {
-            if (!root.applying || !root.pendingApply
-                    || monitorsProc.generation !== root.applyGeneration
-                    || (root.pendingApply.mode !== "center"
-                        && root.pendingApply.mode !== "stretch"))
-                return
-            if (code !== 0) {
-                root._failApply("wallpaperservice.could_not_get_monitor_sizes")
-                return
-            }
-            try {
-                var arr = JSON.parse(String(monitorsOut.text || "[]"))
-                var sizes = {}
-                for (var i = 0; i < arr.length; ++i) {
-                    var m = arr[i]
-                    if (!m || !m.name)
-                        continue
-                    sizes[m.name] = {
-                        width: Number(m.width) || 0,
-                        height: Number(m.height) || 0
-                    }
-                }
-                root.pendingApply.sizes = sizes
-            } catch (e) {
-                root._failApply("wallpaperservice.could_not_parse_monitor_sizes")
-                return
-            }
-            root._startCenterApply()
-        }
+        })
     }
 
     // ================= TIMERS =================
@@ -1187,10 +1078,7 @@ QtObject {
         onTriggered: {
             if (!root.applying || !root.pendingApply)
                 return
-            if (root.verifyProc.running)
-                root.verifyProc.running = false
-            root.verifyProc.generation = root.applyGeneration
-            root.verifyProc.running = true
+            root._runVerifyQuery(root.applyGeneration)
         }
     }
 
@@ -1664,7 +1552,7 @@ QtObject {
         root.onlineLoading = true
         root.onlineError = ""
         onlineManifestProc.command = [
-            "curl", "-fsSL", "--connect-timeout", "10", "--max-time", "25",
+            root.wallCtlPath, "http", "get", "--timeout", "25",
             root.onlineManifestUrl
         ]
         onlineManifestProc.running = true
@@ -1720,9 +1608,9 @@ QtObject {
         onlineSingleProc.targetDir = dir
         onlineSingleProc.targetPath = dest
         onlineSingleProc.command = [
-            "sh", "-c",
-            "mkdir -p -- \"$1\" && curl -fsSL --connect-timeout 15 --max-time 120 -o \"$2.tmp\" \"$3\" && mv -f -- \"$2.tmp\" \"$2\"",
-            "sh", dir, dest, url
+            root.wallCtlPath, "http", "get", "--timeout", "120",
+            "--output", dest,
+            url
         ]
         onlineSingleProc.running = true
     }
@@ -1756,8 +1644,8 @@ QtObject {
         onlinePackProc.targetDir = dir
         onlinePackProc.command = [
             "sh", "-c",
-            "mkdir -p -- \"$1\" && curl -fsSL --connect-timeout 15 \"$2\" | tar -xzf - --strip-components=2 -C \"$1\" --wildcards '*/wallpapers/*'",
-            "sh", dir, root.onlineTarballUrl
+            "mkdir -p -- \"$1\" && \"$2\" http get --timeout 300 \"$3\" | tar -xzf - --strip-components=2 -C \"$1\" --wildcards '*/wallpapers/*'",
+            "sh", dir, root.wallCtlPath, root.onlineTarballUrl
         ]
         onlinePackProc.running = true
     }

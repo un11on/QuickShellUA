@@ -350,14 +350,7 @@ QtObject {
                 {
                     key: "style", type: "choice", label: I18n.t("settings.notificationspage.style"),
                     options: ["minimal", "karaoke", "immersive", "classic", "wave", "bigtype"],
-                    optionLabels: [
-                        I18n.t("widgets.widgetregistry.style_minimal"),
-                        I18n.t("widgets.widgetregistry.style_karaoke"),
-                        I18n.t("widgets.widgetregistry.style_immersive"),
-                        I18n.t("widgets.widgetregistry.style_classic_scroll"),
-                        I18n.t("widgets.widgetregistry.style_wave"),
-                        I18n.t("widgets.widgetregistry.style_bigtype")
-                    ]
+                    optionLabels: ["Minimal", "Karaoke", "Immersive", "Classic Scroll", "Wave", "Big Type"]
                 },
                 {
                     key: "fontFamily", type: "choice", label: I18n.t("widgets.widgetregistry.font"),

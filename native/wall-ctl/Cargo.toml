@@ -5,6 +5,7 @@ edition = "2021"
 description = "Fast native wallpaper scanner, thumbnail generator and hyprpaper controller for QuickShellUA"
 
 [dependencies]
+hypr-ipc = { path = "../hypr-ipc" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 imagesize = "0.13"
 libc = "0.2"

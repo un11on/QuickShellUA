@@ -908,38 +908,33 @@ PanelWindow {
         return screens.length > 0 ? screens[0] : null
     }
 
-    function refreshMonitorGeometry() {
-        if (monitorProc.running)
+    function _applyMonitorsArray(arr) {
+        if (!Array.isArray(arr))
             return
-        monitorProc.running = true
+        var map = {}
+        for (var i = 0; i < arr.length; ++i) {
+            var m = arr[i]
+            if (!m || !m.name)
+                continue
+            map[m.name] = {
+                width: Number(m.width) || 0,
+                height: Number(m.height) || 0,
+                focused: m.focused === true
+            }
+        }
+        picker.monitorGeometry = map
+        picker.monitorGeometryRevision++
     }
 
-    Process {
-        id: monitorProc
-        command: ["hyprctl", "monitors", "-j"]
-        stdout: StdioCollector { id: monitorOut; waitForEnd: true }
-        stderr: StdioCollector { id: monitorErr; waitForEnd: true }
-        onExited: function(code, status) {
-            if (code !== 0)
-                return
-            try {
-                var arr = JSON.parse(String(monitorOut.text || "[]"))
-                var map = {}
-                for (var i = 0; i < arr.length; ++i) {
-                    var m = arr[i]
-                    if (!m || !m.name)
-                        continue
-                    map[m.name] = {
-                        width: Number(m.width) || 0,
-                        height: Number(m.height) || 0,
-                        focused: m.focused === true
-                    }
-                }
-                picker.monitorGeometry = map
-                picker.monitorGeometryRevision++
-            } catch (e) {
-                // Некоректний вивід hyprctl — залишаємо логічний fallback.
-            }
+    function refreshMonitorGeometry() {
+        if (Array.isArray(HyprService.monitors) && HyprService.monitors.length > 0) {
+            picker._applyMonitorsArray(HyprService.monitors)
+        }
+        if (HyprService.active) {
+            HyprService.query("j/monitors", function(ok, data) {
+                if (ok && Array.isArray(data))
+                    picker._applyMonitorsArray(data)
+            })
         }
     }
 

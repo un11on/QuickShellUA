@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import "../../system/DiskParsers.js" as DiskParsers
 import "../.."
@@ -39,13 +40,12 @@ QtObject {
     }
 
     function refresh() {
-        if (!dfProcess.running)
-            dfProcess.running = true
+        if (!root.storageProc.running)
+            root.storageProc.running = true
     }
 
     function refreshTopology() {
-        if (!lsblkProcess.running)
-            lsblkProcess.running = true
+        root.refresh()
     }
 
     function _rebuildDisks() {
@@ -135,37 +135,28 @@ QtObject {
         smartProc.running = true
     }
 
-    property Process dfProcess: Process {
-        id: dfProcess
-        command: ["df", "-B1", "--output=target,size,used,avail,pcent",
-                  "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs", "-x", "overlay"]
-        stdout: StdioCollector { id: dfOutput }
+    property Process storageProc: Process {
+        command: [Quickshell.shellDir + "/bin/qsua", "sysmon", "--once-storage"]
+        stdout: StdioCollector { id: storageOut; waitForEnd: true }
         onExited: function(exitCode, exitStatus) {
             if (exitCode === 0) {
-                root.mounts = root.parseOutput(dfOutput.text)
-                root.ready = true
-                root._rebuildDisks()
+                try {
+                    var parsed = JSON.parse(String(storageOut.text || "{}"))
+                    root.mounts = Array.isArray(parsed.mounts) ? parsed.mounts : []
+                    root.ready = true
+                    var blk = Array.isArray(parsed.blockdevices) ? parsed.blockdevices : []
+                    root._rawTopology = DiskParsers.parseLsblk(JSON.stringify({ blockdevices: blk }))
+                    root.topologyReady = true
+                    root.topologyErrorKey = ""
+                    root.topologyErrorParams = ({})
+                    root._rebuildDisks()
+                    return
+                } catch (e) {}
             }
-        }
-    }
-
-    property Process lsblkProcess: Process {
-        command: ["lsblk", "-J", "-b", "-o",
-                  "NAME,KNAME,PATH,TYPE,SIZE,FSTYPE,MOUNTPOINTS,UUID,PTTYPE,PARTTYPENAME,PARTLABEL,PARTFLAGS,LABEL,MODEL,SERIAL,VENDOR,ROTA,TRAN,HOTPLUG,RM,PKNAME,LOG-SEC,PHY-SEC"]
-        stdout: StdioCollector { id: lsblkOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode === 0) {
-                root._rawTopology = DiskParsers.parseLsblk(lsblkOut.text)
-                root.topologyReady = true
-                root.topologyErrorKey = ""
-                root.topologyErrorParams = ({})
-                root._rebuildDisks()
-            } else {
-                root.topologyReady = true
-                root.topologyErrorKey = "widgets.services.storageservice.lsblk_exited_with_code_value"
-                root.topologyErrorParams = { code: exitCode }
-                root._rebuildDisks()
-            }
+            root.topologyReady = true
+            root.topologyErrorKey = "widgets.services.storageservice.lsblk_exited_with_code_value"
+            root.topologyErrorParams = { code: exitCode }
+            root._rebuildDisks()
         }
     }
 

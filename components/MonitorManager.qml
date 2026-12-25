@@ -137,27 +137,6 @@ QtObject {
         onTriggered: root._refreshAll()
     }
 
-    property Process _allProc: Process {
-        id: allProc
-        command: ["hyprctl", "monitors", "all", "-j"]
-        stdout: StdioCollector { id: allOut; waitForEnd: true }
-        onExited: function(code, status) {
-            if (code === 0) {
-                try {
-                    var arr = JSON.parse(allOut.text)
-                    if (Array.isArray(arr)) root._ingestAll(arr)
-                } catch (e) {
-                    root.errorMessageKey = "monitormanager.failed_to_parse_hyprctl_response"
-                    root.errorMessageParams = ({})
-                    root.errorMessageRaw = ""
-                }
-            }
-            root._allLoaded = true
-            root.loading = false
-            root._rebuildLive()
-        }
-    }
-
     property Connections hyprServiceConn: Connections {
         target: HyprService
         function onMonitorsUpdated() {
@@ -173,20 +152,16 @@ QtObject {
     }
 
     function _refreshAll() {
-        if (HyprService.active && HyprService.available) {
-            HyprService.query("j/monitors all", function(ok, data) {
-                if (ok && Array.isArray(data)) {
-                    root._ingestAll(data)
-                } else if (Array.isArray(HyprService.monitors) && HyprService.monitors.length > 0) {
-                    root._ingestAll(HyprService.monitors)
-                }
-                root._allLoaded = true
-                root.loading = false
-                root._rebuildLive()
-            })
-            return
-        }
-        if (!_allProc.running) _allProc.running = true
+        HyprService.query("j/monitors all", function(ok, data) {
+            if (ok && Array.isArray(data)) {
+                root._ingestAll(data)
+            } else if (Array.isArray(HyprService.monitors) && HyprService.monitors.length > 0) {
+                root._ingestAll(HyprService.monitors)
+            }
+            root._allLoaded = true
+            root.loading = false
+            root._rebuildLive()
+        })
     }
 
     function refresh() {
@@ -471,8 +446,8 @@ QtObject {
         var lua = root._usingLua()
         var name = root._luaStr(m.name)
         if (m.disabled) {
-            if (lua) return [["hyprctl", "eval", "hl.monitor({output=" + name + ",disabled=true})"]]
-            return [["hyprctl", "keyword", "monitor", m.name + ",disable"]]
+            if (lua) return [{ type: "eval", code: "hl.monitor({output=" + name + ",disabled=true})" }]
+            return [{ type: "keyword", key: "monitor", value: m.name + ",disable" }]
         }
         var w = Number(m.width) || 0
         var h = Number(m.height) || 0
@@ -492,11 +467,13 @@ QtObject {
                 + ",scale=" + sc
                 + ",transform=" + tr + "})"
             var clear = "hl.monitor({output=" + name + ",disabled=false})"
-            return [["hyprctl", "eval", clear + "; " + apply]]
+            return [{ type: "eval", code: clear + "; " + apply }]
         }
-        return [["hyprctl", "keyword", "monitor",
-                 m.name + "," + mode + "," + pos + "," + sc + "," + tr]]
+        return [{ type: "keyword", key: "monitor",
+                  value: m.name + "," + mode + "," + pos + "," + sc + "," + tr }]
     }
+
+    property bool _cmdBusy: false
 
     function _enqueueConfig(list) {
         root._cmdQueue = []
@@ -515,30 +492,36 @@ QtObject {
                 for (var c = 0; c < cc.length; ++c) root._cmdQueue.push(cc[c])
             }
         }
-        if (root._cmdQueue.length > 0 && !cmdProc.running)
+        if (root._cmdQueue.length > 0 && !root._cmdBusy)
             root._runNext()
         else
             root._onCommandsFinished()
     }
 
-    property Process cmdProc: Process {
-        stdout: StdioCollector { id: cmdOut; waitForEnd: true }
-        stderr: StdioCollector { id: cmdErr; waitForEnd: true }
-        onExited: function(code, status) {
-            if (code !== 0) root._cmdFailed = true
-            var out = String(cmdOut.text || "").trim()
-            var err = String(cmdErr.text || "").trim()
-            root._lastCmdResult = err.length > 0 ? err : out
-            root._cmdQueue.shift()
-            if (root._cmdQueue.length > 0) root._runNext()
-            else root._onCommandsFinished()
-        }
-    }
-
     function _runNext() {
-        if (root._cmdQueue.length === 0) return
-        cmdProc.command = root._cmdQueue[0]
-        cmdProc.running = true
+        if (root._cmdQueue.length === 0) {
+            root._cmdBusy = false
+            root._onCommandsFinished()
+            return
+        }
+        root._cmdBusy = true
+        var op = root._cmdQueue.shift()
+        var done = function(ok, data, err) {
+            if (!ok) root._cmdFailed = true
+            var eStr = String(err || "").trim()
+            var dStr = data !== null && data !== undefined ? String(data).trim() : ""
+            root._lastCmdResult = eStr.length > 0 ? eStr : dStr
+            if (root._cmdQueue.length > 0) root._runNext()
+            else {
+                root._cmdBusy = false
+                root._onCommandsFinished()
+            }
+        }
+        if (op.type === "eval") {
+            HyprService.evalLua(op.code, done)
+        } else {
+            HyprService.keyword(op.key, op.value, done)
+        }
     }
 
     function _onCommandsFinished() {

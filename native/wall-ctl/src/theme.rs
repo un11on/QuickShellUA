@@ -9,7 +9,6 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const TMPL_HYPR_LUA: &str = include_str!("../templates/hyprland-colors.lua.tmpl");
 const TMPL_GTK_CSS: &str = include_str!("../templates/gtk-colors.css.tmpl");
@@ -500,32 +499,27 @@ fn update_qtct_conf(conf_path: &Path, scheme_path: &Path) {
     let _ = atomic_write(conf_path, &next);
 }
 
-fn hyprctl_apply_borders(active: &str, secondary: &str, inactive: &str, shadow: &str) -> bool {
-    if env::var("HYPRLAND_INSTANCE_SIGNATURE")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .is_none()
-    {
+fn hypr_apply_borders(active: &str, secondary: &str, inactive: &str, shadow: &str) -> bool {
+    if !hypr_ipc::is_available() {
         return false;
     }
-    // Hyprland 0.57+ (Lua): live update via `hyprctl eval` without full reload
+    // Hyprland 0.57+ (Lua): live update via direct socket `eval` without full reload
     let lua_code = format!(
         "hl.config({{ general = {{ col = {{ active_border = \"{active}\", inactive_border = \"{inactive}\" }} }}, decoration = {{ shadow = {{ color = \"{shadow}\" }} }} }})"
     );
-    if let Ok(out) = Command::new("hyprctl").args(["eval", &lua_code]).output() {
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        if out.status.success() && stdout.trim() == "ok" {
+    if let Ok(resp) = hypr_ipc::eval(&lua_code) {
+        if hypr_ipc::is_ok_response(&resp) {
             return true;
         }
     }
-    // Legacy Hyprland <= 0.56 fallback: `hyprctl --batch`
-    let batch = format!(
-        "keyword general:col.active_border {active} {secondary} 45deg ; keyword general:col.inactive_border {inactive} ; keyword decoration:shadow:color {shadow}"
-    );
-    Command::new("hyprctl")
-        .args(["--batch", &batch])
-        .output()
-        .map(|o| o.status.success())
+    // Legacy Hyprland <= 0.56 fallback: direct socket `[[BATCH]]`
+    let cmds = vec![
+        format!("keyword general:col.active_border {active} {secondary} 45deg"),
+        format!("keyword general:col.inactive_border {inactive}"),
+        format!("keyword decoration:shadow:color {shadow}"),
+    ];
+    hypr_ipc::batch(&cmds)
+        .map(|r| hypr_ipc::is_ok_response(&r))
         .unwrap_or(false)
 }
 
@@ -764,7 +758,7 @@ pub fn apply_targets(pal: &SavedPalette, requested: &[String]) -> ApplyReport {
             files.push(hypr_lua.to_string_lossy().to_string());
         }
         // Live borders & shadow (Hyprland 0.57+ eval with <=0.56 --batch fallback)
-        let _ = hyprctl_apply_borders(
+        let _ = hypr_apply_borders(
             &render_template("{{accent.hypr(ee)}}", &tokens),
             &render_template("{{secondary.hypr(ee)}}", &tokens),
             &render_template("{{border.hypr(aa)}}", &tokens),
@@ -1043,7 +1037,7 @@ fn cmd_status() -> i32 {
     let mut targets = HashMap::new();
 
     // Hyprland
-    let hypr_avail = which_exists("hyprctl") || cfg.join("hypr").is_dir();
+    let hypr_avail = hypr_ipc::is_available() || cfg.join("hypr").is_dir();
     let hypr_cfg = cfg.join("hypr/quickshellua-colors.lua").is_file();
     targets.insert(
         "hyprland".to_string(),
@@ -1144,7 +1138,7 @@ fn cmd_reset() -> i32 {
     if remove_managed_block(&cfg.join("ghostty/config")).unwrap_or(false) {
         reset.push("ghostty".to_string());
     }
-    if hyprctl_apply_borders(
+    if hypr_apply_borders(
         "rgba(33ccffee)",
         "rgba(00ff99ee)",
         "rgba(595959aa)",

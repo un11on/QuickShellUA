@@ -264,6 +264,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cursor-ctl"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "hypr-ipc",
+ "image",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -471,8 +483,17 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 name = "hypr-d"
 version = "0.1.0"
 dependencies = [
+ "hypr-ipc",
  "libc",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "hypr-ipc"
+version = "0.1.0"
+dependencies = [
+ "libc",
  "serde_json",
 ]
 
@@ -774,6 +795,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkg-ctl"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -838,13 +867,16 @@ name = "qsua"
 version = "0.1.0"
 dependencies = [
  "ctrl-d",
+ "cursor-ctl",
  "hypr-d",
  "libc",
  "media-d",
+ "pkg-ctl",
  "search-ctl",
  "serde",
  "serde_json",
  "sysmon-d",
+ "ureq",
  "wall-ctl",
  "zbus",
 ]
@@ -962,6 +994,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 name = "search-ctl"
 version = "0.1.0"
 dependencies = [
+ "hypr-ipc",
  "libc",
  "serde",
  "serde_json",
@@ -1273,6 +1306,7 @@ dependencies = [
 name = "wall-ctl"
 version = "0.1.0"
 dependencies = [
+ "hypr-ipc",
  "image",
  "imagesize",
  "libc",

@@ -28,25 +28,17 @@ Item {
             var parts = String(text()).split(" ")
             if (parts.length >= 1) {
                 var secs = parseFloat(parts[0])
-                if (!isNaN(secs))
+                if (!isNaN(secs)) {
                     root.uptimeSeconds = secs
+                    if (root.bootTime === "") {
+                        root.bootTime = Qt.formatDateTime(
+                            new Date(Date.now() - secs * 1000),
+                            "yyyy-MM-dd HH:mm:ss"
+                        )
+                    }
+                }
             }
         }
-    }
-
-    Process {
-        id: bootProc
-        running: false
-        command: ["sh", "-c", "uptime -s 2>/dev/null || echo ''"]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: data => {
-                var t = String(data).trim()
-                if (t.length > 0)
-                    root.bootTime = t
-            }
-        }
-        onExited: function(exitCode, exitStatus) {}
     }
 
     Timer {
@@ -58,10 +50,8 @@ Item {
     }
 
     Component.onCompleted: {
-        if (!root.previewMode) {
+        if (!root.previewMode)
             uptimeFile.reload()
-            bootProc.running = true
-        }
     }
 
     function formatUptime(totalSec) {

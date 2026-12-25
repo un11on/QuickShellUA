@@ -166,51 +166,17 @@ PanelWindow {
     // команда відновлення не надсилається, якщо налаштування не торкалися.
     property bool _focusGuardTouched: false
 
-    Process {
-        id: focusGuardProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: {
-            root._focusGuardBusy = false
-            root._runFocusGuardQueue()
-        }
-    }
-
-    // Читає поточне значення misc:layers_hog_keyboard_focus перед тим, як
-    // видати примусове відключення. На не-Lua хостах немає збереженої змінної
-    // global у Lua-ветці, тому getoption — джерело початкового значення.
-    Process {
-        id: hogCaptureProc
-        command: ["hyprctl", "getoption", "misc:layers_hog_keyboard_focus"]
-        stdout: StdioCollector { id: hogCaptureOut }
-        stderr: StdioCollector {}
-        onExited: function(exitCode, exitStatus) {
-            var parsed = root._parseHogBool(hogCaptureOut.text)
-            if (parsed === null) {
-                // Значення прочитати не вдалося — нічого не змінюємо і не
-                // відновлюємо: симетрія порушена бути не може. Дефолт true
-                // лишається лише як загальна страховка на випадок, коли
-                // відключення все ж відбулося без читання (не допускається
-                // нижче — engage запускається тільки після успішного читання).
-                return
-            }
-            root._focusGuardSavedBool = parsed
-            // Примусове відключення видаємо лише після успішного читання.
-            // Якщо Overview вже закритий, не торкаємося нічого — тоді
-            // відновлювати теж нема що (див. _releaseFocusGuard).
-            if (root._focusGuardActive && root.shown) {
-                root._focusGuardTouched = true
-                root._enqueueFocusGuard(root._focusGuardEngageCommand())
-            }
-        }
-    }
-
-    function _parseHogBool(text) {
-        var t = String(text || "").toLowerCase()
-        // Можливі два формати виводу: звичайний "bool: true" та JSON {"bool": true}.
+    function _parseHogBool(val) {
+        if (typeof val === "boolean")
+            return val
+        if (val && typeof val === "object" && val.int !== undefined)
+            return Number(val.int) !== 0
+        if (val && typeof val === "object" && val.bool !== undefined)
+            return val.bool === true
+        var t = String(val || "").toLowerCase()
         var m = t.match(/["']?bool["']?\s*[:\s]\s*(true|false)/)
         if (m)
-            return m[1] === "true" ? true : false
+            return m[1] === "true"
         var trimmed = t.trim()
         if (trimmed === "true")
             return true
@@ -219,8 +185,8 @@ PanelWindow {
         return null
     }
 
-    function _enqueueFocusGuard(command) {
-        root._focusGuardQueue.push(command)
+    function _enqueueFocusGuard(op) {
+        root._focusGuardQueue.push(op)
         if (!root._focusGuardBusy)
             root._runFocusGuardQueue()
     }
@@ -229,34 +195,48 @@ PanelWindow {
         if (root._focusGuardBusy || root._focusGuardQueue.length === 0)
             return
         root._focusGuardBusy = true
-        focusGuardProc.command = root._focusGuardQueue.shift()
-        focusGuardProc.running = true
+        var op = root._focusGuardQueue.shift()
+        var done = function() {
+            root._focusGuardBusy = false
+            root._runFocusGuardQueue()
+        }
+        if (op.type === "eval") {
+            HyprService.evalLua(op.code, done)
+        } else {
+            HyprService.keyword(op.key, op.value, done)
+        }
     }
 
     function _focusGuardEngageCommand() {
         if (Hyprland.usingLua) {
-            return ["hyprctl", "eval",
-                "if hl._qsOverviewHogSaved == nil then "
-                + "hl._qsOverviewHogSaved = true; "
-                + "hl._qsOverviewHogValue = hl.get_config(\"misc.layers_hog_keyboard_focus\") "
-                + "end; "
-                + "hl.config({misc={layers_hog_keyboard_focus=false}})"]
+            return {
+                type: "eval",
+                code: "if hl._qsOverviewHogSaved == nil then "
+                    + "hl._qsOverviewHogSaved = true; "
+                    + "hl._qsOverviewHogValue = hl.get_config(\"misc.layers_hog_keyboard_focus\") "
+                    + "end; "
+                    + "hl.config({misc={layers_hog_keyboard_focus=false}})"
+            }
         }
-        return ["hyprctl", "keyword", "misc:layers_hog_keyboard_focus", "false"]
+        return { type: "keyword", key: "misc:layers_hog_keyboard_focus", value: "false" }
     }
 
     function _focusGuardReleaseCommand() {
         if (Hyprland.usingLua) {
-            return ["hyprctl", "eval",
-                "if hl._qsOverviewHogSaved then "
-                + "hl.config({misc={layers_hog_keyboard_focus="
-                + "(hl._qsOverviewHogValue == nil and true or hl._qsOverviewHogValue)}}); "
-                + "hl._qsOverviewHogSaved = nil; hl._qsOverviewHogValue = nil "
-                + "end"]
+            return {
+                type: "eval",
+                code: "if hl._qsOverviewHogSaved then "
+                    + "hl.config({misc={layers_hog_keyboard_focus="
+                    + "(hl._qsOverviewHogValue == nil and true or hl._qsOverviewHogValue)}}); "
+                    + "hl._qsOverviewHogSaved = nil; hl._qsOverviewHogValue = nil "
+                    + "end"
+            }
         }
-        // C-05: відновлюємо зафіксоване початкове значення, а не примусово true.
-        return ["hyprctl", "keyword", "misc:layers_hog_keyboard_focus",
-            root._focusGuardSavedBool ? "true" : "false"]
+        return {
+            type: "keyword",
+            key: "misc:layers_hog_keyboard_focus",
+            value: root._focusGuardSavedBool ? "true" : "false"
+        }
     }
 
     function _engageFocusGuard() {
@@ -265,15 +245,20 @@ PanelWindow {
         root._focusGuardActive = true
         root._focusGuardTouched = false
         if (Hyprland.usingLua) {
-            // Lua-ветка сама зберігає початкове значення у hl та повертає його
-            // при закритті — симетрично без додаткових кроків.
             root._enqueueFocusGuard(root._focusGuardEngageCommand())
         } else {
-            // Не-Lua: спершу читаємо поточне значення через hogCaptureProc, і
-            // лише потім видаємо відключення (див. його onExited). Якщо збір
-            // уже виконується — не перезапускаємо, чекаємо завершення.
-            if (!hogCaptureProc.running)
-                hogCaptureProc.running = true
+            HyprService.query("j/getoption misc:layers_hog_keyboard_focus", function(ok, data) {
+                if (!ok)
+                    return
+                var parsed = root._parseHogBool(data)
+                if (parsed === null)
+                    return
+                root._focusGuardSavedBool = parsed
+                if (root._focusGuardActive && root.shown) {
+                    root._focusGuardTouched = true
+                    root._enqueueFocusGuard(root._focusGuardEngageCommand())
+                }
+            })
         }
     }
 

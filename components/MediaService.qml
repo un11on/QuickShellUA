@@ -144,10 +144,10 @@ QtObject {
         artCurlProc.reqGen = gen
         artCurlProc.destPath = dest
         artCurlProc.command = [
-            "curl", "--create-dirs", "-fsSL", "--max-time", "6",
-            "-A", "QuickShellUA/1.6",
-            "-o", dest,
-            "--", url
+            Quickshell.shellDir + "/bin/qsua", "http", "get",
+            "--timeout", "6",
+            "--output", dest,
+            url
         ]
         artCurlProc.running = true
     }
@@ -173,11 +173,11 @@ QtObject {
         itunesCurlProc.cacheKey = k
         itunesCurlProc.outBuf = ""
         itunesCurlProc.command = [
-            "curl", "-fsSLG", "--max-time", "6",
-            "-A", "QuickShellUA/1.6",
-            "--data-urlencode", "term=" + term,
-            "--data-urlencode", "entity=song",
-            "--data-urlencode", "limit=3",
+            Quickshell.shellDir + "/bin/qsua", "http", "get",
+            "--timeout", "6",
+            "--query", "term=" + term,
+            "--query", "entity=song",
+            "--query", "limit=3",
             "https://itunes.apple.com/search"
         ]
         itunesCurlProc.running = true

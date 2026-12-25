@@ -282,6 +282,7 @@ QtObject {
             if (root.cpuManagerActive === state)
                 return
             root.cpuManagerActive = state
+            root._syncDaemonMode()
             if (state && root.active && root.discoveryReady) {
                 root._publishCpuDetails()
                 root._enqueueCpuDetail()
@@ -290,19 +291,15 @@ QtObject {
             if (root.gpuManagerActive === state)
                 return
             root.gpuManagerActive = state
+            root._syncDaemonMode()
             if (state && root.active && root.discoveryReady) {
                 root.refreshGpu()
-                root._requestNvidia()
-                root._requestNvidiaInfo()
-                root._requestGpuProcesses()
             }
         } else if (kind === "processes") {
             if (root.processesActive === state)
                 return
             root.processesActive = state
-            if (state && root.active && root.discoveryReady) {
-                root._triggerProcesses()
-            }
+            root._syncDaemonMode()
         }
     }
 
@@ -319,17 +316,9 @@ QtObject {
             root._startDiscovery()
             return
         }
-        root._nvidiaInfoTried = false
-        root._nvidiaUnavailable = false
-        root._nvidiaTried = false
-        root._nvidiaFailCount = 0
-        root._nvidiaNextTry = 0
-        root._nvidiaErrorKey = ""
         root._startRediscovery()
         root.refreshNow()
         root.refreshGpu()
-        root._requestNvidiaInfo()
-        root._requestGpuProcesses()
     }
 
     function _activate() {
@@ -346,9 +335,6 @@ QtObject {
                 root._enqueueCpuDetail()
             if (root.gpuManagerActive) {
                 root.refreshGpu()
-                root._requestNvidia()
-                root._requestNvidiaInfo()
-                root._requestGpuProcesses()
             }
         } else {
             root._startDiscovery()
@@ -360,20 +346,8 @@ QtObject {
         root._discoveryGen++
         root._discoveryInFlight = false
         root._rediscoveryRequested = false
-        if (root.discoveryProc.running)
-            root.discoveryProc.running = false
-        if (root.nvidiaProc.running)
-            root.nvidiaProc.running = false
-        if (root.nvidiaInfoProc.running)
-            root.nvidiaInfoProc.running = false
-        if (root.nvidiaAppsProc.running)
-            root.nvidiaAppsProc.running = false
-        if (root.intelGpuTopProc.running)
-            root.intelGpuTopProc.running = false
-        if (root.metadataProc.running)
-            root.metadataProc.running = false
-        if (root.processProc.running)
-            root.processProc.running = false
+        if (root.discoveryOnceProc.running)
+            root.discoveryOnceProc.running = false
         root._resetRuntime()
     }
 
@@ -429,18 +403,22 @@ QtObject {
     }
 
     function _startDiscovery() {
-        if (!root.active || root.discoveryReady || root._discoveryInFlight || root.discoveryProc.running)
+        if (!root.active || root.discoveryReady || root._discoveryInFlight)
             return
         root._discoveryInFlight = true
         root._discoveryGen++
         root._discoveryRunGen = root._discoveryGen
-        root.discoveryProc.running = true
+        if (root.sysmonDaemonProc.running) {
+            root._sendDaemonCmd("discovery")
+        } else if (!root.discoveryOnceProc.running) {
+            root.discoveryOnceProc.running = true
+        }
     }
 
     function _startRediscovery() {
         if (!root.active || !root.discoveryReady)
             return
-        if (root._discoveryInFlight || root.discoveryProc.running) {
+        if (root._discoveryInFlight) {
             root._rediscoveryRequested = true
             return
         }
@@ -448,7 +426,11 @@ QtObject {
         root._discoveryInFlight = true
         root._discoveryGen++
         root._discoveryRunGen = root._discoveryGen
-        root.discoveryProc.running = true
+        if (root.sysmonDaemonProc.running) {
+            root._sendDaemonCmd("discovery")
+        } else if (!root.discoveryOnceProc.running) {
+            root.discoveryOnceProc.running = true
+        }
     }
 
     // ------------------------------------------------------------------ Discovery apply
@@ -457,6 +439,8 @@ QtObject {
         root.clkTck = disc.clkTck > 0 ? disc.clkTck : 100
         if (disc.cpuCount > 0)
             root.cpuCount = disc.cpuCount
+        if (disc.cpuModel && String(disc.cpuModel).length > 0)
+            root.cpuModel = String(disc.cpuModel)
 
         var oldTemps = {}
         for (let ot = 0; ot < root._tempList.length; ++ot) {
@@ -525,6 +509,7 @@ QtObject {
                 g.architecture = old.architecture
             if (old.engineUsage) g.engineUsage = _copyObj(old.engineUsage)
             if (!g.vramVendor && old.vramVendor) g.vramVendor = old.vramVendor
+            if (!g.apis) g.apis = []
             if (g.apis.length === 0 && old.apis) g.apis = old.apis
             if (g.vendor === "nvidia" && old.nvidiaIndex !== undefined)
                 g.nvidiaIndex = old.nvidiaIndex
@@ -639,9 +624,6 @@ QtObject {
                 root._enqueueCpuDetail()
             if (root.gpuManagerActive) {
                 root.refreshGpu()
-                root._requestNvidia()
-                root._requestNvidiaInfo()
-                root._requestGpuProcesses()
             }
         }
     }
@@ -1893,39 +1875,7 @@ QtObject {
     function _refreshRoute() {
         if (!root.active || !root.discoveryReady)
             return
-        if (root.metadataProc.running) {
-            root._metadataPending = true
-            return
-        }
-        root._metadataPending = false
-        root._metadataRunGen = root._metadataGen
-        root.metadataProc.running = true
         root.routeFile.reload()
-    }
-
-    function _onMetadataFinished(exitCode, text) {
-        var sameGen = root._metadataRunGen === root._metadataGen
-        if (!sameGen) {
-            if (root.active && root._metadataPending && !root.metadataProc.running) {
-                root._metadataPending = false
-                root._refreshRoute()
-            }
-            return
-        }
-        if (!root.active)
-            return
-        var meta = P.parseMetadataOutput(text)
-        root._metadataRoute = meta.route
-        root._metadataIp = meta.ipAddress
-        if (meta.ipAddress)
-            root.ipAddress = meta.ipAddress
-        if (meta.route) {
-            root._setActiveInterface(meta.route)
-        } else if (root._procRouteIface) {
-            root._setActiveInterface(root._procRouteIface)
-        } else {
-            root._setActiveInterface("")
-        }
     }
 
     function _onRouteFile(text) {
@@ -1936,445 +1886,82 @@ QtObject {
             root._setActiveInterface(iface)
     }
 
-    // ------------------------------------------------------------------ Processes
-    function _triggerProcesses() {
-        if (!root.active || !root.discoveryReady)
+    function _applyNativeGpus(items) {
+        if (!Array.isArray(items) || items.length === 0)
             return
-        if (!root.processProc.running)
-            root.processProc.running = true
-    }
-
-    function _onProcessesFinished(exitCode, text) {
-        if (!root.active || !root.discoveryReady)
-            return
-        if (exitCode !== 0 && !String(text || "").trim())
-            return
-        var now = Date.now()
-        var dt = root._prevProcAt > 0 ? (now - root._prevProcAt) / 1000 : 0
-        var raw = P.parseProcesses(text, root.pageSize)
-        var res = P.computeProcessCpu(root._prevProcMap, raw, dt, root.memory.totalBytes, root.clkTck)
-        root._prevProcMap = res.nextMap
-        root._prevProcAt = now
-        var list = res.processes
-        list.sort(function(a, b) {
-            if (b.cpu !== a.cpu) return b.cpu - a.cpu
-            if (b.rssBytes !== a.rssBytes) return b.rssBytes - a.rssBytes
-            return a.pid - b.pid
-        })
-        root.processes = list
-        root.processCount = list.length
-        root.processesReady = true
-    }
-
-    // ------------------------------------------------------------------ Discovery / NVIDIA handlers
-    function _onDiscoveryFinished(exitCode, text) {
-        var sameGen = root._discoveryRunGen === root._discoveryGen
-        if (sameGen)
-            root._discoveryInFlight = false
-        if (!root.active)
-            return
-        if (!sameGen) {
-            if (!root.discoveryReady && !root._discoveryInFlight && !root.discoveryProc.running)
-                root._startDiscovery()
-            return
-        }
-        var disc = P.parseDiscovery(text || "")
-        root._applyDiscovery(disc)
-        if (root._rediscoveryRequested && !root._discoveryInFlight && !root.discoveryProc.running)
-            root._startRediscovery()
-    }
-
-    function _backoffMs() {
-        var k = Math.min(5, Math.max(0, root._nvidiaFailCount - 1))
-        return Math.min(300000, 15000 * Math.pow(2, k))
-    }
-
-    property bool _nvidiaStatusCheckPending: false
-    property bool _nvidiaDgpuSleeping: false
-
-    function _findNvidiaBusId() {
-        for (var i = 0; i < root._gpuList.length; ++i) {
-            var g = root._gpuList[i]
-            if (g && g.vendor === "nvidia" && g.busId && String(g.busId).length > 0)
-                return String(g.busId)
-        }
-        return ""
-    }
-
-    function _startNvidiaProc() {
-        if (!root.active || !root.discoveryReady || !root._nvidiaPossible)
-            return
-        if (root._nvidiaUnavailable || root._nvidiaInFlight || root.nvidiaProc.running)
-            return
-        root._nvidiaPending = false
-        root._nvidiaInFlight = true
-        root._nvidiaRunGen = root._nvidiaGen
-        root.nvidiaProc.running = true
-    }
-
-    function _onNvidiaRuntimeStatusLoaded(raw) {
-        if (!root._nvidiaStatusCheckPending)
-            return
-        root._nvidiaStatusCheckPending = false
-        var st = String(raw || "").trim().toLowerCase()
-        var sleeping = (st === "suspended")
-        for (var i = 0; i < root._gpuList.length; ++i) {
-            var g = root._gpuList[i]
-            if (g && g.vendor === "nvidia") {
-                if (st.length > 0)
-                    g.runtimeStatus = st
-                if (sleeping && !root.gpuManagerActive) {
-                    g.powerState = "D3cold"
-                    g.telemetryError = "D3cold (suspended)"
-                } else if (g.telemetryError === "D3cold (suspended)") {
-                    g.telemetryError = ""
-                }
-            }
-        }
-        root._nvidiaDgpuSleeping = sleeping
-        if (sleeping && !root.gpuManagerActive) {
-            root._publishGpus()
-            return
-        }
-        root._startNvidiaProc()
-    }
-
-    function _requestNvidia() {
-        if (!root.active || !root.discoveryReady || !root._nvidiaPossible)
-            return
-        if (root._nvidiaUnavailable || root._nvidiaInFlight || root._nvidiaStatusCheckPending)
-            return
-        if (root.nvidiaProc.running) {
-            root._nvidiaPending = true
-            return
-        }
-        if (Date.now() < root._nvidiaNextTry)
-            return
-        // On hybrid laptops, check PCI runtime_status via sysfs before invoking
-        // nvidia-smi so a sleeping dGPU (D3cold) is not woken up when GPU tab is closed.
-        if (root._hybridGpu && !root.gpuManagerActive) {
-            var busId = root._findNvidiaBusId()
-            if (busId.length > 0) {
-                var statusPath = "/sys/bus/pci/devices/" + busId + "/power/runtime_status"
-                root._nvidiaStatusCheckPending = true
-                if (root.nvidiaRuntimeStatusFile.path === statusPath)
-                    root.nvidiaRuntimeStatusFile.reload()
-                else
-                    root.nvidiaRuntimeStatusFile.path = statusPath
-                return
-            }
-        }
-        root._startNvidiaProc()
-    }
-
-    function _nvidiaEntryGpu(entry, nv, idx) {
-        var gpu = null
-        var busKey = P.normalizeBusId(entry.pciBusId || "")
-        if (busKey) {
-            for (var i = 0; i < root._gpuList.length; ++i) {
-                var g = root._gpuList[i]
-                if (g.vendor === "nvidia" && P.normalizeBusId(g.busId) === busKey) {
+        var changed = false
+        for (var i = 0; i < items.length; ++i) {
+            var it = items[i]
+            if (!it || typeof it !== "object")
+                continue
+            var busKey = P.normalizeBusId(it.busId || "")
+            var gpu = null
+            for (var j = 0; j < root._gpuList.length; ++j) {
+                var g = root._gpuList[j]
+                if ((busKey && P.normalizeBusId(g.busId) === busKey)
+                        || (it.cardId && (g.id === it.cardId || g.cardId === it.cardId))) {
                     gpu = g
                     break
                 }
             }
-        }
-        if (!gpu && nv.length > 0) {
-            if (entry.index >= 0) {
-                for (var j = 0; j < nv.length; ++j) {
-                    if (nv[j].nvidiaIndex === entry.index) { gpu = nv[j]; break }
-                }
-            }
-            if (!gpu && entry.index >= 0 && entry.index < nv.length)
-                gpu = nv[entry.index]
-            else if (!gpu && idx < nv.length)
-                gpu = nv[idx]
-        }
-        if (!gpu) {
-            let id = "nvidia" + entry.index
-            for (let k = 0; k < root._gpuList.length; ++k) {
-                if (root._gpuList[k].id === id) { gpu = root._gpuList[k]; break }
-            }
             if (!gpu) {
                 gpu = root._blankGpu()
-                gpu.id = id
-                gpu.cardId = ""
-                gpu.vendor = "nvidia"
-                gpu.vendorId = "0x10de"
-                gpu.driver = "nvidia"
-                gpu.busId = entry.pciBusId || ""
-                gpu.name = entry.name || "NVIDIA GPU"
-                gpu.vendorLabel = "NVIDIA"
-                gpu.source = "nvidia-smi"
-                gpu.gpuType = "dedicated"
-                gpu.sharedMemory = false
+                gpu.id = it.cardId || ("gpu" + i)
+                gpu.cardId = it.cardId || ""
+                gpu.vendor = it.vendor || "other"
+                gpu.busId = it.busId || ""
+                gpu.name = it.name || "GPU"
+                gpu.vendorLabel = P.cleanVendorLabel("", gpu.vendor)
+                gpu.gpuType = gpu.vendor === "nvidia" ? "dedicated" : "integrated"
+                gpu.sharedMemory = gpu.vendor !== "nvidia"
                 gpu.paths = { busy: "", memBusy: "", vramUsed: "", vramTotal: "",
                               gttUsed: "", gttTotal: "", freq: "", sclk: "", mclk: "", fan: "" }
                 root._gpuList.push(gpu)
-                nv.push(gpu)
             }
-        }
-        return gpu
-    }
+            if (it.name && String(it.name).length > 0)
+                gpu.name = String(it.name)
+            if (it.driverVersion && String(it.driverVersion).length > 0)
+                gpu.driverVersion = String(it.driverVersion)
+            if (it.runtimeStatus && String(it.runtimeStatus).length > 0)
+                gpu.runtimeStatus = String(it.runtimeStatus)
+            if (it.source && String(it.source).length > 0)
+                gpu.source = String(it.source)
 
-    function _applyNvidiaEntries(entries) {
-        var nv = []
-        for (let i = 0; i < root._gpuList.length; ++i) {
-            if (root._gpuList[i].vendor === "nvidia")
-                nv.push(root._gpuList[i])
-        }
-        for (let e = 0; e < entries.length; ++e) {
-            let entry = entries[e]
-            let gpu = _nvidiaEntryGpu(entry, nv, e)
-            if (!gpu)
-                continue
-            gpu.nvidiaIndex = entry.index
-            if (entry.name)
-                gpu.name = entry.name
-            if (entry.uuid)
-                gpu.uuid = entry.uuid
-            if (entry.pciBusId && !gpu.busId)
-                gpu.busId = entry.pciBusId
-            if (entry.driverVersion)
-                gpu.driverVersion = entry.driverVersion
-            if (entry.usage !== null && entry.usage !== undefined) {
-                gpu.gpuUsage = entry.usage
-                gpu.source = "nvidia-smi"
-                gpu.telemetryError = ""
+            var isSleeping = (it.sleeping === true || it.suspended === true)
+            if (gpu.vendor === "nvidia")
+                root._nvidiaDgpuSleeping = isSleeping
+            if (isSleeping) {
+                gpu.powerState = "D3cold"
+                gpu.telemetryError = "D3cold (suspended)"
+            } else {
+                gpu.powerState = "D0"
+                if (gpu.telemetryError === "D3cold (suspended)")
+                    gpu.telemetryError = ""
             }
-            if (entry.usedMiB !== null && entry.usedMiB !== undefined)
-                gpu.vramUsedMiB = entry.usedMiB
-            if (entry.totalMiB !== null && entry.totalMiB !== undefined)
-                gpu.vramTotalMiB = entry.totalMiB
-            if (entry.freeMiB !== null && entry.freeMiB !== undefined)
-                gpu.vramFreeMiB = entry.freeMiB
-            if (entry.utilizationMemory !== null && entry.utilizationMemory !== undefined)
-                gpu.utilizationMemory = entry.utilizationMemory
-            if (entry.tempC !== null && entry.tempC !== undefined)
-                gpu.temperatureC = entry.tempC
-            if (entry.powerW !== null && entry.powerW !== undefined)
-                gpu.powerWatts = entry.powerW
-            if (entry.powerLimitW !== null && entry.powerLimitW !== undefined)
-                gpu.powerLimitW = entry.powerLimitW
-            if (entry.frequencyMhz !== null && entry.frequencyMhz !== undefined)
-                gpu.frequencyMhz = entry.frequencyMhz
-            if (entry.memoryFrequencyMhz !== null && entry.memoryFrequencyMhz !== undefined)
-                gpu.memoryFrequencyMhz = entry.memoryFrequencyMhz
-            if (entry.maxFrequencyMhz !== null && entry.maxFrequencyMhz !== undefined)
-                gpu.frequencyMaxMhz = entry.maxFrequencyMhz
-            if (entry.maxMemoryFrequencyMhz !== null && entry.maxMemoryFrequencyMhz !== undefined)
-                gpu.memoryFrequencyMaxMhz = entry.maxMemoryFrequencyMhz
-            if (entry.fanPercent !== null && entry.fanPercent !== undefined)
-                gpu.fanPercent = entry.fanPercent
-            gpu.sharedMemory = false
-            gpu.gpuType = "dedicated"
-            gpu.telemetryError = ""
-        }
-    }
 
-    function _onNvidiaFinished(exitCode, text) {
-        var sameGen = root._nvidiaRunGen === root._nvidiaGen
-        if (sameGen)
-            root._nvidiaInFlight = false
-        if (!root.active)
-            return
-        if (!sameGen) {
-            if (root._nvidiaPending && !root.nvidiaProc.running) {
-                root._nvidiaPending = false
-                root._requestNvidia()
-            }
-            return
-        }
-        var entries = exitCode === 0 ? P.parseNvidiaSmi(text) : []
-        root._nvidiaTried = true
-        if (exitCode === 0 && entries.length > 0) {
-            root._nvidiaErrorKey = ""
-            root._nvidiaFailCount = 0
-            root._nvidiaNextTry = 0
-            root._applyNvidiaEntries(entries)
-            root._publishGpus()
-            return
-        }
-        root._nvidiaFailCount++
-        if (exitCode === 127) {
-            root._nvidiaUnavailable = true
-            root._nvidiaErrorKey = "system.systemmonitor.nvidia_smi_unavailable"
-        } else if (exitCode === 124) {
-            root._nvidiaErrorKey = "system.systemmonitor.nvidia_smi_timeout"
-            root._nvidiaNextTry = Date.now() + root._backoffMs()
-        } else if (exitCode === 0) {
-            root._nvidiaErrorKey = "system.systemmonitor.empty_nvidia_smi_response"
-            root._nvidiaNextTry = Date.now() + root._backoffMs()
-        } else {
-            root._nvidiaErrorKey = "system.systemmonitor.no_gpu_data"
-            root._nvidiaNextTry = Date.now() + root._backoffMs()
-        }
-        root._publishGpus()
-    }
-
-    function _requestNvidiaInfo() {
-        if (!root.active || !root.discoveryReady || !root.gpuManagerActive || !root._nvidiaPossible)
-            return
-        if (root._nvidiaInfoInFlight || root.nvidiaInfoProc.running || root._nvidiaInfoTried)
-            return
-        root._nvidiaInfoInFlight = true
-        root._nvidiaInfoRunGen = root._nvidiaInfoGen
-        root.nvidiaInfoProc.running = true
-    }
-
-    function _onNvidiaInfoFinished(exitCode, text) {
-        var sameGen = root._nvidiaInfoRunGen === root._nvidiaInfoGen
-        if (sameGen)
-            root._nvidiaInfoInFlight = false
-        if (!root.active || !sameGen)
-            return
-        root._nvidiaInfoTried = true
-        if (!text || String(text).trim() === "")
-            return
-        var info = P.parseNvidiaQ(String(text))
-        if (!info)
-            return
-        var firstQ = null
-        for (var qk in info.gpus) {
-            if (Object.prototype.hasOwnProperty.call(info.gpus, qk)) {
-                firstQ = info.gpus[qk]
-                break
-            }
-        }
-        for (var i = 0; i < root._gpuList.length; ++i) {
-            var g = root._gpuList[i]
-            if (g.vendor !== "nvidia")
-                continue
-            var key = P.normalizeBusId(g.busId)
-            var q = info.gpus[key]
-            if (!q && root._gpuList.length === 1)
-                q = firstQ
-            if (!q && info.gpus && Object.keys(info.gpus).length === 1)
-                q = firstQ
-            if (q) {
-                if (q.name && (!g.name || g.name.indexOf("NVIDIA") < 0))
-                    g.name = q.name
-                if (q.architecture)
-                    g.architecture = q.architecture
-                if (q.vbios)
-                    g.vbios = q.vbios
-                if (q.uuid && !g.uuid)
-                    g.uuid = q.uuid
-                if (q.powerLimitW !== null && q.powerLimitW !== undefined)
-                    g.powerLimitW = q.powerLimitW
-                if (q.powerDefaultLimitW !== null && q.powerDefaultLimitW !== undefined)
-                    g.powerDefaultLimitW = q.powerDefaultLimitW
-                if (q.powerMinLimitW !== null && q.powerMinLimitW !== undefined)
-                    g.powerMinLimitW = q.powerMinLimitW
-                if (q.powerMaxLimitW !== null && q.powerMaxLimitW !== undefined)
-                    g.powerMaxLimitW = q.powerMaxLimitW
-            }
-            if (info.driverVersion && !g.driverVersion)
-                g.driverVersion = info.driverVersion
-        }
-        root._publishGpus()
-    }
-
-    function _requestGpuProcesses() {
-        if (!root.active || !root.discoveryReady || !root.gpuManagerActive || !root._nvidiaPossible)
-            return
-        if (root._nvidiaAppsInFlight || root.nvidiaAppsProc.running)
-            return
-        if (root._toolsStatic["nvidia-smi"] !== true)
-            return
-        root._nvidiaAppsInFlight = true
-        root.nvidiaAppsProc.running = true
-    }
-
-    function _onGpuProcessesFinished(exitCode, text) {
-        root._nvidiaAppsInFlight = false
-        if (!root.active || !root.gpuManagerActive)
-            return
-        if (exitCode !== 0) {
-            root._publishGpus()
-            return
-        }
-        var raw = P.parseNvidiaApps(String(text || ""))
-        var nv = []
-        for (var i = 0; i < root._gpuList.length; ++i) {
-            if (root._gpuList[i].vendor === "nvidia")
-                nv.push(root._gpuList[i])
-        }
-        var out = []
-        for (var j = 0; j < raw.length; ++j) {
-            var it = raw[j]
-            var gpu = null
-            if (it.gpuUuid) {
-                for (var k = 0; k < nv.length; ++k) {
-                    if (nv[k].uuid === it.gpuUuid) { gpu = nv[k]; break }
-                }
-            }
-            if (!gpu && nv.length > 0)
-                gpu = nv[0]
-            out.push({
-                gpuUuid: it.gpuUuid || "",
-                gpuIndex: gpu ? (gpu.nvidiaIndex >= 0 ? gpu.nvidiaIndex : 0) : 0,
-                pid: it.pid,
-                name: it.name,
-                usedMiB: it.usedMiB
-            })
-        }
-        root.gpuProcesses = out
-        root._publishGpus()
-    }
-
-    function _hasIntelGpuNeedingTool() {
-        for (var i = 0; i < root._gpuList.length; ++i) {
-            var g = root._gpuList[i]
-            if (g.vendor !== "intel")
-                continue
-            if (!g.gpuUsage && (!g.paths || !g.paths.busy))
-                return true
-        }
-        return false
-    }
-
-    function _requestIntelGpuTop() {
-        if (!root.active || !root.discoveryReady || !root.gpuManagerActive)
-            return
-        if (root._toolsStatic["intel_gpu_top"] !== true)
-            return
-        if (root._intelGpuTopInFlight || root.intelGpuTopProc.running)
-            return
-        if (!root._hasIntelGpuNeedingTool())
-            return
-        root._intelGpuTopInFlight = true
-        root.intelGpuTopProc.running = true
-    }
-
-    function _onIntelGpuTopFinished(exitCode, text) {
-        root._intelGpuTopInFlight = false
-        if (!root.active || !root.gpuManagerActive)
-            return
-        if (!text || String(text).trim() === "")
-            return
-        var res = P.parseIntelGpuTop(String(text))
-        if (!res)
-            return
-        var changed = false
-        for (var i = 0; i < root._gpuList.length; ++i) {
-            var g = root._gpuList[i]
-            if (g.vendor !== "intel" || (g.paths && g.paths.busy))
-                continue
-            if (res.usage !== null && res.usage !== undefined) {
-                g.gpuUsage = res.usage
-                g.source = "intel_gpu_top"
-                g.telemetryError = ""
-                changed = true
-            }
-            if (res.frequencyMhz !== null && res.frequencyMhz !== undefined && res.frequencyMhz > 0) {
-                g.frequencyMhz = res.frequencyMhz
-                changed = true
-            }
-            if (res.engines) {
-                g.engineUsage = res.engines
-                changed = true
-            }
+            if (it.busyPct !== null && it.busyPct !== undefined && isFinite(Number(it.busyPct)))
+                gpu.gpuUsage = P.clamp(Number(it.busyPct) / 100.0, 0, 1)
+            if (it.memBusyPct !== null && it.memBusyPct !== undefined && isFinite(Number(it.memBusyPct)))
+                gpu.utilizationMemory = P.clamp(Number(it.memBusyPct) / 100.0, 0, 1)
+            if (it.tempC !== null && it.tempC !== undefined && isFinite(Number(it.tempC)))
+                gpu.temperatureC = Number(it.tempC)
+            if (it.vramUsedMib !== null && it.vramUsedMib !== undefined && isFinite(Number(it.vramUsedMib)))
+                gpu.vramUsedMiB = Number(it.vramUsedMib)
+            if (it.vramTotalMib !== null && it.vramTotalMib !== undefined && isFinite(Number(it.vramTotalMib)))
+                gpu.vramTotalMiB = Number(it.vramTotalMib)
+            if (it.powerWatts !== null && it.powerWatts !== undefined && isFinite(Number(it.powerWatts)))
+                gpu.powerWatts = Number(it.powerWatts)
+            if (it.powerLimitW !== null && it.powerLimitW !== undefined && isFinite(Number(it.powerLimitW)))
+                gpu.powerLimitW = Number(it.powerLimitW)
+            if (it.freqMhz !== null && it.freqMhz !== undefined && isFinite(Number(it.freqMhz)))
+                gpu.frequencyMhz = Number(it.freqMhz)
+            if (it.maxFreqMhz !== null && it.maxFreqMhz !== undefined && isFinite(Number(it.maxFreqMhz)))
+                gpu.frequencyMaxMhz = Number(it.maxFreqMhz)
+            if (it.memFreqMhz !== null && it.memFreqMhz !== undefined && isFinite(Number(it.memFreqMhz)))
+                gpu.memoryFrequencyMhz = Number(it.memFreqMhz)
+            if (it.fanPercent !== null && it.fanPercent !== undefined && isFinite(Number(it.fanPercent)))
+                gpu.fanPercent = Number(it.fanPercent)
+            changed = true
         }
         if (changed)
             root._publishGpus()
@@ -2777,13 +2364,6 @@ QtObject {
         if (!root.active || !root.discoveryReady)
             return
         root._enqueueGpuSys()
-        if (root._nvidiaPossible && !root._nvidiaUnavailable && !root._nvidiaInFlight && !root.nvidiaProc.running) {
-            root._nvidiaNextTry = 0
-            root._requestNvidia()
-        }
-        root._requestNvidiaInfo()
-        root._requestGpuProcesses()
-        root._requestIntelGpuTop()
     }
 
     function refreshMetadata() {
@@ -2852,89 +2432,7 @@ QtObject {
         onLoaded: root._onSysReadDone(3, text())
         onLoadFailed: root._onSysReadDone(3, null)
     }
-    property FileView nvidiaRuntimeStatusFile: FileView {
-        path: ""; printErrors: false
-        onLoaded: root._onNvidiaRuntimeStatusLoaded(text())
-        onLoadFailed: root._onNvidiaRuntimeStatusLoaded("")
-    }
-
-    // ------------------------------------------------------------------ Aggregated processes
-    property Process discoveryProc: Process {
-        command: ["sh", "-c", P.discoveryScript()]
-        stdout: StdioCollector { id: discoveryOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            root._onDiscoveryFinished(exitCode, discoveryOut.text)
-        }
-    }
-
-    property Process nvidiaProc: Process {
-        command: ["sh", "-c",
-                  "command -v nvidia-smi >/dev/null 2>&1 || exit 127; " +
-                  "q=index,name,uuid,pci.bus_id,driver_version,memory.used,memory.total,memory.free," +
-                  "utilization.gpu,utilization.memory,temperature.gpu,power.draw,power.limit," +
-                  "clocks.current.graphics,clocks.current.memory,clocks.max.graphics,clocks.max.memory,fan.speed; " +
-                  "if command -v timeout >/dev/null 2>&1; then " +
-                  "exec timeout 4 nvidia-smi --query-gpu=\"$q\" --format=csv,noheader,nounits 2>/dev/null; " +
-                  "else exec nvidia-smi --query-gpu=\"$q\" --format=csv,noheader,nounits 2>/dev/null; fi"]
-        stdout: StdioCollector { id: nvidiaOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            root._onNvidiaFinished(exitCode, nvidiaOut.text)
-        }
-    }
-
-    property Process nvidiaInfoProc: Process {
-        command: ["sh", "-c",
-                  "command -v nvidia-smi >/dev/null 2>&1 || exit 127; " +
-                  "if command -v timeout >/dev/null 2>&1; then " +
-                  "exec timeout 5 nvidia-smi -q 2>/dev/null; " +
-                  "else exec nvidia-smi -q 2>/dev/null; fi"]
-        stdout: StdioCollector { id: nvidiaInfoOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            root._onNvidiaInfoFinished(exitCode, nvidiaInfoOut.text)
-        }
-    }
-
-    property Process nvidiaAppsProc: Process {
-        command: ["sh", "-c",
-                  "command -v nvidia-smi >/dev/null 2>&1 || exit 127; " +
-                  "q=gpu_uuid,pid,process_name,used_memory; " +
-                  "if command -v timeout >/dev/null 2>&1; then " +
-                  "exec timeout 4 nvidia-smi --query-compute-apps=\"$q\" --format=csv,noheader,nounits 2>/dev/null; " +
-                  "else exec nvidia-smi --query-compute-apps=\"$q\" --format=csv,noheader,nounits 2>/dev/null; fi"]
-        stdout: StdioCollector { id: nvidiaAppsOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            root._onGpuProcessesFinished(exitCode, nvidiaAppsOut.text)
-        }
-    }
-
-    property Process intelGpuTopProc: Process {
-        command: ["sh", "-c",
-                  "command -v intel_gpu_top >/dev/null 2>&1 || exit 127; " +
-                  "if command -v timeout >/dev/null 2>&1; then " +
-                  "exec timeout 3 intel_gpu_top -J 2>/dev/null; " +
-                  "else exec intel_gpu_top -J 2>/dev/null; fi"]
-        stdout: StdioCollector { id: intelGpuTopOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            root._onIntelGpuTopFinished(exitCode, intelGpuTopOut.text)
-        }
-    }
-
-    property Process metadataProc: Process {
-        command: ["sh", "-c", P.metadataScript()]
-        stdout: StdioCollector { id: metadataOut }
-        onExited: function(exitCode, exitStatus) {
-            root._onMetadataFinished(exitCode, metadataOut.text)
-        }
-    }
-
-    property Process processProc: Process {
-        // Single aggregated read: /proc/<pid>/stat only, never cmdline/environ.
-        command: ["sh", "-c", "cat /proc/[0-9]*/stat 2>/dev/null"]
-        stdout: StdioCollector { id: processOut }
-        onExited: function(exitCode, exitStatus) {
-            root._onProcessesFinished(exitCode, processOut.text)
-        }
-    }
+    property bool _nvidiaDgpuSleeping: false
 
     // ------------------------------------------------------------------ Native sysmon-d daemon
     readonly property string sysmonDaemonPath: Quickshell.shellDir + "/bin/qsua"
@@ -2943,12 +2441,31 @@ QtObject {
     property string _daemonLastMode: ""
     property int _daemonLastInterval: 0
     property bool _daemonLastPaused: true
+    property bool _daemonLastProcesses: false
+
+    property Process discoveryOnceProc: Process {
+        command: [root.sysmonDaemonPath, "sysmon", "--once-discovery"]
+        stdout: StdioCollector { id: discoveryOnceOut; waitForEnd: true }
+        onExited: function(exitCode, exitStatus) {
+            root._discoveryInFlight = false
+            if (!root.active || exitCode !== 0)
+                return
+            try {
+                var disc = JSON.parse(String(discoveryOnceOut.text || "").trim())
+                if (disc && typeof disc === "object")
+                    root._applyDiscovery(disc)
+            } catch (e) {}
+            if (root._rediscoveryRequested && !root._discoveryInFlight)
+                root._startRediscovery()
+        }
+    }
 
     function _needsFullDaemonMode() {
         return root._consumers["cc-monitoring"] === true
             || root._consumers["dashboard-monitor"] === true
             || root.cpuManagerActive
             || root.gpuManagerActive
+            || root.processesActive
     }
 
     function _sendDaemonCmd(cmd) {
@@ -2963,13 +2480,12 @@ QtObject {
         if (root._daemonUnavailable || root.sysmonDaemonProc.running)
             return
         root.sysmonDaemonProc.command = [
-            "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" sysmon --mode bar --interval 2500 --paused; else exit 127; fi",
-            "sh", root.sysmonDaemonPath
+            root.sysmonDaemonPath, "sysmon", "--mode", "bar", "--interval", "2500", "--paused"
         ]
         root._daemonLastMode = "bar"
         root._daemonLastInterval = 2500
         root._daemonLastPaused = true
+        root._daemonLastProcesses = false
         root.sysmonDaemonProc.running = true
     }
 
@@ -2982,6 +2498,10 @@ QtObject {
         if (!root.sysmonDaemonProc.running)
             return
         if (!root.active) {
+            if (root._daemonLastProcesses) {
+                root._sendDaemonCmd("processes off")
+                root._daemonLastProcesses = false
+            }
             if (!root._daemonLastPaused) {
                 root._sendDaemonCmd("pause")
                 root._daemonLastPaused = true
@@ -2990,6 +2510,7 @@ QtObject {
         }
         var wantMode = root._needsFullDaemonMode() ? "full" : "bar"
         var wantInterval = wantMode === "full" ? 1000 : 2500
+        var wantProcs = root.processesActive && wantMode === "full"
         if (wantMode !== root._daemonLastMode) {
             root._sendDaemonCmd("mode " + wantMode)
             root._daemonLastMode = wantMode
@@ -2998,9 +2519,16 @@ QtObject {
             root._sendDaemonCmd("interval " + wantInterval)
             root._daemonLastInterval = wantInterval
         }
+        if (wantProcs !== root._daemonLastProcesses) {
+            root._sendDaemonCmd(wantProcs ? "processes on" : "processes off")
+            root._daemonLastProcesses = wantProcs
+        }
         if (root._daemonLastPaused) {
             root._sendDaemonCmd("resume")
             root._daemonLastPaused = false
+        }
+        if (!root.discoveryReady && !root._discoveryInFlight) {
+            root._startDiscovery()
         }
     }
 
@@ -3019,6 +2547,14 @@ QtObject {
         if (!d || typeof d !== "object")
             return
 
+        if (d.type === "discovery") {
+            root._discoveryInFlight = false
+            root._applyDiscovery(d)
+            if (root._rediscoveryRequested && !root._discoveryInFlight)
+                root._startRediscovery()
+            return
+        }
+
         if (d.uptimeSec !== undefined)
             root.uptimeSeconds = Number(d.uptimeSec) || 0
 
@@ -3027,11 +2563,34 @@ QtObject {
                 root._cpuUsage = P.clamp(Number(d.cpu.usage) || 0, 0, 1)
             if (Array.isArray(d.cpu.perCore) && d.cpu.perCore.length > 0) {
                 root._cpuPerCore = d.cpu.perCore
+                var uMap = {}
+                for (var ci = 0; ci < d.cpu.perCore.length; ++ci)
+                    uMap[ci] = P.clamp(Number(d.cpu.perCore[ci]) || 0, 0, 1)
+                root._cpuUsageMap = uMap
                 if (root.cpuCount === 0)
                     root.cpuCount = d.cpu.perCore.length
             }
+            if (Array.isArray(d.cpu.perCoreFreqMhz) && d.cpu.perCoreFreqMhz.length > 0) {
+                var fMap = {}
+                for (var fi = 0; fi < d.cpu.perCoreFreqMhz.length; ++fi) {
+                    var fv = Number(d.cpu.perCoreFreqMhz[fi])
+                    if (isFinite(fv) && fv > 0)
+                        fMap[fi] = fv
+                }
+                root._cpuFreqMhz = fMap
+            }
             if (d.cpu.freqMhz !== null && d.cpu.freqMhz !== undefined)
                 root.cpuFrequencyMhz = Number(d.cpu.freqMhz)
+            if (d.cpu.powerWatts !== null && d.cpu.powerWatts !== undefined && isFinite(Number(d.cpu.powerWatts))) {
+                var pw = Number(d.cpu.powerWatts)
+                root.cpuPowerInfo = {
+                    watts: pw,
+                    hwmonWatts: pw,
+                    voltageV: root.cpuPowerInfo ? root.cpuPowerInfo.voltageV : null,
+                    domains: root.cpuPowerInfo ? (root.cpuPowerInfo.domains || []) : [],
+                    limits: root.cpuPowerInfo ? (root.cpuPowerInfo.limits || []) : []
+                }
+            }
             if (d.cpu.load1 !== undefined) root.load1 = Number(d.cpu.load1) || 0
             if (d.cpu.load5 !== undefined) root.load5 = Number(d.cpu.load5) || 0
             if (d.cpu.load15 !== undefined) root.load15 = Number(d.cpu.load15) || 0
@@ -3063,31 +2622,118 @@ QtObject {
         }
 
         if (d.net) {
-            if (d.net.iface && String(d.net.iface).length > 0 && root.activeInterface === "")
-                root.activeInterface = String(d.net.iface)
+            if (d.net.iface !== undefined) {
+                var nif = String(d.net.iface || "")
+                if (nif !== root.activeInterface)
+                    root.activeInterface = nif
+            }
+            if (d.net.ipAddress !== undefined)
+                root.ipAddress = String(d.net.ipAddress || "")
+            if (d.net.connectionType !== undefined && String(d.net.connectionType).length > 0)
+                root.connectionType = String(d.net.connectionType)
+            if (d.net.vpnActive !== undefined)
+                root.vpnActive = d.net.vpnActive === true
             root.downloadSpeed = Math.max(0, Number(d.net.rxBps) || 0)
             root.uploadSpeed = Math.max(0, Number(d.net.txBps) || 0)
+            if (Array.isArray(d.net.interfaces))
+                root.interfaces = d.net.interfaces
         }
 
         if (Array.isArray(d.temps) && d.temps.length > 0) {
-            var maxT = null
-            var maxLbl = ""
-            var tList = []
+            var tempByPath = {}
+            var tempByLabel = {}
             for (var ti = 0; ti < d.temps.length; ++ti) {
                 var tItem = d.temps[ti]
                 var val = Number(tItem.tempC)
                 if (!isFinite(val)) continue
-                tList.push({ label: String(tItem.label || ""), tempC: val, chip: String(tItem.chip || "") })
-                if (maxT === null || val > maxT) {
-                    maxT = val
-                    maxLbl = String(tItem.label || "")
+                if (tItem.path) tempByPath[String(tItem.path)] = val
+                if (tItem.label) tempByLabel[String(tItem.label)] = val
+            }
+            var updatedTempList = false
+            for (var tl = 0; tl < root._tempList.length; ++tl) {
+                var sItem = root._tempList[tl]
+                if (!sItem) continue
+                if (sItem.path && tempByPath[sItem.path] !== undefined) {
+                    sItem.value = tempByPath[sItem.path]
+                    updatedTempList = true
+                } else if (sItem.label && tempByLabel[sItem.label] !== undefined) {
+                    sItem.value = tempByLabel[sItem.label]
+                    updatedTempList = true
                 }
             }
-            if (tList.length > 0) {
-                root.temperatures = tList
-                root.maxTempC = maxT
-                root._maxTempLabel = maxLbl
+            if (updatedTempList) {
+                root._publishTemps()
+            } else {
+                var maxT = null
+                var maxLbl = ""
+                var tList = []
+                for (var ti2 = 0; ti2 < d.temps.length; ++ti2) {
+                    var tItem2 = d.temps[ti2]
+                    var val2 = Number(tItem2.tempC)
+                    if (!isFinite(val2)) continue
+                    tList.push({ label: String(tItem2.label || ""), value: val2, tempC: val2, chip: String(tItem2.chip || "") })
+                    if (maxT === null || val2 > maxT) {
+                        maxT = val2
+                        maxLbl = String(tItem2.label || "")
+                    }
+                }
+                if (tList.length > 0) {
+                    root.temperatures = tList
+                    root.maxTempC = maxT
+                    root._maxTempLabel = maxLbl
+                }
             }
+        }
+
+        if (Array.isArray(d.diskIo) && d.diskIo.length > 0) {
+            var ioMap = {}
+            for (var di = 0; di < d.diskIo.length; ++di) {
+                var dio = d.diskIo[di]
+                if (dio && dio.name)
+                    ioMap[String(dio.name)] = dio
+            }
+            var diskChanged = false
+            for (var dl = 0; dl < root._diskList.length; ++dl) {
+                var dk = root._diskList[dl]
+                var m = ioMap[dk.name]
+                if (m) {
+                    dk.readBps = Number(m.readBytesPerSec) || 0
+                    dk.writeBps = Number(m.writeBytesPerSec) || 0
+                    dk.readIops = Number(m.readIops) || 0
+                    dk.writeIops = Number(m.writeIops) || 0
+                    dk.busyPct = Number(m.busyPct) || 0
+                    diskChanged = true
+                }
+            }
+            if (diskChanged)
+                root._publishDisks()
+            var auxChanged = false
+            for (var al = 0; al < root._auxList.length; ++al) {
+                var ax = root._auxList[al]
+                var am = ioMap[ax.name]
+                if (am) {
+                    ax.readBps = Number(am.readBytesPerSec) || 0
+                    ax.writeBps = Number(am.writeBytesPerSec) || 0
+                    ax.busyPct = Number(am.busyPct) || 0
+                    auxChanged = true
+                }
+            }
+            if (auxChanged)
+                root._publishAuxDisks()
+        }
+
+        if (Array.isArray(d.gpus) && d.gpus.length > 0) {
+            root._applyNativeGpus(d.gpus)
+        }
+
+        if (Array.isArray(d.processes)) {
+            root.processes = d.processes
+            root.processCount = d.processes.length
+            root.processesReady = true
+        }
+
+        if (root.discoveryReady && (root.cpuManagerActive || d.mode === "full")) {
+            root._publishCpuDetails()
         }
 
         if (root.active)
@@ -3106,6 +2752,7 @@ QtObject {
         onExited: function(code, status) {
             root._daemonActive = false
             root._daemonLastPaused = true
+            root._daemonLastProcesses = false
             if (code === 127 || code === 126) {
                 // Binary absent: permanently fall back to legacy QML FileView timers.
                 root._daemonUnavailable = true
@@ -3131,19 +2778,9 @@ QtObject {
     property Timer gpuSysTimer: Timer {
         interval: root.gpuManagerActive ? 1000 : 5000
         repeat: true
-        running: root.active && root.discoveryReady && root._gpuSysRequired
+        running: root.active && root.discoveryReady && root._gpuSysRequired && !root._daemonActive
         triggeredOnStart: true
         onTriggered: root._enqueueGpuSys()
-    }
-    property Timer nvidiaTimer: Timer {
-        // Hybrid laptops poll less often to reduce dGPU wake-ups.
-        interval: root.gpuManagerActive
-                ? (root._hybridGpu ? 3000 : 2000)
-                : (root._hybridGpu ? 10000 : 6000)
-        repeat: true
-        running: root.active && root.discoveryReady && root._nvidiaPossible && !root._nvidiaUnavailable
-        triggeredOnStart: true
-        onTriggered: root._requestNvidia()
     }
     property Timer cpuDetailTimer: Timer {
         interval: 1000
@@ -3151,22 +2788,6 @@ QtObject {
         running: root.active && root.discoveryReady && root.cpuManagerActive
         triggeredOnStart: true
         onTriggered: root._enqueueCpuDetail()
-    }
-    property Timer gpuAppsTimer: Timer {
-        interval: 5000
-        repeat: true
-        running: root.active && root.discoveryReady && root.gpuManagerActive
-                 && root._nvidiaPossible && !root._nvidiaUnavailable
-        triggeredOnStart: true
-        onTriggered: root._requestGpuProcesses()
-    }
-    property Timer intelGpuTopTimer: Timer {
-        interval: 3000
-        repeat: true
-        running: root.active && root.discoveryReady && root.gpuManagerActive
-                 && root._toolsStatic && root._toolsStatic["intel_gpu_top"] === true
-        triggeredOnStart: true
-        onTriggered: root._requestIntelGpuTop()
     }
     property Timer hwHotplugTimer: Timer {
         interval: 15000
@@ -3181,12 +2802,5 @@ QtObject {
         running: root.active && root.discoveryReady
         triggeredOnStart: true
         onTriggered: root._refreshRoute()
-    }
-    property Timer processTimer: Timer {
-        interval: 3000
-        repeat: true
-        running: root.active && root.discoveryReady && root.processesActive
-        triggeredOnStart: true
-        onTriggered: root._triggerProcesses()
     }
 }

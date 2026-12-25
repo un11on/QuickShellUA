@@ -91,22 +91,20 @@ QtObject {
             return
         }
 
-        var geo = new XMLHttpRequest()
-        geo.open("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language="
-                 + (Config.interfaceLanguage === "uk" ? "uk" : "en")
-                 + "&name=" + encodeURIComponent(root.city), true)
-        geo.timeout = 10000
-        geo.onerror = function() { root._fail(I18n.t("sidepanel.weather.err_network")) }
-        geo.ontimeout = function() { root._fail(I18n.t("sidepanel.weather.err_network")) }
-        geo.onreadystatechange = function() {
-            if (geo.readyState !== XMLHttpRequest.DONE || geo.status === 0)
-                return
-            if (geo.status < 200 || geo.status >= 300) {
+        HttpClient.get("https://geocoding-api.open-meteo.com/v1/search", {
+            timeout: 10,
+            query: {
+                count: "1",
+                language: Config.interfaceLanguage === "uk" ? "uk" : "en",
+                name: root.city
+            }
+        }, function(res) {
+            if (!res.ok) {
                 root._fail(I18n.t("sidepanel.weather.err_network"))
                 return
             }
             try {
-                var json = JSON.parse(geo.responseText)
+                var json = JSON.parse(res.body)
                 if (!json.results || json.results.length === 0) {
                     root._fail(I18n.t("sidepanel.weather.err_city_not_found"))
                     return
@@ -122,8 +120,7 @@ QtObject {
             } catch (e) {
                 root._fail(I18n.t("sidepanel.weather.err_network"))
             }
-        }
-        geo.send()
+        })
     }
 
     function _fail(msg) {
@@ -142,25 +139,17 @@ QtObject {
             + "&timezone=auto&forecast_days=7&wind_speed_unit=ms"
             + "&temperature_unit=" + root.unit
 
-        var xhr = new XMLHttpRequest()
-        xhr.open("GET", url, true)
-        xhr.timeout = 12000
-        xhr.onerror = function() { root._fail(I18n.t("sidepanel.weather.err_network")) }
-        xhr.ontimeout = function() { root._fail(I18n.t("sidepanel.weather.err_network")) }
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status === 0)
-                return
-            if (xhr.status < 200 || xhr.status >= 300) {
+        HttpClient.get(url, { timeout: 12 }, function(res) {
+            if (!res.ok) {
                 root._fail(I18n.t("sidepanel.weather.err_network"))
                 return
             }
             try {
-                root._ingest(JSON.parse(xhr.responseText))
+                root._ingest(JSON.parse(res.body))
             } catch (e) {
                 root._fail(I18n.t("sidepanel.weather.err_network"))
             }
-        }
-        xhr.send()
+        })
     }
 
     function _hhmm(iso) {

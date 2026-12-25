@@ -13,8 +13,7 @@ var dict = {
         "response_processing_error_value": "Помилка обробки відповіді: {error}",
         "lm_studio_error_value": "Помилка LM Studio [{status}]: {response}",
         "local_ai_title": "❄ Локальний ШІ ({model})",
-        "lm_studio_local": "LM Studio · локально",
-        "timeout_value": "LM Studio не відповів за {seconds} с. Перевірте endpoint і модель у settings.json (LocalAI)."
+        "lm_studio_local": "LM Studio · локально"
     },
     "audiocontrolpopup": {
         "audio_device": "Аудіопристрій",
@@ -156,8 +155,6 @@ var dict = {
         "do_not_disturb": "Не турбувати",
         "enabled_toasts_hidden": "Увімкнено · тости приховані",
         "brightness": "Яскравість",
-        "settings_center": "Центр налаштувань",
-        "themes_panel_displays_widgets_and_animations": "Теми, панель, дисплеї, віджети та анімації",
         "home": "Домівка",
         "calendar": "Календар",
         "monitoring": "Моніторинг",
@@ -285,7 +282,6 @@ var dict = {
         "command_error_value": "Помилка команди: {code}",
         "decrease_value": "Зменшити: {name}",
         "increase_value": "Збільшити: {name}",
-        "power_value": "Живлення  {arrow}",
         "timer_value": "Таймер: {action}",
         "instant_actions": "Швидкі дії"
     },
@@ -296,11 +292,11 @@ var dict = {
         "panel": "Панель",
         "media_player": "Медіаплеєр",
         "displays": "Дисплеї",
+        "cursor": "Курсор",
         "wallpapers": "Шпалери",
         "widgets": "Віджети",
         "animations": "Анімації",
-        "about": "Про оболонку",
-        "cursor": "Курсор"
+        "about": "Про оболонку"
     },
     "studiosearchfield": {
         "search_by_name": "Пошук за назвою…"
@@ -734,7 +730,6 @@ var dict = {
     },
     "palette": {
         "commandpalette": {
-            "applications_unavailable": "Програми недоступні: для сканера робочого столу потрібен python3.",
             "esc_return_to_search": "Esc — повернутися до пошуку",
             "enter_execute_selection_esc_close": "Enter — виконати · ↑↓ — вибір · Esc — закрити",
             "selection_enter_action_tab_categories_comman": "↑↓ вибір · Enter дія · Tab категорії · > команди · ? довідка · Esc закрити",
@@ -1143,7 +1138,6 @@ var dict = {
             "saved": " збережених",
             "theme_name": "Назва теми…",
             "create_from_current": "Створити з поточної",
-            "no_saved_themes_create_the_first_one_from_th": "Немає збережених тем — створіть першу з поточної палітри",
             "theme_library": "БІБЛІОТЕКА ТЕМ",
             "standard": "Звичайні",
             "gradient": "Градієнтні",
@@ -1412,6 +1406,16 @@ var dict = {
             "topbar_value": "Верхня панель: {value}"
         },
         "notificationspage": {
+            "osd_title": "ЕКРАННІ ІНДИКАТОРИ (OSD)",
+            "osd_test": "Тест OSD",
+            "osd_enabled": "Увімкнути OSD",
+            "osd_enabled_hint": "Показувати компактні індикатори гучності, яскравості, розкладки, Caps/NumLock та профілю живлення",
+            "osd_position": "Позиція OSD",
+            "osd_pos_bottom": "Знизу",
+            "osd_pos_top": "Зверху",
+            "osd_pos_left": "Зліва",
+            "osd_pos_right": "Справа",
+            "osd_lock_keys": "CapsLock та NumLock",
             "theme_colors_and_gradients": "Кольори й градієнти теми",
             "translucent_glass": "Напівпрозоре скло",
             "compact_minimalism": "Компактний мінімалізм",
@@ -1458,17 +1462,7 @@ var dict = {
                 "few": "{count} сповіщення",
                 "many": "{count} сповіщень",
                 "other": "{count} сповіщення"
-            },
-            "osd_title": "ЕКРАННІ ІНДИКАТОРИ (OSD)",
-            "osd_test": "Тест OSD",
-            "osd_enabled": "Увімкнути OSD",
-            "osd_enabled_hint": "Показувати компактні індикатори гучності, яскравості, розкладки, Caps/NumLock та профілю живлення",
-            "osd_position": "Позиція OSD",
-            "osd_pos_bottom": "Знизу",
-            "osd_pos_top": "Зверху",
-            "osd_pos_left": "Зліва",
-            "osd_pos_right": "Справа",
-            "osd_lock_keys": "CapsLock та NumLock"
+            }
         },
         "overviewpage": {
             "load": "Навантаження ",
@@ -1651,6 +1645,14 @@ var dict = {
             "checking": "ПЕРЕВІРКА…",
             "unknown": "НЕВІДОМО",
             "wallpaper_studio_local_collection_and_hyprpa": "Wallpaper Studio · локальна колекція та застосування через hyprpaper",
+            "subtitle_native": "Wallpaper Studio · нативний GPU-шар QuickShell (hyprpaper не потрібен)",
+            "native_layer_title": "Нативний рендер шпалер QuickShell",
+            "native_layer_desc": "Рендерить шпалери напряму на шарі Wayland Background із GPU-переходами (зовнішній hyprpaper більше не потрібен)",
+            "transition_style_label": "Стиль переходу",
+            "transition_circle": "Коло",
+            "transition_wipe": "Шторка",
+            "transition_fade": "Плавне згасання",
+            "transition_none": "Без анімації",
             "open_picker": "Відкрити Picker",
             "tab_my_wallpapers": "Мої шпалери",
             "tab_official_pack": "Офіційний пак",
@@ -1729,15 +1731,7 @@ var dict = {
             "mode_fill": "Заповнити",
             "mode_fit": "Вписати",
             "mode_stretch": "Розтягнути",
-            "mode_center": "По центру",
-            "subtitle_native": "Wallpaper Studio · нативний GPU-шар QuickShell (hyprpaper не потрібен)",
-            "native_layer_title": "Нативний рендер шпалер QuickShell",
-            "native_layer_desc": "Рендерить шпалери напряму на шарі Wayland Background із GPU-переходами (зовнішній hyprpaper більше не потрібен)",
-            "transition_style_label": "Стиль переходу",
-            "transition_circle": "Коло",
-            "transition_wipe": "Шторка",
-            "transition_fade": "Плавне згасання",
-            "transition_none": "Без анімації"
+            "mode_center": "По центру"
         },
         "widgetspage": {
             "desktop_widget_catalog_and_positions": "Каталог і розташування віджетів робочого столу",
@@ -2388,21 +2382,6 @@ var dict = {
             "install": "Встановити",
             "confirm": "Підтвердити?",
             "hide_log": "Сховати лог",
-            "log_auth_required": "Потрібна автентифікація: немає Polkit-агента і не передано пароль.",
-            "log_no_package_manager": "Системний пакетний менеджер не знайдено.",
-            "log_aur_update_header": "Оновлення AUR ({helper})",
-            "log_flatpak_update_header": "Оновлення Flatpak",
-            "log_security_protected": "Помилка безпеки: пакет '{package}' є критичним для системи, видалення заблоковано.",
-            "log_flatpak_not_installed": "Flatpak не встановлено.",
-            "log_unknown_action": "Невідома дія: {action}",
-            "log_aur_helper_not_found": "AUR-хелпер (paru/yay) не знайдено.",
-            "log_wrong_sudo_password": "Невірний пароль sudo.",
-            "log_unknown_aur_action": "Невідома дія для AUR: {action}",
-            "log_unsupported_action": "Непідтримувана дія '{action}' для {manager}.",
-            "log_invalid_package_name": "Некоректна назва пакета: {name}",
-            "version_installed": "встановлено",
-            "version_update": "оновлення",
-            "python_unavailable": "Менеджер пакетів недоступний: потрібен python3.",
             "status_installing": "Встановлення {package}…",
             "status_removing": "Видалення {package}…",
             "status_updating": "Оновлення {package}…",
@@ -2554,13 +2533,7 @@ var dict = {
             "category_productivity": "Продуктивність",
             "category_weather": "Погода",
             "category_system": "Система",
-            "category_media": "Медіа",
-            "style_minimal": "Мінімалістичний",
-            "style_karaoke": "Караоке",
-            "style_immersive": "Занурювальний",
-            "style_classic_scroll": "Класична прокрутка",
-            "style_wave": "Хвиля",
-            "style_bigtype": "Великий текст"
+            "category_media": "Медіа"
         },
         "widgetsettingeditor": {
             "city_not_found": "Місто не знайдено",
@@ -2767,10 +2740,6 @@ var dict = {
         "system_volume": "Системна гучність",
         "system_load": "НАВАНТАЖЕННЯ СИСТЕМИ"
     },
-    "theme": {
-        "default_effect_title": "Стандартний ефект",
-        "default_theme_name": "Стандартна"
-    },
     "cursor": {
         "title": "Курсор",
         "description": "Встановлені теми курсорів із ~/.local/share/icons, ~/.icons та /usr/share/icons. Підтримуються Hyprcursor і XCursor.",
@@ -2823,6 +2792,10 @@ var dict = {
         "status_failed": "Помилка",
         "status_installed": "Встановлено",
         "status_missing": "Немає"
+    },
+    "theme": {
+        "default_effect_title": "Стандартний ефект",
+        "default_theme_name": "Стандартна"
     },
     "osd": {
         "volume": "Гучність",

@@ -1,3 +1,9 @@
+mod discovery;
+mod gpu;
+mod net;
+mod procs;
+mod storage;
+
 use serde::Serialize;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -19,24 +25,33 @@ struct ControlState {
     interval_ms: u64,
     paused: bool,
     poll_now: bool,
+    processes_enabled: bool,
+    discovery_now: bool,
+    storage_now: bool,
     shutdown: bool,
 }
 
 #[derive(Serialize)]
 struct Snapshot {
+    #[serde(rename = "type")]
+    ev_type: &'static str,
     mode: &'static str,
     #[serde(rename = "uptimeSec")]
     uptime_sec: f64,
     cpu: CpuMetrics,
     mem: MemMetrics,
-    net: NetMetrics,
+    net: net::NetFullMetrics,
     battery: BatteryMetrics,
     #[serde(skip_serializing_if = "Option::is_none")]
     disks: Option<Vec<DiskMetric>>,
+    #[serde(rename = "diskIo", skip_serializing_if = "Option::is_none")]
+    disk_io: Option<Vec<DiskIoMetric>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     temps: Option<Vec<TempMetric>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    gpus: Option<Vec<GpuMetric>>,
+    gpus: Option<Vec<gpu::GpuMetric>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    processes: Option<Vec<procs::ProcessMetric>>,
 }
 
 #[derive(Serialize)]
@@ -46,6 +61,12 @@ struct CpuMetrics {
     per_core: Option<Vec<f64>>,
     #[serde(rename = "freqMhz")]
     freq_mhz: Option<f64>,
+    #[serde(rename = "maxFreqMhz", skip_serializing_if = "Option::is_none")]
+    max_freq_mhz: Option<f64>,
+    #[serde(rename = "perCoreFreqMhz", skip_serializing_if = "Option::is_none")]
+    per_core_freq_mhz: Option<Vec<f64>>,
+    #[serde(rename = "powerWatts", skip_serializing_if = "Option::is_none")]
+    power_watts: Option<f64>,
     load1: f64,
     load5: f64,
     load15: f64,
@@ -85,15 +106,6 @@ struct MemMetrics {
 }
 
 #[derive(Serialize)]
-struct NetMetrics {
-    iface: String,
-    #[serde(rename = "rxBps")]
-    rx_bps: f64,
-    #[serde(rename = "txBps")]
-    tx_bps: f64,
-}
-
-#[derive(Serialize)]
 struct BatteryMetrics {
     present: bool,
     percent: f64,
@@ -118,27 +130,36 @@ struct DiskMetric {
 }
 
 #[derive(Serialize)]
+struct DiskIoMetric {
+    name: String,
+    #[serde(rename = "readBytesPerSec")]
+    read_bps: f64,
+    #[serde(rename = "writeBytesPerSec")]
+    write_bps: f64,
+    #[serde(rename = "readIops")]
+    read_iops: f64,
+    #[serde(rename = "writeIops")]
+    write_iops: f64,
+    #[serde(rename = "busyPct")]
+    busy_pct: f64,
+}
+
+#[derive(Clone, Copy)]
+struct RawDiskStat {
+    reads_completed: u64,
+    sectors_read: u64,
+    writes_completed: u64,
+    sectors_written: u64,
+    io_ms: u64,
+}
+
+#[derive(Serialize)]
 struct TempMetric {
+    path: String,
     label: String,
     #[serde(rename = "tempC")]
     temp_c: f64,
     chip: String,
-}
-
-#[derive(Serialize)]
-struct GpuMetric {
-    #[serde(rename = "cardId")]
-    card_id: String,
-    vendor: String,
-    #[serde(rename = "busId")]
-    bus_id: String,
-    #[serde(rename = "runtimeStatus")]
-    runtime_status: String,
-    sleeping: bool,
-    #[serde(rename = "busyPct")]
-    busy_pct: Option<f64>,
-    #[serde(rename = "tempC")]
-    temp_c: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -157,11 +178,17 @@ struct HwmonEntry {
 struct Sampler {
     prev_cpu_total: Option<CpuTimes>,
     prev_cpu_cores: Vec<CpuTimes>,
-    prev_net: HashMap<String, (u64, u64)>,
-    prev_net_at: Option<Instant>,
+    net_sampler: net::NetSampler,
+    prev_diskstats: HashMap<String, RawDiskStat>,
+    prev_diskstats_at: Option<Instant>,
+    rapl_path: Option<PathBuf>,
+    prev_rapl_uj: Option<(u64, Instant)>,
+    hwmon_power_path: Option<PathBuf>,
     hwmon_sensors: Vec<HwmonEntry>,
-    cpu_freq_paths: Vec<PathBuf>,
+    cpu_freq_paths: Vec<(usize, PathBuf)>,
     battery_path: Option<PathBuf>,
+    gpu_sampler: gpu::GpuSampler,
+    proc_sampler: procs::ProcessSampler,
 }
 
 impl Sampler {
@@ -169,34 +196,48 @@ impl Sampler {
         let mut s = Self {
             prev_cpu_total: None,
             prev_cpu_cores: Vec::new(),
-            prev_net: HashMap::new(),
-            prev_net_at: None,
+            net_sampler: net::NetSampler::new(),
+            prev_diskstats: HashMap::new(),
+            prev_diskstats_at: None,
+            rapl_path: None,
+            prev_rapl_uj: None,
+            hwmon_power_path: None,
             hwmon_sensors: Vec::new(),
             cpu_freq_paths: Vec::new(),
             battery_path: None,
+            gpu_sampler: gpu::GpuSampler::new(),
+            proc_sampler: procs::ProcessSampler::new(),
         };
         s.discover_static();
         s
     }
 
     fn discover_static(&mut self) {
-        // CPU frequency sysfs paths
+        // CPU frequency sysfs paths (sorted numerically by cpu index!)
         if let Ok(rd) = fs::read_dir("/sys/devices/system/cpu") {
-            let mut paths = Vec::new();
+            let mut paths: Vec<(usize, PathBuf)> = Vec::new();
             for entry in rd.flatten() {
                 let name = entry.file_name();
                 let s = name.to_string_lossy();
                 if let Some(rest) = s.strip_prefix("cpu") {
                     if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-                        let p = entry.path().join("cpufreq/scaling_cur_freq");
-                        if p.is_file() {
-                            paths.push(p);
+                        if let Ok(idx) = rest.parse::<usize>() {
+                            let p = entry.path().join("cpufreq/scaling_cur_freq");
+                            if p.is_file() {
+                                paths.push((idx, p));
+                            }
                         }
                     }
                 }
             }
-            paths.sort();
+            paths.sort_by_key(|(idx, _)| *idx);
             self.cpu_freq_paths = paths;
+        }
+
+        // Readable RAPL package energy counter (gracefully None on EACCES)
+        let rapl_pkg = PathBuf::from("/sys/class/powercap/intel-rapl:0/energy_uj");
+        if fs::File::open(&rapl_pkg).is_ok() {
+            self.rapl_path = Some(rapl_pkg);
         }
 
         // Hwmon auto-discovery (no hardcoded hwmonN indices)
@@ -238,6 +279,13 @@ impl Sampler {
                                 path: f.path(),
                                 is_cpu,
                             });
+                        } else if self.hwmon_power_path.is_none()
+                            && is_cpu_chip
+                            && fname.starts_with("power")
+                            && fname.ends_with("_input")
+                            && fs::File::open(f.path()).is_ok()
+                        {
+                            self.hwmon_power_path = Some(f.path());
                         }
                     }
                 }
@@ -329,15 +377,50 @@ impl Sampler {
             }
         }
 
-        // Average CPU frequency (MHz)
+        // Average & per-core CPU frequency (MHz)
         let mut freq_sum = 0.0;
         let mut freq_cnt = 0u32;
-        for p in &self.cpu_freq_paths {
-            if let Ok(s) = fs::read_to_string(p) {
-                if let Ok(khz) = s.trim().parse::<f64>() {
-                    if khz > 0.0 {
-                        freq_sum += khz / 1000.0;
-                        freq_cnt += 1;
+        let mut freq_max: Option<f64> = None;
+        let mut per_core_freq = if full {
+            Vec::with_capacity(self.cpu_freq_paths.len())
+        } else {
+            Vec::new()
+        };
+        for (_, p) in &self.cpu_freq_paths {
+            let mhz = fs::read_to_string(p)
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .filter(|&khz| khz > 0.0)
+                .map(|khz| round1(khz / 1000.0));
+            if let Some(m) = mhz {
+                freq_sum += m;
+                freq_cnt += 1;
+                freq_max = Some(freq_max.map_or(m, |cur| cur.max(m)));
+                if full {
+                    per_core_freq.push(m);
+                }
+            } else if full {
+                per_core_freq.push(0.0);
+            }
+        }
+        // Fallback to /proc/cpuinfo "cpu MHz" when cpufreq sysfs is unavailable
+        if freq_cnt == 0 {
+            if let Ok(info) = fs::read_to_string("/proc/cpuinfo") {
+                for line in info.lines() {
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.trim() == "cpu MHz" {
+                            if let Ok(m) = v.trim().parse::<f64>() {
+                                if m > 0.0 {
+                                    let r = round1(m);
+                                    freq_sum += r;
+                                    freq_cnt += 1;
+                                    freq_max = Some(freq_max.map_or(r, |cur| cur.max(r)));
+                                    if full {
+                                        per_core_freq.push(r);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -347,6 +430,12 @@ impl Sampler {
         } else {
             None
         };
+        let per_core_freq_mhz = if full && !per_core_freq.is_empty() {
+            Some(per_core_freq)
+        } else {
+            None
+        };
+        let power_watts = if full { self.read_cpu_power() } else { None };
 
         // Loadavg
         let (mut l1, mut l5, mut l15) = (0.0, 0.0, 0.0);
@@ -374,12 +463,95 @@ impl Sampler {
             usage: round4(total_usage),
             per_core,
             freq_mhz,
+            max_freq_mhz: if full { freq_max } else { None },
+            per_core_freq_mhz,
+            power_watts,
             load1: l1,
             load5: l5,
             load15: l15,
             temp_c,
             temp_label,
         }
+    }
+
+    fn read_cpu_power(&mut self) -> Option<f64> {
+        if let Some(ref p) = self.rapl_path {
+            if let Ok(raw) = fs::read_to_string(p) {
+                if let Ok(uj) = raw.trim().parse::<u64>() {
+                    let now = Instant::now();
+                    let w = if let Some((prev_uj, prev_at)) = self.prev_rapl_uj {
+                        let dt = now.duration_since(prev_at).as_secs_f64();
+                        if dt > 0.05 && uj >= prev_uj {
+                            Some(round2(((uj - prev_uj) as f64 / 1_000_000.0) / dt))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    self.prev_rapl_uj = Some((uj, now));
+                    if w.is_some() {
+                        return w;
+                    }
+                }
+            }
+        }
+        if let Some(ref p) = self.hwmon_power_path {
+            if let Ok(raw) = fs::read_to_string(p) {
+                if let Ok(uw) = raw.trim().parse::<u64>() {
+                    return Some(round2(uw as f64 / 1_000_000.0));
+                }
+            }
+        }
+        None
+    }
+
+    fn read_disk_io(&mut self) -> Vec<DiskIoMetric> {
+        let content = match fs::read_to_string("/proc/diskstats") {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let cur = parse_proc_diskstats(&content);
+        let now = Instant::now();
+        let dt_sec = self
+            .prev_diskstats_at
+            .map(|t| now.duration_since(t).as_secs_f64())
+            .unwrap_or(0.0);
+        let mut out = Vec::new();
+        for (name, st) in &cur {
+            let (read_bps, write_bps, read_iops, write_iops, busy_pct) =
+                if dt_sec > 0.05 {
+                    if let Some(prev) = self.prev_diskstats.get(name) {
+                        let dr_sec = st.sectors_read.saturating_sub(prev.sectors_read) as f64;
+                        let dw_sec = st.sectors_written.saturating_sub(prev.sectors_written) as f64;
+                        let dr_io = st.reads_completed.saturating_sub(prev.reads_completed) as f64;
+                        let dw_io = st.writes_completed.saturating_sub(prev.writes_completed) as f64;
+                        let d_ms = st.io_ms.saturating_sub(prev.io_ms) as f64;
+                        (
+                            round1((dr_sec * 512.0) / dt_sec),
+                            round1((dw_sec * 512.0) / dt_sec),
+                            round1(dr_io / dt_sec),
+                            round1(dw_io / dt_sec),
+                            round1((d_ms / (dt_sec * 10.0)).clamp(0.0, 100.0)),
+                        )
+                    } else {
+                        (0.0, 0.0, 0.0, 0.0, 0.0)
+                    }
+                } else {
+                    (0.0, 0.0, 0.0, 0.0, 0.0)
+                };
+            out.push(DiskIoMetric {
+                name: name.clone(),
+                read_bps,
+                write_bps,
+                read_iops,
+                write_iops,
+                busy_pct,
+            });
+        }
+        self.prev_diskstats = cur;
+        self.prev_diskstats_at = Some(now);
+        out
     }
 
     fn read_mem(&self) -> MemMetrics {
@@ -450,64 +622,6 @@ impl Sampler {
             swap_total_gib: round2(swap_total_kb as f64 / gib),
             swap_used_gib: round2(swap_used_kb as f64 / gib),
             swap_usage: round4(swap_usage),
-        }
-    }
-
-    fn read_net(&mut self) -> NetMetrics {
-        let now = Instant::now();
-        let dt = self
-            .prev_net_at
-            .map(|t| now.duration_since(t).as_secs_f64())
-            .unwrap_or(0.0);
-
-        let mut cur_map = HashMap::new();
-        let mut best_iface = String::new();
-        let mut best_sum = -1.0f64;
-        let mut total_rx = 0.0f64;
-        let mut total_tx = 0.0f64;
-
-        if let Ok(content) = fs::read_to_string("/proc/net/dev") {
-            for line in content.lines().skip(2) {
-                let (iface_raw, rest) = match line.split_once(':') {
-                    Some(pair) => pair,
-                    None => continue,
-                };
-                let iface = iface_raw.trim();
-                if is_virtual_iface(iface) {
-                    continue;
-                }
-                let cols: Vec<&str> = rest.split_whitespace().collect();
-                if cols.len() < 9 {
-                    continue;
-                }
-                let rx: u64 = cols[0].parse().unwrap_or(0);
-                let tx: u64 = cols[8].parse().unwrap_or(0);
-                cur_map.insert(iface.to_string(), (rx, tx));
-
-                if dt > 0.05 {
-                    if let Some(&(prx, ptx)) = self.prev_net.get(iface) {
-                        let drx = rx.saturating_sub(prx) as f64 / dt;
-                        let dtx = tx.saturating_sub(ptx) as f64 / dt;
-                        total_rx += drx;
-                        total_tx += dtx;
-                        if drx + dtx > best_sum {
-                            best_sum = drx + dtx;
-                            best_iface = iface.to_string();
-                        }
-                    }
-                } else if best_iface.is_empty() {
-                    best_iface = iface.to_string();
-                }
-            }
-        }
-
-        self.prev_net = cur_map;
-        self.prev_net_at = Some(now);
-
-        NetMetrics {
-            iface: best_iface,
-            rx_bps: round1(total_rx),
-            tx_bps: round1(total_tx),
         }
     }
 
@@ -625,6 +739,7 @@ impl Sampler {
         for s in &self.hwmon_sensors {
             if let Some(c) = read_hwmon_temp(&s.path) {
                 out.push(TempMetric {
+                    path: s.path.to_string_lossy().into_owned(),
                     label: s.label.clone(),
                     temp_c: round1(c),
                     chip: s.chip.clone(),
@@ -634,98 +749,25 @@ impl Sampler {
         out
     }
 
-    fn read_gpus(&self) -> Vec<GpuMetric> {
-        let mut out = Vec::new();
-        let rd = match fs::read_dir("/sys/class/drm") {
-            Ok(r) => r,
-            Err(_) => return out,
-        };
-        let mut cards: Vec<String> = rd
-            .flatten()
-            .filter_map(|e| {
-                let n = e.file_name().to_string_lossy().into_owned();
-                if n.starts_with("card") && n[4..].chars().all(|c| c.is_ascii_digit()) {
-                    Some(n)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        cards.sort();
-
-        for card_id in cards {
-            let dev = Path::new("/sys/class/drm").join(&card_id).join("device");
-            if !dev.is_dir() {
-                continue;
-            }
-            let vendor_hex = fs::read_to_string(dev.join("vendor"))
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
-            let vendor = match vendor_hex.as_str() {
-                "0x10de" => "nvidia",
-                "0x8086" => "intel",
-                "0x1002" => "amd",
-                _ => "other",
-            }
-            .to_string();
-
-            let bus_id = fs::read_link(&dev)
-                .ok()
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .unwrap_or_default();
-
-            // Read PCI runtime_status first — never wake a suspended dGPU!
-            let runtime_status = fs::read_to_string(dev.join("power/runtime_status"))
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
-            let sleeping = runtime_status == "suspended";
-
-            let mut busy_pct = None;
-            let mut temp_c = None;
-
-            if !sleeping && vendor != "nvidia" {
-                if let Ok(s) = fs::read_to_string(dev.join("gpu_busy_percent")) {
-                    if let Ok(v) = s.trim().parse::<f64>() {
-                        busy_pct = Some(v.clamp(0.0, 100.0));
-                    }
-                }
-                if let Ok(hrd) = fs::read_dir(dev.join("hwmon")) {
-                    for h in hrd.flatten() {
-                        if let Some(c) = read_hwmon_temp(&h.path().join("temp1_input")) {
-                            temp_c = Some(round1(c));
-                            break;
-                        }
-                    }
-                }
-            }
-
-            out.push(GpuMetric {
-                card_id,
-                vendor,
-                bus_id,
-                runtime_status,
-                sleeping,
-                busy_pct,
-                temp_c,
-            });
-        }
-        out
-    }
-
-    fn collect(&mut self, mode: Mode) -> Snapshot {
+    fn collect(&mut self, mode: Mode, include_processes: bool) -> Snapshot {
         let full = mode == Mode::Full;
         let uptime_sec = round1(self.read_uptime());
         let cpu = self.read_cpu(full);
         let mem = self.read_mem();
-        let net = self.read_net();
+        let net = self.net_sampler.collect(full);
         let battery = self.read_battery();
         let disks = if full { Some(self.read_disks()) } else { None };
+        let disk_io = if full { Some(self.read_disk_io()) } else { None };
         let temps = if full { Some(self.read_temps()) } else { None };
-        let gpus = if full { Some(self.read_gpus()) } else { None };
+        let gpus = if full { Some(self.gpu_sampler.collect()) } else { None };
+        let processes = if full && include_processes {
+            Some(self.proc_sampler.collect(mem.total_bytes, 60))
+        } else {
+            None
+        };
 
         Snapshot {
+            ev_type: "snapshot",
             mode: if full { "full" } else { "bar" },
             uptime_sec,
             cpu,
@@ -733,10 +775,43 @@ impl Sampler {
             net,
             battery,
             disks,
+            disk_io,
             temps,
             gpus,
+            processes,
         }
     }
+}
+
+/// Pure parser for `/proc/diskstats` (returns whole-disk & zram/dm entries).
+fn parse_proc_diskstats(text: &str) -> HashMap<String, RawDiskStat> {
+    let mut out = HashMap::new();
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 14 {
+            continue;
+        }
+        let name = parts[2];
+        if name.starts_with("loop") || name.starts_with("ram") || name.starts_with("sr") {
+            continue;
+        }
+        let reads_completed = parts[3].parse::<u64>().unwrap_or(0);
+        let sectors_read = parts[5].parse::<u64>().unwrap_or(0);
+        let writes_completed = parts[7].parse::<u64>().unwrap_or(0);
+        let sectors_written = parts[9].parse::<u64>().unwrap_or(0);
+        let io_ms = parts[12].parse::<u64>().unwrap_or(0);
+        out.insert(
+            name.to_string(),
+            RawDiskStat {
+                reads_completed,
+                sectors_read,
+                writes_completed,
+                sectors_written,
+                io_ms,
+            },
+        );
+    }
+    out
 }
 
 fn parse_cpu_times(rest: &str) -> Option<CpuTimes> {
@@ -775,18 +850,6 @@ fn read_hwmon_temp(path: &Path) -> Option<f64> {
     }
 }
 
-fn is_virtual_iface(name: &str) -> bool {
-    name == "lo"
-        || name.starts_with("docker")
-        || name.starts_with("veth")
-        || name.starts_with("br-")
-        || name.starts_with("virbr")
-        || name.starts_with("cni")
-        || name.starts_with("podman")
-        || name.starts_with("tailscale")
-        || name.starts_with("wg")
-}
-
 fn statvfs_bytes(mount: &str) -> Option<(u64, u64)> {
     let cpath = CString::new(mount).ok()?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -818,6 +881,14 @@ pub fn run(args: &[String]) -> i32 {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--once-storage" => {
+                println!("{}", storage::collect_storage());
+                return 0;
+            }
+            "--once-discovery" => {
+                println!("{}", discovery::collect_discovery());
+                return 0;
+            }
             "--mode" => {
                 i += 1;
                 if i < args.len() && args[i] == "full" {
@@ -846,6 +917,9 @@ pub fn run(args: &[String]) -> i32 {
             interval_ms: init_interval,
             paused: init_paused,
             poll_now: false,
+            processes_enabled: false,
+            discovery_now: false,
+            storage_now: false,
             shutdown: false,
         }),
         Condvar::new(),
@@ -903,6 +977,20 @@ pub fn run(args: &[String]) -> i32 {
                                     }
                                 }
                             }
+                            Some("processes") => {
+                                if let Some(flag) = parts.next() {
+                                    st.processes_enabled = matches!(flag, "on" | "true" | "1");
+                                    if st.processes_enabled && !st.paused {
+                                        st.poll_now = true;
+                                    }
+                                }
+                            }
+                            Some("discovery") => {
+                                st.discovery_now = true;
+                            }
+                            Some("storage") => {
+                                st.storage_now = true;
+                            }
                             Some("quit") | Some("exit") => {
                                 st.shutdown = true;
                             }
@@ -921,12 +1009,12 @@ pub fn run(args: &[String]) -> i32 {
 
     let (lock, cvar) = &*ctrl;
     loop {
-        let (mode, interval_ms, should_sample) = {
+        let (mode, interval_ms, should_sample, include_procs, do_discovery, do_storage) = {
             let mut st = match lock.lock() {
                 Ok(g) => g,
                 Err(_) => break,
             };
-            while !st.shutdown && st.paused && !st.poll_now {
+            while !st.shutdown && st.paused && !st.poll_now && !st.discovery_now && !st.storage_now {
                 st = match cvar.wait(st) {
                     Ok(g) => g,
                     Err(_) => return 0,
@@ -936,12 +1024,30 @@ pub fn run(args: &[String]) -> i32 {
                 break;
             }
             let do_sample = !st.paused || st.poll_now;
+            let do_disc = st.discovery_now;
+            let do_stor = st.storage_now;
             st.poll_now = false;
-            (st.mode, st.interval_ms, do_sample)
+            st.discovery_now = false;
+            st.storage_now = false;
+            (st.mode, st.interval_ms, do_sample, st.processes_enabled, do_disc, do_stor)
         };
 
+        if do_discovery {
+            let disc = discovery::collect_discovery();
+            if writeln!(out, "{disc}").is_err() || out.flush().is_err() {
+                break;
+            }
+        }
+
+        if do_storage {
+            let stor = storage::collect_storage();
+            if writeln!(out, "{stor}").is_err() || out.flush().is_err() {
+                break;
+            }
+        }
+
         if should_sample {
-            let snap = sampler.collect(mode);
+            let snap = sampler.collect(mode, include_procs);
             if let Ok(json) = serde_json::to_string(&snap) {
                 if writeln!(out, "{json}").is_err() || out.flush().is_err() {
                     break;
@@ -956,9 +1062,33 @@ pub fn run(args: &[String]) -> i32 {
         if st.shutdown {
             break;
         }
-        if !st.paused && !st.poll_now {
+        if !st.paused && !st.poll_now && !st.discovery_now && !st.storage_now {
             let _ = cvar.wait_timeout(st, Duration::from_millis(interval_ms));
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_proc_diskstats_entries() {
+        let sample = "\
+ 259       0 nvme0n1 1200 0 40960 150 800 0 20480 90 0 210 240 0 0 0 0
+   7       0 loop0 10 0 20 1 0 0 0 0 0 1 1 0 0 0 0
+ 252       0 zram0 50 0 400 2 60 0 480 3 0 5 5 0 0 0 0
+";
+        let map = parse_proc_diskstats(sample);
+        assert!(map.contains_key("nvme0n1"));
+        assert!(map.contains_key("zram0"));
+        assert!(!map.contains_key("loop0"));
+        let nvme = &map["nvme0n1"];
+        assert_eq!(nvme.reads_completed, 1200);
+        assert_eq!(nvme.sectors_read, 40960);
+        assert_eq!(nvme.writes_completed, 800);
+        assert_eq!(nvme.sectors_written, 20480);
+        assert_eq!(nvme.io_ms, 210);
+    }
 }

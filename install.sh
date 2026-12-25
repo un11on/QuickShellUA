@@ -189,9 +189,6 @@ install_dependencies() {
         slurp
         zenity
         jq
-        python
-        imagemagick
-        cava
         power-profiles-daemon
     )
 
@@ -276,20 +273,15 @@ OPTIONAL_MISSING=()
 check_optional() {
     command -v "$1" >/dev/null 2>&1 || OPTIONAL_MISSING+=("$1 — $2")
 }
-check_optional python3 "Command Palette applications and System Monitor packages tab"
-check_optional nmcli "Wi-Fi menu (NetworkManager)"
+check_optional nmcli "Wi-Fi menu fallback (NetworkManager)"
 check_optional wpctl "PipeWire volume/microphone keybinds and audio device switching (wireplumber)"
-check_optional pactl "per-stream audio routing"
+check_optional pactl "per-stream audio routing fallback"
 check_optional pavucontrol "open system audio settings from the popup"
-check_optional brightnessctl "display brightness control and OSD"
-check_optional powerprofilesctl "power profile OSD indicator (power-profiles-daemon)"
-check_optional cava "Audio Visualizer widget and Wave lyrics style"
+check_optional brightnessctl "display brightness control fallback"
+check_optional powerprofilesctl "power profile OSD fallback (power-profiles-daemon)"
 check_optional cliphist "Clipboard Manager history"
 check_optional wl-copy "Clipboard Manager copy"
 check_optional wl-paste "cliphist watchers for capture"
-check_optional socat "live updates in Workspace Overview widget"
-check_optional hyprpaper "wallpaper backend (via hyprctl hyprpaper)"
-check_optional magick "Wallpaper Studio previews/scaling and image checks"
 check_optional ffprobe "embedded lyrics tags in local audio files"
 check_optional checkupdates "faster package update check (falls back to pacman -Qu)"
 check_optional paru "AUR packages in System Monitor → Packages"
@@ -297,9 +289,6 @@ check_optional yay "AUR packages in System Monitor → Packages"
 check_optional flatpak "Flatpak packages in System Monitor → Packages"
 check_optional pkexec "graphical Polkit elevation for package actions"
 check_optional smartctl "SMART disk health in System Monitor"
-check_optional sensors "temperature sensors in System Monitor"
-check_optional nvidia-smi "NVIDIA GPU telemetry"
-check_optional intel_gpu_top "Intel GPU usage telemetry"
 if [ "${#OPTIONAL_MISSING[@]}" -gt 0 ]; then
     say "Optional dependencies not found (features degrade gracefully; nothing is installed automatically):"
     for item in "${OPTIONAL_MISSING[@]}"; do printf '    - %s\n' "$item"; done

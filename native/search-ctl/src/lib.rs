@@ -906,8 +906,8 @@ fn cmd_launch(args: &[String]) -> i32 {
     // Update frecency immediately (no separate `search-ctl record` process needed)
     let _ = record_frecency_id(&app.id);
 
-    // 1. Preferred on Hyprland: spawn directly inside Hyprland's clean session
-    if env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() && find_in_path("hyprctl").is_some() {
+    // 1. Preferred on Hyprland: spawn directly inside Hyprland's clean session via direct UNIX socket
+    if hypr_ipc::is_available() {
         let cmd_str = scrubbed_argv
             .iter()
             .map(|a| shell_quote(a))
@@ -918,28 +918,17 @@ fn cmd_launch(args: &[String]) -> i32 {
             _ => cmd_str,
         };
 
-        // 1a. Hyprland 0.57+ (Lua): `hyprctl eval 'hl.exec_cmd("...")'`
+        // 1a. Hyprland 0.57+ (Lua): direct socket `eval hl.exec_cmd("...")`
         let lua_eval = format!("hl.exec_cmd({})", lua_quote(&full_cmd));
-        if let Ok(out) = Command::new("hyprctl")
-            .args(["eval", &lua_eval])
-            .stdin(Stdio::null())
-            .output()
-        {
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            if out.status.success() && stdout.trim() == "ok" {
+        if let Ok(resp) = hypr_ipc::eval(&lua_eval) {
+            if hypr_ipc::is_ok_response(&resp) {
                 return 0;
             }
         }
 
-        // 1b. Legacy Hyprland <= 0.56: `hyprctl dispatch exec -- ...`
-        if let Ok(status) = Command::new("hyprctl")
-            .args(["dispatch", "exec", "--", &full_cmd])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        {
-            if status.success() {
+        // 1b. Legacy Hyprland <= 0.56: direct socket `dispatch exec -- ...`
+        if let Ok(resp) = hypr_ipc::dispatch("exec", &format!("-- {full_cmd}")) {
+            if hypr_ipc::is_ok_response(&resp) {
                 return 0;
             }
         }

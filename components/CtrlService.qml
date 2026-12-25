@@ -228,6 +228,16 @@ QtObject {
 
     function powerSet(profile, cb) { return root.sendCommand("power.set", { profile: String(profile || "") }, cb) }
     function brightnessSet(args, cb) { return root.sendCommand("brightness.set", args || ({}), cb) }
+    function systemPower(action, cb) { return root.sendCommand("system.power", { action: String(action || "") }, cb) }
+    function sendNotification(summary, body, icon, timeoutMs, cb) {
+        return root.sendCommand("notify.send", {
+            appName: "QuickShellUA",
+            summary: String(summary || ""),
+            body: String(body || ""),
+            icon: String(icon || ""),
+            timeoutMs: timeoutMs !== undefined ? Number(timeoutMs) : 5000
+        }, cb)
+    }
 
     property Process daemonProc: Process {
         stdinEnabled: true

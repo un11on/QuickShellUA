@@ -147,11 +147,7 @@ QtObject {
             : I18n.t("sidepanel.timer.notif_title")
         var body = I18n.t("sidepanel.timer.notif_body")
 
-        Quickshell.execDetached([
-            "sh", "-c",
-            "command -v notify-send >/dev/null 2>&1 && notify-send -a 'QuickShellUA' -i alarm-symbolic \"$1\" \"$2\" || true",
-            "sh", title, body
-        ])
+        CtrlService.sendNotification(title, body, "alarm-symbolic")
 
         if (root.soundEnabled) {
             Quickshell.execDetached([

@@ -18,43 +18,8 @@ Item {
     property bool showLog: false
     property int subView: 0 // 0 = Оновлення, 1 = Програми (Discover-каталог)
     property string discoverMode: "featured" // "featured" | "installed"
-    property string rawLogText: ""
-    readonly property string logText: root.localizeLog(root.rawLogText)
-    property bool pythonChecked: false
-    property bool pythonAvailable: false
+    property string logText: ""
     property string statusBannerKey: ""
-
-    function localizeLog(text) {
-        var source = String(text || "")
-        var marker = "@@QSUA_I18N@@"
-        var out = ""
-        var pos = 0
-        while (pos < source.length) {
-            var start = source.indexOf(marker, pos)
-            if (start < 0) { out += source.substring(pos); break }
-            var end = source.indexOf("@@", start + marker.length)
-            if (end < 0) { out += source.substring(pos); break }
-            out += source.substring(pos, start)
-            var payload = source.substring(start + marker.length, end)
-            try {
-                var info = JSON.parse(payload)
-                out += I18n.t(String(info.key || ""), info.params || ({}))
-            } catch (e) {
-                out += payload
-            }
-            pos = end + 2
-        }
-        return out
-    }
-
-    function versionText(value) {
-        var v = String(value || "")
-        if (v === "__qsua_installed__")
-            return I18n.t("system.packagemanagertab.version_installed")
-        if (v === "__qsua_update__")
-            return I18n.t("system.packagemanagertab.version_update")
-        return v
-    }
     property var statusBannerParams: ({})
     readonly property string statusBanner: statusBannerKey === ""
         ? "" : I18n.t(statusBannerKey, statusBannerParams)
@@ -160,23 +125,22 @@ Item {
         return out
     }
 
-    readonly property string helperPath: Quickshell.shellDir + "/components/system/pkg_helper.py"
+    readonly property string helperBin: Quickshell.shellDir + "/bin/qsua"
 
     function refreshAll() {
-        if (!root.pythonAvailable) return
         detectProc.running = true
         checkUpdates()
     }
 
     function checkUpdates() {
-        if (!root.pythonAvailable || checkingUpdates) return
+        if (checkingUpdates) return
         checkingUpdates = true
         updatesBuf = ""
         updatesProc.running = true
     }
 
     function runSearch(query) {
-        if (!root.pythonAvailable || searching) return
+        if (searching) return
         var q = (query || "").trim()
         if (q.length > 0 || root.discoverMode === "installed") {
             root.categoryFilter = "all"
@@ -184,25 +148,12 @@ Item {
         var mode = (root.discoverMode === "installed") ? "installed" : (q.length > 0 ? "install" : "featured")
         searching = true
         searchBuf = ""
-        searchProc.command = ["python3", root.helperPath, "search", q, root.searchSourceFilter, mode]
+        searchProc.command = [root.helperBin, "pkg", "search", q, root.searchSourceFilter, mode]
         searchProc.running = true
     }
 
-    function bootstrap() {
-        if (!root.pythonChecked) {
-            if (!pythonCheckProc.running)
-                pythonCheckProc.running = true
-            return
-        }
-        if (!root.pythonAvailable) return
-        if (!root.envInfo.native) {
-            root.refreshAll()
-            root.runSearch("")
-        }
-    }
-
     function executePkgAction(action, source, pkgName) {
-        if (busy || !root.pythonAvailable) return
+        if (busy) return
         confirmActionKey = ""
         if (source !== "flatpak" && !envInfo.polkitAgent) {
             pendingAction = { action: action, source: source, pkgName: pkgName }
@@ -225,7 +176,6 @@ Item {
     }
 
     function _startActionProcess(action, source, pkgName, password) {
-        if (!root.pythonAvailable) return
         busy = true
         showLog = true
         if (action === "upgrade-all") {
@@ -239,14 +189,14 @@ Item {
                     : "system.packagemanagertab.status_updating")
             root.statusBannerParams = { package: pkgName }
         }
-        rawLogText = ""
+        logText = ""
         if (password !== null) {
             root._pendingStdin = password
-            actionProc.command = ["python3", root.helperPath, "--stdin-pass", "run", action, source, pkgName]
+            actionProc.command = [root.helperBin, "pkg", "--stdin-pass", "run", action, source, pkgName]
             actionProc.running = true
         } else {
             root._pendingStdin = ""
-            actionProc.command = ["python3", root.helperPath, "run", action, source, pkgName]
+            actionProc.command = [root.helperBin, "pkg", "run", action, source, pkgName]
             actionProc.running = true
         }
     }
@@ -256,29 +206,22 @@ Item {
     property string searchBuf: ""
 
     onActiveChanged: {
-        if (active)
-            root.bootstrap()
+        if (active && !envInfo.native) {
+            refreshAll()
+            runSearch("")
+        }
     }
 
     Component.onCompleted: {
-        if (active)
-            root.bootstrap()
-    }
-
-    Process {
-        id: pythonCheckProc
-        command: ["sh", "-c", "command -v python3 >/dev/null 2>&1"]
-        onExited: function(code) {
-            root.pythonChecked = true
-            root.pythonAvailable = code === 0
-            if (root.active && root.pythonAvailable)
-                root.bootstrap()
+        if (active) {
+            refreshAll()
+            runSearch("")
         }
     }
 
     Process {
         id: detectProc
-        command: ["python3", root.helperPath, "detect"]
+        command: [root.helperBin, "pkg", "detect"]
         stdout: SplitParser {
             onRead: data => { root.detectBuf += data + "\n" }
         }
@@ -292,7 +235,7 @@ Item {
 
     Process {
         id: updatesProc
-        command: ["python3", root.helperPath, "updates"]
+        command: [root.helperBin, "pkg", "updates"]
         stdout: SplitParser {
             onRead: data => { root.updatesBuf += data + "\n" }
         }
@@ -330,7 +273,7 @@ Item {
         }
         stdout: SplitParser {
             onRead: data => {
-                root.rawLogText += data + "\n"
+                root.logText += data + "\n"
                 logFlick.contentY = Math.max(0, logFlick.contentHeight - logFlick.height)
             }
         }
@@ -395,7 +338,6 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         spacing: 10
-        visible: root.pythonAvailable
 
         // --- Верхняя карточка статуса и главных действий ---
         Rectangle {
@@ -696,7 +638,7 @@ Item {
                             }
 
                             Text {
-                                text: root.versionText(modelData.current) + " → " + root.versionText(modelData.new)
+                                text: modelData.current + " → " + modelData.new
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
                                 font.pixelSize: 11
@@ -1285,26 +1227,6 @@ Item {
                     }
                 }
             }
-        }
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        visible: root.pythonChecked && !root.pythonAvailable
-        radius: Theme.radiusLg
-        color: Theme.glassCard
-        border.color: Theme.softBorder
-        border.width: 1
-
-        Text {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 40, 460)
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            text: I18n.t("system.packagemanagertab.python_unavailable")
-            color: Theme.textSub
-            font.family: Theme.fontUi
-            font.pixelSize: 13
         }
     }
 }

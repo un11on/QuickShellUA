@@ -13,8 +13,7 @@ var dict = {
         "response_processing_error_value": "Response processing error: {error}",
         "lm_studio_error_value": "LM Studio error [{status}]: {response}",
         "local_ai_title": "❄ Local AI ({model})",
-        "lm_studio_local": "LM Studio Local",
-        "timeout_value": "LM Studio did not respond within {seconds} s. Check the endpoint and model in settings.json (LocalAI)."
+        "lm_studio_local": "LM Studio Local"
     },
     "audiocontrolpopup": {
         "audio_device": "Audio device",
@@ -150,8 +149,6 @@ var dict = {
         "do_not_disturb": "Do Not Disturb",
         "enabled_toasts_hidden": "Enabled · toasts hidden",
         "brightness": "Brightness",
-        "settings_center": "Settings Center",
-        "themes_panel_displays_widgets_and_animations": "Themes, panel, displays, widgets and animations",
         "home": "Home",
         "calendar": "Calendar",
         "monitoring": "Monitoring",
@@ -279,7 +276,6 @@ var dict = {
         "command_error_value": "Command error: {code}",
         "decrease_value": "Decrease: {name}",
         "increase_value": "Increase: {name}",
-        "power_value": "Power  {arrow}",
         "timer_value": "Timer: {action}",
         "instant_actions": "Quick actions"
     },
@@ -290,11 +286,11 @@ var dict = {
         "panel": "Panel",
         "media_player": "Media Player",
         "displays": "Displays",
+        "cursor": "Cursor",
         "wallpapers": "Wallpapers",
         "widgets": "Widgets",
         "animations": "Animations",
-        "about": "About",
-        "cursor": "Cursor"
+        "about": "About"
     },
     "studiosearchfield": {
         "search_by_name": "Search by name..."
@@ -710,7 +706,6 @@ var dict = {
     },
     "palette": {
         "commandpalette": {
-            "applications_unavailable": "Applications are unavailable: python3 is required for the desktop scanner.",
             "esc_return_to_search": "Esc - return to search",
             "enter_execute_selection_esc_close": "Enter - execute · ↑↓ - selection · Esc - close",
             "selection_enter_action_tab_categories_comman": "↑↓ selection · Enter action · Tab categories · > commands · ? help · Esc close",
@@ -1119,7 +1114,6 @@ var dict = {
             "saved": " saved",
             "theme_name": "Theme name…",
             "create_from_current": "Create from current",
-            "no_saved_themes_create_the_first_one_from_th": "No saved themes — create the first one from the current palette",
             "theme_library": "THEME LIBRARY",
             "standard": "Standard",
             "gradient": "Gradient",
@@ -1386,6 +1380,16 @@ var dict = {
             "topbar_value": "TopBar: {value}"
         },
         "notificationspage": {
+            "osd_title": "ON-SCREEN DISPLAY (OSD)",
+            "osd_test": "Test OSD",
+            "osd_enabled": "Enable OSD",
+            "osd_enabled_hint": "Show compact on-screen indicators for volume, brightness, layout, lock keys, and power profile",
+            "osd_position": "OSD position",
+            "osd_pos_bottom": "Bottom",
+            "osd_pos_top": "Top",
+            "osd_pos_left": "Left",
+            "osd_pos_right": "Right",
+            "osd_lock_keys": "CapsLock & NumLock",
             "theme_colors_and_gradients": "Theme colors and gradients",
             "translucent_glass": "Translucent glass",
             "compact_minimalism": "Compact minimalism",
@@ -1430,17 +1434,7 @@ var dict = {
             "toast_count": {
                 "one": "{count} notification",
                 "other": "{count} notifications"
-            },
-            "osd_title": "ON-SCREEN DISPLAY (OSD)",
-            "osd_test": "Test OSD",
-            "osd_enabled": "Enable OSD",
-            "osd_enabled_hint": "Show compact on-screen indicators for volume, brightness, layout, lock keys, and power profile",
-            "osd_position": "OSD position",
-            "osd_pos_bottom": "Bottom",
-            "osd_pos_top": "Top",
-            "osd_pos_left": "Left",
-            "osd_pos_right": "Right",
-            "osd_lock_keys": "CapsLock & NumLock"
+            }
         },
         "overviewpage": {
             "load": "Load ",
@@ -1619,6 +1613,14 @@ var dict = {
             "checking": "CHECKING…",
             "unknown": "UNKNOWN",
             "wallpaper_studio_local_collection_and_hyprpa": "Wallpaper Studio · local collection and hyprpaper applying",
+            "subtitle_native": "Wallpaper Studio · native QuickShell GPU layer (hyprpaper not required)",
+            "native_layer_title": "Native QuickShell wallpaper renderer",
+            "native_layer_desc": "Render wallpapers directly on Wayland Background layer with GPU transitions (hyprpaper is no longer needed)",
+            "transition_style_label": "Transition style",
+            "transition_circle": "Circle",
+            "transition_wipe": "Wipe",
+            "transition_fade": "Fade",
+            "transition_none": "None",
             "open_picker": "Open Picker",
             "tab_my_wallpapers": "My Wallpapers",
             "tab_official_pack": "Official Pack",
@@ -1695,15 +1697,7 @@ var dict = {
             "mode_fill": "Fill",
             "mode_fit": "Fit",
             "mode_stretch": "Stretch",
-            "mode_center": "Center",
-            "subtitle_native": "Wallpaper Studio · native QuickShell GPU layer (hyprpaper not required)",
-            "native_layer_title": "Native QuickShell wallpaper renderer",
-            "native_layer_desc": "Render wallpapers directly on Wayland Background layer with GPU transitions (hyprpaper is no longer needed)",
-            "transition_style_label": "Transition style",
-            "transition_circle": "Circle",
-            "transition_wipe": "Wipe",
-            "transition_fade": "Fade",
-            "transition_none": "None"
+            "mode_center": "Center"
         },
         "widgetspage": {
             "desktop_widget_catalog_and_positions": "Desktop widget catalog and positions",
@@ -2348,21 +2342,6 @@ var dict = {
             "install": "Install",
             "confirm": "Confirm?",
             "hide_log": "Hide log",
-            "log_auth_required": "Authentication required: no Polkit agent is available and no password was provided.",
-            "log_no_package_manager": "No system package manager found.",
-            "log_aur_update_header": "Updating AUR ({helper})",
-            "log_flatpak_update_header": "Updating Flatpak",
-            "log_security_protected": "Security error: package '{package}' is critical for the system, removal blocked.",
-            "log_flatpak_not_installed": "Flatpak is not installed.",
-            "log_unknown_action": "Unknown action: {action}",
-            "log_aur_helper_not_found": "AUR helper (paru/yay) not found.",
-            "log_wrong_sudo_password": "Incorrect sudo password.",
-            "log_unknown_aur_action": "Unknown action for AUR: {action}",
-            "log_unsupported_action": "Unsupported action '{action}' for {manager}.",
-            "log_invalid_package_name": "Invalid package name: {name}",
-            "version_installed": "installed",
-            "version_update": "update",
-            "python_unavailable": "Package manager is unavailable: python3 is required.",
             "status_installing": "Installing {package}…",
             "status_removing": "Removing {package}…",
             "status_updating": "Updating {package}…",
@@ -2514,13 +2493,7 @@ var dict = {
             "category_productivity": "Productivity",
             "category_weather": "Weather",
             "category_system": "System",
-            "category_media": "Media",
-            "style_minimal": "Minimal",
-            "style_karaoke": "Karaoke",
-            "style_immersive": "Immersive",
-            "style_classic_scroll": "Classic Scroll",
-            "style_wave": "Wave",
-            "style_bigtype": "Big Type"
+            "category_media": "Media"
         },
         "widgetsettingeditor": {
             "city_not_found": "City not found",
@@ -2719,10 +2692,6 @@ var dict = {
         "system_volume": "System Volume",
         "system_load": "SYSTEM LOAD"
     },
-    "theme": {
-        "default_effect_title": "Default Effect",
-        "default_theme_name": "Default"
-    },
     "cursor": {
         "title": "Cursor",
         "description": "Installed cursor themes from ~/.local/share/icons, ~/.icons and /usr/share/icons. Hyprcursor and XCursor are supported.",
@@ -2775,6 +2744,10 @@ var dict = {
         "status_failed": "Failed",
         "status_installed": "Installed",
         "status_missing": "Missing"
+    },
+    "theme": {
+        "default_effect_title": "Default Effect",
+        "default_theme_name": "Default"
     },
     "osd": {
         "volume": "Volume",

@@ -62,8 +62,6 @@ PanelWindow {
     property bool _appsReady: false
     property bool _appsLoading: false
     property string _appsSignature: ""
-    readonly property string appsHelperPath: Quickshell.shellDir
-        + "/components/palette/desktop_apps.py"
     readonly property string searchCtlPath: Quickshell.shellDir
         + "/bin/qsua"
     property var _actionsList: []
@@ -309,7 +307,7 @@ PanelWindow {
     Process {
         id: appsScanProc
         running: false
-        command: ["python3", paletteRoot.appsHelperPath, "scan"]
+        command: [paletteRoot.searchCtlPath, "search", "apps"]
         stdout: StdioCollector {
             id: appsScanOut
             waitForEnd: true
@@ -569,17 +567,13 @@ PanelWindow {
     }
 
     // ========================================================================
-    // Application index (native search-ctl with desktop_apps.py fallback)
+    // Application index (native Rust `qsua search apps`)
     // ========================================================================
     function requestAppsScan() {
         if (appsScanProc.running)
             return
         paletteRoot._appsLoading = true
-        appsScanProc.command = [
-            "sh", "-c",
-            "if [ -x \"$1\" ]; then exec \"$1\" search apps; else exec python3 \"$2\" scan; fi",
-            "sh", paletteRoot.searchCtlPath, paletteRoot.appsHelperPath
-        ]
+        appsScanProc.command = [paletteRoot.searchCtlPath, "search", "apps"]
         appsScanProc.running = true
     }
 
@@ -1479,14 +1473,7 @@ PanelWindow {
             "-u", "__EGL_VENDOR_LIBRARY_FILENAMES",
             "-u", "MALLOC_ARENA_MAX",
             "-u", "MALLOC_TRIM_THRESHOLD_",
-            "sh", "-c",
-            "if [ -x \"$1\" ]; then err=$(\"$1\" search launch \"$2\" 2>&1); rc=$?; " +
-            "else err=$(python3 \"$3\" launch \"$2\" 2>&1); rc=$?; fi; " +
-            "if [ \"$rc\" -ne 0 ]; then " +
-            "  printf 'CommandPalette launch failed (%s, rc=%s): %s\\n' \"$2\" \"$rc\" \"$err\" >&2; " +
-            "  command -v notify-send >/dev/null 2>&1 && notify-send -u normal 'QuickShellUA' \"Failed to launch $2: $err\"; " +
-            "fi",
-            "sh", paletteRoot.searchCtlPath, id, paletteRoot.appsHelperPath
+            paletteRoot.searchCtlPath, "search", "launch", id
         ])
         var existing = paletteRoot._appMap ? paletteRoot._appMap[id] : null
         if (existing) {

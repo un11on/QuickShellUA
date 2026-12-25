@@ -5,15 +5,13 @@ import Quickshell.Io
 import ".."
 
 // CursorManager — UI-facing coordinator for the Cursor settings page.
-// Cursor discovery, safe archive validation/install and downloads are done by
-// the bundled stdlib-only helper (cursor_helper.py). Applying uses existing
-// mechanisms: hyprctl setcursor, Hyprland runtime env, GTK 3/4 settings.ini
-// (with backups) and gsettings. No cursor daemon is created.
+// Cursor discovery, Xcursor/Hyprcursor preview extraction, safe archive
+// installation, collection downloads and Hyprland socket apply are handled
+// natively by `bin/qsua cursor`. No cursor daemon is created.
 QtObject {
     id: root
 
-    readonly property string helperPath: Quickshell.shellDir + "/components/cursor/cursor_helper.py"
-    readonly property string pythonBin: "python3"
+    readonly property string helperBin: Quickshell.shellDir + "/bin/qsua"
     readonly property var sizes: [24, 32, 40, 48, 64]
 
     readonly property var collection: [
@@ -146,7 +144,7 @@ QtObject {
 
     property Process scanProc: Process {
         id: scanProc
-        command: [root.pythonBin, root.helperPath, "scan"]
+        command: [root.helperBin, "cursor", "scan"]
         stdout: StdioCollector { id: scanOut; waitForEnd: true }
         stderr: StdioCollector { id: scanErr; waitForEnd: true }
         onExited: function(exitCode, exitStatus) {
@@ -198,7 +196,7 @@ QtObject {
         applyProc.sizeValue = normalizedSize
         applyProc.persist = true
         applyProc.silent = false
-        applyProc.command = [root.pythonBin, root.helperPath, "apply", id, String(normalizedSize)]
+        applyProc.command = [root.helperBin, "cursor", "apply", id, String(normalizedSize)]
         applyProc.running = false
         applyProc.running = true
         return true
@@ -228,7 +226,7 @@ QtObject {
         applyProc.sizeValue = size
         applyProc.persist = false
         applyProc.silent = true
-        applyProc.command = [root.pythonBin, root.helperPath, "apply", theme, String(size)]
+        applyProc.command = [root.helperBin, "cursor", "apply", theme, String(size)]
         applyProc.running = false
         applyProc.running = true
     }
@@ -313,7 +311,7 @@ QtObject {
         root.installError = ""
         root.installing = true
         root.installStatus = I18n.t("cursor.installing")
-        installProc.command = [root.pythonBin, root.helperPath, "install", value]
+        installProc.command = [root.helperBin, "cursor", "install", value]
         installProc.running = false
         installProc.running = true
         return true
@@ -351,7 +349,7 @@ QtObject {
             return
         root.pickError = ""
         root.picking = true
-        pickProc.command = [root.pythonBin, root.helperPath, "pick", kind === "folder" ? "folder" : "archive"]
+        pickProc.command = [root.helperBin, "cursor", "pick", kind === "folder" ? "folder" : "archive"]
         pickProc.running = false
         pickProc.running = true
     }
@@ -441,7 +439,7 @@ QtObject {
     property Process downloadProc: Process {
         id: downloadProc
         property bool sawDone: false
-        command: [root.pythonBin, root.helperPath, "download-collection"]
+        command: [root.helperBin, "cursor", "download-collection"]
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: function(line) {

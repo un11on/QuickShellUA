@@ -210,10 +210,8 @@ Scope {
                     if (lockSurface.confirmAction === actionId) {
                         lockSurface.confirmAction = ""
                         confirmResetTimer.stop()
-                        if (actionId === "suspend")
-                            Quickshell.execDetached(["systemctl", "suspend"])
-                        else if (actionId === "reboot")
-                            Quickshell.execDetached(["systemctl", "reboot"])
+                        if (actionId === "suspend" || actionId === "reboot")
+                            CtrlService.systemPower(actionId)
                     } else {
                         lockSurface.confirmAction = actionId
                         confirmResetTimer.restart()

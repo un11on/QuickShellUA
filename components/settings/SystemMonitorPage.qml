@@ -29,7 +29,7 @@ Item {
     function syncConsumers() {
         SystemMonitor.setConsumer("cc-monitoring", root.active)
         BatteryMonitor.setConsumer("cc-battery", root.active && root.tab === 7)
-        SystemMonitor.setManagerActive("processes", root.active && root.tab === 2)
+        SystemMonitor.setManagerActive("processes", root.active && (root.tab === 0 || root.tab === 2))
         SystemMonitor.setManagerActive("cpu", root.active && root.tab === 4)
         SystemMonitor.setManagerActive("gpu", root.active && root.tab === 5)
         var needStorage = root.active && root.tab === 3

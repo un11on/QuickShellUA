@@ -294,18 +294,7 @@ Item {
         id: exportProc
         property string payload: ""
         stdinEnabled: true
-        command: [
-            "python3", "-c",
-            "import json, os, re, sys\n" +
-            "d = json.loads(sys.stdin.readline())\n" +
-            "home = os.path.expanduser('~')\n" +
-            "docs = os.path.join(home, 'Documents') if os.path.isdir(os.path.join(home, 'Documents')) else home\n" +
-            "slug = re.sub(r'[^\\w\\- ]+', '', d['title'], flags=re.U).strip().replace(' ', '-') or 'note'\n" +
-            "p = os.path.join(docs, slug + '.md')\n" +
-            "with open(p, 'w', encoding='utf-8') as f:\n" +
-            "    f.write(d['content'])\n" +
-            "print(p)\n"
-        ]
+        command: [Quickshell.shellDir + "/bin/qsua", "notes", "export"]
         stdout: StdioCollector { id: exportOut; waitForEnd: true }
         onStarted: write(exportProc.payload + "\n")
         onExited: function(code) {

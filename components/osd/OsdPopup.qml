@@ -66,7 +66,7 @@ PanelWindow {
         onTriggered: osdWindow._closing = false
     }
 
-    visible: (osdWindow._wantVisible || osdWindow._closing) && osdWindow.focusedScreen !== null
+    visible: osdWindow._wantVisible || osdWindow._closing
     color: "transparent"
 
     anchors {
@@ -166,6 +166,14 @@ PanelWindow {
                     easing.type: Theme.animUseSpring ? Theme.easingSpring : Theme.easingStandard
                     easing.overshoot: Theme.easingOvershoot
                 }
+            }
+
+            ThemeEffectOverlay {
+                radius: card.radius
+                maxParticles: 10
+                showWinterCap: true
+                showBorder: false
+                visible: osdWindow._wantVisible
             }
 
             ThemeBorderGlow {

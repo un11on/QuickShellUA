@@ -1,4 +1,5 @@
 import QtQuick
+import "../.."
 import "lyrics/LyricsMatcher.js" as LyricsMatcher
 import "lyrics/LyricsProviders.js" as LyricsProviders
 
@@ -270,58 +271,9 @@ QtObject {
 
     function _startTask(task) {
         var generation = root._generation
-        var xhr = new XMLHttpRequest()
-        root.request = xhr
-        try {
-            xhr.open("GET", task.url, true)
-        } catch (e) {
-            root.request = null
-            root._sawError = true
-            root._errorReason = "network"
-            root.lastError = "open_failed"
-            root._scheduleNext()
-            return
-        }
-        xhr.timeout = Number(task.timeout) > 0 ? Number(task.timeout) : root.requestTimeoutMs
-        var headers = LyricsProviders.headersFor(task.provider)
-        for (var h in headers) {
-            if (Object.prototype.hasOwnProperty.call(headers, h)) {
-                try {
-                    xhr.setRequestHeader(h, headers[h])
-                } catch (e) {}
-            }
-        }
+        var timeoutSec = Math.max(1, Math.round((Number(task.timeout) > 0 ? Number(task.timeout) : root.requestTimeoutMs) / 1000))
+        var headers = LyricsProviders.headersFor(task.provider) || ({})
 
-        function currentRequest() {
-            return root.busy && root.request === xhr && generation === root._generation
-        }
-
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE)
-                return
-            if (!currentRequest())
-                return
-            root.request = null
-            root._onResponse(task, xhr.status, xhr.responseText, xhr)
-        }
-        xhr.ontimeout = function() {
-            if (!currentRequest())
-                return
-            root.request = null
-            root._sawError = true
-            root._errorReason = "timeout"
-            root.lastError = "timeout"
-            root._scheduleNext()
-        }
-        xhr.onerror = function() {
-            if (!currentRequest())
-                return
-            root.request = null
-            root._sawError = true
-            root._errorReason = "network"
-            root.lastError = "network"
-            root._scheduleNext()
-        }
         root._hadRequest = true
         var lastMap = {}
         var existingLast = root._lastRequestAt || ({})
@@ -331,17 +283,33 @@ QtObject {
         }
         lastMap[task.provider] = Date.now()
         root._lastRequestAt = lastMap
-        try {
-            xhr.send()
-        } catch (e) {
-            if (root.request === xhr) {
-                root.request = null
+
+        var req = HttpClient.request({
+            method: "GET",
+            url: task.url,
+            headers: headers,
+            timeout: timeoutSec
+        }, function(res) {
+            if (!(root.busy && root.request === req && generation === root._generation))
+                return
+            root.request = null
+            if (res.timeout) {
+                root._sawError = true
+                root._errorReason = "timeout"
+                root.lastError = "timeout"
+                root._scheduleNext()
+                return
+            }
+            if (!res.ok && res.status === 0) {
                 root._sawError = true
                 root._errorReason = "network"
-                root.lastError = "send_failed"
+                root.lastError = "network"
                 root._scheduleNext()
+                return
             }
-        }
+            root._onResponse(task, res.status, res.body, null)
+        })
+        root.request = req
     }
 
     function _setCooldown(provider, seconds) {

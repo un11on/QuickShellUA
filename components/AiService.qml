@@ -218,35 +218,39 @@ QtObject {
         root.modelsLoadingKey = key
         root.modelsError = ""
 
-        var xhr = new XMLHttpRequest()
-        xhr.open("GET", url, true)
-        xhr.timeout = 15000
+        var reqHeaders = ({})
         if (key === "gemini")
-            xhr.setRequestHeader("x-goog-api-key", apiKey)
+            reqHeaders["x-goog-api-key"] = apiKey
         else if (apiKey !== "")
-            xhr.setRequestHeader("Authorization", "Bearer " + apiKey)
+            reqHeaders["Authorization"] = "Bearer " + apiKey
         if (key === "openrouter") {
-            xhr.setRequestHeader("HTTP-Referer", "https://github.com/un11on/QuickShellUA")
-            xhr.setRequestHeader("X-Title", "QuickShellUA")
+            reqHeaders["HTTP-Referer"] = "https://github.com/un11on/QuickShellUA"
+            reqHeaders["X-Title"] = "QuickShellUA"
         }
 
         function fail(msg) {
             root.modelsLoading = false
             root.modelsError = msg
         }
-        xhr.onerror = function() { fail(I18n.t("sidepanel.ai.err_network")) }
-        xhr.ontimeout = function() { fail(I18n.t("sidepanel.ai.err_timeout")) }
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE)
+        HttpClient.request({
+            method: "GET",
+            url: url,
+            headers: reqHeaders,
+            timeout: 15
+        }, function(res) {
+            if (res.timeout) {
+                fail(I18n.t("sidepanel.ai.err_timeout"))
                 return
-            if (xhr.status === 0)
-                return
-            if (xhr.status < 200 || xhr.status >= 300) {
-                fail(I18n.t("sidepanel.ai.err_http", { status: xhr.status }))
+            }
+            if (!res.ok) {
+                if (res.status > 0)
+                    fail(I18n.t("sidepanel.ai.err_http", { status: res.status }))
+                else
+                    fail(I18n.t("sidepanel.ai.err_network"))
                 return
             }
             try {
-                var json = JSON.parse(xhr.responseText)
+                var json = JSON.parse(res.body)
                 var out = []
                 if (key === "gemini") {
                     var gm = json.models || []
@@ -292,8 +296,7 @@ QtObject {
             } catch (e) {
                 fail(I18n.t("sidepanel.ai.err_parse"))
             }
-        }
-        xhr.send()
+        })
     }
 
     // ---------------- Чат ----------------
@@ -443,13 +446,21 @@ QtObject {
                 body.stream_options = { include_usage: true }
         }
 
-        // curl-конфіг через stdin: ключ не потрапляє в argv/ps.
-        var cfgLines = ["url = " + root._q(url)]
-        for (var k = 0; k < headers.length; ++k)
-            cfgLines.push("header = " + root._q(headers[k]))
-        cfgLines.push("data-binary = " + root._q(JSON.stringify(body)))
-        cfgLines.push("write-out = \"\\n__HTTP__%{http_code}\\n\"")
-        root._pendingConfig = cfgLines.join("\n") + "\n__END__\n"
+        // JSON-конфіг через stdin у `qsua http sse`: ключ не потрапляє в argv/ps.
+        var headerMap = ({})
+        for (var k = 0; k < headers.length; ++k) {
+            var sep = headers[k].indexOf(":")
+            if (sep > 0)
+                headerMap[headers[k].slice(0, sep).trim()] = headers[k].slice(sep + 1).trim()
+        }
+        root._pendingConfig = JSON.stringify({
+            method: "POST",
+            url: url,
+            headers: headerMap,
+            body: JSON.stringify(body),
+            timeout: 900,
+            connectTimeout: 15
+        }) + "\n"
 
         root._assistantBuf = ""
         root._httpStatus = 0
@@ -552,13 +563,35 @@ QtObject {
     }
 
     function _onChatLine(line) {
-        var s = String(line || "")
-        if (s.length === 0)
+        var raw = String(line || "")
+        if (raw.length === 0)
             return
-        if (s.indexOf("__HTTP__") === 0) {
-            root._httpStatus = parseInt(s.slice(8)) || 0
+        var ev = null
+        try {
+            ev = JSON.parse(raw)
+        } catch (e) {
             return
         }
+        if (!ev || typeof ev !== "object")
+            return
+        if (ev.type === "error") {
+            root._httpStatus = Number(ev.status) || 0
+            if (ev.body)
+                root._rawBody += String(ev.body) + "\n"
+            if (ev.message)
+                root._streamError = String(ev.message)
+            return
+        }
+        if (ev.type === "done") {
+            if (root._httpStatus === 0)
+                root._httpStatus = 200
+            return
+        }
+        if (ev.type !== "line")
+            return
+        var s = String(ev.line || "")
+        if (s.length === 0)
+            return
         if (s.indexOf("data:") === 0) {
             var payload = s.slice(5).trim()
             if (payload === "[DONE]" || payload === "")
@@ -620,10 +653,8 @@ QtObject {
 
     property Process chatProc: Process {
         stdinEnabled: true
-        // `exec curl`: при зупинці вбивається саме curl; конфіг читається зі stdin
-        // до маркера __END__ (через process substitution).
-        command: ["bash", "-c",
-            "exec curl -sS -N --connect-timeout 15 --max-time 900 --config <(while IFS= read -r l; do [ \"$l\" = \"__END__\" ] && break; printf '%s\\n' \"$l\"; done)"]
+        // Нативний Rust SSE-стрім (`qsua http sse`): без bash/curl, ключ передається лише через stdin.
+        command: [Quickshell.shellDir + "/bin/qsua", "http", "sse"]
         onStarted: {
             write(root._pendingConfig)
             root._pendingConfig = ""

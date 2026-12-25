@@ -223,67 +223,47 @@ QtObject {
     }
 
     // ========================================================================
-    // Черга коротких IPC-команд (hyprctl)
+    // Черга коротких IPC-команд через нативний HyprService (прямий UNIX-сокет)
     // ========================================================================
-    property Process _cmdProc: Process {
-        id: cmdProc
-        stdout: StdioCollector {
-            id: cmdOut
-            waitForEnd: true
-        }
-        stderr: StdioCollector {
-            id: cmdErr
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            var cur = root._cmdCurrent
-            root._cmdCurrent = null
-            var out = String(cmdOut.text || "")
-            var err = String(cmdErr.text || "").trim()
-            if (cur && cur.onDone)
-                cur.onDone(code, out, err)
-            root._runNextCommand()
-        }
-    }
-
-    function runCommand(cmd, onDone) {
-        root._cmdQueue.push({ cmd: cmd, onDone: onDone })
-        if (!root._cmdCurrent && !cmdProc.running)
+    function runCommand(op, onDone) {
+        root._cmdQueue.push({ op: op, onDone: onDone })
+        if (!root._cmdCurrent)
             root._runNextCommand()
     }
 
     function _runNextCommand() {
-        if (root._cmdCurrent || cmdProc.running)
-            return
-        if (root._cmdQueue.length === 0)
+        if (root._cmdCurrent || root._cmdQueue.length === 0)
             return
         var item = root._cmdQueue.shift()
         root._cmdCurrent = item
-        cmdProc.command = item.cmd
-        cmdProc.running = true
+        var op = item.op || ({})
+        var finish = function(ok, data, err) {
+            var cur = root._cmdCurrent
+            root._cmdCurrent = null
+            var out = (data === null || data === undefined)
+                ? ""
+                : (typeof data === "string" ? data : JSON.stringify(data))
+            var errStr = String(err || "").trim()
+            if (cur && cur.onDone)
+                cur.onDone(ok ? 0 : 1, out, errStr)
+            root._runNextCommand()
+        }
+        if (op.type === "eval") {
+            HyprService.evalLua(op.code, finish)
+        } else if (op.type === "keyword") {
+            HyprService.keyword(op.key, op.value, finish)
+        } else if (op.type === "query") {
+            HyprService.query(op.query, finish)
+        } else if (op.type === "batch") {
+            HyprService.batch(op.commands, finish)
+        } else {
+            finish(false, null, "unsupported op")
+        }
     }
 
     // ========================================================================
     // Читання пристроїв і біндів
     // ========================================================================
-    property Process _devicesProc: Process {
-        id: devicesProc
-        command: ["hyprctl", "-j", "devices"]
-        stdout: StdioCollector {
-            id: devicesOut
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            root._devicesRunning = false
-            if (code === 0)
-                root.ingestDevices(devicesOut.text)
-            if (root._devicesAgain) {
-                root._devicesAgain = false
-                root.refreshDevices()
-            }
-        }
-    }
-
     function refreshDevices() {
         if (!root._started)
             return
@@ -292,20 +272,15 @@ QtObject {
             return
         }
         root._devicesRunning = true
-        if (HyprService.active && HyprService.available) {
-            HyprService.query("j/devices", function(ok, data) {
-                root._devicesRunning = false
-                if (ok && data)
-                    root.ingestDevices(JSON.stringify(data))
-                if (root._devicesAgain) {
-                    root._devicesAgain = false
-                    root.refreshDevices()
-                }
-            })
-            return
-        }
-        root._devicesProc.command = ["hyprctl", "-j", "devices"]
-        root._devicesProc.running = true
+        HyprService.query("j/devices", function(ok, data) {
+            root._devicesRunning = false
+            if (ok && data)
+                root.ingestDevices(typeof data === "string" ? data : JSON.stringify(data))
+            if (root._devicesAgain) {
+                root._devicesAgain = false
+                root.refreshDevices()
+            }
+        })
     }
 
     function _parseKeyboard(k) {
@@ -405,24 +380,6 @@ QtObject {
         root.activeChanged()
     }
 
-    property Process _bindsProc: Process {
-        id: bindsProc
-        command: ["hyprctl", "-j", "binds"]
-        stdout: StdioCollector {
-            id: bindsOut
-            waitForEnd: true
-        }
-        onExited: function(code, status) {
-            root._bindsRunning = false
-            if (code === 0)
-                root.ingestBinds(bindsOut.text)
-            if (root._bindsAgain) {
-                root._bindsAgain = false
-                root.refreshBinds()
-            }
-        }
-    }
-
     function refreshBinds() {
         if (!root._started)
             return
@@ -431,8 +388,15 @@ QtObject {
             return
         }
         root._bindsRunning = true
-        root._bindsProc.command = ["hyprctl", "-j", "binds"]
-        root._bindsProc.running = true
+        HyprService.query("j/binds", function(ok, data) {
+            root._bindsRunning = false
+            if (ok && data)
+                root.ingestBinds(typeof data === "string" ? data : JSON.stringify(data))
+            if (root._bindsAgain) {
+                root._bindsAgain = false
+                root.refreshBinds()
+            }
+        })
     }
 
     function ingestBinds(raw) {
@@ -495,12 +459,12 @@ QtObject {
     }
 
     // Застосування input:kb_layout / input:kb_options.
-    // Основний шлях для Lua-конфігу — hl.config через hyprctl eval.
+    // Основний шлях для Lua-конфігу — hl.config через прямий eval сокета Hyprland.
     function _applyKbRaw(layoutStr, optionStr, useLua, onDone) {
         if (useLua) {
             var lua = "hl.config({input={kb_layout=" + root._luaQuote(layoutStr)
                 + ", kb_options=" + root._luaQuote(optionStr) + "}})"
-            root.runCommand(["hyprctl", "eval", lua], function(code, out, err) {
+            root.runCommand({ type: "eval", code: lua }, function(code, out, err) {
                 if (root._commandFailed(code, out, err)) {
                     onDone(false, String(err || out || I18n.t("keyboard.keyboardlayout.hyprctl_eval_failed")).trim())
                     return
@@ -510,12 +474,12 @@ QtObject {
             return
         }
         // Класичний fallback (не-Lua конфіг або якщо eval не застосував зміни).
-        root.runCommand(["hyprctl", "keyword", "input:kb_layout", layoutStr], function(code, out, err) {
+        root.runCommand({ type: "keyword", key: "input:kb_layout", value: layoutStr }, function(code, out, err) {
             if (root._commandFailed(code, out, err)) {
                 onDone(false, String(err || out || "input:kb_layout").trim())
                 return
             }
-            root.runCommand(["hyprctl", "keyword", "input:kb_options", optionStr], function(code2, out2, err2) {
+            root.runCommand({ type: "keyword", key: "input:kb_options", value: optionStr }, function(code2, out2, err2) {
                 if (root._commandFailed(code2, out2, err2)) {
                     onDone(false, String(err2 || out2 || "input:kb_options").trim())
                     return
@@ -552,7 +516,7 @@ QtObject {
 
     // Перевірка: getoption + реальний стан основної клавіатури в devices.
     function verifyKb(layoutStr, optionStr, onDone) {
-        root.runCommand(["hyprctl", "-j", "getoption", "input:kb_layout"], function(code, out, err) {
+        root.runCommand({ type: "query", query: "j/getoption input:kb_layout" }, function(code, out, err) {
             if (code !== 0) {
                 onDone(root._verifyError("keyboard.keyboardlayout.could_not_read_input_kb_layout"))
                 return
@@ -571,7 +535,7 @@ QtObject {
                 }))
                 return
             }
-            root.runCommand(["hyprctl", "-j", "getoption", "input:kb_options"], function(code2, out2, err2) {
+            root.runCommand({ type: "query", query: "j/getoption input:kb_options" }, function(code2, out2, err2) {
                 if (code2 !== 0) {
                     onDone(root._verifyError("keyboard.keyboardlayout.could_not_read_input_kb_options"))
                     return
@@ -590,7 +554,7 @@ QtObject {
                     }))
                     return
                 }
-                root.runCommand(["hyprctl", "-j", "devices"], function(code3, out3, err3) {
+                root.runCommand({ type: "query", query: "j/devices" }, function(code3, out3, err3) {
                     if (code3 !== 0) {
                         onDone(root._verifyError("keyboard.keyboardlayout.could_not_verify_keyboards_in_hyprland"))
                         return
@@ -625,11 +589,11 @@ QtObject {
         }
         if (Hyprland.usingLua) {
             var lua = "pcall(function() hl.unbind(" + root._luaQuote(combo) + ") end)"
-            root.runCommand(["hyprctl", "eval", lua], function(code, out, err) {
+            root.runCommand({ type: "eval", code: lua }, function(code, out, err) {
                 onDone()
             })
         } else {
-            root.runCommand(["hyprctl", "keyword", "unbind", combo], function(code, out, err) {
+            root.runCommand({ type: "keyword", key: "unbind", value: combo }, function(code, out, err) {
                 onDone()
             })
         }
@@ -650,7 +614,7 @@ QtObject {
             var lua = "hl.bind(" + root._luaQuote(combo)
                 + ", hl.dsp.exec_cmd(" + root._luaQuote(root.managedBindCommand)
                 + "), {description=" + root._luaQuote(root.managedBindDescription) + "})"
-            root.runCommand(["hyprctl", "eval", lua], function(code, out, err) {
+            root.runCommand({ type: "eval", code: lua }, function(code, out, err) {
                 if (root._commandFailed(code, out, err)) {
                     onDone(false, String(err || out || I18n.t("keyboard.keyboardlayout.hl_bind_ended_with_an_error")).trim())
                     return
@@ -658,8 +622,8 @@ QtObject {
                 onDone(true, "")
             })
         } else {
-            root.runCommand(["hyprctl", "keyword", "bind",
-                combo + ",exec," + root.managedBindCommand], function(code, out, err) {
+            root.runCommand({ type: "keyword", key: "bind",
+                value: combo + ",exec," + root.managedBindCommand }, function(code, out, err) {
                 if (root._commandFailed(code, out, err)) {
                     onDone(false, String(err || out || I18n.t("keyboard.keyboardlayout.bind_failed_with_an_error")).trim())
                     return
@@ -670,7 +634,7 @@ QtObject {
     }
 
     function _verifyManagedBind(combo, onDone) {
-        root.runCommand(["hyprctl", "-j", "binds"], function(code, out, err) {
+        root.runCommand({ type: "query", query: "j/binds" }, function(code, out, err) {
             if (code !== 0) {
                 onDone(false)
                 return
@@ -713,7 +677,7 @@ QtObject {
         root._pendingValidated = validated
 
         // Свіжий список біндов перед перевіркою конфліктів.
-        root.runCommand(["hyprctl", "-j", "binds"], function(code, out, err) {
+        root.runCommand({ type: "query", query: "j/binds" }, function(code, out, err) {
             if (code !== 0) {
                 root._finishApply(false, "keyboard.keyboardlayout.failed_to_check_active_hyprland_binds", {}, options)
                 return
@@ -998,7 +962,7 @@ QtObject {
                     root._finishReconcile(true)
                     return
                 }
-                root.runCommand(["hyprctl", "-j", "binds"], function(code, out, err) {
+                root.runCommand({ type: "query", query: "j/binds" }, function(code, out, err) {
                     if (code === 0)
                         root.ingestBinds(out)
                     var present = code === 0
@@ -1075,12 +1039,11 @@ QtObject {
             return
         }
         var target = String((root.activeIndex + 1) % layouts.length)
-        var script = "t=\"$1\"; shift; for d in \"$@\"; do hyprctl switchxkblayout \"$d\" \"$t\" >/dev/null 2>&1 || true; done"
-        var cmd = ["sh", "-c", script, "sh", target]
+        var cmds = []
         for (var i = 0; i < names.length; ++i)
-            cmd.push(names[i])
+            cmds.push("switchxkblayout " + names[i] + " " + target)
         root._switching = true
-        root.runCommand(cmd, function(code, out, err) {
+        root.runCommand({ type: "batch", commands: cmds }, function(code, out, err) {
             root._switching = false
             root._preferredKeyboard = ""
             root.scheduleActiveRefresh()

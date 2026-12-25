@@ -1,5 +1,5 @@
 [workspace]
-members = ["wall-ctl", "sysmon-d", "search-ctl", "ctrl-d", "media-d", "hypr-d", "qsua"]
+members = ["hypr-ipc", "wall-ctl", "sysmon-d", "search-ctl", "ctrl-d", "media-d", "hypr-d", "cursor-ctl", "pkg-ctl", "qsua"]
 default-members = ["qsua"]
 resolver = "2"
 
