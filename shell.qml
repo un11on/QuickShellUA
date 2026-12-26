@@ -1326,8 +1326,12 @@ ShellRoot {
     // Студія скріншотів, піпетки, QR та пінів (qsua shot) — IdleLazyLoader (12 с)
     ShotPinOverlay {
         id: shotPinOverlay
+        suspended: shotStudio.shown
         onToastRequested: function(icon, title, subtitle) {
             shotToast.showMessage(icon, title, subtitle)
+        }
+        onShotSaved: function(info) {
+            shotToast.showShot(info)
         }
     }
     ShotToast {

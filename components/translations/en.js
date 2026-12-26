@@ -3073,7 +3073,13 @@ var dict = {
         "palette_picker": "Color Picker",
         "palette_picker_desc": "8× magnifier with HEX / RGB / OKLCH",
         "palette_qr": "QR Scanner",
-        "palette_qr_desc": "Scan QR codes on screen"
+        "palette_qr_desc": "Scan QR codes on screen",
+        "toast_error": "Save error",
+        "action_open_folder": "Open folder",
+        "pin_layer_top": "Always on top",
+        "pin_layer_bottom": "On desktop",
+        "pin_close": "Close",
+        "pin_close_all": "Close all pins"
     },
     "polkit": {
         "title": "Authentication Required",

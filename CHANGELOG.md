@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-26
+
+### Fixed
+
+- **Shot Studio Save (`ShotOverlay` & `ShotPinOverlay`)** — unified screenshot
+  output to `$XDG_PICTURES_DIR/Screenshots` (fallback `~/Pictures/Screenshots`)
+  with collision-safe `shot-YYYY-MM-DD_HH-MM-SS.png` naming and a new native
+  `shot.save_file` daemon RPC (eliminating `sh -c cp` from pins), plus error
+  surfacing on export failure.
+- **`ShotToast` UX** — now displays mini-preview, readable `~/...` saved path,
+  and working **Open folder** (`search.reveal` → `FileManager1.ShowItems`),
+  **Copy**, and **Pin** actions.
+- **`ShotPinOverlay` smooth drag, reliable close & layer toggle** — rewritten
+  onto two static fullscreen `ShotPinLayerHost` windows (`WlrLayer.Top` and
+  `WlrLayer.Bottom`) with dynamic `mask: Region` restricted to pin cards:
+  eliminates Wayland drag jitter, adds **Always on top ↔ On desktop** layer
+  switching, instant UI-first close via `×` / middle-click / right-click menu,
+  and removes the `Delegate must be of Item type` warning.
+- **`AppearancePage` ScrollBar warning** — fixed invalid parent/sibling anchor
+  warning in the Theme Library `GridView`.
+
 ## [2.3.0] - 2026-12-26
 
 ### Added

@@ -505,6 +505,15 @@ pub fn try_handle(
                 let n = shot_ctl::capture::cleanup_prelock(gen);
                 Ok(json!({ "removed": n }))
             }
+            ("shot", "save_file") => {
+                let src = args.get("sourcePath").and_then(|v| v.as_str()).unwrap_or("");
+                if src.is_empty() {
+                    Err("missing sourcePath".to_string())
+                } else {
+                    shot_ctl::render::save_existing_png(src)
+                        .map(|saved| json!({ "savedPath": saved }))
+                }
+            }
             ("wall", "analyze") => {
                 let p = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
                 let mw = args

@@ -573,9 +573,43 @@ fn composite_text_layer(dst: &mut [u8], cw: u32, ch: u32, text_layer_path: &str)
     let _ = fs::remove_file(path);
 }
 
-fn default_screenshots_dir() -> PathBuf {
+pub fn default_screenshots_dir() -> PathBuf {
+    if let Ok(pics) = env::var("XDG_PICTURES_DIR") {
+        let trimmed = pics.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join("Screenshots");
+        }
+    }
     let home = env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
     PathBuf::from(home).join("Pictures").join("Screenshots")
+}
+
+pub fn unique_screenshot_path(dir: &Path) -> PathBuf {
+    let ts = formatted_timestamp();
+    let first = dir.join(format!("shot-{ts}.png"));
+    if !first.exists() {
+        return first;
+    }
+    for n in 1..1000u32 {
+        let cand = dir.join(format!("shot-{ts}-{n}.png"));
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    dir.join(format!("shot-{ts}-{}.png", std::process::id()))
+}
+
+/// Copies an existing PNG file (e.g. a pinned screenshot) into `$XDG_PICTURES_DIR/Screenshots/shot-YYYY-MM-DD_HH-MM-SS.png`.
+pub fn save_existing_png(source_path: &str) -> Result<String, String> {
+    let src = Path::new(source_path);
+    if !src.is_file() {
+        return Err(format!("source file not found: {source_path}"));
+    }
+    let dir = default_screenshots_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    let dst = unique_screenshot_path(&dir);
+    fs::copy(src, &dst).map_err(|e| format!("copy to {}: {e}", dst.display()))?;
+    Ok(dst.to_string_lossy().to_string())
 }
 
 fn formatted_timestamp() -> String {
@@ -658,7 +692,7 @@ pub fn export_region(
                 error: Some(format!("mkdir {}: {e}", dir.display())),
             };
         }
-        let target = dir.join(format!("screenshot_{}.png", formatted_timestamp()));
+        let target = unique_screenshot_path(&dir);
         if let Err(e) = write_standard_png(&target, cw, ch, &cropped) {
             return ExportResult {
                 ok: false,

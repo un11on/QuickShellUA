@@ -2131,10 +2131,6 @@ Item {
                             delegate: presetCardDelegate
 
                             ScrollBar.vertical: ScrollBar {
-                                parent: gridWrap
-                                anchors.top: gridWrap.top
-                                anchors.bottom: gridWrap.bottom
-                                anchors.right: gridWrap.right
                                 policy: ScrollBar.AsNeeded
                                 contentItem: Rectangle {
                                     implicitWidth: 4

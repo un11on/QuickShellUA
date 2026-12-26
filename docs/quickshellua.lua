@@ -183,6 +183,15 @@ if hl.layer_rule then
     })
 
     hl.layer_rule({
+        name = "qsua-shot-pin",
+        match = { namespace = "^qsua-shot-pin" },
+        no_anim = true,
+        blur = false,
+        blur_popups = false,
+        dim_around = false,
+    })
+
+    hl.layer_rule({
         name = "qsua-wallpaperpicker-glass",
         match = { namespace = "^quickshell-wallpaperpicker$" },
         blur = false,

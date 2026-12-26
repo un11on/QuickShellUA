@@ -3121,7 +3121,13 @@ var dict = {
         "palette_picker": "Піпетка кольору",
         "palette_picker_desc": "8× лупа з HEX / RGB / OKLCH",
         "palette_qr": "Сканер QR-коду",
-        "palette_qr_desc": "Розпізнати QR-код на екрані"
+        "palette_qr_desc": "Розпізнати QR-код на екрані",
+        "toast_error": "Помилка збереження",
+        "action_open_folder": "Відкрити папку",
+        "pin_layer_top": "Поверх вікон",
+        "pin_layer_bottom": "На робочому столі",
+        "pin_close": "Закрити",
+        "pin_close_all": "Закрити всі піни"
     },
     "polkit": {
         "title": "Потрібна автентифікація",

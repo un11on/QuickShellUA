@@ -393,6 +393,13 @@ PanelWindow {
                         }
                         shotWin.close()
                         shotWin.exported(payload)
+                    } else {
+                        console.warn("ShotOverlay: export failed:", msg.error || "unknown")
+                        shotWin.close()
+                        shotWin.exported({
+                            action: "error",
+                            error: String(msg.error || "Export failed")
+                        })
                     }
                 }
             }

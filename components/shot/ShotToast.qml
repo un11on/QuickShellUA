@@ -5,8 +5,8 @@ import Quickshell.Wayland
 import ".."
 
 // ============================================================================
-// ShotToast — міні-тост (3.5 с) після знімка екрана, піпетки або QR-копіювання.
-// Пауза авто-сховання при наведенні, нульове споживання VRAM у прихованому стані.
+// ShotToast — тост (4 с) після знімка, збереження, піпетки або QR-копіювання.
+// Показує мініатюру, читабельний шлях (~/) і кнопки «Відкрити папку» / «Копіювати» / «Закріпити».
 // ============================================================================
 PanelWindow {
     id: toastWin
@@ -43,7 +43,7 @@ PanelWindow {
         right: 16
     }
 
-    implicitWidth: Math.min(360, Math.max(230, toastCard.implicitWidth))
+    implicitWidth: Math.min(440, Math.max(260, toastCard.implicitWidth))
     implicitHeight: toastCard.implicitHeight
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -51,10 +51,26 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
+    function _shortPath(p) {
+        var s = String(p || "")
+        if (s.length === 0) return ""
+        var home = Quickshell.env("HOME") || ""
+        if (home.length > 0 && s.indexOf(home + "/") === 0)
+            return "~" + s.substring(home.length)
+        return s
+    }
+
     function showShot(info) {
+        if (!info) return
+        if (info.action === "error") {
+            toastWin.showMessage("󰅚", I18n.t("shot.toast_error"), String(info.error || ""))
+            return
+        }
         toastWin.mode = "shot"
         var action = String(info.action || "copy")
         var dims = (info.physW && info.physH) ? (info.physW + "×" + info.physH) : ""
+        var saved = String(info.savedPath || "")
+
         if (action === "save")
             toastWin.titleText = I18n.t("shot.toast_saved")
         else if (action === "copy_and_save")
@@ -64,10 +80,10 @@ PanelWindow {
         else
             toastWin.titleText = I18n.t("shot.toast_copied")
 
-        toastWin.subtitleText = dims
-        toastWin.savedPath = String(info.savedPath || "")
+        toastWin.savedPath = saved
         toastWin.pinPath = String(info.pinPath || "")
-        toastWin.thumbPath = String(info.thumbPath || info.savedPath || info.pinPath || "")
+        toastWin.thumbPath = String(info.thumbPath || saved || info.pinPath || "")
+        toastWin.subtitleText = saved.length > 0 ? toastWin._shortPath(saved) : dims
         toastWin.logicalW = Number(info.logicalW || 320)
         toastWin.logicalH = Number(info.logicalH || 200)
         toastWin.colorHex = ""
@@ -108,10 +124,10 @@ PanelWindow {
 
     Timer {
         id: hideTimer
-        interval: 3500
+        interval: 4200
         repeat: false
         onTriggered: {
-            if (!toastMa.containsMouse)
+            if (!toastHover.hovered)
                 toastWin.hide()
             else
                 restart()
@@ -120,130 +136,217 @@ PanelWindow {
 
     Rectangle {
         id: toastCard
-        implicitWidth: cardRow.implicitWidth + 24
-        implicitHeight: Math.max(54, cardRow.implicitHeight + 18)
+        implicitWidth: mainCol.implicitWidth + 24
+        implicitHeight: Math.max(58, mainCol.implicitHeight + 20)
         radius: Theme.radiusMd
         color: Theme.glassPopupSolid
         border.width: 1
         border.color: Theme.glassBorder
 
+        HoverHandler {
+            id: toastHover
+            onHoveredChanged: {
+                if (hovered) hideTimer.stop()
+                else hideTimer.restart()
+            }
+        }
+
         MouseArea {
-            id: toastMa
             anchors.fill: parent
-            hoverEnabled: true
-            onEntered: hideTimer.stop()
-            onExited: hideTimer.restart()
             onClicked: toastWin.hide()
         }
 
-        RowLayout {
-            id: cardRow
+        ColumnLayout {
+            id: mainCol
             anchors.fill: parent
             anchors.margins: 10
-            spacing: 10
+            spacing: 8
 
-            // Мініатюра знімка
-            Rectangle {
-                visible: toastWin.mode === "shot" && toastWin.thumbPath.length > 0
-                Layout.preferredWidth: 56
-                Layout.preferredHeight: 38
-                radius: 6
-                color: Theme.bgSurface
-                border.width: 1
-                border.color: Theme.softBorder
-                clip: true
-
-                Image {
-                    anchors.fill: parent
-                    source: toastWin.shown && toastWin.thumbPath.length > 0
-                        ? ("file://" + toastWin.thumbPath) : ""
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: false
-                    sourceSize.width: 112
-                    sourceSize.height: 76
-                }
-            }
-
-            // Кольоровий кружок піпетки
-            Rectangle {
-                visible: toastWin.mode === "color"
-                Layout.preferredWidth: 28
-                Layout.preferredHeight: 28
-                radius: 14
-                color: toastWin.colorHex.length > 0 ? toastWin.colorHex : Theme.accent
-                border.width: 2
-                border.color: Theme.glassBorder
-            }
-
-            // Іконка повідомлення
-            Text {
-                visible: toastWin.mode === "message"
-                text: toastWin.iconGlyph
-                color: Theme.accent
-                font.family: Theme.fontMono
-                font.pixelSize: 18
-                Layout.alignment: Qt.AlignVCenter
-            }
-
-            ColumnLayout {
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: 10
 
-                Text {
-                    Layout.fillWidth: true
-                    text: toastWin.titleText
-                    color: Theme.text
-                    font.family: toastWin.mode === "color" ? Theme.fontMono : Theme.fontUi
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
+                // Мініатюра знімка
+                Rectangle {
+                    visible: toastWin.mode === "shot" && toastWin.thumbPath.length > 0
+                    Layout.preferredWidth: 56
+                    Layout.preferredHeight: 38
+                    radius: 6
+                    color: Theme.bgSurface
+                    border.width: 1
+                    border.color: Theme.softBorder
+                    clip: true
 
-                Text {
-                    visible: toastWin.subtitleText.length > 0
-                    Layout.fillWidth: true
-                    text: toastWin.subtitleText
-                    color: Theme.textMuted
-                    font.family: Theme.fontUi
-                    font.pixelSize: 10
-                    elide: Text.ElideRight
-                }
-            }
-
-            // Швидкі кнопки для скріншота (Закріпити)
-            Rectangle {
-                visible: toastWin.mode === "shot" && toastWin.pinPath === "" && toastWin.thumbPath.length > 0
-                Layout.preferredHeight: 24
-                Layout.preferredWidth: pinBtnTxt.implicitWidth + 14
-                radius: 6
-                color: pinBtnMa.containsMouse
-                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                    : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.7)
-                border.width: 1
-                border.color: pinBtnMa.containsMouse ? Theme.accent : Theme.softBorder
-
-                Text {
-                    id: pinBtnTxt
-                    anchors.centerIn: parent
-                    text: I18n.t("shot.action_pin")
-                    color: Theme.text
-                    font.family: Theme.fontUi
-                    font.pixelSize: 10
-                }
-
-                MouseArea {
-                    id: pinBtnMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        var p = toastWin.savedPath || toastWin.thumbPath
-                        if (p.length > 0)
-                            toastWin.pinRequested(p, toastWin.logicalW, toastWin.logicalH)
-                        toastWin.hide()
+                    Image {
+                        anchors.fill: parent
+                        source: toastWin.shown && toastWin.thumbPath.length > 0
+                            ? ("file://" + toastWin.thumbPath) : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                        sourceSize.width: 112
+                        sourceSize.height: 76
                     }
                 }
+
+                // Кольоровий кружок піпетки
+                Rectangle {
+                    visible: toastWin.mode === "color"
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    radius: 14
+                    color: toastWin.colorHex.length > 0 ? toastWin.colorHex : Theme.accent
+                    border.width: 2
+                    border.color: Theme.glassBorder
+                }
+
+                // Іконка повідомлення
+                Text {
+                    visible: toastWin.mode === "message"
+                    text: toastWin.iconGlyph
+                    color: Theme.accent
+                    font.family: Theme.fontMono
+                    font.pixelSize: 18
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: toastWin.titleText
+                        color: Theme.text
+                        font.family: toastWin.mode === "color" ? Theme.fontMono : Theme.fontUi
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        visible: toastWin.subtitleText.length > 0
+                        Layout.fillWidth: true
+                        text: toastWin.subtitleText
+                        color: Theme.textSub
+                        font.family: toastWin.savedPath.length > 0 ? Theme.fontMono : Theme.fontUi
+                        font.pixelSize: 10
+                        elide: Text.ElideMiddle
+                    }
+                }
+            }
+
+            // Кнопки дій для збереженого/знятого скріншота
+            RowLayout {
+                visible: toastWin.mode === "shot" && (toastWin.savedPath.length > 0 || toastWin.thumbPath.length > 0)
+                Layout.fillWidth: true
+                spacing: 6
+
+                // Відкрити папку (FileManager1.ShowItems через search.reveal)
+                Rectangle {
+                    visible: toastWin.savedPath.length > 0
+                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: openFolderTxt.implicitWidth + 14
+                    radius: 6
+                    color: openFolderMa.containsMouse
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
+                        : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.75)
+                    border.width: 1
+                    border.color: openFolderMa.containsMouse ? Theme.accent : Theme.softBorder
+
+                    Text {
+                        id: openFolderTxt
+                        anchors.centerIn: parent
+                        text: "󰉋 " + I18n.t("shot.action_open_folder")
+                        color: Theme.text
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+
+                    MouseArea {
+                        id: openFolderMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            DaemonService.request("search", "reveal", { path: toastWin.savedPath })
+                            toastWin.hide()
+                        }
+                    }
+                }
+
+                // Копіювати
+                Rectangle {
+                    visible: toastWin.savedPath.length > 0 || toastWin.thumbPath.length > 0
+                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: copyBtnTxt.implicitWidth + 14
+                    radius: 6
+                    color: copyBtnMa.containsMouse
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                        : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.75)
+                    border.width: 1
+                    border.color: copyBtnMa.containsMouse ? Theme.accent : Theme.softBorder
+
+                    Text {
+                        id: copyBtnTxt
+                        anchors.centerIn: parent
+                        text: "󰆏 " + I18n.t("shot.action_copy")
+                        color: Theme.text
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                    }
+
+                    MouseArea {
+                        id: copyBtnMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var p = toastWin.savedPath || toastWin.thumbPath
+                            if (p.length > 0)
+                                ClipboardService.setImage(p)
+                            toastWin.hide()
+                        }
+                    }
+                }
+
+                // Закріпити
+                Rectangle {
+                    visible: toastWin.pinPath === "" && toastWin.thumbPath.length > 0
+                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: pinBtnTxt.implicitWidth + 14
+                    radius: 6
+                    color: pinBtnMa.containsMouse
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                        : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.75)
+                    border.width: 1
+                    border.color: pinBtnMa.containsMouse ? Theme.accent : Theme.softBorder
+
+                    Text {
+                        id: pinBtnTxt
+                        anchors.centerIn: parent
+                        text: I18n.t("shot.action_pin")
+                        color: Theme.text
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                    }
+
+                    MouseArea {
+                        id: pinBtnMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var p = toastWin.savedPath || toastWin.thumbPath
+                            if (p.length > 0)
+                                toastWin.pinRequested(p, toastWin.logicalW, toastWin.logicalH)
+                            toastWin.hide()
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
             }
         }
     }
