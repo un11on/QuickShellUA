@@ -52,6 +52,7 @@ Item {
         property real uAurora: 0.0
         property real uGlint: 0.0
         property real uAmbient: 0.0
+        property real uRadius: Theme.radiusXl
         property color uColor1: Theme.solarStar
         property color uColor2: Theme.solarNebula
         property color uColor3: Theme.solarNebula2

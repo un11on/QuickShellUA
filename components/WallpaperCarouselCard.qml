@@ -117,8 +117,8 @@ Item {
                 source: card.valid
                         ? WallpaperService.fileUrl(card.thumbPath !== "" ? card.thumbPath : card.path)
                         : ""
-                sourceSize.width: 560
-                sourceSize.height: 420
+                sourceSize.width: 420
+                sourceSize.height: 315
                 asynchronous: true
                 cache: false
                 smooth: true

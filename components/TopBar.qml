@@ -14,12 +14,14 @@ PanelWindow {
     signal toggleAiRequested()
     signal openSidebarTabRequested(string tab)
     signal openControlCenterRequested()
+    signal openPowerOverlayRequested()
 
     // Активний стан AI-панелі (керується з shell.qml).
     property bool aiActive: false
 
     // Динамічні якоря модулів
     property var clockAnchorItem: null
+    property var capsuleAnchorItem: null
     property var notifAnchorItem: null
     property var wifiAnchorItem: null
     property var btAnchorItem: null
@@ -54,7 +56,8 @@ PanelWindow {
         media: mediaPanel,
         wifi: wifiMenu,
         bluetooth: bluetoothMenu,
-        audio: audioMenu
+        audio: audioMenu,
+        capsule: capsuleMenu
     })
 
     // Перемикання положення панелі (top ↔ bottom): відкриті popup закриваються.
@@ -224,6 +227,7 @@ PanelWindow {
     property bool wifiOpen: false
     property bool bluetoothOpen: false
     property bool audioOpen: false
+    property bool capsuleOpen: false
     property bool _mediaLoadedOnce: false
     property bool _testNoGrab: false
 
@@ -233,6 +237,7 @@ PanelWindow {
     property var wifiMenu: null
     property var bluetoothMenu: null
     property var audioMenu: null
+    property var capsuleMenu: null
 
     onDashboardOpenChanged: dashboardOpen ? _createDashboard() : _destroyPopup(systemMenu, "dashboard")
     onNotificationHistoryOpenChanged: notificationHistoryOpen ? _createHistory() : _destroyPopup(notificationHistory, "notifications")
@@ -240,6 +245,7 @@ PanelWindow {
     onWifiOpenChanged: wifiOpen ? _createWifi() : _destroyPopup(wifiMenu, "wifi")
     onBluetoothOpenChanged: bluetoothOpen ? _createBluetooth() : _destroyPopup(bluetoothMenu, "bluetooth")
     onAudioOpenChanged: audioOpen ? _createAudio() : _destroyPopup(audioMenu, "audio")
+    onCapsuleOpenChanged: capsuleOpen ? _createCapsule() : _destroyPopup(capsuleMenu, "capsule")
 
     // Delayed popup disposal: keep the instance alive ~280 ms so a quick reopen
     // reuses it (no flicker), then destroy it and run gc() to release textures.
@@ -273,6 +279,12 @@ PanelWindow {
         repeat: false
         onTriggered: barWindow._unloadPopup("audio")
     }
+    Timer {
+        id: capsuleUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: barWindow._unloadPopup("capsule")
+    }
 
     function _popupByName(name) {
         if (name === "dashboard") return systemMenu
@@ -280,6 +292,7 @@ PanelWindow {
         if (name === "wifi") return wifiMenu
         if (name === "bluetooth") return bluetoothMenu
         if (name === "audio") return audioMenu
+        if (name === "capsule") return capsuleMenu
         return null
     }
     function _popupUnloadTimer(name) {
@@ -288,6 +301,7 @@ PanelWindow {
         if (name === "wifi") return wifiUnloadTimer
         if (name === "bluetooth") return bluetoothUnloadTimer
         if (name === "audio") return audioUnloadTimer
+        if (name === "capsule") return capsuleUnloadTimer
         return null
     }
     function _popupOpenFlag(name) {
@@ -296,6 +310,7 @@ PanelWindow {
         if (name === "wifi") return wifiOpen
         if (name === "bluetooth") return bluetoothOpen
         if (name === "audio") return audioOpen
+        if (name === "capsule") return capsuleOpen
         return false
     }
     function _stopPopupUnload(name) {
@@ -318,6 +333,7 @@ PanelWindow {
         if (name === "wifi" && wifiMenu === obj) wifiMenu = null
         if (name === "bluetooth" && bluetoothMenu === obj) bluetoothMenu = null
         if (name === "audio" && audioMenu === obj) audioMenu = null
+        if (name === "capsule" && capsuleMenu === obj) capsuleMenu = null
         try { obj.grabFocus = false; obj.visible = false } catch (e) {}
         obj.destroy()
         Qt.callLater(gc)
@@ -428,6 +444,7 @@ PanelWindow {
         else if (moduleId === "bluetooth") item = barWindow.btAnchorItem
         else if (moduleId === "audio") item = barWindow.soundAnchorItem
         else if (moduleId === "clock") item = barWindow.clockAnchorItem
+        else if (moduleId === "capsule") item = barWindow.capsuleAnchorItem
         else if (moduleId === "media") item = barWindow.mediaAnchorItem
         return (item && item.visible && item.width > 0 && item.height > 0) ? item : null
     }
@@ -490,6 +507,22 @@ PanelWindow {
         })
         obj.visible = true
     }
+    function _createCapsule() {
+        capsuleUnloadTimer.stop()
+        if (capsuleMenu) {
+            _configurePopup(capsuleMenu, anchorForModule("capsule"), false)
+            capsuleMenu.visible = true
+            return
+        }
+        var obj = capsuleComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
+        if (!obj) return
+        capsuleMenu = obj
+        _configurePopup(obj, anchorForModule("capsule"), false)
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.capsuleOpen) barWindow.capsuleOpen = false
+        })
+        obj.visible = true
+    }
 
     readonly property string activePopup:
         dashboardOpen ? "dashboard"
@@ -497,7 +530,8 @@ PanelWindow {
         : (mediaOpen ? "media"
         : (wifiOpen ? "wifi"
         : (bluetoothOpen ? "bluetooth"
-        : (audioOpen ? "audio" : "none")))))
+        : (audioOpen ? "audio"
+        : (capsuleOpen ? "capsule" : "none"))))))
 
     function closeAllPopups() {
         if (dashboardOpen) dashboardOpen = false
@@ -506,6 +540,7 @@ PanelWindow {
         if (wifiOpen) wifiOpen = false
         if (bluetoothOpen) bluetoothOpen = false
         if (audioOpen) audioOpen = false
+        if (capsuleOpen) capsuleOpen = false
     }
 
     function _openPopupFlag(name) {
@@ -515,6 +550,7 @@ PanelWindow {
         else if (name === "wifi") wifiOpen = true
         else if (name === "bluetooth") bluetoothOpen = true
         else if (name === "audio") audioOpen = true
+        else if (name === "capsule") capsuleOpen = true
     }
 
     function openPopup(name) {
@@ -530,6 +566,8 @@ PanelWindow {
             if (notificationHistoryOpen) closeAllPopups(); else openPopup("notifications")
         } else if (name === "media") {
             if (mediaOpen) closeAllPopups(); else openPopup("media")
+        } else if (name === "capsule") {
+            if (capsuleOpen) closeAllPopups(); else openPopup("capsule")
         }
     }
 
@@ -846,6 +884,15 @@ PanelWindow {
         Component {
             id: audioComponent
             AudioControlPopup {
+            }
+        }
+
+        Component {
+            id: capsuleComponent
+            CapsulePopup {
+                onOpenDashboardRequested: barWindow.openPopup("dashboard")
+                onOpenControlCenterRequested: barWindow.openControlCenterRequested()
+                onOpenPowerRequested: barWindow.openPowerOverlayRequested()
             }
         }
 

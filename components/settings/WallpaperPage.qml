@@ -515,7 +515,7 @@ Item {
                             anchors.margins: 8
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
-                            cacheBuffer: 320
+                            cacheBuffer: 96
                             cellWidth: Math.max(132, width / Math.max(2,
                                        Math.floor(width / 168)))
                             cellHeight: Math.round(cellWidth * 0.72)

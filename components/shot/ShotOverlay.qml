@@ -139,6 +139,7 @@ PanelWindow {
             return
         shotWin.closing = true
         shotWin.capturing = false
+        shotWin.freezePath = ""
         shotWin._send({ cmd: "quit" })
         // Негайно звільняємо текстуру freeze-кадру з VRAM
         shotWin.freezePath = ""

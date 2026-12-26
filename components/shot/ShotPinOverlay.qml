@@ -151,21 +151,31 @@ Item {
 
     Component.onDestruction: pinMgr.clearPins()
 
-    ShotPinLayerHost {
-        id: topHost
-        pinMgr: pinMgr
-        suspended: pinMgr.suspended
-        layerPins: pinMgr.topPins
-        wlrLayer: WlrLayer.Top
-        layerNs: "qsua-shot-pin-top"
+    Loader {
+        id: topHostLoader
+        active: pinMgr.topPins.length > 0
+        sourceComponent: Component {
+            ShotPinLayerHost {
+                pinMgr: pinMgr
+                suspended: pinMgr.suspended
+                layerPins: pinMgr.topPins
+                wlrLayer: WlrLayer.Top
+                layerNs: "qsua-shot-pin-top"
+            }
+        }
     }
 
-    ShotPinLayerHost {
-        id: bottomHost
-        pinMgr: pinMgr
-        suspended: pinMgr.suspended
-        layerPins: pinMgr.bottomPins
-        wlrLayer: WlrLayer.Bottom
-        layerNs: "qsua-shot-pin-bottom"
+    Loader {
+        id: bottomHostLoader
+        active: pinMgr.bottomPins.length > 0
+        sourceComponent: Component {
+            ShotPinLayerHost {
+                pinMgr: pinMgr
+                suspended: pinMgr.suspended
+                layerPins: pinMgr.bottomPins
+                wlrLayer: WlrLayer.Bottom
+                layerNs: "qsua-shot-pin-bottom"
+            }
+        }
     }
 }

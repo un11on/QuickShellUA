@@ -1,4 +1,4 @@
-mod lyrics;
+pub mod lyrics;
 mod mpris;
 mod pulse;
 pub mod pw;

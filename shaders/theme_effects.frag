@@ -17,6 +17,7 @@ layout(std140, binding = 0) uniform buf {
     float uAurora;
     float uGlint;
     float uAmbient;
+    float uRadius;
     vec4 uColor1;
     vec4 uColor2;
     vec4 uColor3;
@@ -180,6 +181,16 @@ void main() {
             col.rgb += vec3(0.90, 0.97, 1.0) * glint;
             col.a += glint;
         }
+    }
+
+    // 6. Analytical rounded-rectangle SDF clip (zero extra FBO / layer.enabled!)
+    if (uRadius > 0.5) {
+        float r = min(uRadius, min(uSize.x, uSize.y) * 0.5);
+        vec2 halfSz = uSize * 0.5;
+        vec2 q = abs(px - halfSz) - (halfSz - vec2(r));
+        float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+        float rMask = 1.0 - smoothstep(-0.75, 0.75, sdf);
+        col *= rMask;
     }
 
     col.a = clamp(col.a, 0.0, 1.0);

@@ -1163,6 +1163,7 @@ ShellOverlayWindow {
                                 source: (row.isImage && String(row.modelData.thumbPath || "").length > 0)
                                     ? ("file://" + row.modelData.thumbPath) : ""
                                 fillMode: Image.PreserveAspectCrop
+                                sourceSize: Qt.size(200, 140)
                                 asynchronous: true
                                 cache: false
                                 smooth: true

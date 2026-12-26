@@ -18,7 +18,7 @@ const MAX_SCAN_FILES: usize = 2000;
 const DEFAULT_THUMB_WIDTH: u32 = 560;
 const JPEG_QUALITY: u8 = 82;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct WallpaperEntry {
     name: String,
     path: String,
@@ -212,45 +212,54 @@ fn cmd_scan(args: &[String]) -> i32 {
         }
     }
 
-    let mut entries: Vec<WallpaperEntry> = candidates
-        .into_par_iter()
-        .filter_map(|(path, name, fmt, size_bytes, mtime_ns)| {
-            let path_str = path.to_string_lossy().into_owned();
-            let key = format!("{path_str}\0{mtime_ns}\0{size_bytes}\0{thumb_width}");
-            let hash = fnv1a_64(key.as_bytes());
-            let thumb_path = cache_dir.join(format!("{hash:016x}.jpg"));
+    // Cap rayon thumbnail decoding to 3 threads so scanning 1000+ high-res wallpapers
+    // never triggers a 24-thread multi-hundred-MiB memory spike.
+    let thumb_pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().ok();
+    let build_entries = || -> Vec<WallpaperEntry> {
+        candidates
+            .into_par_iter()
+            .filter_map(|(path, name, fmt, size_bytes, mtime_ns)| {
+                let path_str = path.to_string_lossy().into_owned();
+                let key = format!("{path_str}\0{mtime_ns}\0{size_bytes}\0{thumb_width}");
+                let hash = fnv1a_64(key.as_bytes());
+                let thumb_path = cache_dir.join(format!("{hash:016x}.jpg"));
 
-            let (width, height) = match imagesize::size(&path) {
-                Ok(dim) => (dim.width as u32, dim.height as u32),
-                Err(_) => (0, 0),
-            };
+                let (width, height) = match imagesize::size(&path) {
+                    Ok(dim) => (dim.width as u32, dim.height as u32),
+                    Err(_) => (0, 0),
+                };
 
-            let thumb_str = if thumb_path.is_file() {
-                thumb_path.to_string_lossy().into_owned()
-            } else {
-                match generate_thumb_rust(&path, &thumb_path, thumb_width) {
-                    Ok(()) => thumb_path.to_string_lossy().into_owned(),
-                    Err(_) => {
-                        // If both header probe and decode failed, skip corrupt file
-                        if width == 0 || height == 0 {
-                            return None;
+                let thumb_str = if thumb_path.is_file() {
+                    thumb_path.to_string_lossy().into_owned()
+                } else {
+                    match generate_thumb_rust(&path, &thumb_path, thumb_width) {
+                        Ok(()) => thumb_path.to_string_lossy().into_owned(),
+                        Err(_) => {
+                            // If both header probe and decode failed, skip corrupt file
+                            if width == 0 || height == 0 {
+                                return None;
+                            }
+                            path_str.clone()
                         }
-                        path_str.clone()
                     }
-                }
-            };
+                };
 
-            Some(WallpaperEntry {
-                name,
-                path: path_str,
-                thumb: thumb_str,
-                width,
-                height,
-                format: fmt.to_string(),
-                size_bytes,
+                Some(WallpaperEntry {
+                    name,
+                    path: path_str,
+                    thumb: thumb_str,
+                    width,
+                    height,
+                    format: fmt.to_string(),
+                    size_bytes,
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
+    let mut entries: Vec<WallpaperEntry> = match thumb_pool {
+        Some(pool) => pool.install(build_entries),
+        None => build_entries(),
+    };
 
     entries.sort_by_key(|a| a.name.to_lowercase());
 
@@ -690,5 +699,185 @@ pub fn run(args: &[String]) -> i32 {
             eprintln!("Unknown subcommand: {other}");
             2
         }
+    }
+}
+
+// ============================================================================
+// In-process mtime-cached pagination & stats for `wall.page` / `wall.stats` RPC
+// ============================================================================
+
+type WallIndexCache = std::sync::Mutex<std::collections::HashMap<String, (u128, Vec<WallpaperEntry>)>>;
+static WALL_INDEX_CACHE: std::sync::OnceLock<WallIndexCache> = std::sync::OnceLock::new();
+
+fn dir_mtime_ns(dir: &Path) -> u128 {
+    fs::metadata(dir)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn scan_folder_cached(folder: &str, thumb_width: u32) -> Result<Vec<WallpaperEntry>, String> {
+    let dir = expand_tilde(folder);
+    if !dir.is_dir() {
+        return Err(format!("not a directory: {}", dir.display()));
+    }
+    let key = format!("{}|{thumb_width}", dir.display());
+    let mtime = dir_mtime_ns(&dir);
+    let cache = WALL_INDEX_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(g) = cache.lock() {
+        if let Some((cached_mtime, entries)) = g.get(&key) {
+            if *cached_mtime == mtime {
+                return Ok(entries.clone());
+            }
+        }
+    }
+
+    let cache_dir = default_cache_dir();
+    let _ = fs::create_dir_all(&cache_dir);
+    let mut candidates: Vec<(PathBuf, String, &'static str, u64, u128)> = Vec::new();
+    let rd = fs::read_dir(&dir).map_err(|e| format!("read_dir: {e}"))?;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let ext = p
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let fmt: &'static str = match ext.as_str() {
+            "jpg" | "jpeg" => "jpg",
+            "png" => "png",
+            "webp" => "webp",
+            "bmp" => "bmp",
+            "gif" => "gif",
+            "avif" => "avif",
+            _ => continue,
+        };
+        let Ok(meta) = entry.metadata() else { continue };
+        let size_bytes = meta.len();
+        if size_bytes == 0 {
+            continue;
+        }
+        let fmtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let name = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        candidates.push((p, name, fmt, size_bytes, fmtime));
+    }
+
+    // Lightweight metadata-only scan: NEVER decode full-res images or spawn rayon
+    // pools inside the long-lived `qsua daemon` (prevents 64 MiB glibc thread arenas).
+    // Missing thumbnails are generated by the short-lived `qsua wall scan` subprocess.
+    let mut entries: Vec<WallpaperEntry> = Vec::with_capacity(candidates.len());
+    for (path, name, fmt, size_bytes, mtime_ns) in candidates {
+        let path_str = path.to_string_lossy().into_owned();
+        let hkey = format!("{path_str}\0{mtime_ns}\0{size_bytes}\0{thumb_width}");
+        let hash = fnv1a_64(hkey.as_bytes());
+        let thumb_path = cache_dir.join(format!("{hash:016x}.jpg"));
+        let (width, height) = match imagesize::size(&path) {
+            Ok(dim) => (dim.width as u32, dim.height as u32),
+            Err(_) => (0, 0),
+        };
+        let thumb_str = if thumb_path.is_file() {
+            thumb_path.to_string_lossy().into_owned()
+        } else {
+            if width == 0 || height == 0 {
+                continue;
+            }
+            path_str.clone()
+        };
+        entries.push(WallpaperEntry {
+            name,
+            path: path_str,
+            thumb: thumb_str,
+            width,
+            height,
+            format: fmt.to_string(),
+            size_bytes,
+        });
+    }
+    entries.sort_by_key(|a| a.name.to_lowercase());
+
+    if let Ok(mut g) = cache.lock() {
+        if g.len() >= 4 && !g.contains_key(&key) {
+            g.clear();
+        }
+        g.insert(key, (mtime, entries.clone()));
+    }
+    Ok(entries)
+}
+
+pub fn page_folder(
+    folder: &str,
+    query: Option<&str>,
+    offset: usize,
+    limit: usize,
+    sort: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let mut all = scan_folder_cached(folder, DEFAULT_THUMB_WIDTH)?;
+    let q = query.map(|s| s.trim().to_lowercase()).unwrap_or_default();
+    if !q.is_empty() {
+        all.retain(|e| e.name.to_lowercase().contains(&q));
+    }
+    match sort.unwrap_or("name") {
+        "size" => all.sort_by_key(|a| std::cmp::Reverse(a.size_bytes)),
+        "name_desc" => all.sort_by_key(|a| std::cmp::Reverse(a.name.to_lowercase())),
+        _ => {}
+    }
+    let total = all.len();
+    let cap = limit.clamp(1, 200);
+    let items: Vec<WallpaperEntry> = all.into_iter().skip(offset).take(cap).collect();
+    Ok(serde_json::json!({
+        "folder": folder,
+        "total": total,
+        "offset": offset,
+        "limit": cap,
+        "items": items,
+    }))
+}
+
+pub fn stats_folder(folder: &str) -> Result<serde_json::Value, String> {
+    let all = scan_folder_cached(folder, DEFAULT_THUMB_WIDTH)?;
+    let total_bytes: u64 = all.iter().map(|e| e.size_bytes).sum();
+    Ok(serde_json::json!({
+        "folder": folder,
+        "total": all.len(),
+        "totalBytes": total_bytes,
+    }))
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::*;
+
+    #[test]
+    fn wall_page_and_stats_paginate_and_filter() {
+        let dir = env::temp_dir().join(format!("qsua-wall-page-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let img = RgbImage::from_pixel(32, 24, Rgb([20, 40, 80]));
+        for name in ["alpha.jpg", "beta_night.jpg", "gamma_night.jpg"] {
+            img.save(dir.join(name)).unwrap();
+        }
+        let dir_s = dir.to_string_lossy().into_owned();
+        let p = page_folder(&dir_s, Some("night"), 0, 1, None).unwrap();
+        assert_eq!(p["total"], 2);
+        assert_eq!(p["items"].as_array().unwrap().len(), 1);
+        assert_eq!(p["items"][0]["name"], "beta_night.jpg");
+
+        let st = stats_folder(&dir_s).unwrap();
+        assert_eq!(st["total"], 3);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

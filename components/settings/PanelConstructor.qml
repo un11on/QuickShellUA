@@ -84,6 +84,7 @@ Rectangle {
         "workspaces":     { name: I18n.t("settings.panelconstructor.workspaces"),      icon: "󰮯", desc: I18n.t("settings.panelconstructor.hyprland_workspace_switcher") },
         "activewindow":   { name: I18n.t("settings.panelconstructor.active_window"),   icon: "󰖲", desc: I18n.t("settings.panelconstructor.title_of_the_currently_active_window") },
         "clock":          { name: I18n.t("settings.panelconstructor.clock_date"),      icon: "󰥔", desc: I18n.t("settings.panelconstructor.time_calendar_and_menu_button") },
+        "capsule":        { name: I18n.t("settings.panelconstructor.smart_capsule"),   icon: "󱓻", desc: I18n.t("settings.panelconstructor.smart_capsule_desc") },
         "wifi":           { name: "Wi-Fi",                                             icon: "󰤨", desc: I18n.t("settings.panelconstructor.network_status_and_list_of_access_points") },
         "bluetooth":      { name: "Bluetooth",                                         icon: "󰂯", desc: I18n.t("settings.panelconstructor.bluetooth_status_and_devices") },
         "volume":         { name: I18n.t("audiocontrolpopup.volume"),                  icon: "󰕾", desc: I18n.t("settings.panelconstructor.volume_level_and_switch") },
@@ -111,7 +112,7 @@ Rectangle {
 
     function defaultZoneFor(id) {
         if (id === "workspaces" || id === "activewindow") return "left"
-        if (id === "clock") return "center"
+        if (id === "clock" || id === "capsule") return "center"
         return "right"
     }
 
@@ -1438,6 +1439,154 @@ Rectangle {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: constructorRoot.updateModuleProp("mediaplayer", "maxTitleLength", lenSeg.modelData.len)
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Рядок D: специфічні опції Smart Capsule (лише коли обраний capsule)
+                Rectangle {
+                    visible: inspectorCol.modId === "capsule"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.7)
+                }
+
+                ColumnLayout {
+                    visible: inspectorCol.modId === "capsule"
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    // Idle mode + Expand trigger
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            text: I18n.t("settings.panelconstructor.capsule_idle_mode")
+                            color: Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+                        }
+
+                        Repeater {
+                            model: [
+                                { id: "clockMedia", key: "settings.panelconstructor.capsule_mode_clock_media" },
+                                { id: "clock",      key: "settings.panelconstructor.capsule_mode_clock" },
+                                { id: "media",      key: "settings.panelconstructor.capsule_mode_media" },
+                                { id: "autoHide",   key: "settings.panelconstructor.capsule_mode_autohide" }
+                            ]
+                            delegate: Rectangle {
+                                id: idleChip
+                                required property var modelData
+                                readonly property bool active: Config.capsuleIdleMode === modelData.id
+                                height: 22
+                                width: idleChipTxt.implicitWidth + 14
+                                radius: 11
+                                color: active ? Theme.accent : Theme.bgSurface
+                                border.width: 1
+                                border.color: active ? Theme.accent : Theme.softBorder
+                                Text {
+                                    id: idleChipTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.t(idleChip.modelData.key)
+                                    color: idleChip.active ? Theme.contrastText(Theme.accent) : Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                    font.bold: idleChip.active
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp("Capsule.idleMode", idleChip.modelData.id)
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: I18n.t("settings.panelconstructor.capsule_trigger")
+                            color: Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+                        }
+
+                        Repeater {
+                            model: [
+                                { id: "click", key: "settings.panelconstructor.capsule_trigger_click" },
+                                { id: "hover", key: "settings.panelconstructor.capsule_trigger_hover" }
+                            ]
+                            delegate: Rectangle {
+                                id: trigChip
+                                required property var modelData
+                                readonly property bool active: Config.capsuleExpandTrigger === modelData.id
+                                height: 22
+                                width: trigChipTxt.implicitWidth + 14
+                                radius: 11
+                                color: active ? Theme.accent : Theme.bgSurface
+                                border.width: 1
+                                border.color: active ? Theme.accent : Theme.softBorder
+                                Text {
+                                    id: trigChipTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.t(trigChip.modelData.key)
+                                    color: trigChip.active ? Theme.contrastText(Theme.accent) : Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                    font.bold: trigChip.active
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp("Capsule.expandTrigger", trigChip.modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    // Weather / Fullscreen / Sources chips
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Repeater {
+                            model: [
+                                { prop: "Capsule.showWeather",          on: Config.capsuleShowWeather,         key: "settings.panelconstructor.capsule_weather" },
+                                { prop: "Capsule.showWorkspace",        on: Config.capsuleShowWorkspace,       key: "settings.panelconstructor.capsule_workspace" },
+                                { prop: "Capsule.showQuickControls",    on: Config.capsuleShowQuickControls,   key: "settings.panelconstructor.capsule_quick_controls" },
+                                { prop: "Capsule.hideInFullscreen",     on: Config.capsuleHideInFullscreen,    key: "settings.panelconstructor.capsule_hide_fs" },
+                                { prop: "Capsule.sources.notifications",on: Config.capsuleSourceNotifications, key: "settings.panelconstructor.capsule_src_notif" },
+                                { prop: "Capsule.sources.packages",     on: Config.capsuleSourcePackages,      key: "settings.panelconstructor.capsule_src_pkg" },
+                                { prop: "Capsule.sources.downloads",    on: Config.capsuleSourceDownloads,     key: "settings.panelconstructor.capsule_src_dl" },
+                                { prop: "Capsule.sources.timers",       on: Config.capsuleSourceTimers,        key: "settings.panelconstructor.capsule_src_timer" },
+                                { prop: "Capsule.sources.ai",           on: Config.capsuleSourceAi,            key: "settings.panelconstructor.capsule_src_ai" }
+                            ]
+                            delegate: Rectangle {
+                                id: srcChip
+                                required property var modelData
+                                height: 22
+                                width: srcChipTxt.implicitWidth + 16
+                                radius: 11
+                                color: modelData.on
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                    : Theme.bgSurface
+                                border.width: 1
+                                border.color: modelData.on ? Theme.accent : Theme.softBorder
+                                Text {
+                                    id: srcChipTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.t(srcChip.modelData.key)
+                                    color: srcChip.modelData.on ? Theme.accent : Theme.textSub
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                    font.bold: srcChip.modelData.on
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp(srcChip.modelData.prop, !srcChip.modelData.on)
                                 }
                             }
                         }

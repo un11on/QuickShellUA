@@ -514,7 +514,7 @@ Rectangle {
                 radius: imageWrap.radius
                 color: "white"
                 visible: false
-                layer.enabled: true
+                layer.enabled: visible
             }
 
             MultiEffect {

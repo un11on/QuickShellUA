@@ -69,8 +69,9 @@ Item {
 
                 Timer {
                     // Compact shows hh:mm only; normal/expanded keep seconds.
+                    // Pauses in fullscreen to avoid background JS churn.
                     interval: root.modSize === "compact" ? 60000 : 1000
-                    running: true
+                    running: root.visible && !EffectGovernor.fullscreenActive
                     repeat: true
                     triggeredOnStart: true
                     onTriggered: {

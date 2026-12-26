@@ -11,11 +11,12 @@ QtObject {
     // ----- Default configuration structure -----
     property var defaults: ({
         "Interface": {
-            // Мова інтерфейсу QuickShellUA ("en" | "uk").
+            // Мова інтерфейсу QuickShellUA ("uk" | "en").
             // Не впливає на розкладки клавіатури (секція Keyboard).
             "language": "en",
             // Режим скріншотів: не закривати вікна та popup-меню при втраті фокусу.
             "screenshotMode": false,
+            // Режим показу на відео (OBS): вимикає no_screen_share, авто-DND та автоблюр.
             "videoShowcaseMode": false
         },
         "Panel": {
@@ -119,6 +120,25 @@ QtObject {
             "frostCaps": true,
             "aurora": true
         },
+        "Capsule": {
+            "idleMode": "clockMedia",
+            "expandTrigger": "click",
+            "showWeather": true,
+            "showWorkspace": true,
+            "showQuickControls": true,
+            "hideInFullscreen": true,
+            "sources": {
+                "notifications": true,
+                "packages": true,
+                "downloads": true,
+                "timers": true,
+                "ai": true
+            }
+        },
+        "Diagnostics": {
+            "memoryPressureMonitor": false,
+            "memoryPressureThresholdMiB": 420
+        },
         "Animations": {
             "enabled": true,
             "duration": 140,
@@ -196,7 +216,7 @@ QtObject {
         "Monitors": {
             // Режим декількох моніторів: TopBar закріплюється за основним.
             "multiMonitorMode": false,
-            // Ім'я connector'а (реальний ідентифікатор, наприклад "DP-1").
+            // Ім'я connector'а (реальний ідентифікатор, наприклад "HDMI-A-1").
             // Порожній рядок = основний ще не обрано.
             "primary": ""
         },
@@ -271,8 +291,8 @@ QtObject {
             "lockOnSuspend": true,
             "inhibitFullscreen": true
         },
-        // Multi-provider AI (Intelligence). API keys are NEVER stored here —
-        // they live in a separate ai_secrets.json (chmod 600).
+        // Мультипровайдерний ІІ (Intelligence). API-ключі тут НЕ зберігаються —
+        // вони лежать в окремому ai_secrets.json (chmod 600).
         "Ai": {
             "provider": "openrouter",
             "temperature": 0.5,
@@ -568,7 +588,7 @@ QtObject {
     }
 
     function normalizeLayout(layout) {
-        var allIds = ["workspaces", "activewindow", "clock", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer", "keyboardlayout"]
+        var allIds = ["workspaces", "activewindow", "clock", "capsule", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer", "keyboardlayout"]
         var res = {
             left: (layout && Array.isArray(layout.left)) ? JSON.parse(JSON.stringify(layout.left)) : [],
             center: (layout && Array.isArray(layout.center)) ? JSON.parse(JSON.stringify(layout.center)) : [],
@@ -742,14 +762,14 @@ QtObject {
     // ----- Safe generic setter -----
     // Мова інтерфейсу зберігається окремо від налаштувань клавіатури.
     property string interfaceLanguage: (settings && settings.Interface
-            && String(settings.Interface.language || "").toLowerCase() === "uk")
-        ? "uk" : "en"
+            && String(settings.Interface.language || "").toLowerCase() === "en")
+        ? "en" : "uk"
 
     function setInterfaceLanguage(lang) {
         var normalized = String(lang === undefined || lang === null ? "" : lang)
             .trim().toLowerCase()
-        if (normalized !== "uk")
-            normalized = "en"
+        if (normalized !== "en")
+            normalized = "uk"
         setProp("Interface.language", normalized)
     }
 
@@ -938,6 +958,43 @@ QtObject {
         ? settings.winterAtmosphere.frostCaps !== false : defaults.winterAtmosphere.frostCaps
     property bool   winterAtmosphereAurora: (settings && settings.winterAtmosphere && settings.winterAtmosphere.aurora !== undefined)
         ? settings.winterAtmosphere.aurora === true : defaults.winterAtmosphere.aurora
+    // Smart Capsule & Live Activities
+    property string capsuleIdleMode: {
+        var m = (settings && settings.Capsule && settings.Capsule.idleMode !== undefined)
+            ? String(settings.Capsule.idleMode) : defaults.Capsule.idleMode
+        return (m === "clockMedia" || m === "clock" || m === "media" || m === "autoHide") ? m : "clockMedia"
+    }
+    property string capsuleExpandTrigger: {
+        var t = (settings && settings.Capsule && settings.Capsule.expandTrigger !== undefined)
+            ? String(settings.Capsule.expandTrigger) : defaults.Capsule.expandTrigger
+        return (t === "hover" || t === "click") ? t : "click"
+    }
+    property bool   capsuleShowWeather: (settings && settings.Capsule && settings.Capsule.showWeather !== undefined)
+        ? settings.Capsule.showWeather !== false : defaults.Capsule.showWeather
+    property bool   capsuleShowWorkspace: (settings && settings.Capsule && settings.Capsule.showWorkspace !== undefined)
+        ? settings.Capsule.showWorkspace !== false : defaults.Capsule.showWorkspace
+    property bool   capsuleShowQuickControls: (settings && settings.Capsule && settings.Capsule.showQuickControls !== undefined)
+        ? settings.Capsule.showQuickControls !== false : defaults.Capsule.showQuickControls
+    property bool   capsuleHideInFullscreen: (settings && settings.Capsule && settings.Capsule.hideInFullscreen !== undefined)
+        ? settings.Capsule.hideInFullscreen !== false : defaults.Capsule.hideInFullscreen
+    property bool   capsuleSourceNotifications: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.notifications !== undefined)
+        ? settings.Capsule.sources.notifications !== false : defaults.Capsule.sources.notifications
+    property bool   capsuleSourcePackages: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.packages !== undefined)
+        ? settings.Capsule.sources.packages !== false : defaults.Capsule.sources.packages
+    property bool   capsuleSourceDownloads: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.downloads !== undefined)
+        ? settings.Capsule.sources.downloads !== false : defaults.Capsule.sources.downloads
+    property bool   capsuleSourceTimers: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.timers !== undefined)
+        ? settings.Capsule.sources.timers !== false : defaults.Capsule.sources.timers
+    property bool   capsuleSourceAi: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.ai !== undefined)
+        ? settings.Capsule.sources.ai !== false : defaults.Capsule.sources.ai
+    // Diagnostics / Memory Pressure (disabled by default -> 0 idle timers)
+    property bool   diagnosticsMemoryPressureMonitor: (settings && settings.Diagnostics && settings.Diagnostics.memoryPressureMonitor !== undefined)
+        ? settings.Diagnostics.memoryPressureMonitor === true : defaults.Diagnostics.memoryPressureMonitor
+    property int    diagnosticsMemoryPressureThresholdMiB: {
+        var v = Number(settings && settings.Diagnostics && settings.Diagnostics.memoryPressureThresholdMiB !== undefined
+            ? settings.Diagnostics.memoryPressureThresholdMiB : defaults.Diagnostics.memoryPressureThresholdMiB)
+        return (!isNaN(v) && v >= 200 && v <= 2048) ? Math.round(v) : defaults.Diagnostics.memoryPressureThresholdMiB
+    }
 
     function enableAllWinterAtmosphere() {
         setProp("winterAtmosphere.enabled", true)

@@ -563,4 +563,121 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn clip_page_filters_and_paginates() {
+        let dir = temp_store_dir("page");
+        let mut st = ClipStore::open(dir.clone(), 20);
+        let e1 = st.store_payload("text/plain", b"https://example.com", Some(1)).unwrap().unwrap();
+        let _e2 = st.store_payload("text/plain", b"hello world", Some(2)).unwrap().unwrap();
+        st.toggle_pin(&e1.id);
+
+        let all = page_entries(st.entries(), 0, 1, None, None);
+        assert_eq!(all["total"], 2);
+        assert_eq!(all["items"].as_array().unwrap().len(), 1);
+        assert_eq!(all["counts"]["pinned"], 1);
+
+        let pinned = page_entries(st.entries(), 0, 10, None, Some("pinned"));
+        assert_eq!(pinned["total"], 1);
+
+        let searched = page_entries(st.entries(), 0, 10, Some("hello"), None);
+        assert_eq!(searched["total"], 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+pub fn page_entries(
+    entries: &[ClipEntry],
+    offset: usize,
+    limit: usize,
+    query: Option<&str>,
+    filter: Option<&str>,
+) -> serde_json::Value {
+    let mut cnt_pinned = 0usize;
+    let mut cnt_text = 0usize;
+    let mut cnt_image = 0usize;
+    for e in entries {
+        if e.pinned {
+            cnt_pinned += 1;
+        }
+        if e.kind == "image" {
+            cnt_image += 1;
+        } else {
+            cnt_text += 1;
+        }
+    }
+
+    let flt = filter.unwrap_or("all").trim().to_lowercase();
+    let q = query.map(|s| s.trim().to_lowercase()).unwrap_or_default();
+    let filtered: Vec<&ClipEntry> = entries
+        .iter()
+        .filter(|e| {
+            let cat_ok = match flt.as_str() {
+                "" | "all" => true,
+                "pinned" => e.pinned,
+                "image" | "images" => e.kind == "image",
+                "text" => e.kind != "image",
+                "link" | "links" => e.kind == "link",
+                "code" => e.kind == "code",
+                "color" | "colors" => e.kind == "color",
+                _ => true,
+            };
+            if !cat_ok {
+                return false;
+            }
+            if q.is_empty() {
+                return true;
+            }
+            e.preview.to_lowercase().contains(&q) || e.mime.to_lowercase().contains(&q)
+        })
+        .collect();
+
+    let total = filtered.len();
+    let cap = limit.clamp(1, 200);
+    let items: Vec<&ClipEntry> = filtered.into_iter().skip(offset).take(cap).collect();
+    serde_json::json!({
+        "items": items,
+        "total": total,
+        "offset": offset,
+        "limit": cap,
+        "counts": {
+            "all": entries.len(),
+            "pinned": cnt_pinned,
+            "text": cnt_text,
+            "image": cnt_image,
+        }
+    })
+}
+
+pub fn ensure_preview(root: &Path, entry: &ClipEntry, max_w: u32, max_h: u32) -> Result<String, String> {
+    if entry.kind != "image" {
+        return Err("not an image entry".to_string());
+    }
+    let mw = max_w.clamp(64, 2560);
+    let mh = max_h.clamp(64, 1600);
+    if entry.width > 0 && entry.height > 0 && entry.width <= mw && entry.height <= mh {
+        return Ok(entry.blob_path.clone());
+    }
+    if mw <= THUMB_MAX_DIM
+        && mh <= THUMB_MAX_DIM
+        && !entry.thumb_path.is_empty()
+        && Path::new(&entry.thumb_path).is_file()
+    {
+        return Ok(entry.thumb_path.clone());
+    }
+    let prev_dir = root.join("previews");
+    fs::create_dir_all(&prev_dir).map_err(|e| format!("mkdir previews: {e}"))?;
+    let out_path = prev_dir.join(format!("{}_{mw}x{mh}.jpg", entry.sha256));
+    if out_path.is_file() {
+        return Ok(out_path.to_string_lossy().into_owned());
+    }
+    let bytes = fs::read(&entry.blob_path).map_err(|e| format!("read blob: {e}"))?;
+    let img = image::load_from_memory(&bytes).map_err(|e| format!("decode image: {e}"))?;
+    drop(bytes);
+    let resized = img.thumbnail(mw, mh).to_rgb8();
+    drop(img);
+    resized
+        .save(&out_path)
+        .map_err(|e| format!("save preview: {e}"))?;
+    Ok(out_path.to_string_lossy().into_owned())
 }

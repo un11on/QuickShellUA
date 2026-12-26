@@ -23,6 +23,7 @@ Item {
     property bool showBorder: true
     property bool showWinterCap: false
     property bool showWinterFrost: true
+    property bool showSnowmen: true
     property bool showAurora: false
     property bool showGlassSheen: true
     property bool allowPulse: true
@@ -53,7 +54,7 @@ Item {
     readonly property bool showCrystalCap: root.isEffectActive && Theme.winterFrostCapsActive
                                            && (root.showWinterCap || root.height >= 90)
     readonly property bool showMiniSnowman: root.isEffectActive && Theme.winterSnowmenActive
-                                            && root.allowPulse && root.height >= 260 && root.width >= 260
+                                            && root.showSnowmen && root.allowPulse && root.height >= 260 && root.width >= 260
     readonly property bool animateGarland: root.showFestiveGarland && (root.allowPulse || Theme.winterAtmosphereEnabled)
 
     readonly property bool hasParticles: root.showParticles && root.maxParticles > 0
@@ -94,6 +95,29 @@ Item {
             _clockAcquired = false
             EffectGovernor.release()
         }
+    }
+
+    function _clipRoundedRect(ctx, w, h, r, topOnly) {
+        var rad = Math.max(0, Math.min(r, w * 0.5, topOnly ? h : h * 0.5))
+        if (rad < 0.5)
+            return
+        ctx.beginPath()
+        ctx.moveTo(rad, 0)
+        ctx.lineTo(w - rad, 0)
+        ctx.arcTo(w, 0, w, rad, rad)
+        if (topOnly) {
+            ctx.lineTo(w, h)
+            ctx.lineTo(0, h)
+        } else {
+            ctx.lineTo(w, h - rad)
+            ctx.arcTo(w, h, w - rad, h, rad)
+            ctx.lineTo(rad, h)
+            ctx.arcTo(0, h, 0, h - rad, rad)
+        }
+        ctx.lineTo(0, rad)
+        ctx.arcTo(0, 0, rad, 0, rad)
+        ctx.closePath()
+        ctx.clip()
     }
 
     function _particleTypeCode() {
@@ -150,6 +174,7 @@ Item {
         property real uAurora: root.hasAurora ? 1.0 : 0.0
         property real uGlint: root.hasGlint ? 1.0 : 0.0
         property real uAmbient: root.hasAmbient ? Theme.effectAmbientOpacity : 0.0
+        property real uRadius: root.radius
         property color uColor1: root._primaryParticleColor()
         property color uColor2: Theme.cfgSecondaryAccent
         property color uColor3: root.hasAurora ? Theme.cfgAccent : Theme.effectAmbientColor
@@ -187,8 +212,6 @@ Item {
             anchors.fill: parent
             visible: root.isEffectActive && Theme.winterFrostCapsActive && root.showWinterFrost
             renderTarget: Canvas.Image
-            layer.enabled: visible
-            layer.smooth: true
             opacity: Math.min(1.0, 0.90 * Theme.effectsIntensity)
 
             onVisibleChanged: if (visible) requestPaint()
@@ -207,6 +230,8 @@ Item {
                 ctx.clearRect(0, 0, width, height)
                 if (!visible || width < 48 || height < 44) return
 
+                ctx.save()
+                root._clipRoundedRect(ctx, width, height, root.radius, false)
                 var isLight = Theme.isLightTheme
                 var variant = Theme.winterVariant
 
@@ -292,6 +317,7 @@ Item {
                         drawHexSnowflake(width - 16, height - 16, rSm, subCol, 0.95)
                     }
                 }
+                ctx.restore()
             }
         }
         }
@@ -316,8 +342,6 @@ Item {
             anchors.fill: parent
             visible: root.showFestiveGarland
             renderTarget: Canvas.Image
-            layer.enabled: !root.animateGarland && visible
-            layer.smooth: true
             opacity: Math.min(1.0, 0.96 * Theme.winterIntensityScale)
 
             Connections {
@@ -345,6 +369,8 @@ Item {
                 ctx.clearRect(0, 0, width, height)
                 if (!visible || width < 60) return
 
+                ctx.save()
+                root._clipRoundedRect(ctx, width, height, root.radius, height < root.height - 1)
                 var t = EffectGovernor.time * Math.max(0.45, Theme.effectsSpeed)
                 var scale = Theme.winterIntensityScale
                 var compact = root.height < 64
@@ -442,6 +468,7 @@ Item {
                     ctx.arc(bx - 0.6, by + 1.8, br * 0.32, 0, Math.PI * 2)
                     ctx.fill()
                 }
+                ctx.restore()
             }
         }
         }
@@ -461,8 +488,6 @@ Item {
             anchors.fill: parent
             visible: root.showAuroraCurtain
             renderTarget: Canvas.Image
-            layer.enabled: !root.allowPulse && visible
-            layer.smooth: true
             opacity: Math.min(1.0, 0.94 * Theme.winterIntensityScale)
 
             Connections {
@@ -483,6 +508,8 @@ Item {
                 ctx.clearRect(0, 0, width, height)
                 if (!visible || width < 40) return
 
+                ctx.save()
+                root._clipRoundedRect(ctx, width, height, root.radius, height < root.height - 1)
                 var t = EffectGovernor.time * Math.max(0.4, Theme.effectsSpeed)
                 var bands = [
                     { r: 58,  g: 245, b: 196, a: 0.38, spd: 0.55, freq: 0.011 },
@@ -507,6 +534,7 @@ Item {
                     ctx.closePath()
                     ctx.fill()
                 }
+                ctx.restore()
             }
         }
         }
@@ -528,8 +556,6 @@ Item {
                 anchors.fill: parent
                 visible: root.showMiniSnowman
                 renderTarget: Canvas.Image
-                layer.enabled: visible
-                layer.smooth: true
                 opacity: Theme.isLightTheme ? 0.72 : 0.78
 
                 onVisibleChanged: if (visible) requestPaint()
@@ -635,8 +661,6 @@ Item {
             anchors.fill: parent
             visible: root.showCrystalCap
             renderTarget: Canvas.Image
-            layer.enabled: visible
-            layer.smooth: true
             opacity: Math.min(1.0, 0.95 * Theme.winterIntensityScale)
 
             onVisibleChanged: if (visible) requestPaint()
@@ -653,6 +677,8 @@ Item {
                 ctx.clearRect(0, 0, width, height)
                 if (!visible || width < 60) return
 
+                ctx.save()
+                root._clipRoundedRect(ctx, width, height, root.radius, height < root.height - 1)
                 var isLight = Theme.isLightTheme
                 var compact = root.height < 90
                 var capH = compact ? 5.5 : 7.5
@@ -700,6 +726,7 @@ Item {
                 snowGrad.addColorStop(1, isLight ? "rgba(205, 232, 255, 0.72)" : "rgba(186, 228, 255, 0.48)")
                 ctx.fillStyle = snowGrad
                 ctx.fill()
+                ctx.restore()
             }
         }
         }

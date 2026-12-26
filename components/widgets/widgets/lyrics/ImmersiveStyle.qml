@@ -35,7 +35,9 @@ Item {
             source: root.host ? root.host.artUrl : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            cache: true
+            cache: false
+            sourceSize.width: 256
+            sourceSize.height: 256
             smooth: true
             sourceSize.width: 256
             sourceSize.height: 256
@@ -111,7 +113,7 @@ Item {
                     source: root.host ? root.host.artUrl : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    cache: true
+                    cache: false
                     sourceSize.width: 128
                     sourceSize.height: 128
                     opacity: status === Image.Ready ? 1 : 0

@@ -708,6 +708,12 @@ ShellRoot {
         onToggleAiRequested: sidePanel.toggle()
         onOpenSidebarTabRequested: function(tab) { sidePanel.open(tab) }
         onOpenControlCenterRequested: root.openControlCenter()
+        onOpenPowerOverlayRequested: powerOverlay.open()
+    }
+
+    Connections {
+        target: AiService
+        function onOpenSidebarRequested() { sidePanel.open("intelligence") }
     }
 
     // Висувна бічна панель (Intelligence + Погода + Нотатки + Таймер) — двофазний IdleLazyLoader (40 с теплий кеш)
@@ -837,7 +843,7 @@ ShellRoot {
     IdleLazyLoader {
         id: ccLoader
         sourceUrl: "components/ControlCenter.qml"
-        unloadDelay: 20000
+        unloadDelay: 5000
         isItemIdle: function(it) { return !it.visible }
         beforeUnload: function(it) {
             if (it && typeof it.unloadPage === "function")
@@ -904,7 +910,7 @@ ShellRoot {
     IdleLazyLoader {
         id: wallpaperPickerLoader
         sourceUrl: "components/WallpaperPicker.qml"
-        unloadDelay: 20000
+        unloadDelay: 5000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: wallpaperPicker._apply()
     }
@@ -1006,7 +1012,7 @@ ShellRoot {
     IdleLazyLoader {
         id: commandPaletteLoader
         sourceUrl: "components/palette/CommandPalette.qml"
-        unloadDelay: 20000
+        unloadDelay: 5000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it._pending }
         onItemLoaded: function(item) {
             item.topBar = topBar
@@ -1021,6 +1027,7 @@ ShellRoot {
         target: commandPaletteLoader.item
         function onShownChanged() { commandPalette._sync() }
         function onClosingChanged() { commandPalette._sync() }
+        function on_PendingChanged() { commandPalette._sync() }
     }
     QtObject {
         id: commandPalette
@@ -1313,6 +1320,73 @@ ShellRoot {
         }
     }
 
+    // Smart Capsule / Live Activities IPC: quickshell ipc call activity <method> ...
+    IpcHandler {
+        target: "activity"
+
+        function start(jsonStr: string): string {
+            try {
+                var payload = JSON.parse(String(jsonStr || "{}"))
+                if (!payload || typeof payload !== "object" || Array.isArray(payload))
+                    return JSON.stringify({ ok: false, error: "invalid_payload" })
+                var entry = LiveActivityService.start(payload)
+                if (!entry)
+                    return JSON.stringify({ ok: false, error: "start_failed" })
+                return JSON.stringify({ ok: true, id: entry.id, count: LiveActivityService.activeCount })
+            } catch (e) {
+                return JSON.stringify({ ok: false, error: "invalid_json" })
+            }
+        }
+
+        function update(id: string, jsonStr: string): string {
+            try {
+                var patch = JSON.parse(String(jsonStr || "{}"))
+                if (!patch || typeof patch !== "object" || Array.isArray(patch))
+                    return JSON.stringify({ ok: false, error: "invalid_payload" })
+                var entry = LiveActivityService.update(String(id || ""), patch)
+                if (!entry)
+                    return JSON.stringify({ ok: false, error: "not_found" })
+                return JSON.stringify({ ok: true, id: entry.id, progress: entry.progress })
+            } catch (e) {
+                return JSON.stringify({ ok: false, error: "invalid_json" })
+            }
+        }
+
+        function finish(id: string, jsonStr: string): string {
+            try {
+                var opts = (jsonStr && String(jsonStr).trim() !== "")
+                    ? JSON.parse(String(jsonStr))
+                    : ({})
+                if (!opts || typeof opts !== "object" || Array.isArray(opts))
+                    opts = ({})
+                var entry = LiveActivityService.finish(String(id || ""), opts)
+                if (!entry)
+                    return JSON.stringify({ ok: false, error: "not_found" })
+                return JSON.stringify({ ok: true, id: entry.id, failed: entry.failed })
+            } catch (e) {
+                return JSON.stringify({ ok: false, error: "invalid_json" })
+            }
+        }
+
+        function dismiss(id: string): string {
+            var ok = LiveActivityService.dismiss(String(id || ""))
+            return JSON.stringify({ ok: ok, count: LiveActivityService.activeCount })
+        }
+
+        function clear(): string {
+            var cleared = LiveActivityService.clearFinished()
+            return JSON.stringify({ ok: true, cleared: cleared, count: LiveActivityService.activeCount })
+        }
+
+        function list(): string {
+            return JSON.stringify({
+                ok: true,
+                count: LiveActivityService.activeCount,
+                items: LiveActivityService.snapshot()
+            })
+        }
+    }
+
     // Нативний фоновий шар шпалер QuickShellUA (WlrLayer.Background + GPU-переходи)
     WallpaperLayer {
         id: wallpaperLayer
@@ -1343,7 +1417,7 @@ ShellRoot {
     IdleLazyLoader {
         id: shotLoader
         sourceUrl: "components/shot/ShotOverlay.qml"
-        unloadDelay: 12000
+        unloadDelay: 2500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: shotStudio._apply()
     }
@@ -1503,7 +1577,7 @@ ShellRoot {
         id: switcherLoader
         sourceUrl: "components/SwitcherWindow.qml"
         wanted: switcherController.wanted
-        unloadDelay: 15000
+        unloadDelay: 5000
     }
 
     QtObject {

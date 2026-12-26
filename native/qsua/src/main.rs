@@ -3,13 +3,15 @@ mod daemon;
 mod doctor;
 mod http;
 mod notes;
+mod notify_archive;
+mod perf;
 mod rpc;
 
 use std::env;
 use std::path::Path;
 use std::process;
 
-const VERSION: &str = env!("QSUA_VERSION");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_help() {
     println!("qsua {VERSION} — unified multi-call native Rust backend for QuickShellUA");

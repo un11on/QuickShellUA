@@ -300,8 +300,11 @@ QtObject {
     }
 
     function _stopLegacyWallpaperDaemons() {
-        // Do not kill external wallpaper daemons at runtime without user consent;
-        // install.sh handles optional cleanup and `qsua doctor` reports conflicts.
+        if (!Config.nativeWallpaperEnabled)
+            return
+        // If hyprpaper is still running on WlrLayer.Background (e.g. via waypaper --restore),
+        // it sits above quickshell-wallpaper and hides native transitions.
+        Quickshell.execDetached(["pkill", "-x", "hyprpaper"])
     }
 
     function reportLayerReady(screenName, path) {
@@ -1602,6 +1605,16 @@ QtObject {
         var url = root.onlineFileUrl(item)
         root.downloadingId = String(item.id || bn)
         root.onlineError = ""
+        if (Config.capsuleSourceDownloads) {
+            LiveActivityService.start({
+                id: "wall-dl",
+                title: I18n.t("liveactivity.wallpaper_download"),
+                detail: bn,
+                progress: -1,
+                glyph: "󰸉",
+                source: "downloads"
+            })
+        }
         onlineSingleProc.targetDir = dir
         onlineSingleProc.targetPath = dest
         onlineSingleProc.command = [
@@ -1622,8 +1635,10 @@ QtObject {
             root.downloadingId = ""
             if (code !== 0) {
                 root.onlineError = I18n.t("settings.wallpaperpage.online_download_failed")
+                LiveActivityService.finish("wall-dl", { failed: true, detail: root.onlineError })
                 return
             }
+            LiveActivityService.finish("wall-dl", { failed: false, detail: root.baseName(dest) })
             root._ensureConfiguredFolder(dir)
             root.applyWallpaper(dest, Config.wallpaperMonitor, Config.wallpaperFillMode)
             root.scan()
@@ -1638,6 +1653,18 @@ QtObject {
         root.downloadingPack = true
         root.onlineError = ""
         root.packStatusText = I18n.t("settings.wallpaperpage.online_pack_downloading")
+        if (Config.capsuleSourceDownloads) {
+            LiveActivityService.start({
+                id: "wall-pack",
+                title: I18n.t("liveactivity.wallpaper_pack"),
+                detail: root.packStatusText,
+                progress: -1,
+                glyph: "󰇚",
+                source: "downloads",
+                actions: [{ id: "cancel", label: I18n.t("liveactivity.cancel"), icon: "✕" }],
+                onAction: function(act) { if (act === "cancel") root.cancelPackDownload() }
+            })
+        }
         onlinePackProc.targetDir = dir
         onlinePackProc.command = [
             "sh", "-c",
@@ -1652,6 +1679,7 @@ QtObject {
             onlinePackProc.running = false
             root.downloadingPack = false
             root.packStatusText = ""
+            LiveActivityService.dismiss("wall-pack")
         }
     }
 
@@ -1667,10 +1695,12 @@ QtObject {
             if (code !== 0) {
                 root.packStatusText = ""
                 root.onlineError = I18n.t("settings.wallpaperpage.online_download_failed")
+                LiveActivityService.finish("wall-pack", { failed: true, detail: root.onlineError })
                 return
             }
             root._ensureConfiguredFolder(dir)
             root.packStatusText = I18n.t("settings.wallpaperpage.online_pack_done")
+            LiveActivityService.finish("wall-pack", { failed: false, detail: root.packStatusText })
             root._applyFirstAfterPack = (String(Config.wallpaperCurrentPath || "").trim() === "")
             root.scan()
             root.localIndexRev++

@@ -874,3 +874,147 @@ fn save_cache(path: &Path, res: &LyricsResult) {
         }
     }
 }
+
+// ---------------- In-memory LRU-24 cache & unified RPC helper ----------------
+const LYRICS_LRU_CAP: usize = 24;
+
+#[derive(Default)]
+struct LyricsLru {
+    entries: std::collections::VecDeque<(String, LyricsResult)>,
+}
+
+impl LyricsLru {
+    fn get(&mut self, key: &str) -> Option<LyricsResult> {
+        if let Some(pos) = self.entries.iter().position(|(k, _)| k == key) {
+            if let Some((k, mut v)) = self.entries.remove(pos) {
+                v.cached = true;
+                self.entries.push_back((k, v.clone()));
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    fn put(&mut self, key: String, val: LyricsResult) {
+        if let Some(pos) = self.entries.iter().position(|(k, _)| k == &key) {
+            self.entries.remove(pos);
+        }
+        while self.entries.len() >= LYRICS_LRU_CAP {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((key, val));
+    }
+}
+
+fn lru_cache() -> &'static std::sync::Mutex<LyricsLru> {
+    static LRU: std::sync::OnceLock<std::sync::Mutex<LyricsLru>> = std::sync::OnceLock::new();
+    LRU.get_or_init(|| std::sync::Mutex::new(LyricsLru::default()))
+}
+
+/// Unified lyrics lookup for `media.lyrics.get` RPC:
+/// checks in-memory LRU-24 -> local sidecar -> disk cache -> LRCLIB/NetEase/Genius/Lyrics.ovh.
+pub fn get_lyrics_unified(
+    artist: &str,
+    title: &str,
+    album: &str,
+    duration_sec: f64,
+    url: &str,
+    force: bool,
+) -> Value {
+    let (norm_artist, norm_title) = normalize_metadata(artist, title);
+    let cache_key = format!("{}|{}", norm_artist.to_lowercase(), norm_title.to_lowercase());
+
+    if !force {
+        if let Ok(mut guard) = lru_cache().lock() {
+            if let Some(hit) = guard.get(&cache_key) {
+                return lyrics_result_to_rpc_json(&hit);
+            }
+        }
+    }
+
+    let q = LyricsQuery {
+        key: cache_key.clone(),
+        title: title.to_string(),
+        artist: artist.to_string(),
+        album: album.to_string(),
+        duration_sec,
+        url: url.to_string(),
+        force,
+    };
+    let latest_gen = Arc::new(AtomicU64::new(1));
+    let res = fetch_lyrics(q, 1, &latest_gen).unwrap_or_else(|| LyricsResult {
+        key: cache_key.clone(),
+        found: false,
+        synced: false,
+        source: String::new(),
+        lines: Vec::new(),
+        plain: String::new(),
+        fetched_at: now_secs(),
+        cached: false,
+    });
+
+    if let Ok(mut guard) = lru_cache().lock() {
+        guard.put(cache_key, res.clone());
+    }
+    lyrics_result_to_rpc_json(&res)
+}
+
+fn lyrics_result_to_rpc_json(r: &LyricsResult) -> Value {
+    let synced_arr: Vec<Value> = r
+        .lines
+        .iter()
+        .map(|l| serde_json::json!({ "timeMs": l.time_ms, "text": l.text }))
+        .collect();
+    serde_json::json!({
+        "found": r.found,
+        "plain": r.plain,
+        "synced": synced_arr,
+        "hasSynced": r.synced && !r.lines.is_empty(),
+        "source": r.source,
+        "cached": r.cached,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_standard_and_multi_timestamp_lrc() {
+        let lrc = "[00:12.50]First line\n[01:05.250][02:10.00]Chorus\n";
+        let lines = parse_lrc(lrc);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].time_ms, 12_500);
+        assert_eq!(lines[0].text, "First line");
+        assert_eq!(lines[1].time_ms, 65_250);
+        assert_eq!(lines[1].text, "Chorus");
+        assert_eq!(lines[2].time_ms, 130_000);
+        assert_eq!(lines[2].text, "Chorus");
+    }
+
+    #[test]
+    fn lru_evicts_oldest_beyond_24() {
+        let mut lru = LyricsLru::default();
+        for i in 0..30u64 {
+            lru.put(
+                format!("k{i}"),
+                LyricsResult {
+                    key: format!("k{i}"),
+                    found: true,
+                    synced: false,
+                    source: "test".into(),
+                    lines: Vec::new(),
+                    plain: format!("text {i}"),
+                    fetched_at: i,
+                    cached: false,
+                },
+            );
+        }
+        assert_eq!(lru.entries.len(), LYRICS_LRU_CAP);
+        assert!(lru.get("k0").is_none());
+        assert!(lru.get("k5").is_none());
+        let hit = lru.get("k29").expect("newest entry must remain");
+        assert!(hit.cached);
+        assert_eq!(hit.plain, "text 29");
+    }
+}

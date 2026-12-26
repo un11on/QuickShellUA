@@ -72,6 +72,8 @@ QtObject {
     property bool _writeInFlight: false
     property bool _writeQueued: false
     property int _activeStreamId: -1
+    property int _lastActivityChunkLen: 0
+    signal openSidebarRequested()
 
     function _writeSecrets() {
         if (root._writeInFlight) {
@@ -460,6 +462,20 @@ QtObject {
         root._stopped = false
         root._assistantIndex = root._appendMessage("assistant", "", false, "", true)
         root.streaming = true
+        root._lastActivityChunkLen = 0
+        if (Config.capsuleSourceAi) {
+            LiveActivityService.start({
+                id: "ai-stream",
+                title: "AI · " + root.providerTitle,
+                detail: root.model !== "" ? root.model : I18n.t("liveactivity.ai_thinking"),
+                progress: -1,
+                glyph: "󰚩",
+                ttlMs: 15000,
+                source: "ai",
+                actions: [{ id: "open", label: I18n.t("liveactivity.open"), icon: "󰏌" }],
+                onAction: function(act) { if (act === "open") root.openSidebarRequested() }
+            })
+        }
         if (root._activeStreamId > 0) {
             DaemonService.cancelStream(root._activeStreamId)
             root._activeStreamId = -1
@@ -570,6 +586,13 @@ QtObject {
         if (text !== "") {
             root._assistantBuf += text
             root.messages.setProperty(root._assistantIndex, "content", root._assistantBuf)
+            if (Config.capsuleSourceAi && (root._assistantBuf.length - root._lastActivityChunkLen) >= 120) {
+                root._lastActivityChunkLen = root._assistantBuf.length
+                LiveActivityService.update("ai-stream", {
+                    ttlMs: 15000,
+                    detail: I18n.t("liveactivity.ai_streaming")
+                })
+            }
         }
     }
 
@@ -650,8 +673,11 @@ QtObject {
             root.messages.setProperty(idx, "content", detail)
             root.messages.setProperty(idx, "isError", true)
             root.messages.setProperty(idx, "errorKind", kind)
+            LiveActivityService.finish("ai-stream", { failed: true, detail: I18n.t("liveactivity.failed") })
             return
         }
+
+        LiveActivityService.finish("ai-stream", { failed: false, detail: I18n.t("liveactivity.done") })
 
         if (root._assistantBuf === "") {
             root.messages.remove(idx)

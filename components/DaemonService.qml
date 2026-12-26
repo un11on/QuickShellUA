@@ -306,6 +306,8 @@ QtObject {
             root._spawnedOnce = true
             try {
                 Quickshell.execDetached([
+                    "env",
+                    "MALLOC_ARENA_MAX=2",
                     root.binaryPath,
                     "daemon",
                     "--socket", root.socketPath,

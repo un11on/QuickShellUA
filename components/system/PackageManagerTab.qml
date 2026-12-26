@@ -184,6 +184,16 @@ Item {
             root.statusBannerParams = { package: pkgName }
         }
         logText = ""
+        if (Config.capsuleSourcePackages) {
+            LiveActivityService.start({
+                id: "pkg-op",
+                title: I18n.t(root.statusBannerKey, root.statusBannerParams),
+                detail: pkgName || "",
+                progress: -1,
+                glyph: "󰏗",
+                source: "packages"
+            })
+        }
         if (password !== null) {
             root._pendingStdin = password
             actionProc.command = [root.helperBin, "pkg", "--stdin-pass", "run", action, source, pkgName]
@@ -277,9 +287,11 @@ Item {
             if (code === 0) {
                 root.statusBannerKey = "system.packagemanagertab.operation_completed_successfully"
                 root.statusBannerParams = ({})
+                LiveActivityService.finish("pkg-op", { failed: false, detail: I18n.t("liveactivity.done") })
             } else {
                 root.statusBannerKey = "system.packagemanagertab.finished_with_code_value"
                 root.statusBannerParams = { code: code }
+                LiveActivityService.finish("pkg-op", { failed: true, detail: "Exit " + code })
             }
             root.checkUpdates()
             root.runSearch(searchField.text)

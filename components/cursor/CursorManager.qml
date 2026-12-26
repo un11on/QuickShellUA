@@ -398,6 +398,16 @@ QtObject {
         for (var i = 0; i < root.collection.length; ++i)
             initial[root.collection[i].key] = { status: "pending", progress: 0, message: "" }
         root.collectionStates = initial
+        if (Config.capsuleSourceDownloads) {
+            LiveActivityService.start({
+                id: "cursor-pack",
+                title: I18n.t("liveactivity.cursor_download"),
+                detail: "",
+                progress: 0,
+                glyph: "󰇀",
+                source: "downloads"
+            })
+        }
         downloadProc.running = false
         downloadProc.running = true
         return true
@@ -426,6 +436,12 @@ QtObject {
             })
             if (event.overall !== undefined)
                 root.downloadProgress = Math.max(0, Math.min(1, Number(event.overall) || 0))
+            if (Config.capsuleSourceDownloads) {
+                LiveActivityService.update("cursor-pack", {
+                    progress: root.downloadProgress,
+                    detail: key
+                })
+            }
         } else if (event.event === "done") {
             root.downloadProgress = 1
             root.downloadSummary = I18n.t("cursor.download_summary", {
@@ -453,8 +469,13 @@ QtObject {
         onStarted: downloadProc.sawDone = false
         onExited: function(exitCode, exitStatus) {
             root.downloading = false
-            if (exitCode !== 0 && !downloadProc.sawDone)
+            var failed = (exitCode !== 0 && !downloadProc.sawDone)
+            if (failed)
                 root.downloadError = String(downloadErr.text || "").trim() || I18n.t("cursor.download_failed")
+            LiveActivityService.finish("cursor-pack", {
+                failed: failed,
+                detail: failed ? root.downloadError : (root.downloadSummary || I18n.t("liveactivity.done"))
+            })
             root.scan()
         }
     }

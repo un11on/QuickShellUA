@@ -16,6 +16,7 @@ singleton AiService 1.0 AiService.qml
 singleton WeatherForecastService 1.0 WeatherForecastService.qml
 singleton NotesService 1.0 NotesService.qml
 singleton TimerService 1.0 TimerService.qml
+singleton LiveActivityService 1.0 LiveActivityService.qml
 LockScreen 1.0 LockScreen.qml
 WallpaperLayer 1.0 WallpaperLayer.qml
 GradientBg 1.0 GradientBg.qml

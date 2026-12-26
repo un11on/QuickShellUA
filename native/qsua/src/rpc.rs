@@ -29,6 +29,22 @@ pub struct RpcState {
     power_timer: Arc<Mutex<Option<PowerTimerState>>>,
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub fn trim_heap() {
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub fn trim_heap() {}
+
+fn notify_archive_store() -> &'static crate::notify_archive::NotifyArchiveStore {
+    static STORE: std::sync::OnceLock<crate::notify_archive::NotifyArchiveStore> =
+        std::sync::OnceLock::new();
+    STORE.get_or_init(crate::notify_archive::NotifyArchiveStore::open_default)
+}
+
 #[derive(Clone)]
 struct PowerTimerState {
     action: String,
@@ -403,7 +419,9 @@ pub fn try_handle(
         .unwrap_or_else(|| json!({}));
 
     let is_rpc = match svc {
-        "fs" | "http" | "notes" | "search" | "wall" | "pkg" | "cursor" | "shot" => true,
+        "fs" | "http" | "notes" | "search" | "wall" | "pkg" | "cursor" | "shot" | "notify"
+        | "memory" => true,
+        "clip" => matches!(cmd, "page" | "preview"),
         "sysmon" => matches!(cmd, "battery" | "storage" | "discovery" | "smart"),
         "ctrl" => matches!(
             cmd,
@@ -413,7 +431,7 @@ pub fn try_handle(
                 | "systemd.cancel"
                 | "systemd.status"
         ),
-        "media" => matches!(cmd, "lyrics.probe"),
+        "media" => matches!(cmd, "lyrics.probe" | "lyrics.get"),
         _ => false,
     };
     if !is_rpc {
@@ -513,6 +531,83 @@ pub fn try_handle(
                     shot_ctl::render::save_existing_png(src)
                         .map(|saved| json!({ "savedPath": saved }))
                 }
+            }
+            ("notify", "archive.append") => notify_archive_store().append(&args),
+            ("notify", "archive.page") => {
+                let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
+                let query = args.get("query").and_then(|v| v.as_str());
+                notify_archive_store().page(offset, limit, query)
+            }
+            ("notify", "archive.remove") => {
+                let id = args.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                notify_archive_store().remove(id)
+            }
+            ("notify", "archive.clear") => notify_archive_store().clear(),
+            ("memory", "status") => {
+                let threshold = args
+                    .get("thresholdMiB")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(420);
+                let snap = crate::perf::collect_perf_snapshot(None, threshold);
+                serde_json::to_value(snap).map_err(|e| format!("serialize perf: {e}"))
+            }
+            ("wall", "page") => {
+                let folder = args.get("folder").and_then(|v| v.as_str()).unwrap_or("");
+                let query = args.get("query").and_then(|v| v.as_str());
+                let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(60) as usize;
+                let sort = args.get("sort").and_then(|v| v.as_str());
+                if folder.is_empty() {
+                    Err("missing folder".to_string())
+                } else {
+                    wall_ctl::page_folder(folder, query, offset, limit, sort)
+                }
+            }
+            ("wall", "stats") => {
+                let folder = args.get("folder").and_then(|v| v.as_str()).unwrap_or("");
+                if folder.is_empty() {
+                    Err("missing folder".to_string())
+                } else {
+                    wall_ctl::stats_folder(folder)
+                }
+            }
+            ("clip", "page") => {
+                let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
+                let query = args.get("query").and_then(|v| v.as_str());
+                let filter = args.get("filter").and_then(|v| v.as_str());
+                let st = clip_d::store::ClipStore::open_default();
+                Ok(clip_d::store::page_entries(
+                    st.entries(),
+                    offset,
+                    limit,
+                    query,
+                    filter,
+                ))
+            }
+            ("clip", "preview") => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let max_w = args.get("maxW").and_then(|v| v.as_u64()).unwrap_or(320) as u32;
+                let max_h = args.get("maxH").and_then(|v| v.as_u64()).unwrap_or(200) as u32;
+                let root = clip_d::store::default_store_dir();
+                let st = clip_d::store::ClipStore::open_default();
+                match st.entries().iter().find(|e| e.id == id) {
+                    Some(entry) => clip_d::store::ensure_preview(&root, entry, max_w, max_h)
+                        .map(|path| json!({ "id": id, "preview": path })),
+                    None => Err("entry not found".to_string()),
+                }
+            }
+            ("media", "lyrics.get") => {
+                let artist = args.get("artist").and_then(|v| v.as_str()).unwrap_or("");
+                let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                let album = args.get("album").and_then(|v| v.as_str()).unwrap_or("");
+                let duration = args.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
+                Ok(media_d::lyrics::get_lyrics_unified(
+                    artist, title, album, duration, url, force,
+                ))
             }
             ("wall", "analyze") => {
                 let p = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
@@ -722,6 +817,9 @@ pub fn try_handle(
                 "ok": false,
                 "error": err,
             })),
+        }
+        if matches!(svc_owned.as_str(), "wall" | "clip" | "shot" | "pkg") {
+            trim_heap();
         }
     });
 

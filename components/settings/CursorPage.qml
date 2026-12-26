@@ -424,7 +424,7 @@ Item {
                                         sourceSize.height: 96
                                         fillMode: Image.PreserveAspectFit
                                         asynchronous: true
-                                        cache: true
+                                        cache: false
                                         visible: status === Image.Ready
                                         mipmap: true
                                     }

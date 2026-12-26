@@ -7,7 +7,7 @@ import Quickshell.Services.Notifications
 // freely; the server, DND state, bounded history and timestamps stay here.
 QtObject {
     id: root
-    readonly property int maxHistory: 200
+    readonly property int maxHistory: 50
     readonly property bool dnd: Config.notificationsDnd
     readonly property bool sharingSuppressed: Config.notificationsPrivacyAutoDnd
         && !Config.videoShowcaseMode
@@ -110,6 +110,7 @@ QtObject {
     function clearNotifications() {
         var list = notifServer.trackedNotifications.values.slice()
         for (var i = 0; i < list.length; ++i) list[i].dismiss()
+        root.clearArchive()
         Qt.callLater(root.pruneNotifTimes)
     }
 
@@ -129,9 +130,12 @@ QtObject {
         onNotification: (n) => {
             if (!n) return
             n.tracked = true
-            root.setTimestamp(n.id, Date.now())
+            var ts = Date.now()
+            root.setTimestamp(n.id, ts)
             root.notifRevision++
             root.unreadCount++
+            root._archiveNotification(n, ts)
+            root._mirrorToLiveActivity(n)
             if (!root.dnd && !root.sharingSuppressed) {
                 if (root.toastHost && typeof root.toastHost.push === "function")
                     root.toastHost.push(n)
@@ -149,9 +153,90 @@ QtObject {
         }
     }
 
+    function _archiveNotification(n, ts) {
+        if (!n || !DaemonService.running) return
+        var urg = 1
+        try {
+            if (n.urgency === NotificationUrgency.Low) urg = 0
+            else if (n.urgency === NotificationUrgency.Critical) urg = 2
+        } catch (e) {}
+        DaemonService.request("notify", "archive.append", {
+            id: Number(n.id || ts),
+            ts: Number(ts || Date.now()),
+            appName: String(n.appName || ""),
+            summary: String(n.summary || ""),
+            body: String(n.body || ""),
+            urgency: urg,
+            category: String((n.hints && n.hints.category) ? n.hints.category : "")
+        }, null)
+    }
+
+    function fetchArchivePage(offset, limit, query, cb) {
+        DaemonService.request("notify", "archive.page", {
+            offset: Math.max(0, Number(offset) || 0),
+            limit: Math.max(1, Number(limit) || 50),
+            query: String(query || "")
+        }, function(ok, data, err) {
+            if (typeof cb === "function")
+                cb(ok, data, err)
+        })
+    }
+
+    function clearArchive() {
+        DaemonService.request("notify", "archive.clear", ({}), null)
+    }
+
+    function _mirrorToLiveActivity(n) {
+        if (!Config.capsuleSourceNotifications || !n)
+            return
+        if (EffectGovernor.fullscreenActive && root.dnd)
+            return
+        var hints = n.hints || ({})
+        var rawVal = hints["value"] !== undefined ? hints["value"] : hints["int:value"]
+        var syncTag = hints["x-canonical-private-synchronous"]
+            || hints["synchronous"]
+            || hints["x-dunst-stack-tag"]
+            || ""
+        var hasProgress = rawVal !== undefined && rawVal !== null && !isNaN(Number(rawVal))
+        if (!hasProgress && String(syncTag).trim() === "")
+            return
+        var prog = hasProgress ? Math.max(0, Math.min(1, Number(rawVal) / 100.0)) : -1
+        var key = String(syncTag).trim() !== ""
+            ? ("notif:" + String(syncTag).trim())
+            : ("notif:" + String(n.appName || n.id))
+        LiveActivityService.start({
+            id: key,
+            title: String(n.summary || n.appName || "Notification"),
+            detail: String(n.body || ""),
+            progress: prog,
+            glyph: "󰂚",
+            ttlMs: 12000,
+            source: "notifications",
+            notificationId: Number(n.id || 0)
+        })
+    }
+
+    function _syncClosedNotifActivities() {
+        var acts = LiveActivityService.items || []
+        if (acts.length === 0) return
+        var activeIds = {}
+        var vals = notifServer.trackedNotifications.values
+        for (var i = 0; i < vals.length; ++i) {
+            if (vals[i]) activeIds[Number(vals[i].id)] = true
+        }
+        for (var j = 0; j < acts.length; ++j) {
+            var a = acts[j]
+            if (a && a.source === "notifications" && !a.finished && a.notificationId > 0 && !activeIds[a.notificationId])
+                LiveActivityService.finish(a.id, { failed: false })
+        }
+    }
+
     property Connections modelConnections: Connections {
         target: notifServer.trackedNotifications
-        function onObjectRemovedPost() { Qt.callLater(root.pruneNotifTimes) }
+        function onObjectRemovedPost() {
+            Qt.callLater(root.pruneNotifTimes)
+            Qt.callLater(root._syncClosedNotifActivities)
+        }
     }
 
     Component.onCompleted: Qt.callLater(root.pruneNotifTimes)

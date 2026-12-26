@@ -120,6 +120,7 @@ Scope {
                 }
                 // Immediately release old texture from RAM/VRAM
                 oldImg.source = ""
+                Qt.callLater(gc)
             }
 
             function _maybeStartTransition() {
@@ -293,8 +294,8 @@ Scope {
                     anchors.fill: parent
                     visible: wallWin.transitioning && wallWin.shaderOk
 
-                    property variant oldTex: oldImg
-                    property variant newTex: newImg
+                    property variant oldTex: wallWin.transitioning ? oldImg : null
+                    property variant newTex: wallWin.transitioning ? newImg : null
                     property real uProgress: wallWin.progress
                     property real uStyle: wallWin.styleIndex
                     property real uAspect: wallWin.height > 0 ? (wallWin.width / wallWin.height) : 1.7778

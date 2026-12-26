@@ -56,7 +56,7 @@ Item {
                     source: root.host ? root.host.artUrl : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    cache: true
+                    cache: false
                     sourceSize.width: 96
                     sourceSize.height: 96
                     opacity: status === Image.Ready ? 1 : 0

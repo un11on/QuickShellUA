@@ -19,9 +19,11 @@ QtObject {
     property var monitors: []
     property var workspaces: []
     property var activeWorkspace: null
-    property var activeWindow: ({ address: "", class: "", title: "", workspaceId: 0, fullscreen: false })
+    property var activeWindow: ({ address: "", class: "", title: "", workspaceId: 0, fullscreen: false, fullscreenMode: 0 })
     property var layout: ({ keyboard: "", keymap: "", layoutString: "", activeIndex: 0 })
     property bool fullscreen: false
+    property int fullscreenMode: 0
+    readonly property bool trueFullscreen: (fullscreenMode & 2) !== 0
     property bool capsLock: false
     property bool numLock: false
     property var sharing: ({ active: false, type: "", name: "" })
@@ -48,6 +50,11 @@ QtObject {
             if (msg.activeWindow) root.activeWindow = msg.activeWindow
             if (msg.layout) root.layout = msg.layout
             root.fullscreen = msg.fullscreen === true
+            root.fullscreenMode = msg.fullscreenMode !== undefined
+                ? Number(msg.fullscreenMode)
+                : ((msg.activeWindow && msg.activeWindow.fullscreenMode !== undefined)
+                    ? Number(msg.activeWindow.fullscreenMode)
+                    : (root.fullscreen ? 2 : 0))
             if (msg.leds) {
                 root.capsLock = msg.leds.capsLock === true
                 root.numLock = msg.leds.numLock === true
@@ -62,7 +69,11 @@ QtObject {
             root.activeWorkspace = msg.activeWorkspace || null
             root.workspacesUpdated()
         } else if (msg.type === "activewindow") {
-            if (msg.data) root.activeWindow = msg.data
+            if (msg.data) {
+                root.activeWindow = msg.data
+                if (msg.data.fullscreenMode !== undefined)
+                    root.fullscreenMode = Number(msg.data.fullscreenMode)
+            }
             root.activeWindowUpdated()
         } else if (msg.type === "layout") {
             if (msg.data) root.layout = msg.data
@@ -72,6 +83,9 @@ QtObject {
             root.monitorsUpdated()
         } else if (msg.type === "fullscreen") {
             root.fullscreen = msg.active === true
+            root.fullscreenMode = msg.mode !== undefined
+                ? Number(msg.mode)
+                : (root.fullscreen ? 2 : 0)
             root.fullscreenUpdated(root.fullscreen)
         } else if (msg.type === "leds") {
             if (msg.data) {

@@ -109,6 +109,7 @@ Scope {
                 lockRoot._refreshClock()
             } else {
                 lockRoot._resetAuthState()
+                Qt.callLater(gc)
             }
         }
     }
@@ -181,8 +182,8 @@ Scope {
                         if (lockSurface.prelockUrl !== "") return lockSurface.prelockUrl
                         return WallpaperService.currentPath ? ("file://" + WallpaperService.currentPath) : ""
                     }
-                    sourceSize.width: Math.max(1, Math.round(width * Screen.devicePixelRatio))
-                    sourceSize.height: Math.max(1, Math.round(height * Screen.devicePixelRatio))
+                    sourceSize.width: Math.max(1, Math.round(width * Screen.devicePixelRatio * 0.5))
+                    sourceSize.height: Math.max(1, Math.round(height * Screen.devicePixelRatio * 0.5))
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: false

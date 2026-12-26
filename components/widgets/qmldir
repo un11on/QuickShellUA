@@ -8,7 +8,6 @@ singleton NetworkService 1.0 services/NetworkService.qml
 singleton BatteryService 1.0 services/BatteryService.qml
 singleton StorageService 1.0 services/StorageService.qml
 singleton LyricsService 1.0 services/LyricsService.qml
-LyricsEngine 1.0 services/LyricsEngine.qml
 singleton CavaService 1.0 services/CavaService.qml
 WidgetEngine 1.0 WidgetEngine.qml
 WidgetRenderer 1.0 WidgetRenderer.qml

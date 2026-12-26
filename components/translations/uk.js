@@ -1604,6 +1604,25 @@ var dict = {
             "mpris_cover_art_track_and_controls": "MPRIS: обкладинка, трек і керування",
             "language_layout": "Мова / розкладка",
             "current_keyboard_layout_indicator": "Індикатор поточної розкладки клавіатури",
+            "smart_capsule": "Розумна капсула",
+            "smart_capsule_desc": "Живі активності, прогрес завдань, медіа та швидкий доступ",
+            "capsule_idle_mode": "У спокої:",
+            "capsule_mode_clock_media": "Годинник + Медіа",
+            "capsule_mode_clock": "Годинник",
+            "capsule_mode_media": "Медіа",
+            "capsule_mode_autohide": "Автоприховування",
+            "capsule_trigger": "Розкриття:",
+            "capsule_trigger_click": "Клік",
+            "capsule_trigger_hover": "Наведення",
+            "capsule_weather": "Погода",
+            "capsule_workspace": "Воркспейс",
+            "capsule_quick_controls": "Швидкі кнопки",
+            "capsule_hide_fs": "Ховати у повноекранному",
+            "capsule_src_notif": "Сповіщення",
+            "capsule_src_pkg": "Пакети",
+            "capsule_src_dl": "Завантаження",
+            "capsule_src_timer": "Таймери",
+            "capsule_src_ai": "ШІ-чат",
             "panel_constructor_lego": "КОНСТРУКТОР ПАНЕЛІ (LEGO)",
             "drag_modules_or_use_the_control_buttons": "Перетягуйте модулі або використовуйте кнопки керування",
             "ready_presets": "ГОТОВІ ПРЕСЕТИ",
@@ -1869,6 +1888,9 @@ var dict = {
         },
         "aboutpage": {
             "description": "QuickShellUA — оболонка для Hyprland на базі Quickshell.",
+            "perf_title": "ПАМ’ЯТЬ І ПРОДУКТИВНІСТЬ",
+            "perf_hint": "Знімок RSS / PSS / JIT / cgroup за запитом (0% навантаження у простої).",
+            "perf_check": "Перевірити пам’ять / Perf",
             "updates_title": "ОНОВЛЕННЯ QUICKSHELLUA",
             "current_version": "Поточна версія",
             "latest_version": "Остання версія на GitHub",
@@ -3208,5 +3230,26 @@ var dict = {
     "switcher": {
         "title": "Перемикач вікон",
         "hint": "Tab — далі · Shift+Tab — назад · Enter — обрати · Esc — скасувати"
+    },
+    "capsulepopup": {
+        "clear": "Очистити",
+        "open_dashboard": "Панель",
+        "open_settings": "Налаштування",
+        "open_power": "Живлення"
+    },
+    "liveactivity": {
+        "wallpaper_download": "Завантаження шпалер",
+        "wallpaper_pack": "Пак шпалер",
+        "cursor_download": "Завантаження курсорів",
+        "timer": "Таймер",
+        "stopwatch": "Секундомір",
+        "ai_thinking": "ШІ генерує відповідь…",
+        "ai_streaming": "Потік відповіді…",
+        "pause": "Пауза",
+        "stop": "Стоп",
+        "cancel": "Скасувати",
+        "open": "Відкрити",
+        "done": "Готово",
+        "failed": "Помилка"
     }
 }

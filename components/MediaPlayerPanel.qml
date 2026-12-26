@@ -323,7 +323,6 @@ PopupWindow {
     property string lyricsState: "idle" // idle | loading | ready | unavailable | error
     property bool lyricsTimed: false
     property var lyricsLines: []
-    property var lyricsCache: ({})
     property var lyricsRequest: null
 
     readonly property bool lyricsActionVisible: root.lyricsState === "idle"
@@ -501,50 +500,60 @@ PopupWindow {
     function refreshLyrics() {
         if (!root.hasPlayer || root.isVideo || !Config.mediaPlayerLyricsEnabled)
             return
-        var key = root.lyricKey()
-        if (key && root.lyricsCache[key] !== undefined)
-            delete root.lyricsCache[key]
         root.lyricsState = "idle"
         root.lyricsTimed = false
         root.lyricsLines = []
-        root.requestLyrics()
+        root.requestLyrics(true)
     }
 
-    function requestLyrics() {
+    function requestLyrics(forceRefresh) {
         if (!root.hasPlayer)
             return
         root.abortLyricsRequest()
         var reqId = root.lyricsRequestId
-        var key = root.lyricKey()
-        var cached = root.lyricsCache[key]
-        if (cached && cached.raw && String(cached.raw).trim().length > 0) {
-            root.applyLyrics(cached.raw)
-            return
-        }
+        var p = root.player
+        var meta = p ? (p.metadata || ({})) : ({})
+        var url = String(meta["xesam:url"] || "")
 
         root.lyricsState = "loading"
         root.lyricsTimed = false
         root.lyricsLines = []
         lyricsWatchdogTimer.restart()
 
-        var localPath = root.localLyricsPath()
-        if (localPath.length > 0) {
-            localLyricsFile.path = ""
-            localLyricsFile.path = localPath
-            var txt = ""
-            try {
-                txt = localLyricsFile.text()
-            } catch (e) {
-                txt = ""
-            }
-            if (txt && String(txt).trim().length > 0) {
-                lyricsWatchdogTimer.stop()
-                root.applyLyrics(txt)
+        DaemonService.request("media", "lyrics.get", {
+            artist: root.trackArtist,
+            title: root.trackTitle,
+            album: root.trackAlbum,
+            duration: root.trackLength,
+            url: url,
+            force: !!forceRefresh
+        }, function(ok, data) {
+            if (reqId !== root.lyricsRequestId)
+                return
+            lyricsWatchdogTimer.stop()
+            if (!ok || !data) {
+                root.lyricsState = "error"
                 return
             }
-        }
-
-        root.fetchNetworkLyrics(key, reqId, 0)
+            if (!data.found) {
+                root.lyricsState = "unavailable"
+                return
+            }
+            if (data.hasSynced && data.synced && data.synced.length > 0) {
+                var lines = []
+                for (var i = 0; i < data.synced.length; ++i) {
+                    var item = data.synced[i]
+                    lines.push({ time: Number(item.timeMs || 0) / 1000.0, text: String(item.text || "") })
+                }
+                root.lyricsTimed = true
+                root.lyricsLines = lines
+                root.lyricsState = "ready"
+            } else if (data.plain && String(data.plain).trim().length > 0) {
+                root.applyLyrics(String(data.plain))
+            } else {
+                root.lyricsState = "unavailable"
+            }
+        })
     }
 
     // 4-stage LRCLIB + lyrics.ovh fallback:
@@ -736,7 +745,6 @@ PopupWindow {
             root.lyricsState = "unavailable"
             return
         }
-        root.lyricsCache[root.lyricKey()] = { raw: String(raw) }
         root.lyricsTimed = parsed.timed
         root.lyricsLines = parsed.lines
         root.lyricsState = "ready"

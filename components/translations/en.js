@@ -1576,6 +1576,25 @@ var dict = {
             "mpris_cover_art_track_and_controls": "MPRIS: cover art, track and controls",
             "language_layout": "Language / layout",
             "current_keyboard_layout_indicator": "Current keyboard layout indicator",
+            "smart_capsule": "Smart Capsule",
+            "smart_capsule_desc": "Live activities, task progress, media & quick access hub",
+            "capsule_idle_mode": "Idle mode:",
+            "capsule_mode_clock_media": "Clock + Media",
+            "capsule_mode_clock": "Clock",
+            "capsule_mode_media": "Media",
+            "capsule_mode_autohide": "Auto-hide",
+            "capsule_trigger": "Expand:",
+            "capsule_trigger_click": "Click",
+            "capsule_trigger_hover": "Hover",
+            "capsule_weather": "Weather",
+            "capsule_workspace": "Workspace",
+            "capsule_quick_controls": "Quick Controls",
+            "capsule_hide_fs": "Hide in fullscreen",
+            "capsule_src_notif": "Notifications",
+            "capsule_src_pkg": "Packages",
+            "capsule_src_dl": "Downloads",
+            "capsule_src_timer": "Timers",
+            "capsule_src_ai": "AI Chat",
             "panel_constructor_lego": "PANEL CONSTRUCTOR (LEGO)",
             "drag_modules_or_use_the_control_buttons": "Drag modules or use the control buttons",
             "ready_presets": "READY PRESETS",
@@ -1835,6 +1854,9 @@ var dict = {
         },
         "aboutpage": {
             "description": "QuickShellUA is a desktop shell for Hyprland built with Quickshell.",
+            "perf_title": "MEMORY & PERFORMANCE",
+            "perf_hint": "On-demand RSS / PSS / JIT / cgroup snapshot (0% idle overhead).",
+            "perf_check": "Check Memory / Perf",
             "updates_title": "QUICKSHELLUA UPDATES",
             "current_version": "Current version",
             "latest_version": "Latest version on GitHub",
@@ -3160,5 +3182,26 @@ var dict = {
     "switcher": {
         "title": "Window Switcher",
         "hint": "Tab: next · Shift+Tab: prev · Enter: focus · Esc: cancel"
+    },
+    "capsulepopup": {
+        "clear": "Clear",
+        "open_dashboard": "Dashboard",
+        "open_settings": "Settings",
+        "open_power": "Power"
+    },
+    "liveactivity": {
+        "wallpaper_download": "Wallpaper download",
+        "wallpaper_pack": "Wallpaper pack",
+        "cursor_download": "Cursor download",
+        "timer": "Timer",
+        "stopwatch": "Stopwatch",
+        "ai_thinking": "AI is thinking…",
+        "ai_streaming": "Streaming response…",
+        "pause": "Pause",
+        "stop": "Stop",
+        "cancel": "Cancel",
+        "open": "Open",
+        "done": "Done",
+        "failed": "Failed"
     }
 }

@@ -683,6 +683,69 @@ Item {
                     }
                 }
             }
+
+            // ---- Memory & Performance Diagnostics (on-demand via `memory.status` RPC) ----
+            SettingsCard {
+                id: perfCard
+                property var perfData: null
+                property bool perfLoading: false
+
+                function refreshPerf() {
+                    perfLoading = true
+                    DaemonService.request("memory", "status", {
+                        thresholdMiB: Config.diagnosticsMemoryPressureThresholdMiB
+                    }, function(ok, data) {
+                        perfCard.perfLoading = false
+                        if (ok && data)
+                            perfCard.perfData = data
+                    })
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            text: I18n.t("settings.aboutpage.perf_title")
+                            color: Theme.text
+                            font.family: Theme.fontUi
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            text: perfCard.perfData
+                                ? ("RSS " + (Number(perfCard.perfData.vmRssKiB || 0) / 1024).toFixed(1) + " MiB · "
+                                   + "PSS " + (Number(perfCard.perfData.pssKiB || 0) / 1024).toFixed(1) + " MiB · "
+                                   + "shmem " + Number(perfCard.perfData.cgroupShmemMiB || 0).toFixed(1) + " MiB · "
+                                   + "JSGC " + (perfCard.perfData.jsgcRegions || 0) + " / JIT " + (perfCard.perfData.jitRegions || 0))
+                                : I18n.t("settings.aboutpage.perf_hint")
+                            color: Theme.textSub
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    StudioButton {
+                        label: perfCard.perfLoading ? "…" : I18n.t("settings.aboutpage.perf_check")
+                        primary: true
+                        onClicked: perfCard.refreshPerf()
+                    }
+
+                    StudioButton {
+                        label: "GC"
+                        primary: false
+                        onClicked: {
+                            gc()
+                            Qt.callLater(perfCard.refreshPerf)
+                        }
+                    }
+                }
+            }
         }
     }
 }

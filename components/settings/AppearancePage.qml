@@ -2198,7 +2198,7 @@ Item {
                             topMargin: 2
                             bottomMargin: 6
                             boundsBehavior: Flickable.StopAtBounds
-                            cacheBuffer: 240
+                            cacheBuffer: 96
 
                             readonly property int gridGap: gridWrap.gap
                             cellWidth: gridWrap.cardW + gridWrap.gap

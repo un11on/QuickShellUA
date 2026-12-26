@@ -25,23 +25,40 @@ Item {
     }
 
     readonly property bool hasActive: activeModules.length > 0
-    visible: hasActive
+    // Strictly independent of Island.visible / Item.visible to avoid Qt Quick visibility deadlocks:
+    // checks each loaded module's declarative `moduleHidden` flag instead of effective `item.visible`.
+    readonly property bool hasVisibleContent: {
+        if (!hasActive)
+            return false
+        var n = zoneRepeater.count
+        if (n === 0)
+            return false
+        for (var i = 0; i < n; ++i) {
+            var ldr = zoneRepeater.itemAt(i)
+            if (ldr && ldr.isModuleVisible)
+                return true
+        }
+        return false
+    }
+    visible: hasVisibleContent
 
-    implicitWidth: hasActive ? island.implicitWidth : 0
-    implicitHeight: hasActive ? island.implicitHeight : 0
+    implicitWidth: hasVisibleContent ? island.implicitWidth : 0
+    implicitHeight: hasVisibleContent ? island.implicitHeight : 0
 
     Island {
         id: island
         anchors.fill: parent
         direction: PanelController.isHorizontal ? "row" : "column"
-        visible: root.hasActive
+        visible: root.hasVisibleContent
 
-        implicitWidth: PanelController.isVertical
+        implicitWidth: root.hasVisibleContent
             ? (zoneGrid.implicitWidth + Config.panelIslandPadH * 2)
-            : (zoneGrid.implicitWidth + Config.panelIslandPadH * 2)
-        implicitHeight: PanelController.isVertical
-            ? (zoneGrid.implicitHeight + Config.panelIslandPadH * 2)
-            : (island.flat ? Math.max(20, Config.panelHeight - 6) : Config.panelHeight)
+            : 0
+        implicitHeight: root.hasVisibleContent
+            ? (PanelController.isVertical
+                ? (zoneGrid.implicitHeight + Config.panelIslandPadH * 2)
+                : (island.flat ? Math.max(20, Config.panelHeight - 6) : Config.panelHeight))
+            : 0
 
         GridLayout {
             id: zoneGrid
@@ -53,6 +70,7 @@ Item {
             Component.onCompleted: island.contentItem = zoneGrid
 
             Repeater {
+                id: zoneRepeater
                 model: root.activeModules
 
                 delegate: Loader {
@@ -60,7 +78,12 @@ Item {
                     required property var modelData
                     required property int index
 
+                    readonly property bool isModuleVisible: !(item && item.moduleHidden === true)
+
                     Layout.alignment: Qt.AlignVCenter
+                    visible: isModuleVisible
+                    Layout.preferredWidth: isModuleVisible ? (item ? item.implicitWidth : 0) : 0
+                    Layout.preferredHeight: isModuleVisible ? (item ? item.implicitHeight : 0) : 0
 
                     sourceComponent: {
                         var id = modelData.id
@@ -75,6 +98,7 @@ Item {
                         if (id === "ai")            return compAi
                         if (id === "mediaplayer")   return compMediaPlayer
                         if (id === "keyboardlayout") return compKeyboardLayout
+                        if (id === "capsule")       return compCapsule
                         return null
                     }
 
@@ -103,4 +127,5 @@ Item {
     Component { id: compAi; BarAi {} }
     Component { id: compMediaPlayer; BarMediaPlayer {} }
     Component { id: compKeyboardLayout; BarKeyboardLayout {} }
+    Component { id: compCapsule; BarCapsule {} }
 }

@@ -141,6 +141,8 @@ PanelWindow {
                         anchors.fill: parent
                         anchors.margins: 1
                         source: "file://" + pinCard.modelData.path
+                        sourceSize: Qt.size(Math.max(1, Math.round(pinCard.width * Screen.devicePixelRatio)),
+                                            Math.max(1, Math.round(pinCard.height * Screen.devicePixelRatio)))
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                         cache: false

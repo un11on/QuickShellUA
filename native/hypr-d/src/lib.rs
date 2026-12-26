@@ -16,6 +16,7 @@ struct ActiveWindowState {
     title: String,
     workspace_id: i64,
     fullscreen: bool,
+    fullscreen_mode: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -56,6 +57,7 @@ enum OutEvent {
         active_window: ActiveWindowState,
         layout: LayoutState,
         fullscreen: bool,
+        fullscreen_mode: i64,
         leds: LedsState,
         sharing: SharingState,
     },
@@ -75,6 +77,7 @@ enum OutEvent {
     },
     Fullscreen {
         active: bool,
+        mode: i64,
     },
     Leds {
         data: LedsState,
@@ -152,9 +155,13 @@ fn parse_active_window(v: &JsonValue) -> ActiveWindowState {
         return ActiveWindowState::default();
     }
     let fs_val = v.get("fullscreen");
-    let fullscreen = fs_val
-        .and_then(|x| x.as_i64().map(|n| n > 0).or_else(|| x.as_bool()))
-        .unwrap_or(false);
+    let fullscreen_mode = fs_val
+        .and_then(|x| {
+            x.as_i64()
+                .or_else(|| x.as_bool().map(|b| if b { 2 } else { 0 }))
+        })
+        .unwrap_or(0);
+    let fullscreen = fullscreen_mode > 0;
     ActiveWindowState {
         address: v.get("address").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         class: v.get("class").and_then(|x| x.as_str()).unwrap_or("").to_string(),
@@ -165,6 +172,7 @@ fn parse_active_window(v: &JsonValue) -> ActiveWindowState {
             .and_then(|x| x.as_i64())
             .unwrap_or(0),
         fullscreen,
+        fullscreen_mode,
     }
 }
 
@@ -306,6 +314,7 @@ fn build_snapshot(sharing: &SharingState) -> OutEvent {
             active_window: ActiveWindowState::default(),
             layout: LayoutState::default(),
             fullscreen: false,
+            fullscreen_mode: 0,
             leds: read_leds(),
             sharing: sharing.clone(),
         };
@@ -339,6 +348,7 @@ fn build_snapshot(sharing: &SharingState) -> OutEvent {
 
     let active_window = parse_active_window(&active_win_json);
     let fullscreen = active_window.fullscreen;
+    let fullscreen_mode = active_window.fullscreen_mode;
     let (layout, dev_leds) = parse_layout_and_device_leds(&devs);
     let leds = read_leds_with_fallback(dev_leds);
 
@@ -350,6 +360,7 @@ fn build_snapshot(sharing: &SharingState) -> OutEvent {
         active_window,
         layout,
         fullscreen,
+        fullscreen_mode,
         leds,
         sharing: sharing.clone(),
     }
@@ -394,7 +405,9 @@ fn spawn_socket2_watcher(emitter: Emitter, sharing_state: Arc<Mutex<SharingState
         let flush_emitter = emitter.clone();
 
         let flusher = thread::spawn(move || {
-            let mut last_fs = read_active_window().fullscreen;
+            let init_aw = read_active_window();
+            let mut last_fs = init_aw.fullscreen;
+            let mut last_fs_mode = init_aw.fullscreen_mode;
             loop {
                 let (lock, cvar) = &*flush_pending;
                 let mut guard = match lock.lock() {
@@ -451,19 +464,18 @@ fn spawn_socket2_watcher(emitter: Emitter, sharing_state: Arc<Mutex<SharingState
                     });
                 }
 
-                if batch.active_window || batch.workspaces {
+                if batch.active_window || batch.workspaces || batch.fullscreen.is_some() {
                     let aw = read_active_window();
-                    if aw.fullscreen != last_fs {
+                    if aw.fullscreen != last_fs || aw.fullscreen_mode != last_fs_mode {
                         last_fs = aw.fullscreen;
-                        flush_emitter.emit(&OutEvent::Fullscreen { active: last_fs });
+                        last_fs_mode = aw.fullscreen_mode;
+                        flush_emitter.emit(&OutEvent::Fullscreen {
+                            active: last_fs,
+                            mode: last_fs_mode,
+                        });
                     }
                     if batch.active_window {
                         flush_emitter.emit(&OutEvent::Activewindow { data: aw });
-                    }
-                } else if let Some(active) = batch.fullscreen {
-                    if active != last_fs {
-                        last_fs = active;
-                        flush_emitter.emit(&OutEvent::Fullscreen { active });
                     }
                 }
 

@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-26
+
+### Added
+
+- **Smart Capsule + Live Activities (`BarCapsule`, `CapsulePopup`, `LiveActivityService`)** —
+  first-class LEGO module in Panel Constructor (`capsule`) and unified live progress/activity
+  hub with `quickshell ipc call activity ...` IPC, connected to notifications, wallpaper
+  downloads, cursor downloads, timers, package updates, and AI streaming. Includes a compact
+  Dynamic Island-style mini-hub with media/weather/workspace/quick controls and `trueFullscreen`
+  awareness (stays visible over maximized windows, hides only in true fullscreen).
+- **Memory & Performance Diagnostics (`qsua doctor --perf` & `memory.status` RPC)** —
+  on-demand `/proc` + `cgroup v2` diagnostics (RSS, PSS, RssAnon, Qt V4 `JSGCHeap`/`JITCode`,
+  threads, `qsua` daemon RSS/PSS, pressure threshold) exposed both in CLI (`--perf`, `--perf --json`)
+  and in `Settings → About` (**Memory & Performance** card with **Check Memory / Perf** and **GC**).
+- **Rust-backed Notification Archive (`notify.archive.*`)** — atomic `0600` text-only archive
+  in `$XDG_STATE_HOME/quickshellua/notify_archive.json` (max 500 entries, zero binary image blobs).
+- **Server-side Pagination (`wall.page`, `wall.stats`, `clip.page`, `clip.preview`)** —
+  fast metadata-only pagination and filtered counts served directly by `qsua daemon`.
+- **Unified Lyrics Engine in `media-d` (`media.lyrics.get`)** — consolidated LRCLIB / NetEase /
+  Genius / Lyrics.ovh + local sidecar lookup with an in-memory LRU-24 cache; `LyricsService.qml`
+  is now a thin ~200-line facade and legacy JS providers (`LyricsEngine.qml`, `LyricsMatcher.js`,
+  `LyricsProviders.js`) are removed.
+
+### Changed & Optimized
+
+- **Major RAM & GPU Optimization (Phase 1 + Phase 2)** —
+  - Replaced full-screen CPU Canvas snowfall on `WallpaperLayer` and `LockScreen` with
+    single-pass GPU GLSL (`shaders/theme_effects.frag.qsb`), plus `0.5×` LockScreen wallpaper
+    downscaling and `sourceSize` bounds across pins, wallpaper/cursor galleries, and lyrics styles.
+  - Added analytical SDF rounded-corner clipping (`uRadius`) in `shaders/theme_effects.frag`
+    and 2D `ctx.clip()` in all `ThemeEffectOverlay` canvases — perfectly clipped rounded corners
+    on `ControlCenter`, `DashboardMenu`, `TopBar`, and popups with **0 extra FBOs / `layer.enabled`**.
+  - Eliminated in-daemon wallpaper decoding and `rayon` thread pools from `wall.page`/`wall.stats`,
+    added `libc::malloc_trim(0)` after heavy worker RPCs, and launched `qsua daemon` with
+    `MALLOC_ARENA_MAX=2` — dropping post-stress `qsua` RSS from **299 MiB → 16.5 MiB** (`3.8 MiB RssAnon`).
+
 ## [2.4.1] - 2026-12-26
 
 ### Fixed

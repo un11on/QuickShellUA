@@ -136,11 +136,65 @@ QtObject {
         root.timerRemainingMs = root.timerTotalMs
     }
 
+    function _syncLiveActivity() {
+        if (!Config.capsuleSourceTimers) {
+            LiveActivityService.dismiss("timer-active")
+            return
+        }
+        if (root.timerRunning) {
+            var label = root.timerLabel.trim() !== "" ? root.timerLabel.trim() : I18n.t("liveactivity.timer")
+            LiveActivityService.start({
+                id: "timer-active",
+                title: label,
+                detail: root.formatHMS(root.timerRemainingMs, false),
+                progress: Math.max(0, Math.min(1, 1.0 - root.timerProgress)),
+                glyph: "󰔛",
+                persistent: true,
+                source: "timers",
+                actions: [
+                    { id: "pause", label: I18n.t("liveactivity.pause"), icon: "󰏤" },
+                    { id: "stop",  label: I18n.t("liveactivity.stop"),  icon: "󰓛" }
+                ],
+                onAction: function(act) {
+                    if (act === "pause") root.startPauseTimer()
+                    else if (act === "stop") root.resetTimer()
+                }
+            })
+        } else if (root.stopwatchRunning) {
+            LiveActivityService.start({
+                id: "timer-active",
+                title: I18n.t("liveactivity.stopwatch"),
+                detail: root.formatHMS(root.stopwatchElapsedMs, false),
+                progress: -1,
+                glyph: "󱎫",
+                persistent: true,
+                source: "timers",
+                actions: [
+                    { id: "pause", label: I18n.t("liveactivity.pause"), icon: "󰏤" },
+                    { id: "stop",  label: I18n.t("liveactivity.stop"),  icon: "󰓛" }
+                ],
+                onAction: function(act) {
+                    if (act === "pause") root.startPauseStopwatch()
+                    else if (act === "stop") root.resetStopwatch()
+                }
+            })
+        } else if (!root.alarmRinging) {
+            LiveActivityService.dismiss("timer-active")
+        }
+    }
+
     function _triggerTimerFinished() {
         root.timerRunning = false
         root.timerRemainingMs = 0
         root.alarmRinging = true
         alarmAutoStop.restart()
+        if (Config.capsuleSourceTimers) {
+            LiveActivityService.finish("timer-active", {
+                failed: false,
+                title: root.timerLabel.trim() !== "" ? root.timerLabel.trim() : I18n.t("liveactivity.timer"),
+                detail: I18n.t("liveactivity.done")
+            })
+        }
 
         var title = root.timerLabel.trim() !== ""
             ? root.timerLabel.trim()
@@ -223,7 +277,11 @@ QtObject {
         if (root.stopwatchRunning) {
             root.stopwatchElapsedMs = Math.max(0, Math.round(root._swAccumMs + (now - root._swStartEpoch)))
         }
+        root._syncLiveActivity()
     }
+
+    onTimerRunningChanged: root._syncLiveActivity()
+    onStopwatchRunningChanged: root._syncLiveActivity()
 
     onTabVisibleChanged: {
         if (root.tabVisible && (root.timerRunning || root.stopwatchRunning))
