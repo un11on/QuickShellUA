@@ -1193,23 +1193,6 @@ configure_hyprland_lua() {
     local env_prefix=""
     env_prefix=$(build_quickshell_env_prefix)
 
-    local lua_shell_block=""
-    if [ "$TARGET" = "$XDG_CONFIG_CANON/quickshell" ]; then
-        lua_shell_block=$(cat <<'LUAEOF'
-local home = os.getenv("HOME") or ""
-local xdg_config = os.getenv("XDG_CONFIG_HOME")
-if not xdg_config or xdg_config == "" then
-    xdg_config = home .. "/.config"
-end
-local shell_path = xdg_config .. "/quickshell/shell.qml"
-LUAEOF
-        )
-    else
-        local escaped_target=""
-        escaped_target=$(printf '%s' "$TARGET" | sed 's/\\/\\\\/g; s/"/\\"/g')
-        lua_shell_block="local shell_path = \"${escaped_target}/shell.qml\""
-    fi
-
     mkdir -p -- "$hypr_dir"
 
     # Copy reference Hyprland 0.57.2+ Lua module and substitute target shell_path / env_prefix
