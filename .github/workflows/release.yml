@@ -76,8 +76,11 @@ jobs:
 
           qsua_line=$(./qsua-linux-x86_64 --version)
           qsua_ver=$(printf '%s\n' "$qsua_line" | awk '{print $NF}')
-          echo "qsua --version: $qsua_line"
-          test "$qsua_ver" = "$version"
+          echo "qsua --version: $qsua_line (expected: $version)"
+          if [ "$qsua_ver" != "$version" ]; then
+            echo "ERROR: qsua version mismatch: got '$qsua_ver', expected '$version'" >&2
+            exit 1
+          fi
           ./qsua-linux-x86_64 --help >/dev/null
 
           glibc_min=$(objdump -T qsua-linux-x86_64 | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sed 's/^GLIBC_//' | sort -V | tail -n1)
