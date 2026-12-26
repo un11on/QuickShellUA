@@ -82,6 +82,11 @@ Item {
                     Layout.preferredWidth: 160
                 }
                 WidgetButton {
+                    text: I18n.t("settings.widgetspage.auto_layout_calm")
+                    enabled: root.selectedScreen() !== null
+                    onClicked: WidgetManager.autoLayoutCalmZones(root.selectedScreen())
+                }
+                WidgetButton {
                     text: WidgetManager.editScreenKey ? I18n.t("settings.widgetspage.finish_editing") : I18n.t("settings.widgetspage.edit_desktop")
                     tone: WidgetManager.editScreenKey ? "accent" : "normal"
                     enabled: root.selectedScreen() !== null

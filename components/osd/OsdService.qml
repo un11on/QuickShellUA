@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Quickshell.Services.UPower
 import ".."
 import "../keyboard"
 
@@ -67,50 +67,17 @@ QtObject {
         onTriggered: {
             if (root._pendingLockKind === "")
                 return
-            if (lockProc.running) {
-                root._pendingLockAgain = true
-                return
-            }
             root._startLockRead(root._pendingLockKind)
         }
     }
 
-    property Timer _audioIpcTimer: Timer {
-        interval: 40
-        repeat: false
-        onTriggered: {
-            if (root._pendingAudioKind === "")
-                return
-            if (!audioIpcProc.running) {
-                audioIpcProc.kind = root._pendingAudioKind
-                var target = audioIpcProc.kind === "mic" ? "@DEFAULT_AUDIO_SOURCE@" : "@DEFAULT_AUDIO_SINK@"
-                audioIpcProc.command = ["wpctl", "get-volume", target]
-                audioIpcProc.running = true
-            }
-        }
-    }
-
     function _startLockRead(kind) {
-        if (HyprService.active) {
-            HyprService.pollLeds(function(ok, data) {
-                if (ok && data) {
-                    var isOn = (kind === "capslock") ? (data.capsLock === true) : (data.numLock === true)
-                    root.presentLockKey(kind, isOn)
-                }
-            })
-            return
-        }
-        lockProc.kind = kind
-        lockProc.command = [
-            "sh", "-c",
-            "on=0; " +
-            "for f in /sys/class/leds/*::" + kind + "/brightness /sys/class/leds/*" + kind + "*/brightness; do " +
-            "  [ -r \"$f\" ] || continue; " +
-            "  v=$(cat \"$f\" 2>/dev/null); [ \"$v\" = \"1\" ] && on=1; " +
-            "done; " +
-            "printf '%s' \"$on\""
-        ]
-        lockProc.running = true
+        HyprService.pollLeds(function(ok, data) {
+            if (ok && data) {
+                var isOn = (kind === "capslock") ? (data.capsLock === true) : (data.numLock === true)
+                root.presentLockKey(kind, isOn)
+            }
+        })
     }
 
     Component.onCompleted: {
@@ -378,145 +345,34 @@ QtObject {
         })
     }
 
-    // ---------- Одноразові процеси для sysfs / brightnessctl / powerprofilesctl ----------
-    property Process _brightnessIpcProc: Process {
-        id: brightnessIpcProc
-        command: [
-            "sh", "-c",
-            "if command -v brightnessctl >/dev/null 2>&1; then " +
-            "  m=$(brightnessctl -m 2>/dev/null | head -n1); " +
-            "  cur=$(printf '%s' \"$m\" | cut -d, -f3); " +
-            "  max=$(printf '%s' \"$m\" | cut -d, -f5); " +
-            "  if [ -n \"$cur\" ] && [ -n \"$max\" ] && [ \"$max\" != \"0\" ]; then " +
-            "    printf '%s %s' \"$cur\" \"$max\"; exit 0; " +
-            "  fi; " +
-            "fi; " +
-            "d=\"" + BrightnessService.device.replace(/"/g, "") + "\"; " +
-            "if [ -z \"$d\" ]; then " +
-            "  for x in /sys/class/backlight/*; do [ -e \"$x\" ] || continue; readlink -f \"$x\" 2>/dev/null | grep -q eDP && { d=$(basename \"$x\"); break; }; done; " +
-            "  [ -n \"$d\" ] || d=$(ls /sys/class/backlight 2>/dev/null | head -n1); " +
-            "fi; " +
-            "if [ -n \"$d\" ]; then printf '%s %s' \"$(cat /sys/class/backlight/$d/brightness 2>/dev/null)\" \"$(cat /sys/class/backlight/$d/max_brightness 2>/dev/null)\"; fi"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var p = text.trim().split(/\s+/)
-                var cur = parseFloat(p[0])
-                var max = parseFloat(p[1])
-                if (!isNaN(max) && max > 0 && !isNaN(cur)) {
-                    var v = Math.max(0, Math.min(1, cur / max))
-                    root._lastBrightness = v
-                    BrightnessService.refresh()
-                    root.presentBrightness(v)
-                } else {
-                    root.presentBrightness()
-                }
-            }
-        }
-    }
-
-    property Process _lockProc: Process {
-        id: lockProc
-        property string kind: "capslock"
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var isOn = text.trim() === "1"
-                root.presentLockKey(lockProc.kind, isOn)
-                if (root._pendingLockAgain) {
-                    root._pendingLockAgain = false
-                    root._lockDelayTimer.restart()
-                }
-            }
-        }
-    }
-
-    property Process _audioIpcProc: Process {
-        id: audioIpcProc
-        property string kind: "volume"
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var out = text.trim()
-                var m = out.match(/Volume:\s*([0-9]+(?:\.[0-9]+)?)/)
-                var hasWpctl = m !== null
-                var vol = hasWpctl ? parseFloat(m[1]) : NaN
-                var isMuted = out.indexOf("[MUTED]") >= 0
-                if (audioIpcProc.kind === "mic") {
-                    if (hasWpctl && !isNaN(vol)) {
-                        root._lastSourceVol = vol
-                        root._lastSourceMuted = isMuted
-                        root.presentMic(true, vol, isMuted)
-                    } else {
-                        root.presentMic(true)
-                    }
-                } else {
-                    if (hasWpctl && !isNaN(vol)) {
-                        root._lastSinkVol = vol
-                        root._lastSinkMuted = isMuted
-                        root.presentVolume(vol, isMuted)
-                    } else {
-                        root.presentVolume()
-                    }
-                }
-            }
-        }
-    }
-
-    property Process _powerProfileProc: Process {
-        id: powerProfileProc
-        command: [
-            "sh", "-c",
-            "p=''; if command -v powerprofilesctl >/dev/null 2>&1; then p=$(powerprofilesctl get 2>/dev/null); fi; " +
-            "if [ -z \"$p\" ] && [ -r /sys/firmware/acpi/platform_profile ]; then p=$(cat /sys/firmware/acpi/platform_profile 2>/dev/null); fi; " +
-            "printf '%s' \"$p\""
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var profile = text.trim()
-                root.presentPowerProfile(profile !== "" ? profile : "balanced")
-            }
-        }
-    }
-
-    // ---------- Публічні IPC-методи ----------
+    // ---------- Публічні IPC-методи (0 Process / 0 CLI) ----------
     function showVolume() {
         if (!Config.osdEnabled || !Config.osdShowVolume) return "disabled"
-        if (MediaAudioService.active && MediaAudioService.audioAvailable) {
-            var v = Number(MediaAudioService.sinkVolume) || 0
-            var m = MediaAudioService.sinkMuted === true
-            root._lastSinkVol = v
-            root._lastSinkMuted = m
-            root.presentVolume(v, m)
-            return "ok"
-        }
-        root._pendingAudioKind = "volume"
-        _audioIpcTimer.restart()
+        var v = Number(AudioService.sinkVolume) || 0
+        var m = AudioService.sinkMuted === true
+        root._lastSinkVol = v
+        root._lastSinkMuted = m
+        root.presentVolume(v, m)
         return "ok"
     }
 
     function showMic() {
         if (!Config.osdEnabled || !Config.osdShowMic) return "disabled"
-        if (MediaAudioService.active && MediaAudioService.audioAvailable) {
-            var v = Number(MediaAudioService.sourceVolume) || 0
-            var m = MediaAudioService.sourceMuted === true
-            root._lastSourceVol = v
-            root._lastSourceMuted = m
-            root.presentMic(true, v, m)
-            return "ok"
-        }
-        root._pendingAudioKind = "mic"
-        _audioIpcTimer.restart()
+        var v = Number(AudioService.sourceVolume) || 0
+        var m = AudioService.sourceMuted === true
+        root._lastSourceVol = v
+        root._lastSourceMuted = m
+        root.presentMic(true, v, m)
         return "ok"
     }
 
     function showBrightness() {
         if (!Config.osdEnabled || !Config.osdShowBrightness) return "disabled"
-        if (!brightnessIpcProc.running)
-            brightnessIpcProc.running = true
-        else if (CtrlService.active && CtrlService.brightnessAvailable) {
-            var v = Number(CtrlService.brightnessValue) || 0
-            root._lastBrightness = v
-            root.presentBrightness(v)
-        }
+        var v = CtrlService.active && CtrlService.brightnessAvailable
+            ? Number(CtrlService.brightnessValue) || 0
+            : Number(BrightnessService.value) || 0
+        root._lastBrightness = v
+        root.presentBrightness(v)
         return "ok"
     }
 
@@ -540,8 +396,17 @@ QtObject {
             root.presentPowerProfile(CtrlService.powerProfile)
             return "ok"
         }
-        if (!powerProfileProc.running)
-            powerProfileProc.running = true
+        if (PowerProfiles.profile !== undefined) {
+            var p = PowerProfiles.profile
+            var name = (p === PowerProfile.PowerSaver) ? "power-saver"
+                : (p === PowerProfile.Performance ? "performance" : "balanced")
+            root.presentPowerProfile(name)
+            return "ok"
+        }
+        DaemonService.request("ctrl", "powerProfile.get", {}, function(ok, data) {
+            var prof = (ok && data && data.profile) ? String(data.profile) : "balanced"
+            root.presentPowerProfile(prof)
+        }, 3000)
         return "ok"
     }
 

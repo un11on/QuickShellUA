@@ -155,13 +155,7 @@ Item {
     function executePkgAction(action, source, pkgName) {
         if (busy) return
         confirmActionKey = ""
-        if (source !== "flatpak" && !envInfo.polkitAgent) {
-            pendingAction = { action: action, source: source, pkgName: pkgName }
-            authPromptVisible = true
-            passField.text = ""
-            passField.forceActiveFocus()
-            return
-        }
+        // Native Quickshell PolkitAgent (PolkitPrompt in shell.qml) handles pkexec auth automatically
         _startActionProcess(action, source, pkgName, null)
     }
 

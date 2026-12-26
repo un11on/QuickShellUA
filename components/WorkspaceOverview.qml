@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -13,7 +14,7 @@ import "."
 // закривається по Esc або повторному Super + Tab.
 //
 // Композиція:
-//   • повноекранний чіткий затемнений шар (без фонового compositor-blur);
+//   • повністю прозорий фон поверхні (без scrim/вуалі та compositor-blur);
 //   • центральна панель, розмір якої залежить від кількості столів;
 //   • горизонтальний ряд карток з реальними прев'ю вікон.
 //
@@ -297,10 +298,9 @@ ShellOverlayWindow {
         bottom: true
     }
 
-    // Навмисно поза префіксом "quickshell": у hyprland.lua загальне правило
-    // ^quickshell.* увімкнює фоновий blur. Цей namespace не збігається з ним,
-    // тому Overview лишається чітким без зміни глобальних правил Hyprland і
-    // без впливу на розмиття інших компонентів QuickShellUA.
+    // Навмисно поза префіксом "quickshell": у hyprland.lua для цього
+    // namespace явно вимкнено blur/dim_around, тому Overview не розмиває
+    // робочий стіл і не впливає на інші компоненти QuickShellUA.
     WlrLayershell.namespace: "qsua-workspaceoverview"
     WlrLayershell.exclusiveZone: 0
 
@@ -968,67 +968,13 @@ ShellOverlayWindow {
 
     // ================= Задній план =================
     //
-    // Жодного QML-розмиття чи compositor-blur тут немає: поверхня має
-    // namespace "qsua-workspaceoverview", який не підпадає під загальне
-    // правило ^quickshell.* у hyprland.lua. Напівпрозорий затемнювач лише
-    // приглушує чіткий робочий стіл, не змінюючи глобальних правил Hyprland.
+    // Фон поверхні повністю прозорий: жодного QML-розмиття, scrim-вуалі чи
+    // compositor-blur. Робочий стіл поза карткою WORKSPACES лишається 100%
+    // чітким. Прозорий MouseArea лише закриває оверлей при кліку мимо панелі.
 
-    Rectangle {
-        id: backdrop
+    MouseArea {
         anchors.fill: parent
-        color: Theme.bgCrust
-        opacity: root.shown ? Math.min(0.72, 0.52 + 0.2 * Theme.glassOpacity) : 0.0
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.shown ? root.openDuration : root.closeDuration
-                easing.type: Theme.easingStandard
-            }
-        }
-    }
-
-    // Дуже стриманий тематичний градієнт поверх затемнення.
-    Rectangle {
-        anchors.fill: parent
-        opacity: root.shown ? 1.0 : 0.0
-        gradient: Gradient {
-            orientation: Gradient.Vertical
-            GradientStop {
-                position: 0.0
-                color: Qt.rgba(Theme.accent.r, Theme.accent.g,
-                    Theme.accent.b, 0.045 * Theme.glassOpacity)
-            }
-            GradientStop { position: 0.45; color: "transparent" }
-            GradientStop {
-                position: 1.0
-                color: Qt.rgba(Theme.accentSecondary.r, Theme.accentSecondary.g,
-                    Theme.accentSecondary.b, 0.035 * Theme.glassOpacity)
-            }
-        }
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.shown ? root.openDuration : root.closeDuration
-                easing.type: Theme.easingStandard
-            }
-        }
-    }
-
-    // Легка віньєтка по краях, щоб центральна панель краще читалася.
-    Rectangle {
-        anchors.fill: parent
-        color: "transparent"
-        border.width: Math.round(Math.min(root.width, root.height) * 0.045)
-        border.color: Qt.rgba(Theme.bgCrust.r, Theme.bgCrust.g,
-            Theme.bgCrust.b, 0.32)
-        opacity: root.shown ? 1.0 : 0.0
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.shown ? root.openDuration : root.closeDuration
-                easing.type: Theme.easingStandard
-            }
-        }
+        onClicked: if (!Config.screenshotMode) root.close()
     }
 
     // ================= Контент =================
@@ -1054,6 +1000,19 @@ ShellOverlayWindow {
         }
 
         // ---------- Центральна панель ----------
+        // М'яка тінь під чіткою карткою WORKSPACES (лише навколо панелі,
+        // не на весь екран).
+        MultiEffect {
+            anchors.fill: panel
+            source: panel
+            shadowEnabled: true
+            shadowColor: Qt.rgba(0, 0, 0, 0.42)
+            shadowBlur: 0.8
+            shadowHorizontalOffset: 0
+            shadowVerticalOffset: 8
+            opacity: root.shown ? 1.0 : 0.0
+        }
+
         Rectangle {
             id: panel
             x: Math.round((root.width - width) / 2)
@@ -1066,6 +1025,12 @@ ShellOverlayWindow {
             border.width: 1
             border.color: Theme.glassBorder
             clip: true
+
+            // Кліки по порожніх місцях панелі не повинні закривати Overview.
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {}
+            }
 
             Behavior on width {
                 NumberAnimation {

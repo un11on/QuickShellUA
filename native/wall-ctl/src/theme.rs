@@ -503,23 +503,12 @@ fn hypr_apply_borders(active: &str, secondary: &str, inactive: &str, shadow: &st
     if !hypr_ipc::is_available() {
         return false;
     }
-    // Hyprland 0.57+ (Lua): live update via direct socket `eval` without full reload
+    // Hyprland 0.57.2+ (Lua-only): live gradient border & shadow update via single multi-line eval (no reload)
     let lua_code = format!(
-        "hl.config({{ general = {{ col = {{ active_border = \"{active}\", inactive_border = \"{inactive}\" }} }}, decoration = {{ shadow = {{ color = \"{shadow}\" }} }} }})"
+        "hl.config({{\n  general = {{\n    col = {{\n      active_border = {{ colors = {{ \"{active}\", \"{secondary}\" }}, angle = 45 }},\n      inactive_border = \"{inactive}\"\n    }}\n  }},\n  decoration = {{\n    shadow = {{ color = \"{shadow}\" }}\n  }}\n}})"
     );
-    if let Ok(resp) = hypr_ipc::eval(&lua_code) {
-        if hypr_ipc::is_ok_response(&resp) {
-            return true;
-        }
-    }
-    // Legacy Hyprland <= 0.56 fallback: direct socket `[[BATCH]]`
-    let cmds = vec![
-        format!("keyword general:col.active_border {active} {secondary} 45deg"),
-        format!("keyword general:col.inactive_border {inactive}"),
-        format!("keyword decoration:shadow:color {shadow}"),
-    ];
-    hypr_ipc::batch(&cmds)
-        .map(|r| hypr_ipc::is_ok_response(&r))
+    hypr_ipc::eval(&lua_code)
+        .map(|resp| hypr_ipc::is_ok_response(&resp))
         .unwrap_or(false)
 }
 

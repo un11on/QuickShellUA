@@ -300,11 +300,8 @@ QtObject {
     }
 
     function _stopLegacyWallpaperDaemons() {
-        if (!Config.nativeWallpaperEnabled)
-            return
-        // If hyprpaper is still running on WlrLayer.Background (e.g. via waypaper --restore),
-        // it sits above quickshell-wallpaper and hides native transitions.
-        Quickshell.execDetached(["pkill", "-x", "hyprpaper"])
+        // Do not kill external wallpaper daemons at runtime without user consent;
+        // install.sh handles optional cleanup and `qsua doctor` reports conflicts.
     }
 
     function reportLayerReady(screenName, path) {

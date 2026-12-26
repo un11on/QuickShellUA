@@ -9,6 +9,8 @@ QtObject {
     id: root
     readonly property int maxHistory: 200
     readonly property bool dnd: Config.notificationsDnd
+    readonly property bool sharingSuppressed: Config.notificationsPrivacyAutoDnd
+        && !!(HyprService.sharing && HyprService.sharing.active)
     property var notifTimes: ({})
     property int notifRevision: 0
     property int unreadCount: 0
@@ -129,7 +131,7 @@ QtObject {
             root.setTimestamp(n.id, Date.now())
             root.notifRevision++
             root.unreadCount++
-            if (!root.dnd) {
+            if (!root.dnd && !root.sharingSuppressed) {
                 if (root.toastHost && typeof root.toastHost.push === "function")
                     root.toastHost.push(n)
                 else {

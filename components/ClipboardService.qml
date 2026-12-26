@@ -20,6 +20,10 @@ QtObject {
         return DaemonService.send("clip", obj)
     }
 
+    function refresh() {
+        return _sendCmd({ cmd: "snapshot" })
+    }
+
     function copyItem(id) {
         var s = String(id || "").trim()
         if (s.length === 0) return false
@@ -76,11 +80,20 @@ QtObject {
         }
     }
 
+    property Connections _daemonConn: Connections {
+        target: DaemonService
+        function onReconnected() {
+            root.refresh()
+        }
+    }
+
     Component.onCompleted: {
         DaemonService.registerService(
             "clip",
             function(msg) { root._handleMessage(msg) },
             function(_code) { root.ready = false }
         )
+        if (DaemonService.ready)
+            root.refresh()
     }
 }

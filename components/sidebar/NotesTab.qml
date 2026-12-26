@@ -289,19 +289,7 @@ Item {
         return res
     }
 
-    // Export current note to ~/Documents/<slug>.md
-    Process {
-        id: exportProc
-        property string payload: ""
-        stdinEnabled: true
-        command: [Quickshell.shellDir + "/bin/qsua", "notes", "export"]
-        stdout: StdioCollector { id: exportOut; waitForEnd: true }
-        onStarted: write(exportProc.payload + "\n")
-        onExited: function(code) {
-            if (code === 0)
-                tab.showToast(I18n.t("sidepanel.notes.exported"))
-        }
-    }
+    property bool _exportInFlight: false
 
     component RibbonBtn: Rectangle {
         id: rb
@@ -940,12 +928,17 @@ Item {
                         icon: "󰈇"
                         tip: I18n.t("sidepanel.notes.export_md")
                         onClicked: {
-                            if (!exportProc.running) {
-                                exportProc.payload = JSON.stringify({
+                            if (!tab._exportInFlight) {
+                                tab._exportInFlight = true
+                                var payload = JSON.stringify({
                                     title: NotesService.activeTitle || "note",
                                     content: NotesService.activeContent
-                                })
-                                exportProc.running = true
+                                }) + "\n"
+                                DaemonService.request("notes", "export", { stdin: payload }, function(ok, resp) {
+                                    tab._exportInFlight = false
+                                    if (ok && (!resp || Number(resp.code || 0) === 0))
+                                        tab.showToast(I18n.t("sidepanel.notes.exported"))
+                                }, 5000)
                             }
                         }
                     }

@@ -486,6 +486,19 @@ if [ "$PURGE" -eq 1 ] && [ "$YES" -eq 0 ]; then
     read -r answer; [ "$answer" = "PURGE" ] || die "Cancelled."
 fi
 
+# Stop and remove optional systemd user unit (quickshellua.service)
+SYSTEMD_UNIT="$XDG_CONFIG_CANON/systemd/user/quickshellua.service"
+if [ -f "$SYSTEMD_UNIT" ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user disable --now quickshellua.service >/dev/null 2>&1 || true
+    fi
+    rm -f -- "$SYSTEMD_UNIT"
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+    fi
+    say "Removed systemd user unit: $SYSTEMD_UNIT"
+fi
+
 # Stop own processes strictly belonging to $TARGET before removing files.
 stop_own_processes
 
@@ -542,7 +555,15 @@ if [ "$PURGE" -eq 1 ]; then
         rm -f -- "$CLIP_SOCK"
         say "Removed runtime clipboard socket: $CLIP_SOCK"
     fi
-    say "User runtime files in the target directory were removed (--purge)."
+    local_rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    rm -f -- "$local_rt/qsua/daemon.sock" 2>/dev/null || true
+    rmdir -- "$local_rt/qsua" 2>/dev/null || true
+    rm -rf -- "$XDG_CACHE_CANON/qsua" "$XDG_CACHE_CANON/quickshellua/build" 2>/dev/null || true
+    if [ -d "$HOME_CANON/.local/share/quickshell/notes" ]; then
+        rm -rf -- "$HOME_CANON/.local/share/quickshell/notes"
+        say "Removed notes directory: $HOME_CANON/.local/share/quickshell/notes (--purge)"
+    fi
+    say "User runtime files and caches were removed (--purge)."
     if [ "$AI_SECRETS_FOUND" -eq 1 ]; then
         if [ "$PURGE_SECRETS" -eq 1 ]; then
             say "AI API keys ($TARGET/ai_secrets.json) were REMOVED (--purge-secrets)."
@@ -550,7 +571,6 @@ if [ "$PURGE" -eq 1 ]; then
             say "AI API keys ($TARGET/ai_secrets.json) were PRESERVED for safety (pass --purge-secrets or delete manually)."
         fi
     fi
-    say "External state/cache (display-manager.json, palette-apps cache, backups) was left untouched."
 else
     say "User runtime files were preserved."
 fi

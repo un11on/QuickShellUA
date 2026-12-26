@@ -95,8 +95,7 @@ QtObject {
                 root.activeId = target
                 root.activeTitle = String(root.notes[i].title || "")
                 root.activeContent = ""
-                loadNoteProc.noteId = target
-                loadNoteProc.running = true
+                root._loadNote(target)
                 root._scheduleIndexSave()
                 return
             }
@@ -194,8 +193,7 @@ QtObject {
         for (var i = 0; i < root.notes.length; ++i)
             if (root.notes[i].id !== target)
                 list.push(root.notes[i])
-        deleteProc.noteId = target
-        deleteProc.running = true
+        DaemonService.request("notes", "delete", { argv: [root.notesDir, target] })
 
         if (list.length === 0) {
             root.notes = []
@@ -211,8 +209,7 @@ QtObject {
             root.activeId = next.id
             root.activeTitle = next.title
             root.activeContent = ""
-            loadNoteProc.noteId = next.id
-            loadNoteProc.running = true
+            root._loadNote(next.id)
         }
         root._scheduleIndexSave()
     }
@@ -263,43 +260,47 @@ QtObject {
         root._drainSaveQueue()
     }
 
+    property bool _saveInFlight: false
+
     function _drainSaveQueue() {
-        if (saveProc.running || root._saveQueue.length === 0)
+        if (root._saveInFlight || root._saveQueue.length === 0)
             return
         var job = root._saveQueue.shift()
-        saveProc.jobPayload = JSON.stringify({
+        root._saveInFlight = true
+        var payload = JSON.stringify({
             dir: root.notesDir,
             noteId: job.noteId,
             content: job.content,
             indexJson: job.indexJson
-        })
-        saveProc.running = true
-    }
-
-    property Timer debounceTimer: Timer {
-        interval: 400
-        repeat: false
-        onTriggered: {
-            if (root.activeId !== "")
-                root._saveNow(root.activeId, root.activeContent, true)
-            else
+        }) + "\n"
+        DaemonService.request("notes", "save", { stdin: payload }, function() {
+            root._saveInFlight = false
+            if (root._saveQueue.length > 0)
+                root._drainSaveQueue()
+            else if (!debounceTimer.running)
                 root.saving = false
-        }
+        }, 6000)
     }
 
-    // Initial load of index.json + active note
-    property Process initProc: Process {
-        command: [Quickshell.shellDir + "/bin/qsua", "notes", "init", root.notesDir]
-        stdout: StdioCollector { id: initOut; waitForEnd: true }
-        onExited: {
+    function _loadNote(noteId) {
+        DaemonService.request("notes", "read", { argv: [root.notesDir, String(noteId || "")] }, function(ok, resp) {
+            if (String(noteId || "") === root.activeId && ok && resp) {
+                var txt = (resp.data !== undefined && resp.data !== null) ? String(resp.data) : ""
+                root.activeContent = txt
+            }
+        }, 5000)
+    }
+
+    function _initNotes() {
+        DaemonService.request("notes", "init", { argv: [root.notesDir] }, function(ok, resp) {
             root.loaded = true
             try {
-                var res = JSON.parse(String(initOut.text || "{}"))
+                var raw = (ok && resp && resp.data !== undefined) ? resp.data : {}
+                var res = (typeof raw === "string") ? JSON.parse(raw || "{}") : raw
                 var d = res.data || {}
                 var list = Array.isArray(d.notes) ? d.notes : []
                 root.fontSize = Math.max(11, Math.min(22, Number(d.fontSize) || 13))
                 if (list.length === 0) {
-                    // Create welcome starter note
                     var id = "n" + Date.now().toString(36)
                     var starter = {
                         id: id,
@@ -329,39 +330,30 @@ QtObject {
             } catch (e) {
                 root.createNote()
             }
-        }
+        }, 6000)
     }
 
-    property Process loadNoteProc: Process {
-        property string noteId: ""
-        command: [Quickshell.shellDir + "/bin/qsua", "notes", "read", root.notesDir, loadNoteProc.noteId]
-        stdout: StdioCollector { id: loadOut; waitForEnd: true }
-        onExited: {
-            if (loadNoteProc.noteId === root.activeId)
-                root.activeContent = String(loadOut.text || "")
-        }
-    }
-
-    property Process saveProc: Process {
-        property string jobPayload: ""
-        stdinEnabled: true
-        command: [Quickshell.shellDir + "/bin/qsua", "notes", "save"]
-        onStarted: {
-            write(saveProc.jobPayload + "\n")
-        }
-        onExited: {
-            saveProc.jobPayload = ""
-            if (root._saveQueue.length > 0)
-                root._drainSaveQueue()
-            else if (!debounceTimer.running)
+    property Timer debounceTimer: Timer {
+        interval: 400
+        repeat: false
+        onTriggered: {
+            if (root.activeId !== "")
+                root._saveNow(root.activeId, root.activeContent, true)
+            else
                 root.saving = false
         }
     }
 
-    property Process deleteProc: Process {
-        property string noteId: ""
-        command: [Quickshell.shellDir + "/bin/qsua", "notes", "delete", root.notesDir, deleteProc.noteId]
+    property Connections _daemonReadyConn: Connections {
+        target: DaemonService
+        function onDaemonReady() {
+            if (!root.loaded)
+                root._initNotes()
+        }
     }
 
-    Component.onCompleted: initProc.running = true
+    Component.onCompleted: {
+        if (DaemonService.ready)
+            root._initNotes()
+    }
 }

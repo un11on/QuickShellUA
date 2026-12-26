@@ -2096,35 +2096,51 @@ Item {
                     }
 
                     Item {
+                        id: gridWrap
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumHeight: 336
                         clip: true
 
-                        // Віртуалізована сітка пресетів (створює лише видимі картки)
+                        readonly property int cols: 3
+                        readonly property int gap: 12
+                        readonly property int scrollReserve: 10
+                        readonly property real usableW: Math.max(300, width - scrollReserve)
+                        readonly property int cardW: Math.max(100, Math.floor((usableW - gap * (cols - 1)) / cols))
+
+                        // Віртуалізована сітка пресетів: ширина = usableW + gap, щоб
+                        // 3 колонки ставали піксель-в-піксель на 100% ширини без порожнього провалу справа.
                         GridView {
                             id: presetGridView
-                            anchors.fill: parent
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.left: parent.left
+                            width: gridWrap.cardW * gridWrap.cols + gridWrap.gap * gridWrap.cols
                             visible: appearanceRoot.presetType !== "thematic"
                             clip: true
+                            topMargin: 2
+                            bottomMargin: 6
                             boundsBehavior: Flickable.StopAtBounds
                             cacheBuffer: 240
 
-                            readonly property int columns: width > 0
-                                ? Math.max(1, Math.floor((width + 10) / (appearanceRoot._presetMinWidth + 10)))
-                                : 4
-                            cellWidth: Math.floor((width + 10) / columns)
-                            cellHeight: 114
+                            readonly property int gridGap: gridWrap.gap
+                            cellWidth: gridWrap.cardW + gridWrap.gap
+                            cellHeight: 108
 
                             model: appearanceRoot.presetType !== "thematic" ? appearanceRoot.filteredPresetModel() : []
                             delegate: presetCardDelegate
 
                             ScrollBar.vertical: ScrollBar {
+                                parent: gridWrap
+                                anchors.top: gridWrap.top
+                                anchors.bottom: gridWrap.bottom
+                                anchors.right: gridWrap.right
                                 policy: ScrollBar.AsNeeded
                                 contentItem: Rectangle {
                                     implicitWidth: 4
                                     radius: 2
                                     color: Theme.textMuted
-                                    opacity: 0.4
+                                    opacity: 0.45
                                 }
                             }
                         }
@@ -2250,12 +2266,12 @@ Item {
             readonly property string errorCol:
                 appearanceRoot._presetColor(modelData.error, "#f38ba8")
 
-            width: GridView.view ? Math.max(0, GridView.view.cellWidth - 10) : implicitWidth
-            height: 104
+            width: GridView.view ? Math.max(0, GridView.view.cellWidth - 12) : implicitWidth
+            height: 96
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             Layout.minimumWidth: 0
-            implicitHeight: 104
+            implicitHeight: 96
 
             radius: Theme.radiusMd
             color: presetCard.active
@@ -2296,7 +2312,7 @@ Item {
                 // --- Мініпрев'ю: фон, поверхня, акцент і допоміжний колір ---
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 64
+                    Layout.preferredHeight: 58
                     radius: 7
                     color: presetCard.modelData.bg
                     border.color: Qt.rgba(Qt.color(presetCard.borderCol).r,

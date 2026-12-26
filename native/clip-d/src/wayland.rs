@@ -1116,6 +1116,16 @@ fn run_daemon_core(
                                 running = false;
                                 break;
                             }
+                            if req.cmd == "snapshot" || req.cmd == "list" {
+                                emit_push(
+                                    &*emit,
+                                    "ready",
+                                    state.protocol_name,
+                                    &sock_str,
+                                    &store,
+                                );
+                                continue;
+                            }
                             let (_resp, changed) =
                                 handle_ipc_request(req, &mut store, &mut state, &qh, &sock_str);
                             if changed {

@@ -716,33 +716,16 @@ QtObject {
         saveDebounce.restart()
     }
     property var saveDebounce: null
-    property string _savePayload: ""
-    property Process _saveProc: Process {
-        stdinEnabled: true
-        onStarted: {
-            if (root._savePayload.length > 0) write(root._savePayload)
-            root._savePayload = ""
-        }
-    }
-    function _saveStateNow() {
-        if (!root._stateLoaded) return
-        root._savePayload = JSON.stringify({
-            known: root._known || {},
-            confirmed: root._lastConfirmed,
-            previous: root._previousConfig
-        })
-        root._saveProc.command = ["sh", "-c",
-            "mkdir -p -- \"$1\" && cat > \"$2\"", "sh", root._stateDir, root._statePath]
-        root._saveProc.running = true
-    }
-
-    property Process _loadProc: Process {
-        command: ["cat", root._statePath]
-        stdout: StdioCollector { id: loadOut; waitForEnd: true }
-        onExited: function(code, status) {
+    property FileView _stateFile: FileView {
+        path: root._statePath
+        atomicWrites: true
+        blockLoading: false
+        printErrors: false
+        onLoaded: {
             try {
-                if (code === 0 && loadOut.text && loadOut.text.trim().length > 0) {
-                    var obj = JSON.parse(loadOut.text)
+                var raw = text()
+                if (raw && raw.trim().length > 0) {
+                    var obj = JSON.parse(raw)
                     if (obj) {
                         if (obj.known) {
                             var k = obj.known, cleaned = {}
@@ -759,9 +742,23 @@ QtObject {
             root._stateLoaded = true
             root._refreshAll()
         }
+        onLoadFailed: {
+            root._stateLoaded = true
+            root._refreshAll()
+        }
+    }
+
+    function _saveStateNow() {
+        if (!root._stateLoaded) return
+        var payload = JSON.stringify({
+            known: root._known || {},
+            confirmed: root._lastConfirmed,
+            previous: root._previousConfig
+        })
+        root._stateFile.setText(payload)
     }
 
     function _loadState() {
-        if (!root._loadProc.running) root._loadProc.running = true
+        root._stateFile.reload()
     }
 }

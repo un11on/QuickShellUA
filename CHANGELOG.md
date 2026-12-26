@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-26
+
+### Added
+
+- **Unified Multi-Client Unix-Socket Daemon (`qsua daemon`, `apiVersion: 2`)** —
+  single `bin/qsua daemon --socket $XDG_RUNTIME_DIR/qsua/daemon.sock` process
+  hosting `hypr`, `ctrl`, `media`, `sysmon`, `clip`, and worker RPCs
+  (`http`/`sse`, `fs.writeSecret`, `search.files`, `shot.prelock`, `wall.analyze`)
+  with per-client `LeaseManager`, non-blocking `ClientHub`, and `0.0%` idle CPU.
+- **Native Quickshell 0.3.2 & Hyprland 0.57.2+ Integration (Zero-CLI)** —
+  native `PolkitPrompt` (`Quickshell.Services.Polkit`), `PamContext`, `UPower`,
+  `Bluetooth`, `Pipewire`, `HyprlandFocusGrab`, 15 `GlobalShortcut`s
+  (`hl.dsp.global("quickshell:<name>")`), Privacy Auto-DND on `screencast`
+  events, and per-surface `hl.layer_rule` (`snake_case` fields) in
+  `docs/quickshellua.lua`.
+- **Hardware, Pairing & Audio Polish (Wave 9A)**:
+  - Native **Night Light** via `hyprland-ctm-control-v1` v2 (BSD-3-Clause XML +
+    MIT `wayland-scanner`, `1500K–6500K`, schedule, fullscreen pause, guaranteed
+    `IDENTITY` matrix reset on disable);
+  - Native **DPMS** (`zwlr-output-power-management-v1`) + **DDC/CI** external
+    monitor brightness/contrast over `/dev/i2c-*`;
+  - Native **BlueZ Pairing Agent** (`org.bluez.Agent1`) + `BluetoothPairDialog`;
+  - Native **PipeWire sound playback** (`media.sound.play` via `dlopen` of
+    `libpipewire-0.3.so.0`, zero `pw-play`/`paplay`/`pactl`).
+- **Visuals & Everyday UX (Wave 9B)**:
+  - **Seamless Pre-Lock** (`shot.prelock` 400 ms hard deadline + 320 ms
+    freeze-to-blur in `LockScreen`, automatic fallback & cleanup);
+  - **Live MRU `Alt+Tab` Window Switcher** (`SwitcherWindow.qml`, single
+    `ScreencopyView` for focused item, `IdleLazyLoader`);
+  - **`.gitignore`-aware File Search** (`f ` / `/` in `CommandPalette` via
+    `search.files`, `search.open` via portal, `search.reveal` via `FileManager1`);
+  - **Reactive Wallpaper & Widget Parallax** (zero timers) + **Calm-Zone
+    Smart Widget Auto-Layout** (`wall.analyze`);
+  - **Redesigned Control Center**: 5-tab `DashboardMenu` (`Home`, `Calendar`,
+    `Monitoring`, `Tools`, `Power`), clean 3-row `MonitorPage`, full-width
+    3-column `Theme Library` grid, and lower GPU/RAM footprint (`30/20 fps`
+    spectrum cap + `20 s` `IdleLazyLoader` unload).
+- **`qsua doctor` v2 & Cross-PC Installer Hardening** —
+  distro-aware diagnostics (`schemaVersion: 2`, Arch/Fedora/Debian/Ubuntu/openSUSE/NixOS),
+  `quickshell >= 0.3.2` enforcement, smart active-iGPU EGL detection, read-only
+  `/nix/store` Hyprland guard, optional `systemd --user` `quickshellua.service`,
+  live launch health-check, and clean `uninstall.sh --purge`.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added

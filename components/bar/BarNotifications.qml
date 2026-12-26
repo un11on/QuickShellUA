@@ -14,6 +14,7 @@ Item {
     readonly property int h: barWindow ? barWindow.btnSize : 28
     readonly property int unread: NotificationService.unreadCount
     readonly property bool hasUnread: unread > 0
+    readonly property bool sharingActive: !!(HyprService.sharing && HyprService.sharing.active)
 
     property int _prevUnread: 0
     onUnreadChanged: {
@@ -46,6 +47,22 @@ Item {
         }
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
         Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+        // Compact crimson dot when screen sharing/recording is active (Privacy Auto-DND)
+        Rectangle {
+            visible: root.sharingActive
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: 2
+            anchors.rightMargin: 2
+            width: 7
+            height: 7
+            radius: 3.5
+            color: Theme.accentRed
+            border.width: 1
+            border.color: Theme.bg
+            z: 5
+        }
 
         // Brief 3-pulse ring on new notification, then rests statically (no idle 60 FPS loop)
         Rectangle {

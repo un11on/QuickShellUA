@@ -3,14 +3,14 @@
 # The release workflow substitutes REPLACE_WITH_RELEASE_SHA256 with the actual
 # source archive digest in dist/PKGBUILD attached to the GitHub Release.
 pkgname=quickshellua
-pkgver=2.2.0
+pkgver=2.3.0
 pkgrel=1
 pkgdesc="Customizable desktop shell for Hyprland built with Quickshell and a unified Rust backend"
 arch=('x86_64')
 url="https://github.com/un11on/QuickShellUA"
 license=('GPL-3.0-only')
 depends=(
-  'quickshell'
+  'quickshell>=0.3.2'
   'qt6-declarative'
   'qt6-wayland'
   'qt6-multimedia'
@@ -20,6 +20,9 @@ depends=(
   'qt6-5compat'
   'pipewire'
   'wireplumber'
+  'polkit'
+  'upower'
+  'python'
   'ttf-jetbrains-mono-nerd'
 )
 makedepends=('cargo' 'rust')

@@ -24,7 +24,7 @@
       <img src="assets/screenshots/control-center.webp" alt="QuickShellUA Control Center with Wi-Fi, Bluetooth, microphone, Do Not Disturb, volume and brightness controls" width="100%">
       <br>
       <b>Control Center</b><br>
-      <sub>Quick toggles and sliders over the desktop, with Calendar, Monitoring and Power tabs.</sub>
+      <sub>Quick toggles and sliders over the desktop, with Calendar, Monitoring, Tools (Night Light & DDC/CI) and Power tabs.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="assets/screenshots/panel-builder.webp" alt="QuickShellUA Panel Constructor with Classic preset, bar zones and workspace indicator styles" width="100%">

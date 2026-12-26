@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
+import Quickshell.Networking
 import "."
 
 // ============================================================================
@@ -110,234 +110,153 @@ PopupWindow {
     readonly property int popupAnim: Theme.animDurFor("popup", Theme.animNormal)
 
     // =========================================================================
-    // Processes (existing nmcli backend)
+    // Native Quickshell.Networking backend (0 nmcli / 0 Process)
     // =========================================================================
-    Process {
-        id: radioGet
-        command: ["nmcli", "radio", "wifi"]
-        stdout: StdioCollector {
-            onStreamFinished: root.applyRadio(text)
+    readonly property var _wifiDeviceObj: {
+        var devs = Networking.devices && Networking.devices.values ? Networking.devices.values : []
+        for (var i = 0; i < devs.length; ++i) {
+            if (devs[i] && devs[i].type === DeviceType.Wifi)
+                return devs[i]
         }
-        onExited: function(code) {
-            root.backendChecked = true
-            if (code !== 0)
-                root.backendAvailable = false
-        }
+        return null
     }
 
-    Process {
-        id: radioSet
-        stderr: StdioCollector { id: radioSetErr }
-        onExited: function(code) {
-            if (code !== 0) {
-                var err = root.friendlyError(radioSetErr.text)
-                if (err.length > 0)
-                    root.setRawError(err)
-                else
-                    root.setError("wifimenu.failed_to_switch_wi_fi")
-            }
-            // Після ввімкнення одразу запускаємо свіже сканування,
-            // після вимкнення достатньо перечитати порожній список.
-            root.refreshAll(code === 0 && root.wifiOn)
+    function _findNativeNetwork(ssid) {
+        var dev = root._wifiDeviceObj
+        if (!dev || !dev.networks || !dev.networks.values)
+            return null
+        var list = dev.networks.values
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] && String(list[i].name || "") === ssid)
+                return list[i]
         }
+        return null
     }
 
-    Process {
-        id: deviceGet
-        command: ["nmcli", "-t", "-f", "DEVICE,TYPE", "device"]
-        stdout: StdioCollector {
-            onStreamFinished: root.applyDevices(text)
-        }
-        onExited: function(code) {
-            root.backendChecked = true
-            root.backendAvailable = code === 0
-            if (code !== 0)
-                root.hasAdapter = false
-        }
+    function _securityLabel(sec) {
+        if (sec === WifiSecurityType.Open) return ""
+        if (sec === WifiSecurityType.Wpa3 || sec === WifiSecurityType.Wpa2Wpa3) return "WPA3"
+        if (sec === WifiSecurityType.Wpa2 || sec === WifiSecurityType.Wpa) return "WPA2"
+        if (sec === WifiSecurityType.Wep) return "WEP"
+        return "WPA2"
     }
 
-    Process {
-        id: listGet
-        command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY",
-                  "device", "wifi", "list", "--rescan", "no"]
-        stdout: StdioCollector {
-            onStreamFinished: root.applyList(text)
-        }
-        stderr: StdioCollector { id: listErr }
-        onExited: function(code) {
+    function syncFromNative() {
+        var dev = root._wifiDeviceObj
+        root.backendChecked = true
+        root.backendAvailable = true
+        root.hasAdapter = dev !== null
+        root.wifiDevice = dev ? String(dev.name || "") : ""
+        var wasOn = root.wifiOn
+        root.wifiOn = Networking.wifiEnabled === true
+
+        if (!root.wifiOn || !dev) {
+            root.networks = []
+            root.savedNames = []
+            root.activeSsid = ""
+            root.connectedSsid = ""
+            root.connectedSignal = 0
             root.scanning = false
-            if (code !== 0 && root.interfaceReady && root.wifiOn) {
-                var err = root.friendlyError(listErr.text)
-                if (err.length > 0)
-                    root.setRawError(err)
-            }
+            root.passwordMode = false
+            root.pendingSsid = ""
+            root.password = ""
+            root.selectedSsid = ""
+            if (wasOn)
+                root.clearError()
+            return
         }
-    }
 
-    Process {
-        id: rescanProc
-        command: ["nmcli", "device", "wifi", "rescan"]
-        stderr: StdioCollector { id: rescanErr }
-        onExited: function(code) {
-            if (code === 0) {
-                if (root.visible)
-                    rescanDelay.restart()
-                else
-                    root.scanning = false
-            } else {
-                root.scanning = false
-                if (root.visible && root.interfaceReady && root.wifiOn) {
-                    var err = root.friendlyError(rescanErr.text)
-                    if (err.length > 0)
-                        root.setRawError(err)
-                    else
-                        root.setError("wifimenu.failed_to_start_scan")
-                    if (!listGet.running)
-                        listGet.running = true
+        var rawList = (dev.networks && dev.networks.values) ? dev.networks.values : []
+        var bySsid = ({})
+        var saved = []
+        var active = ""
+        var activeSig = 0
+
+        for (var i = 0; i < rawList.length; ++i) {
+            var n = rawList[i]
+            if (!n) continue
+            var ssid = String(n.name || "").trim()
+            if (ssid.length === 0) continue
+            var sigRaw = Number(n.signalStrength || 0)
+            var sig = sigRaw <= 1.0 ? Math.round(sigRaw * 100) : Math.round(sigRaw)
+            sig = Math.max(0, Math.min(100, sig))
+            var isOpen = (n.security === WifiSecurityType.Open)
+            var isConn = n.connected === true
+            var isKnown = n.known === true
+            if (isKnown && saved.indexOf(ssid) < 0)
+                saved.push(ssid)
+            if (isConn) {
+                active = ssid
+                activeSig = sig
+            }
+            var prev = bySsid[ssid]
+            if (!prev || isConn || (!prev.inUse && sig > prev.signal)) {
+                bySsid[ssid] = {
+                    ssid: ssid,
+                    signal: sig,
+                    security: root._securityLabel(n.security),
+                    open: isOpen,
+                    inUse: isConn,
+                    known: isKnown,
+                    hidden: false
                 }
             }
         }
-    }
 
-    Process {
-        id: savedGet
-        command: ["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var lines = text.split("\n")
-                var out = []
-                for (var i = 0; i < lines.length; ++i) {
-                    var line = String(lines[i]).trim()
-                    if (line.length === 0)
-                        continue
-                    var idx = line.lastIndexOf(":")
-                    if (idx < 0)
-                        continue
-                    var type = line.slice(idx + 1).trim()
-                    if (type !== "802-11-wireless")
-                        continue
-                    var name = line.slice(0, idx).replace(/\\:/g, ":").trim()
-                    if (name.length > 0)
-                        out.push(name)
-                }
-                root.savedNames = out
-                root.rebuildKnown()
-            }
-        }
-    }
+        var out = []
+        for (var k in bySsid)
+            out.push(bySsid[k])
+        out.sort(function(a, b) {
+            if (a.inUse !== b.inUse) return a.inUse ? -1 : 1
+            return b.signal - a.signal
+        })
 
-    Process {
-        id: activeGet
-        command: ["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var lines = text.split("\n")
-                var name = ""
-                for (var i = 0; i < lines.length; ++i) {
-                    var line = String(lines[i]).trim()
-                    if (line.length === 0)
-                        continue
-                    var idx = line.lastIndexOf(":")
-                    if (idx < 0)
-                        continue
-                    if (line.slice(idx + 1).trim() !== "802-11-wireless")
-                        continue
-                    name = line.slice(0, idx).replace(/\\:/g, ":").trim()
-                    if (name.length > 0)
-                        break
-                }
-                root.applyActive(name)
-            }
-        }
-    }
+        root.savedNames = saved
+        root.activeSsid = active
+        root.connectedSsid = active
+        root.connectedSignal = activeSig
+        root.networks = out
 
-    Process {
-        id: connectProc
-        stdout: StdioCollector { id: connectOut }
-        stderr: StdioCollector { id: connectErr }
-        onExited: function(code) {
-            // Якщо процес зупинено таймаутом, стан уже скинуто —
-            // не перезаписуємо повідомлення про помилку.
-            if (!root.connecting)
-                return
+        if (root.connecting && root.connectingSsid.length > 0 && active === root.connectingSsid) {
             connectTimeout.stop()
-            var ssid = root.connectingSsid
             root.connecting = false
             root.connectingSsid = ""
-            if (code === 0) {
-                root.passwordMode = false
-                root.pendingSsid = ""
-                root.password = ""
-                root.clearError()
-                if (ssid.length > 0)
-                    root.selectedSsid = ssid
-                root.refreshAll(false)
-                return
-            }
-
-            var err = root.friendlyError(connectErr.text)
-            if (err.length === 0)
-                err = root.friendlyError(connectOut.text)
-
-            if (/secrets were required|no secrets|802-11-wireless-security|password|psk/i.test(err)) {
-                var hadPasswordDialog = root.passwordMode
-                root.passwordMode = root.pendingNetwork !== null
-                if (root.pendingNetwork !== null) {
-                    if (hadPasswordDialog)
-                        root.setError("wifimenu.the_password_is_incorrect_or_additional_acce")
-                    else
-                        root.setError("wifimenu.password_required_for_ssid", {
-                            ssid: root.pendingNetwork.ssid
-                        })
-                } else {
-                    root.setError("wifimenu.failed_to_connect_password_required")
-                }
-            } else if (err.length > 0) {
-                root.setRawError(err)
-            } else {
-                root.setError("wifimenu.could_not_connect")
-            }
+            root.passwordMode = false
+            root.pendingSsid = ""
+            root.password = ""
+            root.clearError()
         }
-    }
-
-    Process {
-        id: disconnectProc
-        stdout: StdioCollector { id: disconnectOut }
-        stderr: StdioCollector { id: disconnectErr }
-        onExited: function(code) {
-            if (!root.disconnecting)
-                return
+        if (root.disconnecting && active.length === 0) {
             disconnectTimeout.stop()
             root.disconnecting = false
             root.disconnectingSsid = ""
-            if (code !== 0) {
-                var err = root.friendlyError(disconnectErr.text)
-                if (err.length === 0)
-                    err = root.friendlyError(disconnectOut.text)
-                if (err.length > 0)
-                    root.setRawError(err)
-                else
-                    root.setError("wifimenu.could_not_disconnect")
-            }
-            root.refreshAll(false)
+        }
+        if (root.scanning && out.length > 0)
+            root.scanning = false
+    }
+
+    Connections {
+        target: Networking
+        function onWifiEnabledChanged() { root.syncFromNative() }
+    }
+
+    Connections {
+        target: root._wifiDeviceObj
+        function onConnectedChanged() { root.syncFromNative() }
+        function onScannerEnabledChanged() {
+            if (root._wifiDeviceObj && !root._wifiDeviceObj.scannerEnabled)
+                root.scanning = false
         }
     }
 
     Timer {
-        id: rescanDelay
-        interval: 1200
-        repeat: false
-        onTriggered: {
-            if (root.visible)
-                listGet.running = true
-            else
-                root.scanning = false
-        }
+        id: nativeSyncTimer
+        interval: 1500
+        repeat: true
+        running: root.visible
+        onTriggered: root.syncFromNative()
     }
 
-    // Запобіжники: nmcli інколи зависає на активації/деактивації
-    // (наприклад, коли точка доступу не відповідає). Не дозволяємо
-    // інтерфейсу застрягти в стані «Підключення…» назавжди.
     Timer {
         id: connectTimeout
         interval: 30000
@@ -345,7 +264,6 @@ PopupWindow {
         onTriggered: {
             if (!root.connecting)
                 return
-            connectProc.running = false
             var ssid = root.connectingSsid
             root.connecting = false
             root.connectingSsid = ""
@@ -363,7 +281,6 @@ PopupWindow {
         onTriggered: {
             if (!root.disconnecting)
                 return
-            disconnectProc.running = false
             var ssid = root.disconnectingSsid
             root.disconnecting = false
             root.disconnectingSsid = ""
@@ -744,45 +661,15 @@ PopupWindow {
     }
 
     // =========================================================================
-    // Actions
+    // Actions (Native Quickshell.Networking)
     // =========================================================================
     function refreshAll(rescan) {
-        if (CtrlService.active) {
-            root.syncFromCtrl()
-            if (rescan && root.interfaceReady && root.wifiOn) {
-                root.scanning = true
-                CtrlService.wifiScan(function(ok, err) {
-                    if (!ok) {
-                        root.scanning = false
-                        if (root.visible && err && err.length > 0)
-                            root.setRawError(err)
-                    } else {
-                        ctrlScanDoneTimer.restart()
-                    }
-                })
-            }
-            return
-        }
-        if (!radioGet.running)
-            radioGet.running = true
-        if (!deviceGet.running)
-            deviceGet.running = true
-        if (!savedGet.running)
-            savedGet.running = true
-        if (!activeGet.running)
-            activeGet.running = true
-
-        if (rescan) {
-            if (root.interfaceReady && root.wifiOn) {
-                if (!rescanProc.running && !listGet.running) {
-                    root.scanning = true
-                    rescanProc.running = true
-                }
-            } else if (!listGet.running) {
-                listGet.running = true
-            }
-        } else if (!listGet.running) {
-            listGet.running = true
+        root.syncFromNative()
+        var dev = root._wifiDeviceObj
+        if (rescan && dev && root.wifiOn) {
+            root.scanning = true
+            dev.scannerEnabled = true
+            ctrlScanDoneTimer.restart()
         }
     }
 
@@ -790,7 +677,10 @@ PopupWindow {
         id: ctrlScanDoneTimer
         interval: 2500
         repeat: false
-        onTriggered: root.scanning = false
+        onTriggered: {
+            root.scanning = false
+            root.syncFromNative()
+        }
     }
 
     function setWifi(on) {
@@ -799,23 +689,10 @@ PopupWindow {
             return
         }
         root.clearError()
-        root.wifiOn = on
-        if (CtrlService.active) {
-            CtrlService.wifiToggle(on, function(ok, err) {
-                if (!ok) {
-                    if (err && err.length > 0)
-                        root.setRawError(err)
-                    else
-                        root.setError("wifimenu.failed_to_switch_wi_fi")
-                } else if (on && root.visible) {
-                    root.refreshAll(true)
-                }
-            })
-            return
-        }
-        WifiService.setWifi(on)
-        radioSet.command = ["nmcli", "radio", "wifi", on ? "on" : "off"]
-        radioSet.running = true
+        Networking.wifiEnabled = !!on
+        root.wifiOn = !!on
+        if (on && root.visible)
+            root.refreshAll(true)
     }
 
     function selectNetwork(net) {
@@ -853,57 +730,46 @@ PopupWindow {
     function connectNetwork(net, psk) {
         if (!net || root.connecting || root.disconnecting)
             return
+        var nativeNet = root._findNativeNetwork(net.ssid)
+        if (!nativeNet) {
+            root.setError("wifimenu.could_not_connect")
+            return
+        }
         root.clearError()
         root.pendingSsid = net.ssid
         root.connecting = true
         root.connectingSsid = net.ssid
-
-        if (CtrlService.active) {
-            connectTimeout.restart()
-            var targetSsid = net.ssid
-            CtrlService.wifiConnect(targetSsid, psk || "", function(ok, err) {
-                if (!root.connecting || root.connectingSsid !== targetSsid)
-                    return
-                connectTimeout.stop()
-                root.connecting = false
-                root.connectingSsid = ""
-                if (ok) {
-                    root.passwordMode = false
-                    root.pendingSsid = ""
-                    root.password = ""
-                    root.clearError()
-                    root.selectedSsid = targetSsid
-                    return
-                }
-                var msg = root.friendlyError(err)
-                if (/secrets were required|no secrets|802-11-wireless-security|password|psk/i.test(msg)) {
-                    var hadPasswordDialog = root.passwordMode
-                    root.passwordMode = root.pendingNetwork !== null
-                    if (root.pendingNetwork !== null) {
-                        if (hadPasswordDialog)
-                            root.setError("wifimenu.the_password_is_incorrect_or_additional_acce")
-                        else
-                            root.setError("wifimenu.password_required_for_ssid", {
-                                ssid: root.pendingNetwork.ssid
-                            })
-                    } else {
-                        root.setError("wifimenu.failed_to_connect_password_required")
-                    }
-                } else if (msg.length > 0) {
-                    root.setRawError(msg)
-                } else {
-                    root.setError("wifimenu.could_not_connect")
-                }
-            })
-            return
-        }
-
-        if (psk && psk.length > 0)
-            connectProc.command = ["nmcli", "device", "wifi", "connect", net.ssid, "password", psk]
-        else
-            connectProc.command = ["nmcli", "device", "wifi", "connect", net.ssid]
         connectTimeout.restart()
-        connectProc.running = true
+
+        var targetSsid = net.ssid
+        var onFail = function(reason) {
+            try { nativeNet.connectionFailed.disconnect(onFail) } catch (e) {}
+            if (!root.connecting || root.connectingSsid !== targetSsid)
+                return
+            connectTimeout.stop()
+            root.connecting = false
+            root.connectingSsid = ""
+            if (reason === ConnectionFailReason.NoSecrets) {
+                var hadPasswordDialog = root.passwordMode
+                root.passwordMode = root.pendingNetwork !== null
+                if (root.pendingNetwork !== null) {
+                    if (hadPasswordDialog)
+                        root.setError("wifimenu.the_password_is_incorrect_or_additional_acce")
+                    else
+                        root.setError("wifimenu.password_required_for_ssid", { ssid: root.pendingNetwork.ssid })
+                } else {
+                    root.setError("wifimenu.failed_to_connect_password_required")
+                }
+            } else {
+                root.setError("wifimenu.could_not_connect")
+            }
+        }
+        try { nativeNet.connectionFailed.connect(onFail) } catch (e) {}
+
+        if (psk && psk.length > 0 && typeof nativeNet.connectWithPsk === "function")
+            nativeNet.connectWithPsk(psk)
+        else
+            nativeNet.connect()
     }
 
     function disconnectNetwork(net) {
@@ -912,35 +778,20 @@ PopupWindow {
         root.clearError()
         root.disconnecting = true
         root.disconnectingSsid = net.ssid
-
-        if (CtrlService.active) {
-            disconnectTimeout.restart()
-            CtrlService.wifiDisconnect(function(ok, err) {
-                if (!root.disconnecting)
-                    return
-                disconnectTimeout.stop()
-                root.disconnecting = false
-                root.disconnectingSsid = ""
-                if (!ok) {
-                    var msg = root.friendlyError(err)
-                    if (msg.length > 0)
-                        root.setRawError(msg)
-                    else
-                        root.setError("wifimenu.could_not_disconnect")
-                }
-            })
-            return
-        }
-
-        // Відключаємо сам пристрій, а не профіль за назвою: назва збереженого
-        // профілю не завжди збігається з SSID, і `connection down id <ssid>`
-        // у такому разі завершується помилкою.
-        if (root.wifiDevice.length > 0)
-            disconnectProc.command = ["nmcli", "device", "disconnect", root.wifiDevice]
-        else
-            disconnectProc.command = ["nmcli", "connection", "down", "id", net.ssid]
         disconnectTimeout.restart()
-        disconnectProc.running = true
+        var nativeNet = root._findNativeNetwork(net.ssid)
+        if (nativeNet)
+            nativeNet.disconnect()
+        else if (root._wifiDeviceObj)
+            root._wifiDeviceObj.disconnect()
+    }
+
+    function forgetNetwork(net) {
+        if (!net) return
+        var nativeNet = root._findNativeNetwork(net.ssid)
+        if (nativeNet)
+            nativeNet.forget()
+        root.syncFromNative()
     }
 
     function submitPassword() {

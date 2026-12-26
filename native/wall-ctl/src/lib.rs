@@ -1,3 +1,4 @@
+pub mod analyze;
 mod palette;
 pub mod theme;
 
@@ -622,6 +623,52 @@ pub fn run_theme(args: &[String]) -> i32 {
     theme::run_theme(args)
 }
 
+fn cmd_analyze(args: &[String]) -> i32 {
+    let mut path_arg: Option<String> = None;
+    let mut mon_w: u32 = 1920;
+    let mut mon_h: u32 = 1080;
+    let mut top_bar: u32 = 48;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--monitor-w" | "--width" => {
+                i += 1;
+                if i < args.len() {
+                    mon_w = args[i].parse().unwrap_or(1920);
+                }
+            }
+            "--monitor-h" | "--height" => {
+                i += 1;
+                if i < args.len() {
+                    mon_h = args[i].parse().unwrap_or(1080);
+                }
+            }
+            "--top-bar" => {
+                i += 1;
+                if i < args.len() {
+                    top_bar = args[i].parse().unwrap_or(48);
+                }
+            }
+            s if !s.starts_with('-') && path_arg.is_none() => {
+                path_arg = Some(s.to_string());
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let Some(raw) = path_arg else {
+        return print_apply_err("usage: qsua wall analyze <image_path> [--monitor-w W] [--monitor-h H] [--top-bar PX]", 2);
+    };
+    let expanded = expand_tilde(&raw);
+    match analyze::analyze_file(&expanded, mon_w, mon_h, top_bar) {
+        Ok(res) => {
+            println!("{}", serde_json::to_string(&res).unwrap_or_default());
+            0
+        }
+        Err(e) => print_apply_err(&e, 1),
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("Usage:\n  qsua wall scan <dir> [--thumb-width 560] [--cache-dir <path>]\n  qsua wall apply --path <file> --monitor <all|NAME> --mode <fill|fit|stretch|center>\n  qsua wall palette <image_path> [--mode dark|light]");
@@ -631,6 +678,7 @@ pub fn run(args: &[String]) -> i32 {
         "scan" => cmd_scan(&args[1..]),
         "apply" => cmd_apply(&args[1..]),
         "palette" => cmd_palette(&args[1..]),
+        "analyze" => cmd_analyze(&args[1..]),
         "-h" | "--help" => {
             println!("wall-ctl — native wallpaper & palette engine for QuickShellUA");
             println!("  wall-ctl scan <dir> [--thumb-width 560] [--cache-dir <path>]");

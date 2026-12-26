@@ -1,14 +1,15 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 // ============================================================================
 // ShellOverlayWindow — єдина база для модальних і висувних оверлей-вікон
-// QuickShellUA на базі PanelWindow:
+// QuickShellUA на базі PanelWindow + нативного HyprlandFocusGrab:
 //   - єдина політика WlrLayershell (layer, exclusionMode, keyboardFocus);
-//   - надійне захоплення фокусу на focusTarget (до 4 повторних спроб × 50 мс);
-//   - єдиний Escape-шорткат із можливістю вимкнення для вкладених діалогів;
-//   - опційний Region/mask виріз під TopBar (excludeTopBar: true).
+//   - нативне захоплення фокусу через HyprlandFocusGrab (без retry-таймерів);
+//   - повага до Config.screenshotMode при втраті фокусу;
+//   - єдиний Escape-шорткат і опційний Region/mask виріз під TopBar.
 // ============================================================================
 PanelWindow {
     id: overlayWin
@@ -20,8 +21,6 @@ PanelWindow {
         ? (Config.panelHeight + Config.panelMarginTop) : 0
     property Item focusTarget: null
     property bool escapeEnabled: true
-    property int focusRetryInterval: 50
-    property int focusMaxRetries: 4
     // Дозволяє нащадку (напр., WorkspaceOverview) керувати моментом зняття
     // keyboardFocus незалежно від overlayOpen.
     property bool keyboardFocusActive: overlayOpen
@@ -50,41 +49,25 @@ PanelWindow {
             : overlayWin.height
     }
 
-    property int _focusAttempts: 0
+    HyprlandFocusGrab {
+        id: nativeFocusGrab
+        active: overlayWin.overlayOpen && overlayWin.exclusiveFocus && overlayWin.keyboardFocusActive
+        windows: [overlayWin]
+        onCleared: {
+            if (overlayWin.overlayOpen && !Config.screenshotMode)
+                overlayWin.requestClose()
+        }
+    }
 
     function grabOverlayFocus() {
-        overlayWin._focusAttempts = 0
-        focusRetryTimer.stop()
         if (!overlayWin.overlayOpen || !overlayWin.focusTarget)
             return
         overlayWin.focusTarget.forceActiveFocus()
-        focusRetryTimer.restart()
     }
 
     onOverlayOpenChanged: {
-        if (overlayWin.overlayOpen) {
+        if (overlayWin.overlayOpen)
             Qt.callLater(overlayWin.grabOverlayFocus)
-        } else {
-            focusRetryTimer.stop()
-            overlayWin._focusAttempts = 0
-        }
-    }
-
-    Timer {
-        id: focusRetryTimer
-        interval: overlayWin.focusRetryInterval
-        repeat: true
-        onTriggered: {
-            if (!overlayWin.overlayOpen || !overlayWin.focusTarget) {
-                stop()
-                return
-            }
-            overlayWin._focusAttempts++
-            overlayWin.focusTarget.forceActiveFocus()
-            if (overlayWin.focusTarget.activeFocus
-                    || overlayWin._focusAttempts >= overlayWin.focusMaxRetries)
-                stop()
-        }
     }
 
     Shortcut {

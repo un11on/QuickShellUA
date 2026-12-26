@@ -69,45 +69,43 @@ QtObject {
         root._writeSecrets()
     }
 
+    property bool _writeInFlight: false
     property bool _writeQueued: false
+    property int _activeStreamId: -1
+
     function _writeSecrets() {
-        if (writeProc.running) {
+        if (root._writeInFlight) {
             root._writeQueued = true
             return
         }
-        writeProc.payload = JSON.stringify(root.secrets)
-        writeProc.running = true
+        root._writeInFlight = true
+        DaemonService.request("fs", "writeSecret", {
+            path: root.secretsPath,
+            content: JSON.stringify(root.secrets) + "\n"
+        }, function(ok, data, err) {
+            root._writeInFlight = false
+            if (!ok)
+                console.warn("AiService: writeSecret failed:", err)
+            if (root._writeQueued) {
+                root._writeQueued = false
+                root._writeSecrets()
+            }
+        }, 5000)
     }
 
-    property Process readProc: Process {
-        command: ["sh", "-c", "if [ -f \"$1\" ]; then cat \"$1\"; else echo '{}'; fi", "sh", root.secretsPath]
-        stdout: StdioCollector { id: readOut; waitForEnd: true }
-        onExited: {
+    property FileView secretsFile: FileView {
+        path: root.secretsPath
+        printErrors: false
+        onLoaded: {
             try {
-                var parsed = JSON.parse(String(readOut.text || "{}"))
+                var parsed = JSON.parse(String(text() || "{}"))
                 if (parsed && typeof parsed === "object")
                     root.secrets = parsed
             } catch (e) {
                 root.secrets = ({})
             }
         }
-    }
-
-    property Process writeProc: Process {
-        property string payload: ""
-        stdinEnabled: true
-        // umask 077 + chmod 600: файл ключів доступний лише власнику.
-        command: ["sh", "-c",
-            "umask 077; IFS= read -r l; printf '%s\\n' \"$l\" > \"$1.tmp\" && chmod 600 \"$1.tmp\" && mv -f \"$1.tmp\" \"$1\"",
-            "sh", root.secretsPath]
-        onStarted: write(writeProc.payload + "\n")
-        onExited: {
-            writeProc.payload = ""
-            if (root._writeQueued) {
-                root._writeQueued = false
-                root._writeSecrets()
-            }
-        }
+        onLoadFailed: root.secrets = ({})
     }
 
     // ---------------- Налаштування: сеттери ----------------
@@ -446,21 +444,12 @@ QtObject {
                 body.stream_options = { include_usage: true }
         }
 
-        // JSON-конфіг через stdin у `qsua http sse`: ключ не потрапляє в argv/ps.
         var headerMap = ({})
         for (var k = 0; k < headers.length; ++k) {
             var sep = headers[k].indexOf(":")
             if (sep > 0)
                 headerMap[headers[k].slice(0, sep).trim()] = headers[k].slice(sep + 1).trim()
         }
-        root._pendingConfig = JSON.stringify({
-            method: "POST",
-            url: url,
-            headers: headerMap,
-            body: JSON.stringify(body),
-            timeout: 900,
-            connectTimeout: 15
-        }) + "\n"
 
         root._assistantBuf = ""
         root._httpStatus = 0
@@ -471,16 +460,38 @@ QtObject {
         root._stopped = false
         root._assistantIndex = root._appendMessage("assistant", "", false, "", true)
         root.streaming = true
-        if (chatProc.running)
-            chatProc.running = false
-        chatProc.running = true
+        if (root._activeStreamId > 0) {
+            DaemonService.cancelStream(root._activeStreamId)
+            root._activeStreamId = -1
+        }
+        root._activeStreamId = DaemonService.requestStream("http", "sse", {
+            method: "POST",
+            url: url,
+            headers: headerMap,
+            body: JSON.stringify(body),
+            timeoutSec: 120
+        }, function(line, status) {
+            if (status > 0 && root._httpStatus === 0)
+                root._httpStatus = status
+            root._onChatLine(line)
+        }, function(ok, status, err) {
+            root._activeStreamId = -1
+            if (status > 0)
+                root._httpStatus = status
+            if (!ok && err)
+                root._errBuf += String(err) + "\n"
+            root._onChatExit(ok ? 0 : 1)
+        })
     }
 
     function stop() {
         if (!root.streaming)
             return
         root._stopped = true
-        chatProc.running = false
+        if (root._activeStreamId > 0) {
+            DaemonService.cancelStream(root._activeStreamId)
+            root._activeStreamId = -1
+        }
     }
 
     function _extractRawDetail(raw) {
@@ -651,24 +662,5 @@ QtObject {
         root.sessionTokens += used
     }
 
-    property Process chatProc: Process {
-        stdinEnabled: true
-        // Нативний Rust SSE-стрім (`qsua http sse`): без bash/curl, ключ передається лише через stdin.
-        command: [Quickshell.shellDir + "/bin/qsua", "http", "sse"]
-        onStarted: {
-            write(root._pendingConfig)
-            root._pendingConfig = ""
-        }
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) { root._onChatLine(line) }
-        }
-        stderr: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) { root._errBuf += String(line) + "\n" }
-        }
-        onExited: function(code, status) { root._onChatExit(code) }
-    }
-
-    Component.onCompleted: readProc.running = true
+    Component.onCompleted: secretsFile.reload()
 }

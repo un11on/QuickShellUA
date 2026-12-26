@@ -137,7 +137,8 @@ Item {
             id: captureView
             anchors.fill: parent
             captureSource: root.captureSource ? root.captureSource : null
-            live: root.liveNow || root.priming
+            live: root.visible && (root.liveNow || root.priming)
+            visible: captureSource !== null
             paintCursor: false
         }
 

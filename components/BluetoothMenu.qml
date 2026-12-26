@@ -20,8 +20,8 @@ PopupWindow {
     grabFocus: !Config.screenshotMode
     color: "transparent"
 
-    // ---------- Bluetooth state ----------
-    readonly property bool useCtrl: CtrlService.active
+    // ---------- Bluetooth state (native Quickshell.Bluetooth) ----------
+    readonly property bool useCtrl: false
     property var adapter: Bluetooth.defaultAdapter
     property bool isBtOn: useCtrl ? CtrlService.btEnabled : (adapter !== null && adapter.enabled)
     property bool isDiscovering: useCtrl ? CtrlService.btDiscovering : (adapter !== null && adapter.discovering)

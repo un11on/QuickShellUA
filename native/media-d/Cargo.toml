@@ -2,8 +2,8 @@
 name = "media-d"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Native PipeWire-Pulse, MPRIS D-Bus, and multi-source Lyrics daemon for QuickShellUA"
-license.workspace = true
 
 [dependencies]
 libc = "0.2"

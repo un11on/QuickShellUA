@@ -649,7 +649,10 @@ ShellRoot {
 
         function daemonStatus(): string {
             DaemonService.requestStatus()
-            return JSON.stringify(DaemonService.statusSnapshot())
+            var snap = DaemonService.statusSnapshot()
+            snap.polkitRegistered = polkitPrompt.isRegistered
+            snap.sharing = HyprService.sharing
+            return JSON.stringify(snap)
         }
 
         function notif(): string {
@@ -711,7 +714,7 @@ ShellRoot {
     IdleLazyLoader {
         id: sidePanelLoader
         sourceUrl: "components/SidePanel.qml"
-        unloadDelay: 40000
+        unloadDelay: 20000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: sidePanel._apply()
     }
@@ -834,7 +837,7 @@ ShellRoot {
     IdleLazyLoader {
         id: ccLoader
         sourceUrl: "components/ControlCenter.qml"
-        unloadDelay: 40000
+        unloadDelay: 20000
         isItemIdle: function(it) { return !it.visible }
         beforeUnload: function(it) {
             if (it && typeof it.unloadPage === "function")
@@ -901,7 +904,7 @@ ShellRoot {
     IdleLazyLoader {
         id: wallpaperPickerLoader
         sourceUrl: "components/WallpaperPicker.qml"
-        unloadDelay: 40000
+        unloadDelay: 20000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: wallpaperPicker._apply()
     }
@@ -954,7 +957,7 @@ ShellRoot {
     IdleLazyLoader {
         id: workspaceOverviewLoader
         sourceUrl: "components/WorkspaceOverview.qml"
-        unloadDelay: 40000
+        unloadDelay: 20000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: workspaceOverview._apply()
     }
@@ -1003,7 +1006,7 @@ ShellRoot {
     IdleLazyLoader {
         id: commandPaletteLoader
         sourceUrl: "components/palette/CommandPalette.qml"
-        unloadDelay: 40000
+        unloadDelay: 20000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it._pending }
         onItemLoaded: function(item) {
             item.topBar = topBar
@@ -1060,7 +1063,7 @@ ShellRoot {
     IdleLazyLoader {
         id: powerOverlayLoader
         sourceUrl: "components/PowerOverlay.qml"
-        unloadDelay: 40000
+        unloadDelay: 20000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: powerOverlay._apply()
     }
@@ -1172,7 +1175,7 @@ ShellRoot {
     IdleLazyLoader {
         id: clipboardLoader
         sourceUrl: "components/clipboard/ClipboardManager.qml"
-        unloadDelay: 40000
+        unloadDelay: 20000
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: function(item) {
             item.topBar = topBar
@@ -1462,6 +1465,204 @@ ShellRoot {
             shotPinOverlay.clearPins()
             return "cleared"
         }
+    }
+
+    // Нативний системний Polkit-агент (Quickshell.Services.Polkit) — реєструється один раз
+    PolkitPrompt {
+        id: polkitPrompt
+    }
+
+    // Нативний BlueZ Pairing Agent (org.bluez.Agent1 у ctrl-d)
+    BluetoothPairDialog {
+        id: btPairDialog
+    }
+
+    // MRU-трекер активних вікон для Alt+Tab Switcher (0% CPU у простої)
+    property var _mruWindows: []
+    Connections {
+        target: Hyprland
+        function onActiveToplevelChanged() {
+            var tl = Hyprland.activeToplevel
+            if (!tl || !tl.address) return
+            var addr = String(tl.address)
+            var next = [addr]
+            for (var i = 0; i < root._mruWindows.length && next.length < 32; ++i) {
+                if (root._mruWindows[i] !== addr)
+                    next.push(root._mruWindows[i])
+            }
+            root._mruWindows = next
+        }
+    }
+
+    // Лінивий Alt+Tab Live Window Switcher (вивантажується з RAM після закриття)
+    IdleLazyLoader {
+        id: switcherLoader
+        sourceUrl: "components/SwitcherWindow.qml"
+        wanted: switcherController.wanted
+        unloadDelay: 15000
+    }
+
+    QtObject {
+        id: switcherController
+        property bool wanted: false
+        property string _pendingOp: ""
+        function _dispatch(op) {
+            if (switcherLoader.item) {
+                if (op === "next") {
+                    wanted = true
+                    switcherLoader.item.stepNext(root._mruWindows)
+                } else if (op === "prev") {
+                    wanted = true
+                    switcherLoader.item.stepPrev(root._mruWindows)
+                } else if (op === "commit") {
+                    switcherLoader.item.commit()
+                } else if (op === "cancel") {
+                    switcherLoader.item.cancel()
+                }
+            } else if (op === "next" || op === "prev") {
+                _pendingOp = op
+                wanted = true
+            }
+        }
+    }
+
+    Connections {
+        target: switcherLoader
+        function onLoadedChanged() {
+            if (switcherLoader.loaded && switcherLoader.item && switcherController._pendingOp !== "") {
+                var op = switcherController._pendingOp
+                switcherController._pendingOp = ""
+                switcherController._dispatch(op)
+            }
+        }
+    }
+
+    Connections {
+        target: switcherLoader.item
+        ignoreUnknownSignals: true
+        function onSwitcherClosed() {
+            switcherController.wanted = false
+        }
+    }
+
+    IpcHandler {
+        target: "switcher"
+        function next(): string { switcherController._dispatch("next"); return "ok" }
+        function prev(): string { switcherController._dispatch("prev"); return "ok" }
+        function commit(): string { switcherController._dispatch("commit"); return "ok" }
+        function cancel(): string { switcherController._dispatch("cancel"); return "ok" }
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "switcher-next"
+        description: "Window Switcher: Next (MRU)"
+        onPressed: switcherController._dispatch("next")
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "switcher-prev"
+        description: "Window Switcher: Previous (MRU)"
+        onPressed: switcherController._dispatch("prev")
+    }
+
+    // Нативні GlobalShortcut (Hyprland 0.57.2+ `hl.dsp.global("quickshell:<name>")`)
+    // Працюють без спавну `quickshell ipc call` / `wpctl` / `brightnessctl` на кожне натискання!
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "volume-up"
+        description: "Increase output volume"
+        onPressed: {
+            AudioService.adjustOutputVolume(0.05)
+            OsdService.showVolume()
+        }
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "volume-down"
+        description: "Decrease output volume"
+        onPressed: {
+            AudioService.adjustOutputVolume(-0.05)
+            OsdService.showVolume()
+        }
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "volume-mute"
+        description: "Toggle output mute"
+        onPressed: {
+            AudioService.toggleMute(AudioService.sink)
+            OsdService.showVolume()
+        }
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "mic-mute"
+        description: "Toggle microphone mute"
+        onPressed: {
+            AudioService.toggleMute(AudioService.source)
+            OsdService.showMic()
+        }
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "brightness-up"
+        description: "Increase display brightness"
+        onPressed: {
+            BrightnessService.adjustBrightness(0.05)
+            OsdService.showBrightness()
+        }
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "brightness-down"
+        description: "Decrease display brightness"
+        onPressed: {
+            BrightnessService.adjustBrightness(-0.05)
+            OsdService.showBrightness()
+        }
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "palette-toggle"
+        description: "Toggle Command Palette"
+        onPressed: commandPalette.toggle()
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "dashboard-toggle"
+        description: "Toggle Control Center Dashboard"
+        onPressed: topBar.togglePopup("dashboard")
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "shot-region"
+        description: "Shot Studio: Region"
+        onPressed: shotStudio.open("region")
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "shot-screen"
+        description: "Shot Studio: Screen"
+        onPressed: shotStudio.open("screen")
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "shot-picker"
+        description: "Shot Studio: Color Picker"
+        onPressed: shotStudio.open("picker")
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "shot-qr"
+        description: "Shot Studio: QR Scanner"
+        onPressed: shotStudio.open("qr")
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "wallpaper-picker"
+        description: "Toggle Wallpaper Picker"
+        onPressed: wallpaperPicker.toggle()
     }
 
     // IPC для нативного OSD: quickshell ipc call osd <method>

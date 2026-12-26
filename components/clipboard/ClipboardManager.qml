@@ -339,6 +339,25 @@ ShellOverlayWindow {
         }
     }
 
+    Timer {
+        id: clipLoadGuardTimer
+        interval: 2000
+        repeat: false
+        property bool retried: false
+        onTriggered: {
+            if (!root.shown || root.closing || !root._loading)
+                return
+            if (!retried) {
+                retried = true
+                ClipboardService.refresh()
+                restart()
+            } else {
+                retried = false
+                root._loading = false
+            }
+        }
+    }
+
     function refreshNow() {
         if (!root.shown || root.closing)
             return
@@ -353,6 +372,16 @@ ShellOverlayWindow {
         root._clockNow = Date.now()
         root.totalCount = Math.max(ClipboardService.totalCount || 0, items.length)
         root._loading = !ClipboardService.ready && items.length === 0
+        if (root._loading) {
+            ClipboardService.refresh()
+            if (!clipLoadGuardTimer.running) {
+                clipLoadGuardTimer.retried = false
+                clipLoadGuardTimer.restart()
+            }
+        } else {
+            clipLoadGuardTimer.stop()
+            clipLoadGuardTimer.retried = false
+        }
         var keepId = root.currentSelectedId()
         var keepIndex = root.selectedIndex
         root._items = items

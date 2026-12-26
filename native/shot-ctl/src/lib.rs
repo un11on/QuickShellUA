@@ -26,6 +26,24 @@ pub fn run(args: &[String]) -> i32 {
         "session" => cmd_session(&args[1..]),
         "capture" => cmd_capture(&args[1..]),
         "qr-file" => cmd_qr_file(&args[1..]),
+        "prelock" => {
+            match capture::capture_prelock(400) {
+                Ok(res) => {
+                    println!("{}", serde_json::to_string(&res).unwrap_or_default());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("shot-ctl prelock: {e}");
+                    1
+                }
+            }
+        }
+        "prelock-cleanup" => {
+            let gen = args.get(1).map(String::as_str);
+            let n = capture::cleanup_prelock(gen);
+            println!("{}", json!({ "removed": n }));
+            0
+        }
         "-h" | "--help" => {
             print_usage();
             0

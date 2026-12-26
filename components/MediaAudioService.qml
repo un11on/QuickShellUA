@@ -272,7 +272,7 @@ QtObject {
                 root._vizSubscribed = true
                 root.sendCommand("viz.subscribe", {
                     bars: 32,
-                    fps: wantLowPower ? 30 : 60,
+                    fps: wantLowPower ? 20 : 30,
                     low_power: wantLowPower
                 })
             }

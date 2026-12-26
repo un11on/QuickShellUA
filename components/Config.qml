@@ -119,6 +119,7 @@ QtObject {
         },
         "Notifications": {
             "dnd": false,
+            "privacyAutoDnd": true,
             // Notification Center 2.0: візуальний пресет тостів
             // (colorif | glass | minimal | solid)
             "style": "colorif",
@@ -232,11 +233,25 @@ QtObject {
             "nativeEnabled": true,
             "transitionStyle": "circle",
             "transitionDuration": 650,
+            "parallax": true,
+            "parallaxStrength": 1.0,
             "monitorPaths": ({})
+        },
+        "NightLight": {
+            "enabled": false,
+            "temperature": 4500,
+            "gamma": 1.0,
+            "scheduleEnabled": false,
+            "startHour": 21,
+            "startMinute": 0,
+            "endHour": 7,
+            "endMinute": 0,
+            "pauseOnFullscreen": true
         },
         "LockScreen": {
             "enabled": true,
             "timeoutSec": 300,
+            "dpmsTimeoutSec": 0,
             "lockOnSuspend": true,
             "inhibitFullscreen": true
         },
@@ -884,6 +899,7 @@ QtObject {
     property real   animationsPanel: settings.Animations.panel
     // Notifications
     property bool   notificationsDnd: settings.Notifications.dnd
+    property bool   notificationsPrivacyAutoDnd: (settings && settings.Notifications && settings.Notifications.privacyAutoDnd !== false)
     // Notification Center 2.0 (зберігаються в settings.json через Config.setProp)
     property string notificationsStyle: settings.Notifications.style
     property string notificationsPosition: settings.Notifications.position

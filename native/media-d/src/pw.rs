@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 // ---- Verified PipeWire 0.3 / SPA 0.2 ABI constants ----
 pub const PW_VERSION_STREAM_EVENTS: u32 = 2;
 pub const PW_DIRECTION_INPUT: u32 = 0;
+pub const PW_DIRECTION_OUTPUT: u32 = 1;
 pub const PW_ID_ANY: u32 = u32::MAX;
 pub const PW_STREAM_FLAG_AUTOCONNECT: u32 = 1 << 0;
 pub const PW_STREAM_FLAG_MAP_BUFFERS: u32 = 1 << 2;
@@ -438,6 +439,276 @@ impl Drop for PwCapture {
         // 4. Reclaim RtContext box safely
         unsafe { drop(Box::from_raw(self.ctx)) };
     }
+}
+
+// =========================================================================
+// Native PipeWire One-Shot Sound Playback (WAV + Synthesized Chime)
+// =========================================================================
+
+struct PlaybackContext {
+    lib: &'static PwLib,
+    stream: *mut PwStream,
+    samples: Vec<i16>,
+    cursor: std::sync::atomic::AtomicUsize,
+    done: std::sync::atomic::AtomicBool,
+    channels: u32,
+}
+
+unsafe extern "C" fn on_playback_process(user_data: *mut c_void) {
+    if user_data.is_null() {
+        return;
+    }
+    let ctx = unsafe { &*(user_data as *const PlaybackContext) };
+    if ctx.stream.is_null() {
+        return;
+    }
+    let pw_buf = unsafe { (ctx.lib.pw_stream_dequeue_buffer)(ctx.stream) };
+    if pw_buf.is_null() {
+        return;
+    }
+    let spa_buf = unsafe { (*pw_buf).buffer };
+    if !spa_buf.is_null() && unsafe { (*spa_buf).n_datas } > 0 {
+        let data = unsafe { &mut *(*spa_buf).datas };
+        if !data.data.is_null() && !data.chunk.is_null() {
+            let max_bytes = data.maxsize as usize;
+            let stride = (ctx.channels as usize).max(1) * 2;
+            let max_samples = (max_bytes / 2).min(4096);
+            let dst = unsafe { std::slice::from_raw_parts_mut(data.data as *mut i16, max_samples) };
+            let cur = ctx.cursor.load(std::sync::atomic::Ordering::Relaxed);
+            if cur >= ctx.samples.len() {
+                dst[..max_samples.min(512)].fill(0);
+                let chunk = unsafe { &mut *data.chunk };
+                chunk.offset = 0;
+                chunk.stride = stride as i32;
+                chunk.size = (max_samples.min(512) * 2) as u32;
+                ctx.done.store(true, std::sync::atomic::Ordering::Release);
+            } else {
+                let avail = ctx.samples.len() - cur;
+                let n = avail.min(max_samples);
+                dst[..n].copy_from_slice(&ctx.samples[cur..cur + n]);
+                ctx.cursor
+                    .store(cur + n, std::sync::atomic::Ordering::Release);
+                let chunk = unsafe { &mut *data.chunk };
+                chunk.offset = 0;
+                chunk.stride = stride as i32;
+                chunk.size = (n * 2) as u32;
+                if cur + n >= ctx.samples.len() {
+                    ctx.done.store(true, std::sync::atomic::Ordering::Release);
+                }
+            }
+        }
+    }
+    unsafe { (ctx.lib.pw_stream_queue_buffer)(ctx.stream, pw_buf) };
+}
+
+fn parse_pcm16_wav(bytes: &[u8]) -> Option<(Vec<i16>, u32, u32)> {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut pos = 12usize;
+    let mut channels = 1u32;
+    let mut rate = 44_100u32;
+    let mut bits = 16u16;
+    let mut audio_fmt = 1u16;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        pos += 8;
+        if pos + size > bytes.len() {
+            break;
+        }
+        if id == b"fmt " && size >= 16 {
+            audio_fmt = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]);
+            channels = u16::from_le_bytes([bytes[pos + 2], bytes[pos + 3]]) as u32;
+            rate = u32::from_le_bytes([
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
+            ]);
+            bits = u16::from_le_bytes([bytes[pos + 14], bytes[pos + 15]]);
+        } else if id == b"data" && audio_fmt == 1 && bits == 16 && channels >= 1 && rate >= 8000 {
+            let count = size / 2;
+            let mut out = Vec::with_capacity(count);
+            for i in 0..count {
+                let b0 = bytes[pos + i * 2];
+                let b1 = bytes[pos + i * 2 + 1];
+                out.push(i16::from_le_bytes([b0, b1]));
+            }
+            return Some((out, rate, channels));
+        }
+        pos += size + (size & 1);
+    }
+    None
+}
+
+fn synth_chime(kind: &str) -> (Vec<i16>, u32, u32) {
+    let rate = 44_100u32;
+    let (dur_sec, tones): (f64, &[(f64, f64, f64)]) = match kind {
+        "notify" | "complete" => (0.45, &[(660.0, 0.0, 0.25), (990.0, 0.10, 0.35)]),
+        "alert" | "error" => (0.55, &[(520.0, 0.0, 0.25), (440.0, 0.18, 0.35)]),
+        _ => (
+            0.95,
+            &[
+                (880.0, 0.0, 0.45),
+                (1318.5, 0.14, 0.55),
+                (1760.0, 0.28, 0.65),
+            ],
+        ),
+    };
+    let n = (rate as f64 * dur_sec) as usize;
+    let mut samples = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / rate as f64;
+        let mut acc = 0.0f64;
+        for &(freq, start, len) in tones {
+            if t >= start && t <= start + len {
+                let lt = t - start;
+                let attack = (lt / 0.008).min(1.0);
+                let decay = (-lt * 6.5 / len.max(0.1)).exp();
+                acc += (2.0 * std::f64::consts::PI * freq * lt).sin() * attack * decay * 0.38;
+            }
+        }
+        let s = (acc.clamp(-0.95, 0.95) * i16::MAX as f64) as i16;
+        samples.push(s);
+    }
+    (samples, rate, 1)
+}
+
+/// Play a WAV file or synthesized chime directly via `libpipewire-0.3.so.0` (zero subprocesses).
+pub fn play_sound(kind: &str, path: Option<&str>) -> Result<(), String> {
+    let lib = pw_lib().ok_or_else(|| "libpipewire-0.3.so.0 unavailable".to_string())?;
+    let (samples, rate, channels) = path
+        .filter(|p| !p.is_empty())
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| parse_pcm16_wav(&b))
+        .unwrap_or_else(|| synth_chime(kind));
+
+    if samples.is_empty() {
+        return Ok(());
+    }
+    let dur_ms = ((samples.len() as f64 / (rate.max(1) as f64 * channels.max(1) as f64)) * 1000.0)
+        .ceil() as u64;
+
+    let loop_name = CString::new("qsua-pw-play").map_err(|_| "cstring error")?;
+    let thread_loop = unsafe { (lib.pw_thread_loop_new)(loop_name.as_ptr(), ptr::null()) };
+    if thread_loop.is_null() {
+        return Err("pw_thread_loop_new failed".to_string());
+    }
+    let pw_loop = unsafe { (lib.pw_thread_loop_get_loop)(thread_loop) };
+    let props = unsafe { (lib.pw_properties_new)(ptr::null()) };
+    if props.is_null() {
+        unsafe { (lib.pw_thread_loop_destroy)(thread_loop) };
+        return Err("pw_properties_new failed".to_string());
+    }
+    let set_prop = |k: &str, v: &str| {
+        if let (Ok(ck), Ok(cv)) = (CString::new(k), CString::new(v)) {
+            unsafe { (lib.pw_properties_set)(props, ck.as_ptr(), cv.as_ptr()) };
+        }
+    };
+    set_prop("media.type", "Audio");
+    set_prop("media.category", "Playback");
+    set_prop("media.role", "Notification");
+    set_prop("application.name", "QuickShellUA");
+    set_prop("node.name", "qsua-sound");
+
+    let ctx = Box::new(PlaybackContext {
+        lib,
+        stream: ptr::null_mut(),
+        samples,
+        cursor: std::sync::atomic::AtomicUsize::new(0),
+        done: std::sync::atomic::AtomicBool::new(false),
+        channels,
+    });
+    let ctx_ptr = Box::into_raw(ctx);
+
+    let events = Box::new(PwStreamEvents {
+        version: PW_VERSION_STREAM_EVENTS,
+        destroy: None,
+        state_changed: None,
+        control_info: None,
+        io_changed: None,
+        param_changed: None,
+        add_buffer: None,
+        remove_buffer: None,
+        process: Some(on_playback_process),
+        drained: None,
+        command: None,
+        trigger_done: None,
+    });
+
+    let stream_name = CString::new("qsua-sound").map_err(|_| "cstring error")?;
+    let stream = unsafe {
+        (lib.pw_stream_new_simple)(
+            pw_loop,
+            stream_name.as_ptr(),
+            props,
+            &*events as *const PwStreamEvents,
+            ctx_ptr as *mut c_void,
+        )
+    };
+    if stream.is_null() {
+        unsafe {
+            drop(Box::from_raw(ctx_ptr));
+            (lib.pw_thread_loop_destroy)(thread_loop);
+        }
+        return Err("pw_stream_new_simple failed".to_string());
+    }
+    unsafe { (*ctx_ptr).stream = stream };
+
+    let pod = build_audio_format_pod(SPA_AUDIO_FORMAT_S16_LE, rate, channels);
+    let mut params_ptr: [*const c_void; 1] = [pod.as_ptr() as *const c_void];
+    let flags =
+        PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS;
+
+    unsafe { (lib.pw_thread_loop_lock)(thread_loop) };
+    let rc = unsafe {
+        (lib.pw_stream_connect)(
+            stream,
+            PW_DIRECTION_OUTPUT,
+            PW_ID_ANY,
+            flags,
+            params_ptr.as_mut_ptr(),
+            1,
+        )
+    };
+    unsafe { (lib.pw_thread_loop_unlock)(thread_loop) };
+
+    if rc < 0 {
+        unsafe {
+            (lib.pw_stream_destroy)(stream);
+            (lib.pw_thread_loop_destroy)(thread_loop);
+            drop(Box::from_raw(ctx_ptr));
+        }
+        return Err(format!("pw_stream_connect failed: {rc}"));
+    }
+
+    if unsafe { (lib.pw_thread_loop_start)(thread_loop) } >= 0 {
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_millis(dur_ms.saturating_add(650).min(4000));
+        while std::time::Instant::now() < deadline {
+            if unsafe { (*ctx_ptr).done.load(std::sync::atomic::Ordering::Acquire) } {
+                // Allow the final queued buffer to drain out of PipeWire
+                std::thread::sleep(std::time::Duration::from_millis(160));
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+
+    unsafe {
+        (lib.pw_thread_loop_stop)(thread_loop);
+        (lib.pw_stream_destroy)(stream);
+        (lib.pw_thread_loop_destroy)(thread_loop);
+        drop(Box::from_raw(ctx_ptr));
+    }
+    drop(events);
+    Ok(())
 }
 
 #[cfg(test)]

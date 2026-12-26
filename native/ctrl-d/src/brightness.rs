@@ -50,15 +50,13 @@ pub fn discover_devices() -> (String, Vec<String>) {
             }
         }
     }
-    // Otherwise prefer the well-known backlight device families, then any
-    // generic *_backlight device, before falling back to the first entry.
-    for prefix in ["amdgpu_bl", "acpi_video"] {
-        if let Some(found) = all.iter().find(|n| n.starts_with(prefix)) {
-            return (found.clone(), all);
+    // Otherwise prefer kernel `raw` backlight drivers (Intel/AMD/NVIDIA) over firmware/platform
+    for name in &all {
+        if let Ok(kind) = fs::read_to_string(base.join(name).join("type")) {
+            if kind.trim().eq_ignore_ascii_case("raw") {
+                return (name.clone(), all);
+            }
         }
-    }
-    if let Some(found) = all.iter().find(|n| n.ends_with("_backlight")) {
-        return (found.clone(), all);
     }
     (all[0].clone(), all)
 }
@@ -128,29 +126,61 @@ pub fn set_brightness(
 
     let raw = ((target_frac * cur.max as f64).round() as u32).clamp(1, cur.max);
 
-    // 1. Preferred: systemd-logind SetBrightness (no sudo, no video group needed)
+    // 1. Preferred: systemd-logind SetBrightness (works without video group)
     let mut ok = false;
+    let mut logind_err: Option<String> = None;
     if let Some(c) = conn {
-        if c.call_method(
-            Some("org.freedesktop.login1"),
-            "/org/freedesktop/login1/session/auto",
-            Some("org.freedesktop.login1.Session"),
-            "SetBrightness",
-            &("backlight", cur.device.as_str(), raw),
-        )
-        .is_ok()
-        {
-            ok = true;
+        // Try /session/auto first, then explicit XDG_SESSION_ID if running inside user@.service
+        let mut session_paths: Vec<String> = vec!["/org/freedesktop/login1/session/auto".to_string()];
+        if let Ok(sid) = std::env::var("XDG_SESSION_ID") {
+            let sid = sid.trim();
+            if !sid.is_empty() {
+                if let Ok(reply) = c.call_method(
+                    Some("org.freedesktop.login1"),
+                    "/org/freedesktop/login1",
+                    Some("org.freedesktop.login1.Manager"),
+                    "GetSession",
+                    &(sid,),
+                ) {
+                    if let Ok(path) = reply.body().deserialize::<zbus::zvariant::OwnedObjectPath>() {
+                        session_paths.push(path.as_str().to_string());
+                    }
+                }
+            }
+        }
+        for sp in session_paths {
+            match c.call_method(
+                Some("org.freedesktop.login1"),
+                sp.as_str(),
+                Some("org.freedesktop.login1.Session"),
+                "SetBrightness",
+                &("backlight", cur.device.as_str(), raw),
+            ) {
+                Ok(_) => {
+                    ok = true;
+                    break;
+                }
+                Err(e) => {
+                    logind_err = Some(format!("{sp}: {e}"));
+                }
+            }
         }
     }
 
-    // 2. Fallback: direct sysfs write (if user has write permission / video group)
+    // 2. Fallback: direct sysfs write (works when user is in `video` group or udev rule grants access)
     if !ok {
         let path = PathBuf::from("/sys/class/backlight")
             .join(&cur.device)
             .join("brightness");
-        fs::write(&path, format!("{raw}\n"))
-            .map_err(|e| format!("failed to set brightness via logind and sysfs: {e}"))?;
+        if let Err(e) = fs::write(&path, format!("{raw}\n")) {
+            let msg = format!(
+                "failed to set brightness on {} (raw={raw}): sysfs={e}, logind={}",
+                cur.device,
+                logind_err.as_deref().unwrap_or("unavailable")
+            );
+            eprintln!("ctrl-d brightness: {msg}");
+            return Err(msg);
+        }
     }
 
     Ok(read_state(Some(&cur.device)))

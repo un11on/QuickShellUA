@@ -346,8 +346,6 @@ QtObject {
         root._discoveryGen++
         root._discoveryInFlight = false
         root._rediscoveryRequested = false
-        if (root.discoveryOnceProc.running)
-            root.discoveryOnceProc.running = false
         root._resetRuntime()
     }
 
@@ -410,8 +408,8 @@ QtObject {
         root._discoveryRunGen = root._discoveryGen
         if (DaemonService.running) {
             root._sendDaemonCmd("discovery")
-        } else if (!root.discoveryOnceProc.running) {
-            root.discoveryOnceProc.running = true
+        } else {
+            root._discoveryInFlight = false
         }
     }
 
@@ -428,8 +426,8 @@ QtObject {
         root._discoveryRunGen = root._discoveryGen
         if (DaemonService.running) {
             root._sendDaemonCmd("discovery")
-        } else if (!root.discoveryOnceProc.running) {
-            root.discoveryOnceProc.running = true
+        } else {
+            root._discoveryInFlight = false
         }
     }
 
@@ -2442,23 +2440,6 @@ QtObject {
     property int _daemonLastInterval: 0
     property bool _daemonLastPaused: true
     property bool _daemonLastProcesses: false
-
-    property Process discoveryOnceProc: Process {
-        command: [root.sysmonDaemonPath, "sysmon", "--once-discovery"]
-        stdout: StdioCollector { id: discoveryOnceOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            root._discoveryInFlight = false
-            if (!root.active || exitCode !== 0)
-                return
-            try {
-                var disc = JSON.parse(String(discoveryOnceOut.text || "").trim())
-                if (disc && typeof disc === "object")
-                    root._applyDiscovery(disc)
-            } catch (e) {}
-            if (root._rediscoveryRequested && !root._discoveryInFlight)
-                root._startRediscovery()
-        }
-    }
 
     function _needsFullDaemonMode() {
         return root._consumers["cc-monitoring"] === true

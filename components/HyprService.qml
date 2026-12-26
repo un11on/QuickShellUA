@@ -24,6 +24,7 @@ QtObject {
     property bool fullscreen: false
     property bool capsLock: false
     property bool numLock: false
+    property var sharing: ({ active: false, type: "", name: "" })
 
     signal snapshotReceived()
     signal monitorsUpdated()
@@ -32,6 +33,8 @@ QtObject {
     signal layoutUpdated()
     signal fullscreenUpdated(bool active)
     signal ledsUpdated(bool capsLock, bool numLock)
+    signal sharingUpdated(var sharing)
+    signal edgeEvent(string event, var data)
 
     function _handleMessage(msg) {
         if (!msg || typeof msg !== "object")
@@ -48,6 +51,9 @@ QtObject {
             if (msg.leds) {
                 root.capsLock = msg.leds.capsLock === true
                 root.numLock = msg.leds.numLock === true
+            }
+            if (msg.sharing) {
+                root.sharing = msg.sharing
             }
             root.active = true
             root.snapshotReceived()
@@ -73,6 +79,13 @@ QtObject {
                 root.numLock = msg.data.numLock === true
                 root.ledsUpdated(root.capsLock, root.numLock)
             }
+        } else if (msg.type === "sharing") {
+            if (msg.data) {
+                root.sharing = msg.data
+                root.sharingUpdated(root.sharing)
+            }
+        } else if (msg.type === "edge") {
+            root.edgeEvent(String(msg.event || ""), msg.data || ({}))
         } else if (msg.type === "reply") {
             var key = String(msg.id)
             var cb = root._callbacks[key]
@@ -124,11 +137,8 @@ QtObject {
     function evalLua(code, cb) {
         return root.sendCommand("eval", { code: String(code || "") }, cb)
     }
-    function keyword(key, value, cb) {
-        return root.sendCommand("keyword", {
-            key: String(key || ""),
-            value: String(value !== undefined && value !== null ? value : "")
-        }, cb)
+    function evalDispatch(expr, cb) {
+        return root.sendCommand("hypr.eval_dispatch", { expr: String(expr || "") }, cb)
     }
     function batch(commands, cb) {
         return root.sendCommand("batch", {

@@ -1,5 +1,9 @@
 mod bluetooth;
 mod brightness;
+pub mod bt_agent;
+pub mod ctm;
+pub mod ddc;
+pub mod dpms;
 mod power;
 mod wifi;
 
@@ -21,6 +25,7 @@ enum OutEvent {
         bluetooth: bluetooth::BluetoothState,
         power: power::PowerState,
         brightness: brightness::BrightnessState,
+        night_light: ctm::NightLightState,
     },
     Wifi {
         data: wifi::WifiState,
@@ -34,6 +39,19 @@ enum OutEvent {
     Brightness {
         data: brightness::BrightnessState,
     },
+    NightLight {
+        data: ctm::NightLightState,
+    },
+    #[serde(rename = "bt.pair_request")]
+    BtPairRequest {
+        #[serde(flatten)]
+        data: bt_agent::PairRequestEvent,
+    },
+    #[serde(rename = "bt.pair_cancel")]
+    BtPairCancel {
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
     System {
         event: &'static str,
         sleeping: bool,
@@ -41,6 +59,8 @@ enum OutEvent {
     Reply {
         id: JsonValue,
         ok: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        data: Option<JsonValue>,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
@@ -212,22 +232,103 @@ fn spawn_debouncer(rx: mpsc::Receiver<Subsystem>, emitter: Emitter) {
 fn handle_command(
     conn: Option<&Connection>,
     emitter: &Emitter,
+    nl: &ctm::NightLightController,
+    bt_hub: &bt_agent::BtAgentHub,
     cmd: InCommand,
 ) {
     let args = &cmd.args;
-    let res: Result<(), String> = match cmd.cmd.as_str() {
+    let res: Result<Option<JsonValue>, String> = match cmd.cmd.as_str() {
         "snapshot" => {
             let w = conn.map(wifi::read_state).unwrap_or_default();
             let b = conn.map(bluetooth::read_state).unwrap_or_default();
             let p = conn.map(power::read_state).unwrap_or_default();
             let br = brightness::read_state(None);
+            let nl_st = nl.get();
             emitter.emit(&OutEvent::Snapshot {
                 wifi: w,
                 bluetooth: b,
                 power: p,
                 brightness: br,
+                night_light: nl_st,
             });
-            Ok(())
+            Ok(None)
+        }
+        "nightlight.get" => {
+            let st = nl.get();
+            Ok(serde_json::to_value(st).ok())
+        }
+        "nightlight.set" => {
+            let patch = ctm::NightLightPatch {
+                enabled: args.get("enabled").and_then(|v| v.as_bool()),
+                temperature: args
+                    .get("temperature")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32),
+                gamma: args.get("gamma").and_then(|v| v.as_f64()),
+                schedule_enabled: args.get("scheduleEnabled").and_then(|v| v.as_bool()),
+                start_hour: args
+                    .get("startHour")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32),
+                start_minute: args
+                    .get("startMinute")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32),
+                end_hour: args
+                    .get("endHour")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32),
+                end_minute: args
+                    .get("endMinute")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32),
+                pause_on_fullscreen: args.get("pauseOnFullscreen").and_then(|v| v.as_bool()),
+                fullscreen_active: args.get("fullscreenActive").and_then(|v| v.as_bool()),
+            };
+            nl.set(patch).map(|st| serde_json::to_value(st).ok())
+        }
+        "dpms.status" => {
+            let st = dpms::get_status();
+            Ok(serde_json::to_value(st).ok())
+        }
+        "dpms.set" => {
+            let on = args.get("on").and_then(|v| v.as_bool()).unwrap_or(true);
+            let output = args.get("output").and_then(|v| v.as_str());
+            dpms::set_dpms(on, output).map(|st| serde_json::to_value(st).ok())
+        }
+        "brightness.list" => {
+            let internal = brightness::read_state(None);
+            let external = ddc::list_displays();
+            Ok(Some(serde_json::json!({
+                "internal": internal,
+                "external": external.displays,
+                "permissionHint": external.permission_hint,
+            })))
+        }
+        "bt.pair_reply" => {
+            let req_id = args
+                .get("requestId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let accept = args.get("accept").and_then(|v| v.as_bool()).unwrap_or(false);
+            let pin = args
+                .get("pin")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let passkey = args
+                .get("passkey")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32);
+            bt_hub
+                .reply(
+                    req_id,
+                    bt_agent::PairReply {
+                        accept,
+                        pin,
+                        passkey,
+                    },
+                )
+                .map(|_| None)
         }
         "wifi.toggle" => {
             let Some(c) = conn else {
@@ -240,13 +341,13 @@ fn handle_command(
                     data: wifi::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "wifi.scan" => {
             let Some(c) = conn else {
                 return reply_err(emitter, cmd.id, "system D-Bus unavailable");
             };
-            wifi::scan(c)
+            wifi::scan(c).map(|_| None)
         }
         "wifi.connect" => {
             let Some(c) = conn else {
@@ -260,7 +361,7 @@ fn handle_command(
                     data: wifi::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "wifi.disconnect" => {
             let Some(c) = conn else {
@@ -272,7 +373,7 @@ fn handle_command(
                     data: wifi::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "wifi.forget" => {
             let Some(c) = conn else {
@@ -285,7 +386,7 @@ fn handle_command(
                     data: wifi::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "bt.toggle" => {
             let Some(c) = conn else {
@@ -298,7 +399,7 @@ fn handle_command(
                     data: bluetooth::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "bt.scan" => {
             let Some(c) = conn else {
@@ -311,7 +412,7 @@ fn handle_command(
                     data: bluetooth::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "bt.connect" => {
             let Some(c) = conn else {
@@ -324,7 +425,7 @@ fn handle_command(
                     data: bluetooth::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "bt.disconnect" => {
             let Some(c) = conn else {
@@ -337,7 +438,7 @@ fn handle_command(
                     data: bluetooth::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "bt.pair" => {
             let Some(c) = conn else {
@@ -350,7 +451,7 @@ fn handle_command(
                     data: bluetooth::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "bt.remove" => {
             let Some(c) = conn else {
@@ -363,7 +464,7 @@ fn handle_command(
                     data: bluetooth::read_state(c),
                 });
             }
-            r
+            r.map(|_| None)
         }
         "power.set" => {
             let Some(c) = conn else {
@@ -373,22 +474,47 @@ fn handle_command(
             match power::set_profile(c, profile) {
                 Ok(st) => {
                     emitter.emit(&OutEvent::Power { data: st });
-                    Ok(())
+                    Ok(None)
                 }
                 Err(e) => Err(e),
             }
         }
         "brightness.set" => {
             let dev = args.get("device").and_then(|v| v.as_str());
-            let percent = args.get("percent").and_then(|v| v.as_f64());
-            let value = args.get("value").and_then(|v| v.as_f64());
-            let delta = args.get("delta").and_then(|v| v.as_f64());
-            match brightness::set_brightness(conn, dev, percent, value, delta) {
-                Ok(st) => {
-                    emitter.emit(&OutEvent::Brightness { data: st });
-                    Ok(())
+            let bus = args
+                .get("bus")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .or_else(|| {
+                    dev.and_then(|d| d.strip_prefix("ddc:i2c-"))
+                        .and_then(|n| n.parse::<u32>().ok())
+                });
+            if let Some(b) = bus {
+                if let Some(cval) = args.get("contrast").and_then(|v| v.as_u64()) {
+                    ddc::set_vcp(b, ddc::VCP_CONTRAST, cval.min(100) as u16)
+                        .map(|_| Some(serde_json::json!({ "bus": b, "contrast": cval.min(100) })))
+                } else {
+                    let pct = args
+                        .get("percent")
+                        .and_then(|v| v.as_f64())
+                        .or_else(|| args.get("value").and_then(|v| v.as_f64()).map(|v| v * 100.0))
+                        .unwrap_or(50.0)
+                        .round()
+                        .clamp(0.0, 100.0) as u32;
+                    ddc::set_brightness_percent(b, pct)
+                        .map(|p| Some(serde_json::json!({ "bus": b, "percent": p })))
                 }
-                Err(e) => Err(e),
+            } else {
+                let percent = args.get("percent").and_then(|v| v.as_f64());
+                let value = args.get("value").and_then(|v| v.as_f64());
+                let delta = args.get("delta").and_then(|v| v.as_f64());
+                match brightness::set_brightness(conn, dev, percent, value, delta) {
+                    Ok(st) => {
+                        emitter.emit(&OutEvent::Brightness { data: st });
+                        Ok(None)
+                    }
+                    Err(e) => Err(e),
+                }
             }
         }
         "system.power" => {
@@ -409,7 +535,7 @@ fn handle_command(
                 method,
                 &(false,),
             )
-            .map(|_| ())
+            .map(|_| None)
             .map_err(|e| format!("logind {method} failed: {e}"))
         }
         "notify.send" => {
@@ -432,7 +558,7 @@ fn handle_command(
                         "Notify",
                         &(app_name, 0u32, icon, summary, body, actions, hints, timeout_ms),
                     )
-                    .map(|_| ())
+                    .map(|_| None)
                     .map_err(|e| format!("Notify D-Bus call failed: {e}"))
                 }
                 Err(e) => Err(e),
@@ -442,9 +568,10 @@ fn handle_command(
     };
 
     match res {
-        Ok(()) => emitter.emit(&OutEvent::Reply {
+        Ok(data) => emitter.emit(&OutEvent::Reply {
             id: cmd.id,
             ok: true,
+            data,
             error: None,
         }),
         Err(e) => reply_err(emitter, cmd.id, &e),
@@ -455,6 +582,7 @@ fn reply_err(emitter: &Emitter, id: JsonValue, msg: &str) {
     emitter.emit(&OutEvent::Reply {
         id,
         ok: false,
+        data: None,
         error: Some(msg.to_string()),
     });
 }
@@ -486,12 +614,29 @@ pub fn run_embedded(
 fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBool>) {
     let conn = Connection::system().ok();
 
+    let nl_emitter = emitter.clone();
+    let nl = ctm::NightLightController::start(move |st| {
+        nl_emitter.emit(&OutEvent::NightLight { data: st });
+    });
+
+    let bt_req_em = emitter.clone();
+    let bt_can_em = emitter.clone();
+    let bt_hub = bt_agent::start(
+        Arc::new(move |ev| {
+            bt_req_em.emit(&OutEvent::BtPairRequest { data: ev });
+        }),
+        Arc::new(move |req_id| {
+            bt_can_em.emit(&OutEvent::BtPairCancel { request_id: req_id });
+        }),
+    );
+
     // 1. Emit initial full snapshot immediately
     let snap = OutEvent::Snapshot {
         wifi: conn.as_ref().map(wifi::read_state).unwrap_or_default(),
         bluetooth: conn.as_ref().map(bluetooth::read_state).unwrap_or_default(),
         power: conn.as_ref().map(power::read_state).unwrap_or_default(),
         brightness: brightness::read_state(None),
+        night_light: nl.get(),
     };
     emitter.emit(&snap);
 
@@ -521,16 +666,25 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
             Ok(cmd) => {
                 let is_slow = matches!(
                     cmd.cmd.as_str(),
-                    "wifi.connect" | "wifi.disconnect" | "bt.connect" | "bt.disconnect" | "bt.pair"
+                    "wifi.connect"
+                        | "wifi.disconnect"
+                        | "bt.connect"
+                        | "bt.disconnect"
+                        | "bt.pair"
+                        | "brightness.list"
+                        | "dpms.set"
+                        | "dpms.status"
                 );
                 if is_slow {
                     let em = emitter.clone();
+                    let nl_c = nl.clone();
+                    let bt_c = bt_hub.clone();
                     thread::spawn(move || {
                         let c = Connection::system().ok();
-                        handle_command(c.as_ref(), &em, cmd);
+                        handle_command(c.as_ref(), &em, &nl_c, &bt_c, cmd);
                     });
                 } else {
-                    handle_command(conn.as_ref(), &emitter, cmd);
+                    handle_command(conn.as_ref(), &emitter, &nl, &bt_hub, cmd);
                 }
             }
             Err(e) => {

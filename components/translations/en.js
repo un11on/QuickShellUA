@@ -59,7 +59,8 @@ var dict = {
         "system_audio_settings": "System audio settings",
         "open": "Open",
         "unavailable": "Unavailable",
-        "connection_active": "{connection} · Active"
+        "connection_active": "{connection} · Active",
+        "routing_not_available": "Routing unavailable: audio service not connected"
     },
     "audiostreamrow": {
         "the_route_is_not_available": "󰓃 The route is not available",
@@ -154,7 +155,12 @@ var dict = {
         "monitoring": "Monitoring",
         "settings": "Settings",
         "wifi_enabled_value": "Enabled · {ssid}",
-        "power": "Power"
+        "power": "Power",
+        "night_light": "Night Light",
+        "tools": "Tools",
+        "tools_nl_off_status": "Off — standard colors",
+        "tools_schedule_short": "Schedule",
+        "tools_pause_fs_short": "Pause (FS)"
     },
     "mediaplayerpanel": {
         "video": "Video",
@@ -201,11 +207,11 @@ var dict = {
         "no_gpu": "No GPU",
         "temp": "Temp.",
         "freq": "Freq.",
-        "memory": "MEMORY",
+        "memory": "Memory",
         "cache": "Cache",
         "free": "Free",
-        "disk": "DISK",
-        "network": "NETWORK",
+        "disk": "Disk",
+        "network": "Network",
         "uptime_dhm": "{days} d {hours} h {minutes} min",
         "uptime_hm": "{hours} h {minutes} min",
         "uptime_m": "{minutes} min",
@@ -214,7 +220,13 @@ var dict = {
         "power_w_value": "{value} W",
         "load_label": "Load",
         "swap_label": "Swap",
-        "uptime_label": "UPTIME"
+        "uptime_label": "UPTIME",
+        "idle": "Idle",
+        "system_monitor": "System Monitor",
+        "swap_short": "Swap: {value}",
+        "uptime_prefix": "Uptime",
+        "read": "Read",
+        "write": "Write"
     },
     "notificationappearance": {
         "top_left": "Top left",
@@ -803,7 +815,11 @@ var dict = {
             "workspace_not_found_value": "Workspace not found: {workspace}",
             "unknown_widget_type_value": "Unknown widget type: {type}",
             "widget_added_value": "Widget added: {name}",
-            "special_prefix": "Special · {name}"
+            "special_prefix": "Special · {name}",
+            "files_hint_title": "File Search",
+            "files_hint_desc": "Type at least 2 characters after f or /",
+            "files_no_matches": "No matching files",
+            "files_header": "Files"
         },
         "palettedata": {
             "applications": "Applications",
@@ -1394,7 +1410,20 @@ var dict = {
             "lock_inhibit_fs_hint": "Pause idle timer while a fullscreen app (game or video) is active",
             "active_summary": "active: {active} · total: {total} · primary: {primary}",
             "confirm_new_configuration": "The new configuration has been applied. Confirm it within {seconds} s, otherwise the previous configuration will be restored automatically.",
-            "topbar_value": "TopBar: {value}"
+            "topbar_value": "TopBar: {value}",
+            "dpms_timeout_label": "Display Sleep (DPMS)",
+            "dpms_timeout_hint": "Native Wayland zwlr-output-power-management-v1 without external tools",
+            "dpms_off": "Off",
+            "night_light_title": "Night Light (CTM)",
+            "night_light_desc": "Native Hyprland color transform matrix without hyprsunset",
+            "night_light_blocked": "Blocked by another CTM client (e.g. hyprsunset)",
+            "night_light_temp": "Temperature",
+            "night_light_schedule": "Schedule (21:00–07:00)",
+            "night_light_pause_fs": "Pause in fullscreen",
+            "ddc_title": "External Monitors (DDC/CI)",
+            "ddc_found": "DDC/CI displays found: {count}",
+            "ddc_empty": "No external DDC/CI displays detected (click Scan)",
+            "ddc_scan": "Scan"
         },
         "notificationspage": {
             "osd_title": "ON-SCREEN DISPLAY (OSD)",
@@ -1749,7 +1778,8 @@ var dict = {
             "no_widgets_added_yet": "No widgets added yet",
             "unknown_type": "  (unknown type)",
             "configure": "Configure",
-            "add_to_value": "Add to {target}"
+            "add_to_value": "Add to {target}",
+            "auto_layout_calm": "Auto-layout (calm zone)"
         },
         "aboutpage": {
             "description": "QuickShellUA is a desktop shell for Hyprland built with Quickshell.",
@@ -3044,5 +3074,30 @@ var dict = {
         "palette_picker_desc": "8× magnifier with HEX / RGB / OKLCH",
         "palette_qr": "QR Scanner",
         "palette_qr_desc": "Scan QR codes on screen"
+    },
+    "polkit": {
+        "title": "Authentication Required",
+        "default_message": "Enter your administrator password to authorize this action",
+        "password_placeholder": "Password...",
+        "cancel": "Cancel",
+        "authenticate": "Authenticate"
+    },
+    "privacy": {
+        "sharing_active": "Screen sharing / recording active — toasts suppressed"
+    },
+    "btpair": {
+        "title": "Bluetooth Pairing Request",
+        "confirm_desc": "Verify that this passkey matches the one shown on the device:",
+        "enter_pin": "Enter the PIN code to pair:",
+        "enter_passkey": "Enter the numeric passkey:",
+        "display_desc": "Type this code on your Bluetooth device:",
+        "authorize_desc": "Allow this device to pair and connect?",
+        "accept": "Confirm",
+        "reject": "Reject",
+        "close": "Close"
+    },
+    "switcher": {
+        "title": "Window Switcher",
+        "hint": "Tab: next · Shift+Tab: prev · Enter: focus · Esc: cancel"
     }
 }

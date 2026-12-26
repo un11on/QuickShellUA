@@ -34,7 +34,8 @@ QtObject {
     function _syncNative() {
         if (root.nativeStreaming && !root._nativeAcquired) {
             root._nativeAcquired = true
-            MediaAudioService.acquireViz("cava-service", EffectGovernor.lowPower)
+            // Desktop background lyrics wave: cap at lowPower (20 fps) to keep iGPU idle load low
+            MediaAudioService.acquireViz("cava-service", true)
         } else if (!root.nativeStreaming && root._nativeAcquired) {
             root._nativeAcquired = false
             MediaAudioService.releaseViz("cava-service")

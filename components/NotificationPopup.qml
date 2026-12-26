@@ -63,7 +63,7 @@ PanelWindow {
     color: "transparent"
 
     // Тост живе на тому самому моніторі, що й панель; без жорстко
-    // зашитого імені виходу — перший доступний екран як безпечний fallback.
+    // зашитого DP-1 — перший доступний екран як безпечний fallback.
     screen: PanelController.panelScreen
         ? PanelController.panelScreen
         : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)

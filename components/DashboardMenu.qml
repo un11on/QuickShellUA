@@ -281,9 +281,11 @@ PopupWindow {
                 id: pageStack
                 Layout.fillWidth: true
                 Layout.preferredHeight: root.pageHeight
+                clip: true
                 currentIndex: root.currentPage === "home" ? 0
                             : (root.currentPage === "calendar" ? 1
-                            : (root.currentPage === "monitor" ? 2 : 3))
+                            : (root.currentPage === "monitor" ? 2
+                            : (root.currentPage === "tools" ? 3 : 4)))
 
                 transform: Translate { id: pageShift; y: 0 }
 
@@ -579,6 +581,15 @@ PopupWindow {
                 MonitorPage {
                     id: monitorPage
                     active: root.visible && root.currentPage === "monitor"
+                    onOpenSystemMonitorRequested: {
+                        root.closePanel()
+                        SurfaceRouter.open("controlCenter", "monitoring")
+                    }
+                }
+
+                ToolsTab {
+                    id: toolsPage
+                    active: root.visible && root.currentPage === "tools"
                 }
 
                 PowerPanel {
@@ -607,6 +618,7 @@ PopupWindow {
                             { key: "home",     icon: "󰋜", label: I18n.t("dashboardmenu.home") },
                             { key: "calendar", icon: "󰃭", label: I18n.t("dashboardmenu.calendar") },
                             { key: "monitor",  icon: "󰐰", label: I18n.t("dashboardmenu.monitoring") },
+                            { key: "tools",    icon: "󰖔", label: I18n.t("dashboardmenu.tools") },
                             { key: "power",    icon: "󰐥", label: I18n.t("dashboardmenu.power") }
                         ]
 

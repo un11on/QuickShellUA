@@ -151,31 +151,6 @@ fn which_exists(bin: &str) -> bool {
     false
 }
 
-fn has_polkit_agent() -> bool {
-    let Ok(entries) = fs::read_dir("/proc") else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(s) = name.to_str() else { continue };
-        if !s.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let Ok(raw) = fs::read(entry.path().join("cmdline")) else {
-            continue;
-        };
-        let cmdline = String::from_utf8_lossy(&raw).to_lowercase();
-        if (cmdline.contains("polkit") && cmdline.contains("agent"))
-            || cmdline.contains("hyprpolkitagent")
-            || cmdline.contains("lxpolkit")
-            || cmdline.contains("mate-polkit")
-        {
-            return true;
-        }
-    }
-    false
-}
-
 fn detect_env() -> EnvInfo {
     let native = ["pacman", "apt-get", "dnf", "zypper"]
         .iter()
@@ -201,12 +176,14 @@ fn detect_env() -> EnvInfo {
         }
     }
 
+    let has_pkexec = which_exists("pkexec");
     EnvInfo {
         native,
         aur,
         flatpak: which_exists("flatpak"),
-        pkexec: which_exists("pkexec"),
-        polkit_agent: has_polkit_agent(),
+        pkexec: has_pkexec,
+        // QuickShellUA hosts a native Quickshell.Services.Polkit.PolkitAgent directly in shell.qml
+        polkit_agent: has_pkexec,
         checkupdates: which_exists("checkupdates"),
         distro,
     }
@@ -895,56 +872,24 @@ fn stream_cmd(program: &str, args: &[&str], stdin_data: Option<&str>) -> i32 {
     child.wait().ok().and_then(|s| s.code()).unwrap_or(1)
 }
 
-fn run_priv(env_info: &EnvInfo, args: &[&str], password: Option<&str>) -> i32 {
-    if env_info.polkit_agent && env_info.pkexec {
+fn run_priv(env_info: &EnvInfo, args: &[&str]) -> i32 {
+    if env_info.pkexec {
         return stream_cmd("pkexec", args, None);
     }
-    if let Some(pwd) = password {
-        let mut full = vec!["-S", "-p", ""];
-        full.extend_from_slice(args);
-        let input = format!("{pwd}\n");
-        return stream_cmd("sudo", &full, Some(&input));
-    }
-    println!("Потрібна автентифікація (немає Polkit-агента і не передано пароль).");
+    println!("Потрібен pkexec (Polkit) для виконання привілейованої операції.");
     1
 }
 
-fn warmup_sudo(password: Option<&str>) -> bool {
-    let Some(pwd) = password else {
-        return false;
-    };
-    let Ok(mut child) = Command::new("sudo")
-        .args(["-S", "-p", "", "-v"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-    if let Some(mut sin) = child.stdin.take() {
-        let _ = sin.write_all(format!("{pwd}\n").as_bytes());
-    }
-    child.wait().map(|s| s.success()).unwrap_or(false)
-}
-
-fn run_action(
-    env_info: &EnvInfo,
-    action: &str,
-    source: &str,
-    pkg_name: &str,
-    password: Option<&str>,
-) -> i32 {
+fn run_action(env_info: &EnvInfo, action: &str, source: &str, pkg_name: &str) -> i32 {
     let native = env_info.native.as_deref();
 
     if action == "upgrade-all" {
         let rc = match native {
             Some("pacman") => {
-                let r = run_priv(env_info, &["pacman", "-Syu", "--noconfirm"], password);
+                let r = run_priv(env_info, &["pacman", "-Syu", "--noconfirm"]);
                 if r == 0 {
                     if let Some(ref aur) = env_info.aur {
                         println!("\n--- Оновлення AUR ({aur}) ---");
-                        warmup_sudo(password);
                         let mut aur_args = vec!["-Sua", "--noconfirm"];
                         if aur == "paru" {
                             aur_args.push("--skipreview");
@@ -955,19 +900,18 @@ fn run_action(
                 r
             }
             Some("apt-get") => {
-                let r = run_priv(env_info, &["apt-get", "update"], password);
+                let r = run_priv(env_info, &["apt-get", "update"]);
                 if r == 0 {
                     run_priv(
                         env_info,
                         &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "upgrade", "-y"],
-                        password,
                     )
                 } else {
                     r
                 }
             }
-            Some("dnf") => run_priv(env_info, &["dnf", "upgrade", "-y"], password),
-            Some("zypper") => run_priv(env_info, &["zypper", "--non-interactive", "update"], password),
+            Some("dnf") => run_priv(env_info, &["dnf", "upgrade", "-y"]),
+            Some("zypper") => run_priv(env_info, &["zypper", "--non-interactive", "update"]),
             _ => {
                 println!("Системний пакетний менеджер не знайдено.");
                 1
@@ -1016,10 +960,6 @@ fn run_action(
         };
         return match action {
             "install" | "upgrade-one" => {
-                if password.is_some() && !warmup_sudo(password) {
-                    println!("Невірний пароль sudo.");
-                    return 1;
-                }
                 let mut aur_args = vec!["-S", "--noconfirm"];
                 if aur == "paru" {
                     aur_args.push("--skipreview");
@@ -1027,7 +967,7 @@ fn run_action(
                 aur_args.push(&pkg);
                 stream_cmd(aur, &aur_args, None)
             }
-            "remove" => run_priv(env_info, &["pacman", "-Rs", "--noconfirm", &pkg], password),
+            "remove" => run_priv(env_info, &["pacman", "-Rs", "--noconfirm", &pkg]),
             _ => {
                 println!("Невідома дія для AUR: {action}");
                 1
@@ -1036,18 +976,18 @@ fn run_action(
     }
 
     match (native, action) {
-        (Some("pacman"), "install") => run_priv(env_info, &["pacman", "-Sy", "--noconfirm", "--needed", &pkg], password),
-        (Some("pacman"), "remove") => run_priv(env_info, &["pacman", "-Rs", "--noconfirm", &pkg], password),
-        (Some("pacman"), "upgrade-one") => run_priv(env_info, &["pacman", "-Sy", "--noconfirm", &pkg], password),
-        (Some("apt-get"), "install") => run_priv(env_info, &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", &pkg], password),
-        (Some("apt-get"), "remove") => run_priv(env_info, &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y", &pkg], password),
-        (Some("apt-get"), "upgrade-one") => run_priv(env_info, &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "--only-upgrade", "-y", &pkg], password),
-        (Some("dnf"), "install") => run_priv(env_info, &["dnf", "install", "-y", &pkg], password),
-        (Some("dnf"), "remove") => run_priv(env_info, &["dnf", "remove", "-y", &pkg], password),
-        (Some("dnf"), "upgrade-one") => run_priv(env_info, &["dnf", "upgrade", "-y", &pkg], password),
-        (Some("zypper"), "install") => run_priv(env_info, &["zypper", "--non-interactive", "install", &pkg], password),
-        (Some("zypper"), "remove") => run_priv(env_info, &["zypper", "--non-interactive", "remove", &pkg], password),
-        (Some("zypper"), "upgrade-one") => run_priv(env_info, &["zypper", "--non-interactive", "update", &pkg], password),
+        (Some("pacman"), "install") => run_priv(env_info, &["pacman", "-Sy", "--noconfirm", "--needed", &pkg]),
+        (Some("pacman"), "remove") => run_priv(env_info, &["pacman", "-Rs", "--noconfirm", &pkg]),
+        (Some("pacman"), "upgrade-one") => run_priv(env_info, &["pacman", "-Sy", "--noconfirm", &pkg]),
+        (Some("apt-get"), "install") => run_priv(env_info, &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", &pkg]),
+        (Some("apt-get"), "remove") => run_priv(env_info, &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y", &pkg]),
+        (Some("apt-get"), "upgrade-one") => run_priv(env_info, &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "--only-upgrade", "-y", &pkg]),
+        (Some("dnf"), "install") => run_priv(env_info, &["dnf", "install", "-y", &pkg]),
+        (Some("dnf"), "remove") => run_priv(env_info, &["dnf", "remove", "-y", &pkg]),
+        (Some("dnf"), "upgrade-one") => run_priv(env_info, &["dnf", "upgrade", "-y", &pkg]),
+        (Some("zypper"), "install") => run_priv(env_info, &["zypper", "--non-interactive", "install", &pkg]),
+        (Some("zypper"), "remove") => run_priv(env_info, &["zypper", "--non-interactive", "remove", &pkg]),
+        (Some("zypper"), "upgrade-one") => run_priv(env_info, &["zypper", "--non-interactive", "update", &pkg]),
         _ => {
             println!("Непідтримувана дія '{action}'.");
             1
@@ -1056,18 +996,14 @@ fn run_action(
 }
 
 pub fn run(args: &[String]) -> i32 {
-    let mut stdin_pass = false;
-    let mut pos: Vec<&str> = Vec::new();
-    for a in args {
-        if a == "--stdin-pass" {
-            stdin_pass = true;
-        } else {
-            pos.push(a.as_str());
-        }
-    }
+    let pos: Vec<&str> = args
+        .iter()
+        .filter(|a| a.as_str() != "--stdin-pass")
+        .map(String::as_str)
+        .collect();
 
     let Some(&cmd) = pos.first() else {
-        eprintln!("Usage: qsua pkg [--stdin-pass] <detect|updates|search|run> ...");
+        eprintln!("Usage: qsua pkg <detect|updates|search|run> ...");
         return 1;
     };
 
@@ -1100,14 +1036,7 @@ pub fn run(args: &[String]) -> i32 {
             let action = pos.get(1).copied().unwrap_or("");
             let source = pos.get(2).copied().unwrap_or("native");
             let pkg = pos.get(3).copied().unwrap_or("");
-            let password = if stdin_pass {
-                let mut line = String::new();
-                let _ = io::stdin().lock().read_line(&mut line);
-                Some(line.trim_end_matches(['\r', '\n']).to_string())
-            } else {
-                None
-            };
-            run_action(&env_info, action, source, pkg, password.as_deref())
+            run_action(&env_info, action, source, pkg)
         }
         other => {
             eprintln!("qsua pkg: unknown command '{other}'");

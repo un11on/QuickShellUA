@@ -119,9 +119,7 @@ Item {
     function checkBinding() {
         page.bindingState = "checking"
         page.clearBindingDetail()
-        if (bindingProc.running)
-            bindingProc.running = false
-        bindingProc.running = true
+        hyprLuaFile.reload()
     }
 
     function statusColor() {
@@ -1779,34 +1777,37 @@ Item {
         }
     }
 
-    // ================= BIND CHECK =================
-    Process {
-        id: bindingProc
-        command: ["sh", "-c",
-            "for f in \"$1/.config/hypr/hyprland.lua\" \"$1/.config/hypr/hyprland.conf\"; do " +
-            "[ -f \"$f\" ] && grep -n -A2 -F 'SUPER + A' \"$f\" 2>/dev/null && break; " +
-            "done || true",
-            "sh", Quickshell.env("HOME")]
-        stdout: StdioCollector {
-            id: bindingOut
-            waitForEnd: true
+    // ================= BIND CHECK (Native FileView, 0 sh/grep) =================
+    FileView {
+        id: hyprLuaFile
+        path: Quickshell.env("HOME") + "/.config/hypr/hyprland.lua"
+        printErrors: false
+        onLoaded: page._inspectHyprConfig(text())
+        onLoadFailed: {
+            page.bindingState = "missing"
+            page.setBindingDetail("settings.wallpaperpage.super_a_keybind_not_found_in_hyprland_config")
         }
-        onExited: function(code, status) {
-            var out = String(bindingOut.text || "").trim()
-            if (out === "") {
-                page.bindingState = "missing"
-                page.setBindingDetail("settings.wallpaperpage.super_a_keybind_not_found_in_hyprland_config")
+    }
+
+    function _inspectHyprConfig(raw) {
+        var lines = String(raw || "").split("\n")
+        for (var i = 0; i < lines.length; ++i) {
+            var ln = lines[i]
+            if (ln.trim().indexOf("--") === 0)
+                continue
+            if (ln.indexOf("SUPER + A") >= 0) {
+                var snippet = lines.slice(i, Math.min(lines.length, i + 3)).join(" ")
+                if (snippet.indexOf("wallpaper toggle") >= 0 || snippet.indexOf("quickshell:wallpaper-picker") >= 0) {
+                    page.bindingState = "ok"
+                    page.setBindingDetailRaw("Super + A → Wallpaper Picker")
+                } else {
+                    page.bindingState = "conflict"
+                    page.setBindingDetail("settings.wallpaperpage.super_a_bound_to_value", { action: ln.trim() })
+                }
                 return
             }
-            if (out.indexOf("wallpaper toggle") >= 0) {
-                page.bindingState = "ok"
-                page.setBindingDetailRaw("Super + A → quickshell ipc call wallpaper toggle")
-            } else {
-                page.bindingState = "conflict"
-                page.setBindingDetail("settings.wallpaperpage.super_a_bound_to_value", {
-                    action: out
-                })
-            }
         }
+        page.bindingState = "missing"
+        page.setBindingDetail("settings.wallpaperpage.super_a_keybind_not_found_in_hyprland_config")
     }
 }

@@ -164,40 +164,40 @@ qsua_print_cross_distro_guide() {
     case "$pm" in
         dnf)
             cat <<'EOF'
-  Install runtime dependencies on Fedora:
+  Install runtime & build dependencies on Fedora:
     sudo dnf install -y hyprland qt6-qtbase qt6-qtdeclarative qt6-qtwayland \
-      qt6-qtsvg qt6-qtimageformats qt6-qtshadertools qt6-qt5compat \
-      brightnessctl wireplumber NetworkManager bluez playerctl grim slurp \
-      zenity jq power-profiles-daemon curl python3
+      qt6-qtsvg qt6-qtimageformats qt6-qtshadertools qt6-qt5compat qt6-qtmultimedia \
+      polkit upower wireplumber NetworkManager bluez ddcutil \
+      cmake ninja-build git pkg-config rust cargo curl python3
 
-  Install QuickShell on Fedora (COPR or build from source):
+  Install QuickShell >= 0.3.2 on Fedora (COPR or build from source):
     sudo dnf copr enable -y errornointernet/quickshell && sudo dnf install -y quickshell
     # Or build from source: https://quickshell.org/docs/
 EOF
             ;;
         apt)
             cat <<'EOF'
-  Install runtime dependencies on Debian / Ubuntu:
+  Install runtime & build dependencies on Debian / Ubuntu:
     sudo apt-get update && sudo apt-get install -y hyprland qt6-base-dev \
       qt6-declarative-dev qt6-wayland qml6-module-qtquick qml6-module-qtquick-controls \
-      qml6-module-qtquick-layouts qml6-module-qt5compat-graphicaleffects \
-      libqt6svg6 qt6-image-formats-plugins brightnessctl wireplumber \
-      network-manager bluez playerctl grim slurp zenity jq \
-      power-profiles-daemon curl python3
+      qml6-module-qtquick-layouts qml6-module-qtquick-effects \
+      qml6-module-qt5compat-graphicaleffects qt6-shadertools-dev libqt6svg6 \
+      qt6-image-formats-plugins polkitd upower wireplumber network-manager bluez \
+      ddcutil cmake ninja-build git pkg-config rustc cargo curl python3
 
-  Install QuickShell on Debian / Ubuntu (build from source):
+  Install QuickShell >= 0.3.2 on Debian / Ubuntu (build from source):
     # See https://quickshell.org/docs/ (requires Qt 6.6+, CMake, Ninja, pkg-config)
 EOF
             ;;
         zypper)
             cat <<'EOF'
-  Install runtime dependencies on openSUSE:
+  Install runtime & build dependencies on openSUSE:
     sudo zypper install -y hyprland qt6-base-common-devel qt6-declarative-imports \
       qt6-wayland qt6-svg qt6-imageformats qt6-shadertools qt6-qt5compat-imports \
-      brightnessctl wireplumber NetworkManager bluez playerctl grim slurp \
-      zenity jq power-profiles-daemon curl python3
+      qt6-multimedia-imports polkit upower wireplumber NetworkManager bluez \
+      ddcutil cmake ninja git pkg-config rust cargo curl python3
 
-  Install QuickShell on openSUSE:
+  Install QuickShell >= 0.3.2 on openSUSE:
     sudo zypper install -y quickshell   # if available in your repo/OBS
     # Or build from source: https://quickshell.org/docs/
 EOF
@@ -206,9 +206,9 @@ EOF
             cat <<'EOF'
   Automatic dependency installation is only automated on Arch / CachyOS / EndeavourOS.
   Please install:
-    - hyprland, quickshell (>= 0.3.0), Qt 6 (base, declarative, wayland, svg, imageformats, shadertools, 5compat)
-    - brightnessctl, wireplumber, networkmanager, bluez, playerctl, grim, slurp, zenity, jq, power-profiles-daemon
-    - Nerd Font (e.g. JetBrainsMono Nerd Font), curl, sha256sum, python3
+    - hyprland, quickshell (>= 0.3.2), Qt 6 (base, declarative, wayland, svg, imageformats, shadertools, 5compat, multimedia)
+    - polkit, upower, wireplumber, networkmanager, bluez, ddcutil (optional external monitors)
+    - Nerd Font (e.g. JetBrainsMono Nerd Font), curl, sha256sum, python3, rust/cargo (if building from source)
     - QuickShell docs: https://quickshell.org/docs/
 EOF
             ;;

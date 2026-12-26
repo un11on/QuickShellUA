@@ -90,10 +90,6 @@ QtObject {
         root._fallbackArtUrl = ""
         artRetryTimer.stop()
         emptyArtTimer.stop()
-        if (artCurlProc.running)
-            artCurlProc.running = false
-        if (itunesCurlProc.running)
-            itunesCurlProc.running = false
         // Check in-memory iTunes fallback cache if MPRIS artUrl is empty
         var k = root.trackArtKey
         if (root.normalizedArtUrl === "" && k !== "" && k !== "|") {
@@ -133,7 +129,7 @@ QtObject {
     }
 
     function _downloadArtViaCurl(url) {
-        if (!url || url.indexOf("http") !== 0 || artCurlProc.running)
+        if (!url || url.indexOf("http") !== 0)
             return
         var gen = root._artRequestGen
         var hash = 0
@@ -141,15 +137,21 @@ QtObject {
             hash = ((hash << 5) - hash + url.charCodeAt(i)) | 0
         var hex = (hash >>> 0).toString(16)
         var dest = Quickshell.cacheDir + "/media-art/" + hex + ".img"
-        artCurlProc.reqGen = gen
-        artCurlProc.destPath = dest
-        artCurlProc.command = [
-            Quickshell.shellDir + "/bin/qsua", "http", "get",
-            "--timeout", "6",
-            "--output", dest,
-            url
-        ]
-        artCurlProc.running = true
+        HttpClient.request({
+            method: "GET",
+            url: url,
+            outFile: dest,
+            timeout: 6
+        }, function(resp) {
+            if (gen !== root._artRequestGen)
+                return
+            if (resp && resp.ok && dest !== "") {
+                root._cachedLocalArtUrl = "file://" + dest + "?v=" + gen
+            } else {
+                root._artRetryStage = 2
+                root._fetchItunesArtFallback()
+            }
+        })
     }
 
     function _fetchItunesArtFallback() {
@@ -167,20 +169,25 @@ QtObject {
         if (title === "")
             return
         var term = (artist !== "" ? (artist + " " + title) : title)
-        if (itunesCurlProc.running)
-            itunesCurlProc.running = false
-        itunesCurlProc.reqGen = root._artRequestGen
-        itunesCurlProc.cacheKey = k
-        itunesCurlProc.outBuf = ""
-        itunesCurlProc.command = [
-            Quickshell.shellDir + "/bin/qsua", "http", "get",
-            "--timeout", "6",
-            "--query", "term=" + term,
-            "--query", "entity=song",
-            "--query", "limit=3",
-            "https://itunes.apple.com/search"
-        ]
-        itunesCurlProc.running = true
+        var gen = root._artRequestGen
+        HttpClient.get("https://itunes.apple.com/search", {
+            timeout: 6,
+            query: { term: term, entity: "song", limit: "3" }
+        }, function(resp) {
+            if (gen !== root._artRequestGen || !resp || !resp.ok || !resp.body)
+                return
+            try {
+                var data = JSON.parse(resp.body)
+                if (data && Array.isArray(data.results) && data.results.length > 0) {
+                    var art = String(data.results[0].artworkUrl100 || "")
+                    if (art !== "") {
+                        art = art.replace("100x100", "600x600")
+                        root._putFallbackArtCache(k, art)
+                        root._fallbackArtUrl = art
+                    }
+                }
+            } catch (e) {}
+        })
     }
 
     property Timer emptyArtTimer: Timer {
@@ -202,52 +209,6 @@ QtObject {
                 root._downloadArtViaCurl(root.normalizedArtUrl)
             else if (root._artRetryStage === 2)
                 root._fetchItunesArtFallback()
-        }
-    }
-
-    property Process artCurlProc: Process {
-        id: artCurlProc
-        property int reqGen: 0
-        property string destPath: ""
-        onExited: function(code, status) {
-            if (artCurlProc.reqGen !== root._artRequestGen)
-                return
-            if (code === 0 && artCurlProc.destPath !== "") {
-                root._cachedLocalArtUrl = "file://" + artCurlProc.destPath + "?v=" + root._artRequestGen
-            } else {
-                root._artRetryStage = 2
-                root._fetchItunesArtFallback()
-            }
-        }
-    }
-
-    property Process itunesCurlProc: Process {
-        id: itunesCurlProc
-        property int reqGen: 0
-        property string cacheKey: ""
-        property string outBuf: ""
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) {
-                itunesCurlProc.outBuf += String(line || "")
-            }
-        }
-        onExited: function(code, status) {
-            var body = itunesCurlProc.outBuf
-            itunesCurlProc.outBuf = ""
-            if (itunesCurlProc.reqGen !== root._artRequestGen || code !== 0 || body === "")
-                return
-            try {
-                var data = JSON.parse(body)
-                if (data && Array.isArray(data.results) && data.results.length > 0) {
-                    var art = String(data.results[0].artworkUrl100 || "")
-                    if (art !== "") {
-                        art = art.replace("100x100", "600x600")
-                        root._putFallbackArtCache(itunesCurlProc.cacheKey, art)
-                        root._fallbackArtUrl = art
-                    }
-                }
-            } catch (e) {}
         }
     }
 

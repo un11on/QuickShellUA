@@ -14,7 +14,7 @@ import "."
 // рівень входу змінюються напряму через PwNodeAudio; перемикання default
 // sink/source — через preferredDefaultAudioSink/Source з wpctl як гарантією
 // негайного застосування. Маршрутизація окремих потоків виконується через
-// pactl move-sink-input (PipeWire PulseAudio-сумісний інтерфейс).
+// media.audio.move_stream (нативний PipeWire-Pulse протокол у qsua daemon).
 //
 // Геометрія вікна фіксована: Theme Effects не впливають на розмір чи позицію.
 // ============================================================================
@@ -33,7 +33,7 @@ PopupWindow {
     readonly property string errorText: root.errorKey !== ""
         ? I18n.t(root.errorKey) : ""
     property bool animating: false
-    property bool pactlAvailable: false
+    property bool routingServiceAvailable: MediaAudioService.active && MediaAudioService.audioAvailable
     property bool wpctlAvailable: false
     property string settingsCommand: ""
 
@@ -404,14 +404,8 @@ PopupWindow {
             return
         root.clearError()
         Pipewire.preferredDefaultAudioSink = node
-        if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name) {
+        if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name)
             MediaAudioService.setDefaultSink(String(node.name))
-            return
-        }
-        if (wpctlAvailable) {
-            defaultSinkProc.command = ["wpctl", "set-default", String(node.id)]
-            defaultSinkProc.running = true
-        }
     }
 
     function switchSource(node) {
@@ -419,14 +413,8 @@ PopupWindow {
             return
         root.clearError()
         Pipewire.preferredDefaultAudioSource = node
-        if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name) {
+        if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name)
             MediaAudioService.setDefaultSource(String(node.name))
-            return
-        }
-        if (wpctlAvailable) {
-            defaultSourceProc.command = ["wpctl", "set-default", String(node.id)]
-            defaultSourceProc.running = true
-        }
     }
 
     function setVolume(node, value) {
@@ -466,9 +454,8 @@ PopupWindow {
     function routeStream(node, target) {
         if (!node || !target)
             return
-        var nativeOk = MediaAudioService.active && MediaAudioService.audioAvailable
-        if (!nativeOk && !pactlAvailable) {
-            reportError("audiocontrolpopup.routing_not_available_pactl_not_found")
+        if (!(MediaAudioService.active && MediaAudioService.audioAvailable)) {
+            reportError("audiocontrolpopup.routing_not_available")
             return
         }
         if (target === streamSink(node))
@@ -484,89 +471,15 @@ PopupWindow {
             return
         }
         root.clearError()
-        if (nativeOk) {
-            MediaAudioService.moveStream(serial, sinkName, function(ok, err) {
-                if (!ok && err && err.length > 0)
-                    reportErrorRaw(err)
-            })
-            return
-        }
-        routeProc.command = ["pactl", "move-sink-input", String(serial), sinkName]
-        routeProc.running = true
+        MediaAudioService.moveStream(serial, sinkName, function(ok, err) {
+            if (!ok && err && err.length > 0)
+                reportErrorRaw(err)
+        })
     }
 
     function openSettings() {
-        if (settingsCommand.length === 0) {
-            reportError("audiocontrolpopup.system_audio_settings_are_not_available")
-            return
-        }
-        if (settingsCommand === "systemsettings")
-            settingsProc.command = ["systemsettings", "kcm_pulseaudio"]
-        else
-            settingsProc.command = [settingsCommand]
-        settingsProc.running = true
+        Quickshell.execDetached(["pavucontrol"])
         visible = false
-    }
-
-    // =========================================================================
-    // Backend processes (тільки фіксовані аргументи, без shell-підстановки)
-    // =========================================================================
-    Process {
-        id: defaultSinkProc
-        onExited: function(code) {
-            if (code !== 0)
-                root.reportError("audiocontrolpopup.failed_to_switch_output_device")
-        }
-    }
-
-    Process {
-        id: defaultSourceProc
-        onExited: function(code) {
-            if (code !== 0)
-                root.reportError("audiocontrolpopup.failed_to_switch_input_device")
-        }
-    }
-
-    Process {
-        id: routeProc
-        onExited: function(code) {
-            if (code !== 0)
-                root.reportError("audiocontrolpopup.failed_to_reroute_stream")
-        }
-    }
-
-    Process {
-        id: settingsProc
-        onExited: function(code) {
-            if (code !== 0)
-                root.reportError("audiocontrolpopup.failed_to_open_system_preferences")
-        }
-    }
-
-    Process {
-        id: toolCheck
-        command: ["sh", "-c",
-                  "command -v pactl >/dev/null 2>&1 && echo pactl; " +
-                  "command -v wpctl >/dev/null 2>&1 && echo wpctl"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var lines = text.split("\n")
-                root.pactlAvailable = lines.indexOf("pactl") >= 0
-                root.wpctlAvailable = lines.indexOf("wpctl") >= 0
-            }
-        }
-        Component.onCompleted: running = true
-    }
-
-    Process {
-        id: settingsCheck
-        command: ["sh", "-c",
-                  "command -v pavucontrol >/dev/null 2>&1 && echo pavucontrol || " +
-                  "{ command -v systemsettings >/dev/null 2>&1 && echo systemsettings; }"]
-        stdout: StdioCollector {
-            onStreamFinished: root.settingsCommand = text.trim()
-        }
-        Component.onCompleted: running = true
     }
 
     // =========================================================================
@@ -1353,7 +1266,7 @@ PopupWindow {
                                     return root.deviceTitle(node, true)
                                 }
                                 currentSink: root.streamSink(modelData)
-                                routingAvailable: (MediaAudioService.active && MediaAudioService.audioAvailable) || root.pactlAvailable
+                                routingAvailable: MediaAudioService.active && MediaAudioService.audioAvailable
                                     && root.sinkList.length > 1
                                     && root.streamSerial(modelData) > 0
                                 onVolumeMoved: function(value) {

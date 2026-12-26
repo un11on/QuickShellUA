@@ -31,7 +31,7 @@ Item {
         while (list.length >= pinMgr.maxPins) {
             var old = list.shift()
             if (old && old.isTemp)
-                Quickshell.execDetached(["rm", "-f", old.path])
+                DaemonService.request("fs", "removeTemp", { path: old.path })
         }
         var id = pinMgr._nextId++
         var w = Math.max(100, Math.min(900, Number(logicalW || 360)))
@@ -56,7 +56,7 @@ Item {
             var p = pinMgr.pins[i]
             if (p.id === id) {
                 if (p.isTemp)
-                    Quickshell.execDetached(["rm", "-f", p.path])
+                    DaemonService.request("fs", "removeTemp", { path: p.path })
             } else {
                 list.push(p)
             }
@@ -68,7 +68,7 @@ Item {
         for (var i = 0; i < pinMgr.pins.length; ++i) {
             var p = pinMgr.pins[i]
             if (p && p.isTemp)
-                Quickshell.execDetached(["rm", "-f", p.path])
+                DaemonService.request("fs", "removeTemp", { path: p.path })
         }
         pinMgr.pins = []
     }

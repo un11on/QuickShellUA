@@ -181,7 +181,7 @@ PanelWindow {
     implicitHeight: Math.max(480, Math.min(610, Math.round(_screenH * 0.63), _screenH - 48))
 
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "quickshell-wallpaper"
+    WlrLayershell.namespace: "quickshell-wallpaperpicker"
     WlrLayershell.keyboardFocus: picker.shown
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 

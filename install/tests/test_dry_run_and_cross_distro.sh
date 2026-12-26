@@ -86,7 +86,7 @@ assert_contains "$FEDORA_OUT" "Distribution    : Fedora Linux 40 (Workstation Ed
 assert_contains "$FEDORA_OUT" "Package manager : dnf"
 assert_contains "$FEDORA_OUT" "sudo dnf install -y hyprland qt6-qtbase"
 assert_contains "$FEDORA_OUT" "sudo dnf copr enable -y errornointernet/quickshell"
-assert_contains "$FEDORA_OUT" "quickshell >= 0.3.0"
+assert_contains "$FEDORA_OUT" "quickshell >= 0.3.2"
 assert_contains "$FEDORA_OUT" "Dry run complete. No files or directories were created or modified."
 assert_file_missing "$TMP_ROOT/fedora/home/.config/quickshell"
 assert_file_missing "$TMP_ROOT/fedora/home/.local/state/quickshellua"

@@ -39,9 +39,31 @@ QtObject {
             root._queuedSmart = ""
     }
 
+    property bool _storageInFlight: false
+    property bool _smartInFlight: false
+
     function refresh() {
-        if (!root.storageProc.running)
-            root.storageProc.running = true
+        if (root._storageInFlight)
+            return
+        root._storageInFlight = true
+        DaemonService.request("sysmon", "storage", {}, function(ok, parsed, err) {
+            root._storageInFlight = false
+            if (ok && parsed && typeof parsed === "object") {
+                root.mounts = Array.isArray(parsed.mounts) ? parsed.mounts : []
+                root.ready = true
+                var blk = Array.isArray(parsed.blockdevices) ? parsed.blockdevices : []
+                root._rawTopology = DiskParsers.parseLsblk(JSON.stringify({ blockdevices: blk }))
+                root.topologyReady = true
+                root.topologyErrorKey = ""
+                root.topologyErrorParams = ({})
+                root._rebuildDisks()
+                return
+            }
+            root.topologyReady = true
+            root.topologyErrorKey = "widgets.services.storageservice.lsblk_exited_with_code_value"
+            root.topologyErrorParams = { code: 1 }
+            root._rebuildDisks()
+        }, 8000)
     }
 
     function refreshTopology() {
@@ -117,7 +139,7 @@ QtObject {
             return
         if (!force && root.smartData[name] !== undefined && root.smartData[name] !== null)
             return
-        if (smartProc.running) {
+        if (root._smartInFlight) {
             root._queuedSmart = name
             return
         }
@@ -127,56 +149,33 @@ QtObject {
     function _startSmart(name) {
         if (!/^[A-Za-z0-9._:-]+$/.test(name)) return
         root._smartDevice = name
+        root._smartInFlight = true
         var l = root.smartLoading
         l[name] = true
         root.smartLoading = l
-        // Read-only smartctl request, bounded by timeout, argv-only (no shell).
-        smartProc.command = ["timeout", "8", "smartctl", "-j", "-a", "/dev/" + name]
-        smartProc.running = true
-    }
-
-    property Process storageProc: Process {
-        command: [Quickshell.shellDir + "/bin/qsua", "sysmon", "--once-storage"]
-        stdout: StdioCollector { id: storageOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode === 0) {
-                try {
-                    var parsed = JSON.parse(String(storageOut.text || "{}"))
-                    root.mounts = Array.isArray(parsed.mounts) ? parsed.mounts : []
-                    root.ready = true
-                    var blk = Array.isArray(parsed.blockdevices) ? parsed.blockdevices : []
-                    root._rawTopology = DiskParsers.parseLsblk(JSON.stringify({ blockdevices: blk }))
-                    root.topologyReady = true
-                    root.topologyErrorKey = ""
-                    root.topologyErrorParams = ({})
-                    root._rebuildDisks()
-                    return
-                } catch (e) {}
-            }
-            root.topologyReady = true
-            root.topologyErrorKey = "widgets.services.storageservice.lsblk_exited_with_code_value"
-            root.topologyErrorParams = { code: exitCode }
-            root._rebuildDisks()
-        }
-    }
-
-    property Process smartProc: Process {
-        stdout: StdioCollector { id: smartOut; waitForEnd: true }
-        onExited: function(exitCode, exitStatus) {
-            var name = root._smartDevice
+        DaemonService.request("sysmon", "smart", { device: "/dev/" + name }, function(ok, data, err) {
+            root._smartInFlight = false
             var result = null
-            if (exitCode === 124)
-                result = { available: false, reasonKey: "widgets.services.storageservice.smart_timed_out" }
-            else
-                result = DiskParsers.parseSmartJson(smartOut.text, exitCode)
+            if (!ok) {
+                var timedOut = String(err || "").toLowerCase().indexOf("timeout") >= 0
+                result = {
+                    available: false,
+                    reasonKey: timedOut
+                        ? "widgets.services.storageservice.smart_timed_out"
+                        : "system.diskparsers.smart_unavailable_smartctl_missing_or_no_acc"
+                }
+            } else {
+                var rawText = (typeof data === "string") ? data : JSON.stringify(data || {})
+                result = DiskParsers.parseSmartJson(rawText, 0)
+            }
             if (result && result.available === false && !result.reasonKey)
                 result.reasonKey = "system.diskparsers.smart_unavailable_smartctl_missing_or_no_acc"
             var d = root.smartData
             d[name] = result
             root.smartData = d
-            var l = root.smartLoading
-            delete l[name]
-            root.smartLoading = l
+            var l2 = root.smartLoading
+            delete l2[name]
+            root.smartLoading = l2
             root._smartDevice = ""
             if (root._queuedSmart !== "" && root._queuedSmart !== name) {
                 var next = root._queuedSmart
@@ -185,7 +184,7 @@ QtObject {
             } else {
                 root._queuedSmart = ""
             }
-        }
+        }, 10000)
     }
 
     property Timer pollTimer: Timer {

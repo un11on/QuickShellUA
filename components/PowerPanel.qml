@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import Quickshell.Io
 import "."
 
 // ============================================================================
@@ -58,7 +57,41 @@ Item {
 
     function refresh() {
         now = Date.now()
-        if (!query.running && !operation.running) query.running = true
+        DaemonService.request("ctrl", "systemd.status", {}, function(ok, data, err) {
+            if (!ok || !data) {
+                root.statusKnown = false
+                root.statusError = String(err || "")
+                return
+            }
+            root.scheduled = data.active === true
+            root.scheduledAction = root.scheduled ? String(data.action || "") : ""
+            root.deadline = root.scheduled ? (Date.now() + Number(data.remainingSec || 0) * 1000) : 0
+            root.statusKnown = true
+            root.statusError = ""
+        }, 4000)
+    }
+
+    function scheduleTimer(actionName, delayMin) {
+        confirmation = ""
+        root.clearError()
+        DaemonService.request("ctrl", "systemd.schedule", {
+            action: String(actionName || "poweroff"),
+            delaySec: Math.max(60, Math.round(Number(delayMin || 1) * 60))
+        }, function(ok, data, err) {
+            if (!ok)
+                root.setErrorRaw(String(err || "failed to schedule timer"))
+            root.refresh()
+        }, 4000)
+    }
+
+    function cancelScheduledTimer() {
+        confirmation = ""
+        root.clearError()
+        DaemonService.request("ctrl", "systemd.cancel", {}, function(ok, data, err) {
+            if (!ok)
+                root.setErrorRaw(String(err || "failed to cancel timer"))
+            root.refresh()
+        }, 4000)
     }
 
     function clearError() {
@@ -79,13 +112,6 @@ Item {
         root.errorRaw = String(text || "")
     }
 
-    function run(args) {
-        if (operation.running) return
-        confirmation = ""
-        root.clearError()
-        operation.exec(args)
-    }
-
     Timer {
         interval: 1000
         repeat: true
@@ -98,55 +124,6 @@ Item {
             }
         }
         property int ticks: 0
-    }
-
-    Process {
-        id: query
-        command: ["systemctl", "--user", "list-timers", "--all", "--output=json", root.unit + ".timer"]
-        stdout: StdioCollector { id: result }
-        stderr: StdioCollector { id: queryError }
-        onExited: (code) => {
-            try {
-                if (code !== 0) throw Error(queryError.text.trim() || "systemctl: " + code)
-                const timers = JSON.parse(result.text)
-                root.scheduled = timers.some(t => t.unit === root.unit + ".timer")
-                if (root.scheduled && !root.scheduledLabel && !details.running) details.running = true
-                if (!root.scheduled) root.scheduledAction = ""
-                root.deadline = root.scheduled ? Number(timers[0].next) / 1000 : 0
-                root.statusKnown = true
-                root.statusError = ""
-            } catch (e) {
-                root.statusKnown = false
-                root.statusError = String(e)
-            }
-        }
-    }
-
-    Process {
-        id: details
-        command: ["systemctl", "--user", "show", "--property=ExecStart", "--value", root.unit + ".service"]
-        stdout: StdioCollector { id: serviceInfo }
-        onExited: (code) => {
-            if (code !== 0 || !root.scheduled) return
-            const match = /argv\[\]=[^;]*\s(suspend|poweroff|reboot)\s*;/.exec(serviceInfo.text)
-            if (match) root.scheduledAction = match[1]
-        }
-    }
-
-    Process {
-        id: operation
-        stderr: StdioCollector { id: opError }
-        onExited: (code) => {
-            if (code !== 0) {
-                var errText = opError.text.trim()
-                if (errText.length > 0)
-                    root.setErrorRaw(errText)
-                else
-                    root.setErrorKey("powerpanel.command_error_value", { code: code })
-            }
-            root.statusKnown = false
-            Qt.callLater(root.refresh)
-        }
     }
 
     component Key: Button {
@@ -253,7 +230,6 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         spacing: 8
-        enabled: !operation.running
 
         // ---------- Верхній блок: миттєві дії ----------
         Card {
@@ -319,7 +295,7 @@ Item {
 
                             onClicked: {
                                 if (modelData.cmd === "suspend")
-                                    root.run(["systemctl", "suspend"])
+                                    CtrlService.systemPower("suspend")
                                 else
                                     root.confirmation = modelData.cmd
                             }
@@ -360,7 +336,11 @@ Item {
                         tint: root.confirmation === "poweroff" ? Theme.accentRed : Theme.accent
                         marked: true
                         text: I18n.t("powerpanel.yes")
-                        onClicked: root.run(["systemctl", root.confirmation])
+                        onClicked: {
+                            var act = root.confirmation
+                            root.confirmation = ""
+                            CtrlService.systemPower(act)
+                        }
                     }
                 }
             }
@@ -453,13 +433,7 @@ Item {
                         marked: true
                         text: I18n.t("powerpanel.start_the_timer")
                         enabled: root.statusKnown && root.delayMinutes > 0
-                        onClicked: root.run([
-                            "systemd-run", "--user", "--collect", "--unit=" + root.unit,
-                            "--on-active=" + root.delayMinutes + "min",
-                            "--timer-property=AccuracySec=1s",
-                            "--timer-property=RemainAfterElapse=no",
-                            "systemctl", "--no-ask-password", root.selected
-                        ])
+                        onClicked: root.scheduleTimer(root.selected, root.delayMinutes)
                     }
                 }
 
@@ -500,7 +474,7 @@ Item {
                         tint: Theme.accentRed
                         marked: true
                         text: I18n.t("powerpanel.cancel_timer")
-                        onClicked: root.run(["systemctl", "--user", "stop", root.unit + ".timer"])
+                        onClicked: root.cancelScheduledTimer()
                     }
                 }
 

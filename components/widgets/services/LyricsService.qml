@@ -234,22 +234,6 @@ QtObject {
         printErrors: false
     }
 
-    property Process ffprobeProc: Process {
-        id: ffprobeProc
-        command: []
-        stdout: StdioCollector {
-            id: ffprobeOut
-            waitForEnd: true
-        }
-        stderr: StdioCollector {
-            id: ffprobeErr
-            waitForEnd: true
-        }
-        onExited: function(exitCode, exitStatus) {
-            root.onEmbeddedFinished(exitCode, ffprobeOut.text)
-        }
-    }
-
     // ------------------------------------------------------------------
     // Підписка (кількість активних екземплярів віджета)
     // ------------------------------------------------------------------
@@ -308,8 +292,6 @@ QtObject {
         root._generation++
         if (root.engine)
             root.engine.abort()
-        if (root.ffprobeProc && root.ffprobeProc.running)
-            root.ffprobeProc.running = false
         if (root.request) {
             try {
                 root.request.abort()
@@ -556,12 +538,9 @@ QtObject {
         root._embeddedKey = key
         root._embeddedGeneration = generation
         root._embeddedPath = path
-        root.ffprobeProc.command = [
-            "timeout", "4", "ffprobe", "-v", "quiet",
-            "-print_format", "json", "-show_entries", "format_tags", path
-        ]
-        root.ffprobeProc.running = false
-        root.ffprobeProc.running = true
+        DaemonService.request("media", "lyrics.probe", { path: path }, function(ok, data) {
+            root.onEmbeddedFinished(ok ? 0 : 1, ok ? JSON.stringify(data || {}) : "")
+        }, 5000)
     }
 
     function onEmbeddedFinished(exitCode, outputText) {

@@ -1,5 +1,6 @@
 mod calc;
 mod convert;
+pub mod files;
 mod notes_search;
 mod symbols;
 
@@ -1089,23 +1090,8 @@ struct QueryOutput {
     items: Vec<QueryItem>,
 }
 
-fn cmd_query(args: &[String]) -> i32 {
-    let mut limit: usize = 30;
-    let mut parts: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == "--limit" {
-            i += 1;
-            if i < args.len() {
-                limit = args[i].parse().unwrap_or(30);
-            }
-        } else {
-            parts.push(args[i].clone());
-        }
-        i += 1;
-    }
-
-    let query = parts.join(" ");
+/// In-process Raycast-grade query evaluation (0 fork/exec, <1ms) for `qsua daemon` RPC.
+pub fn eval_query_json(query: &str, limit: usize) -> serde_json::Value {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         let out = QueryOutput {
@@ -1114,11 +1100,9 @@ fn cmd_query(args: &[String]) -> i32 {
             instant: None,
             items: Vec::new(),
         };
-        println!("{}", serde_json::to_string(&out).unwrap_or_else(|_| "{}".into()));
-        return 0;
+        return serde_json::to_value(out).unwrap_or_else(|_| serde_json::json!({}));
     }
 
-    // 1. Symbol / Emoji / Nerd Font picker mode (`:...` or `nf ...`)
     if let Some(syms) = symbols::search_symbols(trimmed, limit) {
         let items: Vec<QueryItem> = syms
             .into_iter()
@@ -1139,18 +1123,16 @@ fn cmd_query(args: &[String]) -> i32 {
             instant: None,
             items,
         };
-        println!("{}", serde_json::to_string(&out).unwrap_or_else(|_| "{}".into()));
-        return 0;
+        return serde_json::to_value(out).unwrap_or_else(|_| serde_json::json!({}));
     }
 
     let mut instant: Option<QueryItem> = None;
     let mut mode = "mixed".to_string();
     let mut items: Vec<QueryItem> = Vec::new();
 
-    // 2. Unit / Base / Currency Converter
     if let Some(conv) = convert::eval_convert(trimmed) {
         mode = "convert".to_string();
-        let qi = QueryItem {
+        instant = Some(QueryItem {
             kind: "convert".to_string(),
             id: format!("convert:{trimmed}"),
             title: conv.title,
@@ -1158,16 +1140,14 @@ fn cmd_query(args: &[String]) -> i32 {
             copy_value: conv.copy_value,
             icon: conv.icon.to_string(),
             score: 10000.0,
-        };
-        instant = Some(qi);
+        });
     } else if let Some(c) = calc::eval_query(trimmed) {
-        // 3. Math calculator (`= <expr>` or valid arithmetic expression)
         mode = "calc".to_string();
         let sub = match c.hex_hint {
             Some(ref h) => format!("{} = {} ({})", c.expression, c.formatted, h),
             None => format!("{} =", c.expression),
         };
-        let qi = QueryItem {
+        instant = Some(QueryItem {
             kind: "calc".to_string(),
             id: format!("calc:{}", c.expression),
             title: c.formatted.clone(),
@@ -1175,11 +1155,9 @@ fn cmd_query(args: &[String]) -> i32 {
             copy_value: c.formatted,
             icon: "󰇀".to_string(),
             score: 10000.0,
-        };
-        instant = Some(qi);
+        });
     }
 
-    // 4. Full-text + fuzzy Markdown notes search (skip if explicit `= ` calc mode)
     if !trimmed.starts_with('=') && trimmed.chars().count() >= 2 {
         let notes = notes_search::search_notes_in_dir(
             &notes_search::default_notes_dir(),
@@ -1205,18 +1183,93 @@ fn cmd_query(args: &[String]) -> i32 {
         instant,
         items,
     };
+    serde_json::to_value(out).unwrap_or_else(|_| serde_json::json!({}))
+}
+
+fn cmd_query(args: &[String]) -> i32 {
+    let mut limit: usize = 30;
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--limit" {
+            i += 1;
+            if i < args.len() {
+                limit = args[i].parse().unwrap_or(30);
+            }
+        } else {
+            parts.push(args[i].clone());
+        }
+        i += 1;
+    }
+    let val = eval_query_json(&parts.join(" "), limit);
+    println!("{}", serde_json::to_string(&val).unwrap_or_else(|_| "{}".into()));
+    0
+}
+
+fn cmd_files(args: &[String]) -> i32 {
+    let mut limit: usize = 30;
+    let mut max_cand: usize = 500;
+    let mut budget_ms: u64 = 1200;
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--limit" => {
+                i += 1;
+                if i < args.len() {
+                    limit = args[i].parse().unwrap_or(30);
+                }
+            }
+            "--max-candidates" => {
+                i += 1;
+                if i < args.len() {
+                    max_cand = args[i].parse().unwrap_or(500);
+                }
+            }
+            "--budget-ms" => {
+                i += 1;
+                if i < args.len() {
+                    budget_ms = args[i].parse().unwrap_or(1200);
+                }
+            }
+            other => parts.push(other.to_string()),
+        }
+        i += 1;
+    }
+    let out = files::search_files(&parts.join(" "), None, max_cand, budget_ms, limit);
     println!("{}", serde_json::to_string(&out).unwrap_or_else(|_| "{}".into()));
     0
 }
 
 pub fn run(args: &[String]) -> i32 {
     if args.is_empty() {
-        eprintln!("Usage:\n  search-ctl apps [--query <str>] [--limit <N>]\n  search-ctl query <text> [--limit <N>]\n  search-ctl launch [--dry-run] <desktop_id>\n  search-ctl record <desktop_id>\n  search-ctl clipboard list [--query <str>] [--limit <N>]");
+        eprintln!("Usage:\n  search-ctl apps [--query <str>] [--limit <N>]\n  search-ctl query <text> [--limit <N>]\n  search-ctl files <query> [--limit <N>]\n  search-ctl reveal <path>\n  search-ctl open <path>\n  search-ctl launch [--dry-run] <desktop_id>\n  search-ctl record <desktop_id>\n  search-ctl clipboard list [--query <str>] [--limit <N>]");
         return 2;
     }
     match args[0].as_str() {
         "apps" => cmd_apps(&args[1..]),
         "query" => cmd_query(&args[1..]),
+        "files" => cmd_files(&args[1..]),
+        "reveal" => {
+            let p = args.get(1).map(String::as_str).unwrap_or("");
+            match files::reveal_file(p) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("search-ctl reveal: {e}");
+                    1
+                }
+            }
+        }
+        "open" => {
+            let p = args.get(1).map(String::as_str).unwrap_or("");
+            match files::open_file(p) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("search-ctl open: {e}");
+                    1
+                }
+            }
+        }
         "launch" => cmd_launch(&args[1..]),
         "record" => cmd_record(&args[1..]),
         "clipboard" => cmd_clipboard(&args[1..]),

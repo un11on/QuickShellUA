@@ -51,12 +51,27 @@ QtObject {
     property int brightnessMax: 1
     property real brightnessValue: 0.0
     property int brightnessPercent: 0
+    property var externalDisplays: []
+    property string ddcPermissionHint: ""
+
+    // ---------------- Night Light (CTM) state ----------------
+    property bool nightLightAvailable: false
+    property bool nightLightBlocked: false
+    property bool nightLightEnabled: false
+    property int nightLightTemperature: 4500
+    property real nightLightGamma: 1.0
+    property bool nightLightScheduleEnabled: false
+    property bool nightLightPausedByFullscreen: false
+    property bool nightLightActiveNow: false
 
     signal snapshotReceived()
     signal wifiUpdated()
     signal bluetoothUpdated()
     signal powerUpdated()
     signal brightnessUpdated()
+    signal nightLightUpdated()
+    signal btPairRequest(var req)
+    signal btPairCancel(string requestId)
     signal prepareForSleep(bool sleeping)
 
     function _applyWifi(w) {
@@ -112,6 +127,37 @@ QtObject {
         root.brightnessUpdated()
     }
 
+    function _applyNightLight(nl) {
+        if (!nl || typeof nl !== "object")
+            return
+        root.nightLightAvailable = nl.available === true
+        root.nightLightBlocked = nl.blocked === true
+        root.nightLightEnabled = nl.enabled === true
+        root.nightLightTemperature = Number(nl.temperature || 4500)
+        root.nightLightGamma = Number(nl.gamma || 1.0)
+        root.nightLightScheduleEnabled = nl.scheduleEnabled === true
+        root.nightLightPausedByFullscreen = nl.pausedByFullscreen === true
+        root.nightLightActiveNow = nl.activeNow === true
+        root.nightLightUpdated()
+    }
+
+    function _syncNightLightFromConfig() {
+        var cfg = Config.settings && Config.settings.NightLight ? Config.settings.NightLight : null
+        if (!cfg)
+            return
+        root.nightLightSet({
+            enabled: cfg.enabled === true,
+            temperature: Number(cfg.temperature || 4500),
+            gamma: Number(cfg.gamma || 1.0),
+            scheduleEnabled: cfg.scheduleEnabled === true,
+            startHour: Number(cfg.startHour !== undefined ? cfg.startHour : 21),
+            startMinute: Number(cfg.startMinute || 0),
+            endHour: Number(cfg.endHour !== undefined ? cfg.endHour : 7),
+            endMinute: Number(cfg.endMinute || 0),
+            pauseOnFullscreen: cfg.pauseOnFullscreen !== false
+        })
+    }
+
     function _handleMessage(msg) {
         if (!msg || typeof msg !== "object")
             return
@@ -121,9 +167,12 @@ QtObject {
             root._applyBluetooth(msg.bluetooth)
             root._applyPower(msg.power)
             root._applyBrightness(msg.brightness)
+            if (msg.nightLight)
+                root._applyNightLight(msg.nightLight)
             root.snapshotLoaded = true
             root.active = true
             root.snapshotReceived()
+            root._syncNightLightFromConfig()
         } else if (msg.type === "wifi") {
             root._applyWifi(msg.data)
         } else if (msg.type === "bluetooth") {
@@ -132,6 +181,12 @@ QtObject {
             root._applyPower(msg.data)
         } else if (msg.type === "brightness") {
             root._applyBrightness(msg.data)
+        } else if (msg.type === "nightLight") {
+            root._applyNightLight(msg.data)
+        } else if (msg.type === "bt.pair_request") {
+            root.btPairRequest(msg)
+        } else if (msg.type === "bt.pair_cancel") {
+            root.btPairCancel(String(msg.requestId || ""))
         } else if (msg.type === "system" && msg.event === "prepareForSleep") {
             root.prepareForSleep(msg.sleeping === true)
         } else if (msg.type === "reply") {
@@ -140,7 +195,7 @@ QtObject {
             if (cb) {
                 delete root._callbacks[key]
                 try {
-                    cb(msg.ok === true, String(msg.error || ""))
+                    cb(msg.ok === true, String(msg.error || ""), msg.data)
                 } catch (err) {
                     console.warn("CtrlService: reply callback error:", err)
                 }
@@ -206,6 +261,40 @@ QtObject {
 
     function powerSet(profile, cb) { return root.sendCommand("power.set", { profile: String(profile || "") }, cb) }
     function brightnessSet(args, cb) { return root.sendCommand("brightness.set", args || ({}), cb) }
+    function brightnessList(cb) {
+        return root.sendCommand("brightness.list", {}, function(ok, err, data) {
+            if (ok && data && typeof data === "object") {
+                if (Array.isArray(data.external))
+                    root.externalDisplays = data.external
+                root.ddcPermissionHint = String(data.permissionHint || "")
+            }
+            if (typeof cb === "function")
+                cb(ok, err, data)
+        })
+    }
+    function setExternalBrightness(bus, percent, cb) {
+        return root.sendCommand("brightness.set", {
+            bus: Number(bus),
+            percent: Math.round(Math.max(0, Math.min(100, Number(percent))))
+        }, cb)
+    }
+    function nightLightGet(cb) { return root.sendCommand("nightlight.get", {}, cb) }
+    function nightLightSet(patch, cb) { return root.sendCommand("nightlight.set", patch || ({}), cb) }
+    function dpmsStatus(cb) { return root.sendCommand("dpms.status", {}, cb) }
+    function dpmsSet(on, output, cb) {
+        var a = { on: on === true }
+        if (output && String(output).length > 0)
+            a.output = String(output)
+        return root.sendCommand("dpms.set", a, cb)
+    }
+    function btPairReply(requestId, accept, pin, passkey, cb) {
+        var a = { requestId: String(requestId || ""), accept: accept === true }
+        if (pin !== undefined && pin !== null && String(pin).length > 0)
+            a.pin = String(pin)
+        if (passkey !== undefined && passkey !== null && !isNaN(Number(passkey)))
+            a.passkey = Number(passkey)
+        return root.sendCommand("bt.pair_reply", a, cb)
+    }
     function systemPower(action, cb) { return root.sendCommand("system.power", { action: String(action || "") }, cb) }
     function sendNotification(summary, body, icon, timeoutMs, cb) {
         return root.sendCommand("notify.send", {
@@ -215,6 +304,15 @@ QtObject {
             icon: String(icon || ""),
             timeoutMs: timeoutMs !== undefined ? Number(timeoutMs) : 5000
         }, cb)
+    }
+
+    property Connections _fsConn: Connections {
+        target: HyprService
+        function onFullscreenChanged() {
+            if (root.active && root.nightLightEnabled) {
+                root.nightLightSet({ fullscreenActive: HyprService.fullscreen === true })
+            }
+        }
     }
 
     Component.onCompleted: {

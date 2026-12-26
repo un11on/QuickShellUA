@@ -786,3 +786,195 @@ pub fn capture_screen(preferred_output: Option<&str>) -> Result<CapturedFrame, S
         windows,
     })
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrelockFrame {
+    pub output: String,
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrelockResult {
+    pub gen: String,
+    pub frames: Vec<PrelockFrame>,
+    pub elapsed_ms: u64,
+    pub timed_out: bool,
+}
+
+fn sanitize_output_name(name: &str) -> String {
+    let mut s = String::with_capacity(name.len());
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            s.push(c);
+        } else {
+            s.push('_');
+        }
+    }
+    if s.is_empty() {
+        "output".to_string()
+    } else {
+        s
+    }
+}
+
+fn downscale_half_rgba(rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
+    let nw = (w / 2).max(1);
+    let nh = (h / 2).max(1);
+    let mut out = vec![0u8; (nw as usize) * (nh as usize) * 4];
+    for y in 0..nh as usize {
+        let sy = (y * 2).min((h - 1) as usize);
+        let row_src = sy * (w as usize) * 4;
+        let row_dst = y * (nw as usize) * 4;
+        for x in 0..nw as usize {
+            let sx = (x * 2).min((w - 1) as usize);
+            let si = row_src + sx * 4;
+            let di = row_dst + x * 4;
+            out[di] = rgba[si];
+            out[di + 1] = rgba[si + 1];
+            out[di + 2] = rgba[si + 2];
+            out[di + 3] = 255;
+        }
+    }
+    (out, nw, nh)
+}
+
+/// Captures all active `wl_output`s into `$XDG_RUNTIME_DIR/qsua-prelock-<gen>-<output>.png`
+/// with a strict 400 ms hard deadline so screen locking is never delayed.
+pub fn capture_prelock(deadline_ms: u64) -> Result<PrelockResult, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let t0 = std::time::Instant::now();
+    let deadline = t0 + Duration::from_millis(deadline_ms.clamp(100, 1000));
+    let gen = format!(
+        "{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+
+    // Discover active output names via Hyprland IPC (or single default capture)
+    let mut output_names: Vec<String> = hypr_ipc::json("j/monitors")
+        .as_array()
+        .cloned()
+        .map(|arr| {
+            arr.iter()
+                .filter(|m| !m.get("disabled").and_then(|b| b.as_bool()).unwrap_or(false))
+                .filter_map(|m| m.get("name").and_then(|n| n.as_str()).map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    if output_names.is_empty() {
+        output_names.push(String::new());
+    }
+
+    let dir = runtime_dir();
+    let mut frames = Vec::new();
+    let mut timed_out = false;
+
+    for name in output_names {
+        if std::time::Instant::now() >= deadline {
+            timed_out = true;
+            break;
+        }
+        let pref = if name.is_empty() {
+            None
+        } else {
+            Some(name.as_str())
+        };
+        let Ok(cap) = capture_screen(pref) else {
+            continue;
+        };
+        if std::time::Instant::now() >= deadline {
+            timed_out = true;
+            break;
+        }
+        let (buf, w, h) = if cap.width > 1920 {
+            downscale_half_rgba(&cap.rgba, cap.width, cap.height)
+        } else {
+            (cap.rgba, cap.width, cap.height)
+        };
+        let out_name = if cap.monitor.name.is_empty() {
+            name.clone()
+        } else {
+            cap.monitor.name.clone()
+        };
+        let safe_name = sanitize_output_name(&out_name);
+        let path = dir.join(format!("qsua-prelock-{gen}-{safe_name}.png"));
+        if write_fast_png(&path, w, h, &buf).is_ok() {
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+            frames.push(PrelockFrame {
+                output: out_name,
+                path: path.to_string_lossy().to_string(),
+                width: w,
+                height: h,
+            });
+        }
+    }
+
+    Ok(PrelockResult {
+        gen,
+        frames,
+        elapsed_ms: t0.elapsed().as_millis() as u64,
+        timed_out,
+    })
+}
+
+/// Remove pre-lock PNGs from `$XDG_RUNTIME_DIR`.
+/// When `gen` is `Some(g)`, removes `qsua-prelock-<g>-*.png`; when `None`, removes all `qsua-prelock-*.png`.
+pub fn cleanup_prelock(gen: Option<&str>) -> usize {
+    cleanup_prelock_in_dir(&runtime_dir(), gen)
+}
+
+pub fn cleanup_prelock_in_dir(dir: &Path, gen: Option<&str>) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let prefix = match gen.filter(|s| !s.is_empty()) {
+        Some(g) => format!("qsua-prelock-{g}-"),
+        None => "qsua-prelock-".to_string(),
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(s) = name.to_str() else { continue };
+        if s.starts_with(&prefix) && s.ends_with(".png") && fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+#[cfg(test)]
+mod prelock_tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_prelock_removes_only_matching_gen() {
+        let dir = env::temp_dir().join(format!("qsua-prelock-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let f1 = dir.join("qsua-prelock-gen1-eDP-1.png");
+        let f2 = dir.join("qsua-prelock-gen2-eDP-1.png");
+        let other = dir.join("keep-me.png");
+        fs::write(&f1, b"1").unwrap();
+        fs::write(&f2, b"2").unwrap();
+        fs::write(&other, b"3").unwrap();
+
+        let n1 = cleanup_prelock_in_dir(&dir, Some("gen1"));
+        assert_eq!(n1, 1);
+        assert!(!f1.exists());
+        assert!(f2.exists());
+        assert!(other.exists());
+
+        let n2 = cleanup_prelock_in_dir(&dir, None);
+        assert_eq!(n2, 1);
+        assert!(!f2.exists());
+        assert!(other.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

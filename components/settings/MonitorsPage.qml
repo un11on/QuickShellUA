@@ -679,6 +679,301 @@ Item {
                                 onToggled: Config.setProp("LockScreen.inhibitFullscreen", !Config.lockScreenInhibitFullscreen)
                             }
                         }
+
+                        // DPMS Screen-Off Timeout
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("settings.monitorspage.dpms_timeout_label")
+                                    color: Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 12
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("settings.monitorspage.dpms_timeout_hint")
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 10
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                            RowLayout {
+                                spacing: 4
+                                Repeater {
+                                    model: [
+                                        { sec: 0, label: I18n.t("settings.monitorspage.dpms_off") },
+                                        { sec: 300, label: "5m" },
+                                        { sec: 600, label: "10m" },
+                                        { sec: 900, label: "15m" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool sel: Number((Config.settings.LockScreen || {}).dpmsTimeoutSec || 0) === modelData.sec
+                                        height: 26
+                                        implicitWidth: dpmsLbl.implicitWidth + 14
+                                        radius: 7
+                                        color: sel ? Theme.accent : Theme.bgSurface
+                                        border.width: 1
+                                        border.color: sel ? Theme.accent : Theme.glassBorder
+                                        Text {
+                                            id: dpmsLbl
+                                            anchors.centerIn: parent
+                                            text: parent.modelData.label
+                                            color: parent.sel ? Theme.bgCrust : Theme.text
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                            font.bold: parent.sel
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Config.setProp("LockScreen.dpmsTimeoutSec", parent.modelData.sec)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ================================================================
+            // Night Light (Native Hyprland CTM Control v1)
+            // ================================================================
+            Rectangle {
+                id: nightLightCard
+                Layout.fillWidth: true
+                implicitHeight: nlCol.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: CtrlService.nightLightEnabled ? Theme.accent : Theme.glassBorder
+                border.width: 1
+
+                readonly property var nlCfg: Config.settings && Config.settings.NightLight ? Config.settings.NightLight : ({})
+                readonly property int nlTemp: Number(nlCfg.temperature || CtrlService.nightLightTemperature || 4500)
+
+                function applyNl(patch) {
+                    if (patch.enabled !== undefined) Config.setProp("NightLight.enabled", patch.enabled)
+                    if (patch.temperature !== undefined) Config.setProp("NightLight.temperature", patch.temperature)
+                    if (patch.scheduleEnabled !== undefined) Config.setProp("NightLight.scheduleEnabled", patch.scheduleEnabled)
+                    if (patch.pauseOnFullscreen !== undefined) Config.setProp("NightLight.pauseOnFullscreen", patch.pauseOnFullscreen)
+                    CtrlService.nightLightSet(patch)
+                }
+
+                ColumnLayout {
+                    id: nlCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 14
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            text: "󰖔"
+                            color: CtrlService.nightLightEnabled ? Theme.accent : Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 16
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.night_light_title")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: CtrlService.nightLightBlocked
+                                    ? I18n.t("settings.monitorspage.night_light_blocked")
+                                    : I18n.t("settings.monitorspage.night_light_desc")
+                                color: CtrlService.nightLightBlocked ? Theme.accentRed : Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        SolarSwitch {
+                            checked: CtrlService.nightLightEnabled
+                            onToggled: nightLightCard.applyNl({ enabled: !CtrlService.nightLightEnabled })
+                        }
+                    }
+
+                    // Temperature slider (2000K..6500K)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Text {
+                            text: I18n.t("settings.monitorspage.night_light_temp")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
+                        }
+                        StyledSlider {
+                            Layout.fillWidth: true
+                            from: 2000
+                            to: 6500
+                            stepSize: 100
+                            value: nightLightCard.nlTemp
+                            onMoved: nightLightCard.applyNl({ temperature: Math.round(value) })
+                        }
+                        Text {
+                            text: nightLightCard.nlTemp + "K"
+                            color: Theme.accent
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                            font.bold: true
+                            Layout.preferredWidth: 48
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+
+                    // Schedule & Fullscreen pause toggles
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.night_light_schedule")
+                                color: Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                            SolarSwitch {
+                                checked: nightLightCard.nlCfg.scheduleEnabled === true
+                                onToggled: nightLightCard.applyNl({ scheduleEnabled: !(nightLightCard.nlCfg.scheduleEnabled === true) })
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.monitorspage.night_light_pause_fs")
+                                color: Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                            SolarSwitch {
+                                checked: nightLightCard.nlCfg.pauseOnFullscreen !== false
+                                onToggled: nightLightCard.applyNl({ pauseOnFullscreen: !(nightLightCard.nlCfg.pauseOnFullscreen !== false) })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ================================================================
+            // External Monitors DDC/CI Brightness
+            // ================================================================
+            Rectangle {
+                id: ddcCard
+                Layout.fillWidth: true
+                implicitHeight: ddcCol.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.glassBorder
+                border.width: 1
+
+                ColumnLayout {
+                    id: ddcCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 14
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Text {
+                            text: "󰍹"
+                            color: Theme.accent
+                            font.family: Theme.fontMono
+                            font.pixelSize: 16
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: I18n.t("settings.monitorspage.ddc_title")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+                            Text {
+                                text: CtrlService.ddcPermissionHint !== ""
+                                    ? CtrlService.ddcPermissionHint
+                                    : (CtrlService.externalDisplays.length > 0
+                                        ? I18n.t("settings.monitorspage.ddc_found", { count: CtrlService.externalDisplays.length })
+                                        : I18n.t("settings.monitorspage.ddc_empty"))
+                                color: CtrlService.ddcPermissionHint !== "" ? Theme.accentRed : Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                        StudioButton {
+                            label: I18n.t("settings.monitorspage.ddc_scan")
+                            onClicked: CtrlService.brightnessList()
+                        }
+                    }
+
+                    Repeater {
+                        model: CtrlService.externalDisplays
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Text {
+                                text: String(modelData.name || modelData.id || "DDC")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                Layout.preferredWidth: 140
+                                elide: Text.ElideRight
+                            }
+                            StyledSlider {
+                                Layout.fillWidth: true
+                                from: 0
+                                to: 100
+                                stepSize: 1
+                                value: Number(modelData.percent || 50)
+                                onMoved: CtrlService.setExternalBrightness(modelData.bus, Math.round(value))
+                            }
+                            Text {
+                                text: Math.round(Number(modelData.percent || 0)) + "%"
+                                color: Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                Layout.preferredWidth: 38
+                                horizontalAlignment: Text.AlignRight
+                            }
+                        }
                     }
                 }
             }

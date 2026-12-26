@@ -122,34 +122,40 @@ Item {
         })
     }
 
-    Process {
-        id: updateCurlProc
-        property int reqGen: 0
-        property string outBuf: ""
-
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) {
-                updateCurlProc.outBuf += String(line || "")
-            }
+    function checkForUpdates(manual) {
+        if (root.checking)
+            return
+        if (AppVersion.version === "") {
+            root.state = "error"
+            root.errorDetail = I18n.t("settings.aboutpage.error_version")
+            return
         }
-
-        onExited: function(code, status) {
-            var body = updateCurlProc.outBuf
-            updateCurlProc.outBuf = ""
-            if (updateCurlProc.reqGen !== root._updateReqGen)
+        root.checking = true
+        root.state = "checking"
+        root.errorDetail = ""
+        root._updateReqGen++
+        var reqGen = root._updateReqGen
+        HttpClient.get(root.apiUrl, {
+            timeout: 8,
+            headers: {
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "QuickShellUA"
+            }
+        }, function(resp) {
+            if (reqGen !== root._updateReqGen)
                 return
-            if (code === 28) {
+            if (!resp || resp.timeout) {
                 root._finishError(I18n.t("settings.aboutpage.error_timeout"))
                 return
             }
-            if (code !== 0) {
+            if (!resp.ok) {
                 root._finishError(I18n.t("settings.aboutpage.error_network"))
                 return
             }
             var releases = null
             try {
-                releases = JSON.parse(String(body || ""))
+                releases = JSON.parse(String(resp.body || ""))
             } catch (e) {
                 releases = null
             }
@@ -163,34 +169,7 @@ Item {
                 return
             }
             root._finishSuccess(latest)
-        }
-    }
-
-    function checkForUpdates(manual) {
-        if (root.checking)
-            return
-        if (AppVersion.version === "") {
-            root.state = "error"
-            root.errorDetail = I18n.t("settings.aboutpage.error_version")
-            return
-        }
-        root.checking = true
-        root.state = "checking"
-        root.errorDetail = ""
-        root._updateReqGen++
-        if (updateCurlProc.running)
-            updateCurlProc.running = false
-        updateCurlProc.reqGen = root._updateReqGen
-        updateCurlProc.outBuf = ""
-        updateCurlProc.command = [
-            Quickshell.shellDir + "/bin/qsua", "http", "get",
-            "--timeout", "8",
-            "-H", "Accept: application/vnd.github+json",
-            "-H", "X-GitHub-Api-Version: 2022-11-28",
-            "-H", "User-Agent: QuickShellUA",
-            root.apiUrl
-        ]
-        updateCurlProc.running = true
+        })
     }
 
     Component.onCompleted: root._maybeAutoCheck()

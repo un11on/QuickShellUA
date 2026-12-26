@@ -164,7 +164,7 @@ ask_yes_no() {
 # ---------------------------------------------------------------------------
 # Phase 1: Unified Preflight (read-only; zero writes to disk)
 # ---------------------------------------------------------------------------
-QUICKSHELL_MIN_VER="0.3.0"
+QUICKSHELL_MIN_VER="0.3.2"
 GLIBC_VER=""
 QS_VER=""
 FREE_KB=0
@@ -203,7 +203,7 @@ else
     say "Preflight: disk space OK ($((FREE_KB / 1024)) MB free on $disk_probe)."
 fi
 
-# 3. Check quickshell version (>= 0.3.0)
+# 3. Check quickshell version (>= 0.3.2)
 if command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1; then
     QS_VER=$(qsua_detect_quickshell_version || true)
     if [ -n "$QS_VER" ]; then
@@ -259,7 +259,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|install/*|packaging/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
@@ -326,11 +326,11 @@ scan_conflicts() {
     FOREIGN_QS_FOUND=()
 
     if command -v systemctl >/dev/null 2>&1; then
-        local pattern='(caelestia|noctalia|dms|quickshell|waybar|ags|hyprpanel|swaync|dunst|mako|hyprpaper)'
+        local pattern='(caelestia|noctalia|dms|waybar|ags|hyprpanel|swaync|dunst|mako|fnott|hyprpaper|awww-daemon|hypridle|hyprsunset|hyprpolkitagent|polkit-kde-agent-1|polkit-gnome-authentication-agent-1|swayosd-server)'
         local unit=""
         while IFS= read -r unit; do
             [ -n "$unit" ] || continue
-            case "$unit" in *@.service) continue ;; esac
+            case "$unit" in *@.service|quickshellua.service) continue ;; esac
             if systemctl --user is-active --quiet "$unit" 2>/dev/null \
                     || systemctl --user is-enabled --quiet "$unit" 2>/dev/null; then
                 CONFLICT_UNITS+=("$unit")
@@ -403,10 +403,13 @@ check_arch_deps_plan() {
     AUR_MISSING=()
     ARCH_SKIPPED=0
     local -a CORE_PKGS=(
-        hyprland qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
-        qt6-shadertools qt6-5compat brightnessctl wireplumber networkmanager
-        bluez bluez-utils playerctl grim slurp zenity jq power-profiles-daemon
+        qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
+        qt6-shadertools qt6-5compat qt6-multimedia polkit upower python
+        wireplumber networkmanager bluez bluez-utils
     )
+    if ! command -v hyprctl >/dev/null 2>&1; then
+        CORE_PKGS=(hyprland "${CORE_PKGS[@]}")
+    fi
     local pkg=""
     for pkg in "${CORE_PKGS[@]}"; do
         if pacman -Q "$pkg" >/dev/null 2>&1; then
@@ -663,7 +666,13 @@ qsua_recheck_target "$TARGET"
 STAGE=$(mktemp -d "$(dirname -- "$TARGET")/.quickshellua-stage.XXXXXX")
 
 # Preserve existing user data / unknown files only for an owned installation.
-if [ "$OWN" -eq 1 ]; then cp -a -- "$TARGET/." "$STAGE/"; fi
+if [ "$OWN" -eq 1 ]; then
+    cp -a -- "$TARGET/." "$STAGE/"
+    # When --no-native is explicitly requested, do not carry an old bin/qsua into stage
+    if [ "$NO_NATIVE" -eq 1 ]; then
+        rm -f -- "$STAGE/bin/qsua"
+    fi
+fi
 for rel in "${FILES[@]}"; do
     qsua_validate_rel_path "$rel" "Project file"
     if bad=$(qsua_first_symlink_parent "$STAGE" "$rel"); then
@@ -1025,18 +1034,31 @@ check_doctor_qt_abi
 # Phase 6: Environment, conflicts, Hyprland integration & launch
 # ---------------------------------------------------------------------------
 build_quickshell_env_prefix() {
-    local env_prefix="MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
+    local env_prefix="QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
     if [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
-        local has_igpu=0 has_nvidia=0 vfile="" vendor=""
-        for vfile in /sys/bus/pci/devices/*/vendor; do
-            [ -r "$vfile" ] || continue
-            IFS= read -r vendor < "$vfile" || continue
+        local has_active_igpu=0 has_nvidia=0 card="" vendor="" status_file="" st=""
+        for card in /sys/class/drm/card[0-9]*; do
+            [ -d "$card/device" ] || continue
+            [ -r "$card/device/vendor" ] || continue
+            IFS= read -r vendor < "$card/device/vendor" || continue
             case "$vendor" in
-                0x8086|0x1002) has_igpu=1 ;;
-                0x10de) has_nvidia=1 ;;
+                0x8086|0x1002)
+                    # Only treat iGPU as active if it has at least one connected display
+                    for status_file in "$card"-*/status; do
+                        [ -r "$status_file" ] || continue
+                        IFS= read -r st < "$status_file" || continue
+                        if [ "$st" = "connected" ]; then
+                            has_active_igpu=1
+                            break
+                        fi
+                    done
+                    ;;
+                0x10de)
+                    has_nvidia=1
+                    ;;
             esac
         done
-        if [ "$has_igpu" -eq 1 ] && [ "$has_nvidia" -eq 1 ]; then
+        if [ "$has_active_igpu" -eq 1 ] && [ "$has_nvidia" -eq 1 ]; then
             env_prefix="__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json $env_prefix"
         fi
     fi
@@ -1139,10 +1161,8 @@ stop_conflicting_processes() {
     fi
 
     scan_conflicts
-    if [ "${#CONFLICT_PROCS_FOUND[@]}" -gt 0 ] || [ "${#FOREIGN_QS_FOUND[@]}" -gt 0 ]; then
-        say "Detected running conflicting processes:"
-        [ "${#CONFLICT_PROCS_FOUND[@]}" -eq 0 ] || printf '    - bars/daemons : %s\n' "${CONFLICT_PROCS_FOUND[*]}"
-        [ "${#FOREIGN_QS_FOUND[@]}" -eq 0 ] || printf '    - foreign qs   : %s\n' "${FOREIGN_QS_FOUND[*]}"
+    if [ "${#CONFLICT_PROCS_FOUND[@]}" -gt 0 ]; then
+        say "Detected running conflicting processes: ${CONFLICT_PROCS_FOUND[*]}"
         if ask_yes_no "Stop these running conflicting processes now?"; then
             for proc in "${CONFLICT_PROCS_FOUND[@]}"; do
                 if [ "$proc" = "gjs(ags/hyprpanel)" ]; then
@@ -1152,18 +1172,12 @@ stop_conflicting_processes() {
                 fi
                 stopped+=("$proc")
             done
-            local entry="" fpid=""
-            for entry in "${FOREIGN_QS_FOUND[@]}"; do
-                fpid="${entry#*pid=}"
-                fpid="${fpid%)}"
-                if [[ "$fpid" =~ ^[0-9]+$ ]]; then
-                    kill "$fpid" 2>/dev/null || true
-                    stopped+=("$entry")
-                fi
-            done
         else
-            say "Leaving foreign/conflicting processes running."
+            say "Leaving conflicting processes running."
         fi
+    fi
+    if [ "${#FOREIGN_QS_FOUND[@]}" -gt 0 ]; then
+        warn "Other quickshell instances detected (${FOREIGN_QS_FOUND[*]}). QuickShellUA will not kill foreign quickshell processes automatically."
     fi
 
     if [ "${#stopped[@]}" -gt 0 ]; then
@@ -1198,59 +1212,16 @@ LUAEOF
 
     mkdir -p -- "$hypr_dir"
 
-    cat > "$qsua_lua" <<EOF
--- ============================================================================
--- QuickShellUA — Managed Hyprland Lua Module (autostart, keybinds, OSD)
--- Generated by QuickShellUA install.sh. Safe to re-run; loaded at the very
--- end of hyprland.lua via:
---   pcall(require, "quickshellua") -- [QuickShellUA]
--- ============================================================================
-
-$lua_shell_block
-local ipc = 'quickshell ipc -p "' .. shell_path .. '" call '
-local env_prefix = "$env_prefix"
-
-local function qsua_bind(key, cmd, opts)
-    pcall(hl.unbind, key)
-    if opts then
-        hl.bind(key, hl.dsp.exec_cmd(cmd), opts)
-    else
-        hl.bind(key, hl.dsp.exec_cmd(cmd))
-    end
-end
-
--- --- Autostart (once on Hyprland start) ---
-hl.on("hyprland.start", function()
-    hl.exec_cmd('pgrep -f "' .. shell_path .. '" >/dev/null || env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"')
-end)
-
--- --- Shell Keybinds ---
-qsua_bind("SUPER + D",      ipc .. "palette toggle")
-qsua_bind("SUPER + S",      ipc .. "sidebar toggle")
-qsua_bind("SUPER + A",      ipc .. "wallpaper toggle")
-qsua_bind("SUPER + V",      ipc .. "clipboard toggle")
-qsua_bind("SUPER + C",      ipc .. "dashboard toggle")
-qsua_bind("SUPER + Escape", ipc .. "power toggle")
-qsua_bind("SUPER + L",      ipc .. "lock lock")
-qsua_bind("SUPER + Tab",    ipc .. "workspaceoverview toggle")
-
--- --- Native OSD: Audio Output (PipeWire / WirePlumber, overdrive up to 150%) ---
-qsua_bind("XF86AudioRaiseVolume", "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && " .. ipc .. "osd showVolume", { repeating = true, locked = true })
-qsua_bind("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && " .. ipc .. "osd showVolume",        { repeating = true, locked = true })
-qsua_bind("XF86AudioMute",        "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && " .. ipc .. "osd showVolume",       { locked = true })
-
--- --- Native OSD: Microphone Mute (XF86AudioMicMute + F20 fallback) ---
-qsua_bind("XF86AudioMicMute",     "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && " .. ipc .. "osd showMic",        { locked = true })
-qsua_bind("F20",                  "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && " .. ipc .. "osd showMic",        { locked = true })
-
--- --- Native OSD: Display Brightness (AMD / Intel / NVIDIA / ACPI via brightnessctl) ---
-qsua_bind("XF86MonBrightnessUp",   "brightnessctl set 5%+ && " .. ipc .. "osd showBrightness", { repeating = true, locked = true })
-qsua_bind("XF86MonBrightnessDown", "brightnessctl set 5%- && " .. ipc .. "osd showBrightness", { repeating = true, locked = true })
-
--- --- Native OSD: CapsLock & NumLock (release + short delay for kernel LED update) ---
-qsua_bind("Caps_Lock", "sh -c 'sleep 0.06 && " .. ipc .. "osd showCapsLock'", { release = true, locked = true, non_consuming = true, ignore_mods = true })
-qsua_bind("Num_Lock",  "sh -c 'sleep 0.06 && " .. ipc .. "osd showNumLock'",  { release = true, locked = true, non_consuming = true, ignore_mods = true })
-EOF
+    # Copy reference Hyprland 0.57.2+ Lua module and substitute target shell_path / env_prefix
+    if [ -r "$SRC_DIR/docs/quickshellua.lua" ]; then
+        cp -p -- "$SRC_DIR/docs/quickshellua.lua" "$qsua_lua"
+        if [ "$TARGET" != "$XDG_CONFIG_CANON/quickshell" ]; then
+            local escaped_target=""
+            escaped_target=$(printf '%s' "$TARGET" | sed 's/\\/\\\\/g; s/"/\\"/g')
+            sed -i "s|^local shell_path = .*|local shell_path = \"${escaped_target}/shell.qml\"|" "$qsua_lua"
+        fi
+        sed -i "s|^local env_prefix = .*|local env_prefix = \"${env_prefix}\"|" "$qsua_lua"
+    fi
 
     if command -v luac >/dev/null 2>&1; then
         if ! luac -p "$qsua_lua" >/dev/null 2>&1; then
@@ -1258,19 +1229,38 @@ EOF
         fi
     fi
 
-    python3 - "$hypr_dir" "$main_lua" "$qsua_lua" "$NO_CONFLICTS" <<'PYEOF'
+    # Read-only / NixOS Home Manager guard: never fail on /nix/store symlinks
+    if [ -L "$main_lua" ] && [[ "$(readlink -f -- "$main_lua" 2>/dev/null || true)" == /nix/store/* ]]; then
+        warn "$main_lua is a read-only NixOS/Home Manager symlink."
+        say "Add this line to your Hyprland Lua config: pcall(require, \"quickshellua\") -- [QuickShellUA]"
+        printf 'GENERATED:%s\n' "$qsua_lua"
+        return 0
+    fi
+    if [ -e "$main_lua" ] && [ ! -w "$main_lua" ]; then
+        warn "$main_lua is not writable; skipping automatic include."
+        say "Add manually to $main_lua: pcall(require, \"quickshellua\") -- [QuickShellUA]"
+        printf 'GENERATED:%s\n' "$qsua_lua"
+        return 0
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        warn "python3 not found; skipping automatic Hyprland include."
+        say "Add manually to $main_lua: pcall(require, \"quickshellua\") -- [QuickShellUA]"
+        printf 'GENERATED:%s\n' "$qsua_lua"
+        return 0
+    fi
+
+    if ! python3 - "$main_lua" "$qsua_lua" "$NO_CONFLICTS" <<'PYEOF'
 import os, re, shutil, subprocess, sys
 
-hypr_dir = os.path.abspath(sys.argv[1])
-main_lua = os.path.abspath(sys.argv[2])
-qsua_lua = os.path.abspath(sys.argv[3])
-keep_existing = sys.argv[4] == "1"
+main_lua = os.path.abspath(sys.argv[1])
+qsua_lua = os.path.abspath(sys.argv[2])
+keep_existing = sys.argv[3] == "1"
 has_luac = shutil.which("luac") is not None
 
 lua_exec_re = re.compile(
     r"^\s*(?:hl\.exec_cmd|exec_cmd|os\.execute)\s*\(.*(?:"
     r"\b(?:caelestia|waybar|ags|astal|hyprpanel|swaync|dunst|mako|eww|"
-    r"hyprpaper|swww-daemon|ironbar|ashell|swaybar|yambar|fnott|noctalia|dms)\b"
+    r"hyprpaper|swww-daemon|awww-daemon|ironbar|ashell|swaybar|yambar|fnott|noctalia|dms)\b"
     r"|\bqs\s+-c\s+\S+"
     r"|\bquickshell\s+-c\s+\S+"
     r"|\bquickshell\b.*shell\.qml"
@@ -1288,53 +1278,6 @@ def check_lua_syntax(path):
     res = subprocess.run(["luac", "-p", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return res.returncode == 0
 
-lua_files = []
-for root_dir, _dirs, files in os.walk(hypr_dir):
-    for name in sorted(files):
-        if not name.endswith(".lua"):
-            continue
-        fp = os.path.abspath(os.path.join(root_dir, name))
-        if fp == qsua_lua:
-            continue
-        lua_files.append(fp)
-
-modified_files = []
-commented_items = []
-reverted_files = []
-
-if not keep_existing:
-    for p in lua_files:
-        try:
-            with open(p, "r", encoding="utf-8", errors="replace") as f:
-                orig_lines = f.readlines()
-        except OSError:
-            continue
-
-        new_lines = []
-        changed = False
-        file_commented = []
-        for line in orig_lines:
-            stripped = line.lstrip()
-            if not stripped.startswith("--") and lua_exec_re.match(line):
-                new_lines.append("-- [disabled by QuickShellUA] " + line)
-                file_commented.append((p, line.strip()))
-                changed = True
-            else:
-                new_lines.append(line)
-
-        if changed:
-            bak = p + ".quickshellua.bak"
-            if not os.path.exists(bak):
-                shutil.copy2(p, bak)
-            with open(p, "w", encoding="utf-8") as f:
-                f.writelines(new_lines)
-            if not check_lua_syntax(p):
-                shutil.copy2(bak, p)
-                reverted_files.append(p)
-            else:
-                modified_files.append(p)
-                commented_items.extend(file_commented)
-
 try:
     with open(main_lua, "r", encoding="utf-8", errors="replace") as f:
         main_lines = f.readlines()
@@ -1342,19 +1285,22 @@ except OSError:
     main_lines = []
 
 cleaned = []
+commented_items = []
 for line in main_lines:
     if require_qsua_re.match(line):
         continue
-    cleaned.append(line)
+    if not keep_existing and not line.lstrip().startswith("--") and lua_exec_re.match(line):
+        cleaned.append("-- [disabled by QuickShellUA] " + line)
+        commented_items.append((main_lua, line.strip()))
+    else:
+        cleaned.append(line)
 
 while cleaned and cleaned[-1].strip() == "":
     cleaned.pop()
-
 if cleaned and cleaned[-1].strip().startswith("-- QuickShellUA"):
     cleaned.pop()
     while cleaned and cleaned[-1].strip() == "":
         cleaned.pop()
-
 if cleaned and not cleaned[-1].endswith("\n"):
     cleaned[-1] += "\n"
 
@@ -1365,16 +1311,17 @@ desired_tail = [
 ]
 final_lines = cleaned + desired_tail
 
+modified_files = []
 if final_lines != main_lines:
     bak = main_lua + ".quickshellua.bak"
-    if not os.path.exists(bak):
+    if os.path.exists(main_lua) and not os.path.exists(bak):
         shutil.copy2(main_lua, bak)
     with open(main_lua, "w", encoding="utf-8") as f:
         f.writelines(final_lines)
-    if not check_lua_syntax(main_lua):
+    if os.path.exists(bak) and not check_lua_syntax(main_lua):
         shutil.copy2(bak, main_lua)
-        reverted_files.append(main_lua)
-    elif main_lua not in modified_files:
+        print("REVERTED:" + main_lua)
+    else:
         modified_files.append(main_lua)
 
 print("GENERATED:" + qsua_lua)
@@ -1382,9 +1329,10 @@ if modified_files:
     print("MODIFIED:" + "|".join(modified_files))
 for fp, txt in commented_items:
     print("DISABLED:" + fp + "::" + txt)
-for fp in reverted_files:
-    print("REVERTED:" + fp)
 PYEOF
+    then
+        warn "Failed to update $main_lua automatically."
+    fi
 }
 
 configure_hyprland_autostart() {
@@ -1578,7 +1526,39 @@ for fp, txt in commented_items:
 PYEOF
 }
 
+install_systemd_user_unit() {
+    command -v systemctl >/dev/null 2>&1 || return 0
+    local unit_dir="$XDG_CONFIG_CANON/systemd/user"
+    local unit_file="$unit_dir/quickshellua.service"
+    local env_prefix=""
+    env_prefix=$(build_quickshell_env_prefix)
+    mkdir -p -- "$unit_dir"
+    cat > "$unit_file" <<EOF
+[Unit]
+Description=QuickShellUA Desktop Shell
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env $env_prefix quickshell -p "$TARGET/shell.qml"
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    say "Installed systemd user unit: $unit_file"
+}
+
 launch_quickshell_now() {
+    if [ -z "${WAYLAND_DISPLAY:-}" ] || [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+        warn "WAYLAND_DISPLAY or XDG_RUNTIME_DIR is not set; skipping live launch."
+        say "Start manually inside your Wayland session: quickshell -p \"$TARGET/shell.qml\""
+        return 0
+    fi
+
     disable_conflicting_user_services
     stop_conflicting_processes 1
     sleep 0.4
@@ -1586,20 +1566,36 @@ launch_quickshell_now() {
     local env_prefix=""
     env_prefix=$(build_quickshell_env_prefix)
 
-    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
-        say "Reloading Hyprland configuration (hyprctl reload)..."
-        hyprctl reload >/dev/null 2>&1 || warn "hyprctl reload returned non-zero (continuing)."
-        sleep 0.3
-        if hyprctl dispatch exec "env $env_prefix quickshell -p \"$TARGET/shell.qml\"" >/dev/null 2>&1; then
-            say "QuickShellUA launched via Hyprland."
-            return 0
-        fi
+    local unit_file="$XDG_CONFIG_CANON/systemd/user/quickshellua.service"
+    if [ -f "$unit_file" ] && command -v systemctl >/dev/null 2>&1 \
+            && systemctl --user is-enabled --quiet quickshellua.service 2>/dev/null; then
+        systemctl --user restart quickshellua.service >/dev/null 2>&1 || true
+    else
+        # shellcheck disable=SC2086
+        nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null &
+        disown 2>/dev/null || true
     fi
 
-    # shellcheck disable=SC2086
-    nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null &
-    disown 2>/dev/null || true
-    say "QuickShellUA launched in the background."
+    # Health-check after startup
+    sleep 1.8
+    local sock="${XDG_RUNTIME_DIR}/qsua/daemon.sock"
+    if pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1; then
+        if [ -S "$sock" ]; then
+            say "QuickShellUA is running and daemon socket is healthy ($sock)."
+        else
+            say "QuickShellUA is running (daemon socket initializing)."
+        fi
+        if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
+            hyprctl reload >/dev/null 2>&1 || warn "hyprctl reload returned non-zero (continuing)."
+        fi
+        return 0
+    fi
+
+    warn "QuickShellUA did not stay running after launch."
+    if [ -x "$TARGET/bin/qsua" ]; then
+        "$TARGET/bin/qsua" doctor || true
+    fi
+    return 1
 }
 
 check_backlight_permissions

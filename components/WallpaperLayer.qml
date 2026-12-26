@@ -215,65 +215,91 @@ Scope {
                 onFinished: wallWin._finishTransition()
             }
 
-            // Old wallpaper buffer (populated ONLY during transition, then cleared to free VRAM)
-            Image {
-                id: oldImg
-                anchors.fill: parent
-                asynchronous: true
-                cache: false
-                smooth: true
-                fillMode: wallWin.imgFillMode
-                sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                visible: source != "" && (wallWin.waitingForNew || (wallWin.transitioning && !wallWin.shaderOk))
-                layer.enabled: wallWin.transitioning && wallWin.shaderOk
-                layer.smooth: true
-                onStatusChanged: {
-                    if (status === Image.Ready || status === Image.Error)
-                        wallWin._maybeStartTransition()
-                }
+            // Reactive zero-timer workspace parallax container (overscan scale 1.06)
+            readonly property bool parallaxEnabled: !!(Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallax !== false)
+            readonly property real parallaxStrength: Number((Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallaxStrength !== undefined) ? Config.settings.Wallpaper.parallaxStrength : 1.0)
+            readonly property real parallaxNorm: {
+                var ws = Math.max(1, Number(HyprService.activeWorkspaceId || 1))
+                return Math.max(-1.0, Math.min(1.0, (((ws - 1) % 7) - 3) / 3.0))
             }
+            readonly property real parallaxMaxPx: Math.round(wallWin.effW * 0.025 * Math.max(0.0, Math.min(1.5, parallaxStrength)))
 
-            // Active / incoming static wallpaper (stays visible with opacity 0 while decoding so Qt never stalls upload)
-            Image {
-                id: newImg
-                anchors.fill: parent
-                asynchronous: true
-                cache: false
-                smooth: true
-                fillMode: wallWin.imgFillMode
-                sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                visible: source != "" && !(wallWin.transitioning && wallWin.shaderOk)
-                opacity: wallWin.waitingForNew
-                    ? 0.0
-                    : ((wallWin.transitioning && !wallWin.shaderOk) ? wallWin.progress : 1.0)
-                layer.enabled: wallWin.transitioning && wallWin.shaderOk
-                layer.smooth: true
-                onStatusChanged: {
-                    if (status === Image.Ready) {
-                        WallpaperService.reportLayerReady(wallWin.screenName, wallWin.targetPath)
-                        wallWin._maybeStartTransition()
-                    } else if (status === Image.Error) {
-                        console.warn("WallpaperLayer: Image.Error for", wallWin.screenName, source)
-                        WallpaperService.reportLayerError(wallWin.screenName, wallWin.targetPath)
-                        if (wallWin.waitingForNew || wallWin.transitioning)
-                            wallWin._finishTransition()
+            Item {
+                id: parallaxContainer
+                width: wallWin.width
+                height: wallWin.height
+                y: 0
+                x: wallWin.parallaxEnabled ? (-wallWin.parallaxNorm * wallWin.parallaxMaxPx) : 0
+                scale: wallWin.parallaxEnabled ? 1.06 : 1.0
+                transformOrigin: Item.Center
+
+                Behavior on x {
+                    NumberAnimation { duration: 450; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+                }
+
+                // Old wallpaper buffer (populated ONLY during transition, then cleared to free VRAM)
+                Image {
+                    id: oldImg
+                    anchors.fill: parent
+                    asynchronous: true
+                    cache: false
+                    smooth: true
+                    fillMode: wallWin.imgFillMode
+                    sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
+                    visible: source != "" && (wallWin.waitingForNew || (wallWin.transitioning && !wallWin.shaderOk))
+                    layer.enabled: wallWin.transitioning && wallWin.shaderOk
+                    layer.smooth: true
+                    onStatusChanged: {
+                        if (status === Image.Ready || status === Image.Error)
+                            wallWin._maybeStartTransition()
                     }
                 }
-            }
 
-            // GPU Transition ShaderEffect (active ONLY while transitioning === true and shader compiled)
-            ShaderEffect {
-                id: transitionShader
-                anchors.fill: parent
-                visible: wallWin.transitioning && wallWin.shaderOk
+                // Active / incoming static wallpaper (stays visible with opacity 0 while decoding so Qt never stalls upload)
+                Image {
+                    id: newImg
+                    anchors.fill: parent
+                    asynchronous: true
+                    cache: false
+                    smooth: true
+                    fillMode: wallWin.imgFillMode
+                    sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
+                    visible: source != "" && !(wallWin.transitioning && wallWin.shaderOk)
+                    opacity: wallWin.waitingForNew
+                        ? 0.0
+                        : ((wallWin.transitioning && !wallWin.shaderOk) ? wallWin.progress : 1.0)
+                    layer.enabled: wallWin.transitioning && wallWin.shaderOk
+                    layer.smooth: true
+                    onStatusChanged: {
+                        if (status === Image.Ready) {
+                            WallpaperService.reportLayerReady(wallWin.screenName, wallWin.targetPath)
+                            wallWin._maybeStartTransition()
+                        } else if (status === Image.Error) {
+                            console.warn("WallpaperLayer: Image.Error for", wallWin.screenName, source)
+                            WallpaperService.reportLayerError(wallWin.screenName, wallWin.targetPath)
+                            if (wallWin.waitingForNew || wallWin.transitioning)
+                                wallWin._finishTransition()
+                        }
+                    }
+                }
 
-                property variant oldTex: oldImg
-                property variant newTex: newImg
-                property real uProgress: wallWin.progress
-                property real uStyle: wallWin.styleIndex
-                property real uAspect: wallWin.height > 0 ? (wallWin.width / wallWin.height) : 1.7778
+                // GPU Transition ShaderEffect (active ONLY while transitioning === true and shader compiled)
+                ShaderEffect {
+                    id: transitionShader
+                    anchors.fill: parent
+                    visible: wallWin.transitioning && wallWin.shaderOk
 
-                fragmentShader: Qt.resolvedUrl("../shaders/wallpaper_transition.frag.qsb")
+                    property variant oldTex: oldImg
+                    property variant newTex: newImg
+                    property real uProgress: wallWin.progress
+                    property real uStyle: wallWin.styleIndex
+                    property real uAspect: wallWin.height > 0 ? (wallWin.width / wallWin.height) : 1.7778
+
+                    fragmentShader: Qt.resolvedUrl("../shaders/wallpaper_transition.frag.qsb")
+                }
             }
         }
     }

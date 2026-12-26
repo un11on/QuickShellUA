@@ -74,3 +74,7 @@ ShellOverlayWindow 1.0 ShellOverlayWindow.qml
 ShotOverlay 1.0 shot/ShotOverlay.qml
 ShotPinOverlay 1.0 shot/ShotPinOverlay.qml
 ShotToast 1.0 shot/ShotToast.qml
+PolkitPrompt 1.0 PolkitPrompt.qml
+BluetoothPairDialog 1.0 BluetoothPairDialog.qml
+SwitcherWindow 1.0 SwitcherWindow.qml
+ToolsTab 1.0 dashboard/ToolsTab.qml

@@ -41,8 +41,7 @@ ShellOverlayWindow {
             icon: "󰌾",
             label: I18n.t("poweroverlay.lock"),
             danger: false,
-            instant: true,
-            cmd: ["sh", "-c", "command -v hyprlock >/dev/null 2>&1 && exec hyprlock || exec loginctl lock-session"]
+            instant: true
         },
         {
             key: "suspend",
@@ -165,12 +164,8 @@ ShellOverlayWindow {
             return
         }
         if (act.hyprExit) {
-            HyprService.dispatch("exit", "")
+            HyprService.evalDispatch("hl.dsp.exit()")
             return
-        }
-        if (act.cmd && !actionProc.running) {
-            actionProc.command = act.cmd
-            actionProc.running = true
         }
     }
 
@@ -196,10 +191,6 @@ ShellOverlayWindow {
         path: "/proc/uptime"
         printErrors: false
         onLoaded: root.uptimeText = root.formatUptime(text())
-    }
-
-    Process {
-        id: actionProc
     }
 
     Timer {

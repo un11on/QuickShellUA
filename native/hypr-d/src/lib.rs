@@ -34,6 +34,16 @@ struct LedsState {
     num_lock: bool,
 }
 
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SharingState {
+    pub active: bool,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+}
+
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum OutEvent {
@@ -47,6 +57,7 @@ enum OutEvent {
         layout: LayoutState,
         fullscreen: bool,
         leds: LedsState,
+        sharing: SharingState,
     },
     #[serde(rename_all = "camelCase")]
     Workspaces {
@@ -67,6 +78,13 @@ enum OutEvent {
     },
     Leds {
         data: LedsState,
+    },
+    Sharing {
+        data: SharingState,
+    },
+    Edge {
+        event: String,
+        data: JsonValue,
     },
     Reply {
         id: JsonValue,
@@ -129,8 +147,7 @@ fn hypr_json(query: &str) -> JsonValue {
     hypr_ipc::json(query)
 }
 
-fn read_active_window() -> ActiveWindowState {
-    let v = hypr_json("j/activewindow");
+fn parse_active_window(v: &JsonValue) -> ActiveWindowState {
     if !v.is_object() {
         return ActiveWindowState::default();
     }
@@ -149,6 +166,11 @@ fn read_active_window() -> ActiveWindowState {
             .unwrap_or(0),
         fullscreen,
     }
+}
+
+fn read_active_window() -> ActiveWindowState {
+    let v = hypr_json("j/activewindow");
+    parse_active_window(&v)
 }
 
 fn parse_layout_and_device_leds(devs: &JsonValue) -> (LayoutState, Option<LedsState>) {
@@ -242,7 +264,38 @@ fn read_leds() -> LedsState {
     read_leds_with_fallback(None)
 }
 
-fn build_snapshot() -> OutEvent {
+/// Parse Hyprland `screencast` (`state,owner`) or `screencastv2` (`state,owner,name`) event payload.
+/// Uses `splitn(3, ',')` so commas inside window titles never panic or truncate `name`.
+pub fn parse_screencast_event(ev_name: &str, ev_data: &str) -> SharingState {
+    let mut parts = ev_data.splitn(3, ',');
+    let state_raw = parts.next().unwrap_or("").trim();
+    let owner_raw = parts.next().unwrap_or("").trim();
+    let name_raw = parts.next().unwrap_or("").trim();
+
+    let active = state_raw == "1" || state_raw.eq_ignore_ascii_case("true");
+    let kind = if !active {
+        String::new()
+    } else if owner_raw == "0" || owner_raw.eq_ignore_ascii_case("monitor") {
+        "monitor".to_string()
+    } else if owner_raw == "1" || owner_raw.eq_ignore_ascii_case("window") {
+        "window".to_string()
+    } else if !owner_raw.is_empty() {
+        owner_raw.to_string()
+    } else {
+        "screen".to_string()
+    };
+
+    let name = if active {
+        let _ = ev_name;
+        name_raw.to_string()
+    } else {
+        String::new()
+    };
+
+    SharingState { active, kind, name }
+}
+
+fn build_snapshot(sharing: &SharingState) -> OutEvent {
     let avail = hypr_dir().is_some();
     if !avail {
         return OutEvent::Snapshot {
@@ -254,14 +307,39 @@ fn build_snapshot() -> OutEvent {
             layout: LayoutState::default(),
             fullscreen: false,
             leds: read_leds(),
+            sharing: sharing.clone(),
         };
     }
-    let monitors = hypr_json("j/monitors all");
-    let workspaces = hypr_json("j/workspaces");
-    let active_workspace = hypr_json("j/activeworkspace");
-    let active_window = read_active_window();
+
+    // Collect full snapshot in one `[[BATCH]]` roundtrip separated by `\n\n\n`
+    let (monitors, workspaces, active_workspace, active_win_json, devs) =
+        match hypr_ipc::batch_json(&[
+            "j/monitors all",
+            "j/workspaces",
+            "j/activeworkspace",
+            "j/activewindow",
+            "j/devices",
+        ]) {
+            Ok(mut vals) if vals.len() == 5 => {
+                let d = vals.pop().unwrap_or(JsonValue::Null);
+                let aw = vals.pop().unwrap_or(JsonValue::Null);
+                let aws = vals.pop().unwrap_or(JsonValue::Null);
+                let ws = vals.pop().unwrap_or(JsonValue::Null);
+                let mons = vals.pop().unwrap_or(JsonValue::Null);
+                (mons, ws, aws, aw, d)
+            }
+            Ok(_) | Err(_) => (
+                hypr_json("j/monitors all"),
+                hypr_json("j/workspaces"),
+                hypr_json("j/activeworkspace"),
+                hypr_json("j/activewindow"),
+                hypr_json("j/devices"),
+            ),
+        };
+
+    let active_window = parse_active_window(&active_win_json);
     let fullscreen = active_window.fullscreen;
-    let (layout, dev_leds) = read_layout_and_device_leds();
+    let (layout, dev_leds) = parse_layout_and_device_leds(&devs);
     let leds = read_leds_with_fallback(dev_leds);
 
     OutEvent::Snapshot {
@@ -273,6 +351,7 @@ fn build_snapshot() -> OutEvent {
         layout,
         fullscreen,
         leds,
+        sharing: sharing.clone(),
     }
 }
 
@@ -296,7 +375,7 @@ impl PendingHyprEvents {
     }
 }
 
-fn spawn_socket2_watcher(emitter: Emitter) {
+fn spawn_socket2_watcher(emitter: Emitter, sharing_state: Arc<Mutex<SharingState>>) {
     const COALESCE_WINDOW: Duration = Duration::from_millis(30);
 
     thread::spawn(move || loop {
@@ -357,9 +436,18 @@ fn spawn_socket2_watcher(emitter: Emitter) {
                 };
 
                 if batch.workspaces {
+                    let (ws, aws) = match hypr_ipc::batch_json(&["j/workspaces", "j/activeworkspace"])
+                    {
+                        Ok(mut v) if v.len() == 2 => {
+                            let a = v.pop().unwrap_or(JsonValue::Null);
+                            let w = v.pop().unwrap_or(JsonValue::Null);
+                            (w, a)
+                        }
+                        _ => (hypr_json("j/workspaces"), hypr_json("j/activeworkspace")),
+                    };
                     flush_emitter.emit(&OutEvent::Workspaces {
-                        workspaces: hypr_json("j/workspaces"),
-                        active_workspace: hypr_json("j/activeworkspace"),
+                        workspaces: ws,
+                        active_workspace: aws,
                     });
                 }
 
@@ -408,20 +496,77 @@ fn spawn_socket2_watcher(emitter: Emitter) {
             let Some((ev_name, ev_data)) = line.split_once(">>") else {
                 continue;
             };
+
+            // Immediate edge-events (bypass 30ms coalescer!)
+            match ev_name {
+                "screencast" | "screencastv2" => {
+                    let st = parse_screencast_event(ev_name, ev_data);
+                    if let Ok(mut g) = sharing_state.lock() {
+                        *g = st.clone();
+                    }
+                    emitter.emit(&OutEvent::Sharing { data: st });
+                    continue;
+                }
+                "bell" | "urgent" | "openlayer" | "closelayer" => {
+                    emitter.emit(&OutEvent::Edge {
+                        event: ev_name.to_string(),
+                        data: json!({ "raw": ev_data.trim() }),
+                    });
+                    continue;
+                }
+                "pin" | "minimized" => {
+                    let mut sp = ev_data.splitn(2, ',');
+                    let addr = sp.next().unwrap_or("").trim();
+                    let flag = sp.next().unwrap_or("").trim();
+                    emitter.emit(&OutEvent::Edge {
+                        event: ev_name.to_string(),
+                        data: json!({
+                            "address": addr,
+                            "active": flag == "1" || flag.eq_ignore_ascii_case("true"),
+                        }),
+                    });
+                    continue;
+                }
+                _ => {}
+            }
+
             let (lock, cvar) = &*pending;
             let Ok(mut guard) = lock.lock() else { break };
             let mut dirty = true;
             match ev_name {
-                "workspace" | "workspacev2" | "focusedmon" | "createworkspace"
-                | "destroyworkspace" | "moveworkspace" => {
+                "workspace"
+                | "workspacev2"
+                | "focusedmon"
+                | "focusedmonv2"
+                | "createworkspace"
+                | "createworkspacev2"
+                | "destroyworkspace"
+                | "destroyworkspacev2"
+                | "moveworkspace"
+                | "moveworkspacev2"
+                | "renameworkspace"
+                | "changeworkspaceid"
+                | "activespecial"
+                | "activespecialv2" => {
                     guard.workspaces = true;
                 }
-                "activewindow" | "activewindowv2" | "openwindow" | "closewindow"
-                | "movewindow" => {
+                "activewindow"
+                | "activewindowv2"
+                | "openwindow"
+                | "closewindow"
+                | "movewindow"
+                | "movewindowv2" => {
+                    guard.active_window = true;
+                }
+                "configreloaded" => {
+                    guard.monitors = true;
+                    guard.workspaces = true;
                     guard.active_window = true;
                 }
                 "activelayout" => {
-                    let (kb_raw, km_raw) = ev_data.split_once(',').unwrap_or(("", ev_data));
+                    let mut sp = ev_data.splitn(2, ',');
+                    let kb_raw = sp.next().unwrap_or("");
+                    let km_raw = sp.next().unwrap_or("");
                     guard.layout = Some((kb_raw.to_string(), km_raw.to_string()));
                 }
                 "monitoradded" | "monitorremoved" | "monitoraddedv2" | "monitorremovedv2" => {
@@ -494,11 +639,14 @@ pub fn run_embedded(
 }
 
 fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBool>) {
-    // 1. Immediate initial snapshot
-    emitter.emit(&build_snapshot());
+    let sharing_state = Arc::new(Mutex::new(SharingState::default()));
+
+    // 1. Immediate initial snapshot (single `[[BATCH]]` roundtrip)
+    let cur_sharing = sharing_state.lock().map(|g| g.clone()).unwrap_or_default();
+    emitter.emit(&build_snapshot(&cur_sharing));
 
     // 2. Blocking .socket2.sock watcher (0% CPU in idle)
-    spawn_socket2_watcher(emitter.clone());
+    spawn_socket2_watcher(emitter.clone(), Arc::clone(&sharing_state));
 
     // 3. NDJSON command loop; clean return on channel close or shutdown
     for line in rx {
@@ -520,7 +668,8 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
         let args = &cmd.args;
         match cmd.cmd.as_str() {
             "snapshot" => {
-                emitter.emit(&build_snapshot());
+                let sh = sharing_state.lock().map(|g| g.clone()).unwrap_or_default();
+                emitter.emit(&build_snapshot(&sh));
                 reply_ok(&emitter, cmd.id, None);
             }
             "leds.poll" => {
@@ -543,6 +692,19 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                     }
                 }
             }
+            "hypr.eval_dispatch" | "eval_dispatch" => {
+                let expr = args.get("expr").and_then(|v| v.as_str()).unwrap_or("");
+                if expr.is_empty() {
+                    reply_err(&emitter, cmd.id, "missing expr".to_string());
+                } else {
+                    match hypr_ipc::eval_dispatch(expr) {
+                        Ok(resp) => {
+                            reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string())))
+                        }
+                        Err(e) => reply_err(&emitter, cmd.id, e),
+                    }
+                }
+            }
             "hypr.dispatch" | "dispatch" => {
                 let raw_cmd = if let Some(c) = args.get("command").and_then(|v| v.as_str()) {
                     c.to_string()
@@ -556,7 +718,14 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                     }
                 };
                 match hypr_request(&raw_cmd) {
-                    Ok(resp) => reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string()))),
+                    Ok(resp) => {
+                        let trimmed = resp.trim().to_string();
+                        if hypr_ipc::is_error_response(&trimmed) {
+                            reply_err(&emitter, cmd.id, trimmed);
+                        } else {
+                            reply_ok(&emitter, cmd.id, Some(JsonValue::String(trimmed)));
+                        }
+                    }
                     Err(e) => reply_err(&emitter, cmd.id, e),
                 }
             }
@@ -567,31 +736,7 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 } else {
                     match hypr_ipc::eval(code) {
                         Ok(resp) => {
-                            let trimmed = resp.trim().to_string();
-                            if hypr_ipc::is_ok_response(&trimmed) {
-                                reply_ok(&emitter, cmd.id, Some(JsonValue::String(trimmed)));
-                            } else {
-                                reply_err(&emitter, cmd.id, trimmed);
-                            }
-                        }
-                        Err(e) => reply_err(&emitter, cmd.id, e),
-                    }
-                }
-            }
-            "hypr.keyword" | "keyword" => {
-                let key = args.get("key").and_then(|v| v.as_str()).unwrap_or("");
-                let value = args.get("value").and_then(|v| v.as_str()).unwrap_or("");
-                if key.is_empty() {
-                    reply_err(&emitter, cmd.id, "missing key".to_string());
-                } else {
-                    match hypr_ipc::keyword(key, value) {
-                        Ok(resp) => {
-                            let trimmed = resp.trim().to_string();
-                            if hypr_ipc::is_ok_response(&trimmed) {
-                                reply_ok(&emitter, cmd.id, Some(JsonValue::String(trimmed)));
-                            } else {
-                                reply_err(&emitter, cmd.id, trimmed);
-                            }
+                            reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string())))
                         }
                         Err(e) => reply_err(&emitter, cmd.id, e),
                     }
@@ -608,7 +753,13 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                     })
                     .unwrap_or_default();
                 match hypr_ipc::batch(&cmds) {
-                    Ok(resp) => reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string()))),
+                    Ok(resp) => {
+                        if hypr_ipc::is_error_response(&resp) {
+                            reply_err(&emitter, cmd.id, resp.trim().to_string());
+                        } else {
+                            reply_ok(&emitter, cmd.id, Some(JsonValue::String(resp.trim().to_string())));
+                        }
+                    }
                     Err(e) => reply_err(&emitter, cmd.id, e),
                 }
             }
@@ -633,32 +784,49 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 }
             }
             "hypr.monitors.apply" => {
-                let rules = args
+                // Hyprland 0.57.2+ Lua-only: single multi-line `eval` with `hl.monitor({...})`
+                let rules: Vec<String> = args
                     .get("rules")
                     .and_then(|v| v.as_array())
-                    .cloned()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default();
-                let mut err: Option<String> = None;
-                for r in rules {
-                    if let Some(rule_str) = r.as_str() {
-                        let req = format!("keyword monitor {rule_str}");
-                        if let Err(e) = hypr_request(&req) {
-                            err = Some(e);
-                            break;
-                        }
-                    }
-                }
-                match err {
-                    None => {
+                match hypr_ipc::apply_monitors_lua(&rules) {
+                    Ok(_) => {
                         emitter.emit(&OutEvent::Monitors {
                             data: hypr_json("j/monitors all"),
                         });
                         reply_ok(&emitter, cmd.id, None);
                     }
-                    Some(e) => reply_err(&emitter, cmd.id, e),
+                    Err(e) => reply_err(&emitter, cmd.id, e),
                 }
             }
             other => reply_err(&emitter, cmd.id, format!("unknown command: {other}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_screencast_v1_and_v2_with_commas_in_title() {
+        let s1 = parse_screencast_event("screencast", "1,monitor");
+        assert!(s1.active);
+        assert_eq!(s1.kind, "monitor");
+
+        let s2 = parse_screencast_event("screencastv2", "1,window,Docs, Notes, and Chat — Zen");
+        assert!(s2.active);
+        assert_eq!(s2.kind, "window");
+        assert_eq!(s2.name, "Docs, Notes, and Chat — Zen");
+
+        let s3 = parse_screencast_event("screencastv2", "0,monitor,eDP-1");
+        assert!(!s3.active);
+        assert_eq!(s3.kind, "");
+        assert_eq!(s3.name, "");
     }
 }

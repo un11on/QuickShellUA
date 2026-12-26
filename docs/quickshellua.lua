@@ -1,10 +1,11 @@
 -- ============================================================================
--- QuickShellUA — Native Hyprland Lua Module (Hyprland 0.57+)
+-- QuickShellUA v2.3.0 — Native Hyprland 0.57.2+ Lua Module
 -- ============================================================================
 -- NOTE: install.sh automatically generates ~/.config/hypr/quickshellua.lua
 -- and appends `pcall(require, "quickshellua") -- [QuickShellUA]` to the very
 -- end of ~/.config/hypr/hyprland.lua.
--- This reference file mirrors the generated module for manual setups.
+-- Uses native `hl.dsp.global("quickshell:<name>")` (zero subprocess spawns)
+-- and per-surface `hl.layer_rule` with `snake_case` fields.
 -- ============================================================================
 
 local home = os.getenv("HOME") or ""
@@ -14,9 +15,9 @@ if not xdg_config or xdg_config == "" then
 end
 local shell_path = xdg_config .. "/quickshell/shell.qml"
 local ipc = 'quickshell ipc -p "' .. shell_path .. '" call '
-local env_prefix = "MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
+local env_prefix = "QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
 
-local function qsua_bind(key, cmd, opts)
+local function qsua_bind_exec(key, cmd, opts)
     pcall(hl.unbind, key)
     if opts then
         hl.bind(key, hl.dsp.exec_cmd(cmd), opts)
@@ -25,41 +26,168 @@ local function qsua_bind(key, cmd, opts)
     end
 end
 
--- --- Autostart (once on Hyprland start) ---
+local function qsua_bind_global(key, shortcut_name, fallback_cmd, opts)
+    pcall(hl.unbind, key)
+    if hl.dsp and hl.dsp.global then
+        if opts then
+            hl.bind(key, hl.dsp.global("quickshell:" .. shortcut_name), opts)
+        else
+            hl.bind(key, hl.dsp.global("quickshell:" .. shortcut_name))
+        end
+    else
+        qsua_bind_exec(key, fallback_cmd, opts)
+    end
+end
+
+-- --- Autostart (once on Hyprland start; skipped if systemd user unit is active) ---
 hl.on("hyprland.start", function()
-    hl.exec_cmd('pgrep -x quickshell >/dev/null || env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"')
+    hl.exec_cmd('systemctl --user is-active --quiet quickshellua.service 2>/dev/null || pgrep -f "' .. shell_path .. '" >/dev/null || env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"')
 end)
 
--- --- Shell Keybinds ---
-qsua_bind("SUPER + D",      ipc .. "palette toggle")
-qsua_bind("SUPER + S",      ipc .. "sidebar toggle")
-qsua_bind("SUPER + A",      ipc .. "wallpaper toggle")
-qsua_bind("SUPER + V",      ipc .. "clipboard toggle")
-qsua_bind("SUPER + C",      ipc .. "dashboard toggle")
-qsua_bind("SUPER + Escape", ipc .. "power toggle")
-qsua_bind("SUPER + L",      ipc .. "lock lock")
-qsua_bind("SUPER + Tab",    ipc .. "workspaceoverview toggle")
+-- --- Shell Keybinds (Zero-CLI GlobalShortcuts with IPC fallback) ---
+qsua_bind_global("SUPER + D",         "palette-toggle",   ipc .. "palette toggle")
+qsua_bind_global("SUPER + C",         "dashboard-toggle", ipc .. "dashboard toggle")
+qsua_bind_global("SUPER + A",         "wallpaper-picker", ipc .. "wallpaper toggle")
+qsua_bind_global("ALT + TAB",         "switcher-next",    ipc .. "switcher next")
+qsua_bind_global("ALT + SHIFT + TAB", "switcher-prev",    ipc .. "switcher prev")
+
+qsua_bind_exec("SUPER + S",      ipc .. "sidebar toggle")
+qsua_bind_exec("SUPER + V",      ipc .. "clipboard toggle")
+qsua_bind_exec("SUPER + Escape", ipc .. "power toggle")
+qsua_bind_exec("SUPER + L",      ipc .. "lock lock")
+qsua_bind_exec("SUPER + Tab",    ipc .. "workspaceoverview toggle")
 
 -- --- Native Screenshot Studio (`qsua shot`: region, screen, color picker, QR) ---
-qsua_bind("Print",           ipc .. "shot open region")
-qsua_bind("SHIFT + Print",   ipc .. "shot open screen")
-qsua_bind("SUPER + SHIFT + S", ipc .. "shot open region")
-qsua_bind("SUPER + SHIFT + C", ipc .. "shot open picker")
-qsua_bind("SUPER + SHIFT + Q", ipc .. "shot open qr")
+qsua_bind_global("Print",             "shot-region", ipc .. "shot open region")
+qsua_bind_global("SHIFT + Print",     "shot-screen", ipc .. "shot open screen")
+qsua_bind_global("SUPER + SHIFT + S", "shot-region", ipc .. "shot open region")
+qsua_bind_global("SUPER + SHIFT + C", "shot-picker", ipc .. "shot open picker")
+qsua_bind_global("SUPER + SHIFT + Q", "shot-qr",     ipc .. "shot open qr")
 
--- --- Native OSD: Audio Output (PipeWire / WirePlumber, overdrive up to 150%) ---
-qsua_bind("XF86AudioRaiseVolume", "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && " .. ipc .. "osd showVolume", { repeating = true, locked = true })
-qsua_bind("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && " .. ipc .. "osd showVolume",        { repeating = true, locked = true })
-qsua_bind("XF86AudioMute",        "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && " .. ipc .. "osd showVolume",       { locked = true })
+-- --- Native OSD: Audio & Brightness (Zero-CLI GlobalShortcuts) ---
+qsua_bind_global("XF86AudioRaiseVolume",  "volume-up",       ipc .. "osd showVolume",     { repeating = true, locked = true })
+qsua_bind_global("XF86AudioLowerVolume",  "volume-down",     ipc .. "osd showVolume",     { repeating = true, locked = true })
+qsua_bind_global("XF86AudioMute",         "volume-mute",     ipc .. "osd showVolume",     { locked = true })
+qsua_bind_global("XF86AudioMicMute",      "mic-mute",        ipc .. "osd showMic",        { locked = true })
+qsua_bind_global("F20",                   "mic-mute",        ipc .. "osd showMic",        { locked = true })
+qsua_bind_global("XF86MonBrightnessUp",   "brightness-up",   ipc .. "osd showBrightness", { repeating = true, locked = true })
+qsua_bind_global("XF86MonBrightnessDown", "brightness-down", ipc .. "osd showBrightness", { repeating = true, locked = true })
 
--- --- Native OSD: Microphone Mute (XF86AudioMicMute + F20 fallback) ---
-qsua_bind("XF86AudioMicMute",     "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && " .. ipc .. "osd showMic",        { locked = true })
-qsua_bind("F20",                  "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && " .. ipc .. "osd showMic",        { locked = true })
+-- --- Native Layer Rules (Hyprland 0.57.2+ snake_case fields) ---
+if hl.layer_rule then
+    hl.layer_rule({
+        name = "qsua-bar-glass",
+        match = { namespace = "^quickshell-bar$" },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.1,
+        xray = false,
+    })
 
--- --- Native OSD: Display Brightness (AMD / Intel / NVIDIA / ACPI via brightnessctl) ---
-qsua_bind("XF86MonBrightnessUp",   "brightnessctl set 5%+ && " .. ipc .. "osd showBrightness", { repeating = true, locked = true })
-qsua_bind("XF86MonBrightnessDown", "brightnessctl set 5%- && " .. ipc .. "osd showBrightness", { repeating = true, locked = true })
+    hl.layer_rule({
+        name = "qsua-palette-glass",
+        match = { namespace = "^quickshell-palette$" },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.1,
+        dim_around = false,
+        animation = "popin 92%",
+    })
 
--- --- Native OSD: CapsLock & NumLock (release + short delay for kernel LED update) ---
-qsua_bind("Caps_Lock", "sh -c 'sleep 0.06 && " .. ipc .. "osd showCapsLock'", { release = true, locked = true, non_consuming = true, ignore_mods = true })
-qsua_bind("Num_Lock",  "sh -c 'sleep 0.06 && " .. ipc .. "osd showNumLock'",  { release = true, locked = true, non_consuming = true, ignore_mods = true })
+    hl.layer_rule({
+        name = "qsua-controlcenter-glass",
+        match = { namespace = "^quickshell-controlcenter$" },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.1,
+        dim_around = false,
+        animation = "popin 92%",
+    })
+
+    hl.layer_rule({
+        name = "qsua-clipboard-glass",
+        match = { namespace = "^qsua-clipboard$" },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.1,
+        dim_around = false,
+        animation = "popin 92%",
+    })
+
+    hl.layer_rule({
+        name = "qsua-switcher-glass",
+        match = { namespace = "^qsua-switcher$" },
+        blur = false,
+        blur_popups = false,
+        dim_around = false,
+        animation = "popin 92%",
+    })
+
+    hl.layer_rule({
+        name = "qsua-bt-pair-glass",
+        match = { namespace = "^qsua-bt-pair$" },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.1,
+        animation = "popin 92%",
+    })
+
+    hl.layer_rule({
+        name = "qsua-sidebar-glass",
+        match = { namespace = "^quickshell-sidebar$" },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.1,
+        animation = "slide right",
+    })
+
+    hl.layer_rule({
+        name = "qsua-notifications-privacy",
+        match = { namespace = "^quickshell-notifications$" },
+        blur = true,
+        ignore_alpha = 0.1,
+        animation = "slide right",
+        no_screen_share = true,
+    })
+
+    hl.layer_rule({
+        name = "qsua-osd-overlay",
+        match = { namespace = "^quickshell-osd$" },
+        blur = true,
+        ignore_alpha = 0.1,
+        no_anim = true,
+        above_lock = 1,
+    })
+
+    hl.layer_rule({
+        name = "qsua-workspaceoverview-privacy",
+        match = { namespace = "^qsua-workspaceoverview$" },
+        blur = false,
+        blur_popups = false,
+        dim_around = false,
+        animation = "popin 95%",
+        no_screen_share = true,
+    })
+
+    hl.layer_rule({
+        name = "qsua-shot-privacy",
+        match = { namespace = "^qsua-shot$" },
+        no_anim = true,
+        no_screen_share = true,
+    })
+
+    hl.layer_rule({
+        name = "qsua-shot-toast",
+        match = { namespace = "^qsua-shot-toast$" },
+        no_anim = true,
+    })
+
+    hl.layer_rule({
+        name = "qsua-wallpaperpicker-glass",
+        match = { namespace = "^quickshell-wallpaperpicker$" },
+        blur = false,
+        blur_popups = false,
+        dim_around = false,
+        animation = "popin 95%",
+    })
+end

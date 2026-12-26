@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Pam
+import Quickshell.Services.UPower
 import "translations"
 
 // ============================================================================
@@ -27,10 +27,17 @@ Scope {
     property int shakeNonce: 0
     property string _pendingPassword: ""
 
-    // Optional laptop battery status (read once on lock)
-    property bool batteryPresent: false
-    property int batteryPercent: 0
-    property bool batteryCharging: false
+    // Native UPower laptop battery status (0 Process, 0 sysfs shell calls)
+    readonly property var _upDev: UPower.displayDevice
+    readonly property bool batteryPresent: !!(_upDev && _upDev.ready && _upDev.isLaptopBattery)
+    readonly property int batteryPercent: {
+        if (!batteryPresent || !_upDev) return 0
+        var p = Number(_upDev.percentage || 0)
+        if (!isFinite(p) || p < 0) return 0
+        return Math.max(0, Math.min(100, Math.round(p <= 1.0 ? p * 100 : p)))
+    }
+    readonly property bool batteryCharging: batteryPresent && _upDev
+        && (_upDev.state === UPowerDeviceState.Charging || _upDev.state === UPowerDeviceState.FullyCharged)
 
     function _formatLocalizedDate(dt) {
         var loc = Config.interfaceLanguage === "uk" ? Qt.locale("uk_UA") : Qt.locale("en_US")
@@ -58,67 +65,17 @@ Scope {
         lockRoot.authenticating = true
         lockRoot.errorText = ""
         lockRoot._pendingPassword = pass
-        authOutBuf = ""
-        authProc.running = true
+        pamContext.start()
     }
 
-    property string authOutBuf: ""
-
-    // Primary PAM verification via unified native `qsua auth` (password via stdin only)
-    Process {
-        id: authProc
-        stdinEnabled: true
-        command: ["sh", "-c", "[ -x \"$1\" ] && exec \"$1\" auth || exit 127", "sh", Quickshell.shellDir + "/bin/qsua"]
-
-        onStarted: {
-            authProc.write(lockRoot._pendingPassword + "\n")
-            // Close stdin cleanly by letting qsua read up to '\n'
-        }
-
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) {
-                lockRoot.authOutBuf += String(line || "")
-            }
-        }
-
-        onExited: function(code) {
-            if (code === 127) {
-                // Binary missing -> fallback to Quickshell.Services.Pam
-                pamFallback.start()
-                return
-            }
-            var ok = (code === 0)
-            var errMsg = ""
-            try {
-                var parsed = JSON.parse(lockRoot.authOutBuf.trim())
-                if (parsed && typeof parsed === "object") {
-                    ok = parsed.ok === true
-                    errMsg = String(parsed.error || "")
-                }
-            } catch (e) {}
-
-            lockRoot._pendingPassword = ""
-            lockRoot.authenticating = false
-
-            if (ok) {
-                lockRoot.errorText = ""
-                LockService.unlock()
-            } else {
-                lockRoot.errorText = errMsg !== "" ? errMsg : I18n.t("lockscreen.wrong_password")
-                lockRoot.shakeNonce++
-            }
-        }
-    }
-
-    // Fallback PAM authentication via Quickshell.Services.Pam when bin/qsua is unavailable
+    // Native PAM authentication via Quickshell.Services.Pam
     PamContext {
-        id: pamFallback
+        id: pamContext
         config: "login"
 
         onResponseRequiredChanged: {
             if (responseRequired) {
-                pamFallback.respond(lockRoot._pendingPassword)
+                pamContext.respond(lockRoot._pendingPassword)
             }
         }
 
@@ -131,31 +88,6 @@ Scope {
             } else {
                 lockRoot.errorText = I18n.t("lockscreen.wrong_password")
                 lockRoot.shakeNonce++
-            }
-        }
-    }
-
-    // One-shot battery probe when lock screen activates (0% CPU when unlocked)
-    Process {
-        id: batteryProbe
-        command: [
-            "sh", "-c",
-            "for b in /sys/class/power_supply/BAT*; do " +
-            "[ -r \"$b/capacity\" ] && printf '%s:%s\\n' \"$(cat \"$b/capacity\")\" \"$(cat \"$b/status\" 2>/dev/null)\" && exit 0; " +
-            "done"
-        ]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) {
-                var parts = String(line || "").trim().split(":")
-                if (parts.length >= 1 && parts[0] !== "") {
-                    var pct = parseInt(parts[0], 10)
-                    if (!isNaN(pct)) {
-                        lockRoot.batteryPresent = true
-                        lockRoot.batteryPercent = Math.max(0, Math.min(100, pct))
-                        lockRoot.batteryCharging = (parts[1] === "Charging" || parts[1] === "Full")
-                    }
-                }
             }
         }
     }
@@ -175,7 +107,6 @@ Scope {
             if (LockService.locked) {
                 lockRoot._resetAuthState()
                 lockRoot._refreshClock()
-                batteryProbe.running = true
             } else {
                 lockRoot._resetAuthState()
             }
@@ -218,14 +149,38 @@ Scope {
                     }
                 }
 
-                // ---------------- Wallpaper Background + Cached Blur ----------------
+                // ---------------- Pre-Lock Freeze / Wallpaper Background + Smooth Blur ----------------
+                readonly property string screenName: lockSurface.screen && lockSurface.screen.name
+                    ? String(lockSurface.screen.name) : ""
+                readonly property string prelockUrl: LockService.locked && LockService.prelockFrames && lockSurface.screenName !== ""
+                    ? String(LockService.prelockFrames[lockSurface.screenName] || "") : ""
+                property real blurProgress: 0.0
+
+                NumberAnimation {
+                    id: freezeToBlurAnim
+                    target: lockSurface
+                    property: "blurProgress"
+                    from: 0.0
+                    to: 0.55
+                    duration: 320
+                    easing.type: Easing.OutCubic
+                }
+
+                Component.onCompleted: {
+                    if (LockService.locked)
+                        freezeToBlurAnim.restart()
+                }
+
                 Image {
                     id: wallImg
                     anchors.fill: parent
-                    // Decode only while locked and only to the physical surface size:
-                    // the source wallpaper may be 16000x10000 (~165 MB decoded RGBA).
-                    source: LockService.locked && WallpaperService.currentPath
-                            ? ("file://" + WallpaperService.currentPath) : ""
+                    // Prefer per-monitor pre-lock freeze frame for seamless blur-in;
+                    // fallback to current wallpaper; cleared immediately on unlock.
+                    source: {
+                        if (!LockService.locked) return ""
+                        if (lockSurface.prelockUrl !== "") return lockSurface.prelockUrl
+                        return WallpaperService.currentPath ? ("file://" + WallpaperService.currentPath) : ""
+                    }
                     sourceSize.width: Math.max(1, Math.round(width * Screen.devicePixelRatio))
                     sourceSize.height: Math.max(1, Math.round(height * Screen.devicePixelRatio))
                     fillMode: Image.PreserveAspectCrop
@@ -240,7 +195,7 @@ Scope {
                     source: wallImg
                     visible: wallImg.status === Image.Ready
                     blurEnabled: true
-                    blur: 0.45
+                    blur: lockSurface.blurProgress
                     blurMax: 32
                     autoPaddingEnabled: false
                 }

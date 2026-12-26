@@ -59,7 +59,8 @@ var dict = {
         "system_audio_settings": "Системні аудіоналаштування",
         "open": "Відкрити",
         "unavailable": "Недоступно",
-        "connection_active": "{connection} · Активний"
+        "connection_active": "{connection} · Активний",
+        "routing_not_available": "Маршрутизація недоступна: аудіосервіс не підключений"
     },
     "audiostreamrow": {
         "the_route_is_not_available": "󰓃 Маршрут недоступний",
@@ -160,7 +161,12 @@ var dict = {
         "monitoring": "Моніторинг",
         "settings": "Налаштування",
         "wifi_enabled_value": "Увімкнено · {ssid}",
-        "power": "Живлення"
+        "power": "Живлення",
+        "night_light": "Нічне світло",
+        "tools": "Інструменти",
+        "tools_nl_off_status": "Вимкнено — стандартні кольори",
+        "tools_schedule_short": "Розклад",
+        "tools_pause_fs_short": "Пауза (FS)"
     },
     "mediaplayerpanel": {
         "video": "Відео",
@@ -207,11 +213,11 @@ var dict = {
         "no_gpu": "немає GPU",
         "temp": "Темп.",
         "freq": "Част.",
-        "memory": "ПАМ'ЯТЬ",
+        "memory": "Пам'ять",
         "cache": "Кеш",
         "free": "Вільно",
-        "disk": "ДИСК",
-        "network": "МЕРЕЖА",
+        "disk": "Диск",
+        "network": "Мережа",
         "uptime_dhm": "{days} д {hours} г {minutes} хв",
         "uptime_hm": "{hours} г {minutes} хв",
         "uptime_m": "{minutes} хв",
@@ -220,7 +226,13 @@ var dict = {
         "power_w_value": "{value} Вт",
         "load_label": "Навант.",
         "swap_label": "Підкачка",
-        "uptime_label": "ЧАС РОБОТИ"
+        "uptime_label": "ЧАС РОБОТИ",
+        "idle": "Очікування",
+        "system_monitor": "Системний монітор",
+        "swap_short": "Swap: {value}",
+        "uptime_prefix": "Аптайм",
+        "read": "Читання",
+        "write": "Запис"
     },
     "notificationappearance": {
         "top_left": "Верхній лівий",
@@ -827,7 +839,11 @@ var dict = {
             "workspace_not_found_value": "Робочий стіл не знайдено: {workspace}",
             "unknown_widget_type_value": "Невідомий тип віджета: {type}",
             "widget_added_value": "Додано віджет: {name}",
-            "special_prefix": "Особливе · {name}"
+            "special_prefix": "Особливе · {name}",
+            "files_hint_title": "Пошук файлів",
+            "files_hint_desc": "Введіть щонайменше 2 символи після f або /",
+            "files_no_matches": "Файлів не знайдено",
+            "files_header": "Файли"
         },
         "palettedata": {
             "applications": "Застосунки",
@@ -1420,7 +1436,20 @@ var dict = {
             "lock_inhibit_fs_hint": "Призупиняти таймер бездіяльності, коли активна гра або відео на весь екран",
             "active_summary": "активних: {active} · усього: {total} · основний: {primary}",
             "confirm_new_configuration": "Нову конфігурацію застосовано. Підтвердіть її протягом {seconds} с, інакше попередня конфігурація повернеться автоматично.",
-            "topbar_value": "Верхня панель: {value}"
+            "topbar_value": "Верхня панель: {value}",
+            "dpms_timeout_label": "Автовимкнення екрана (DPMS)",
+            "dpms_timeout_hint": "Нативний Wayland zwlr-output-power-management-v1 без зовнішніх утиліт",
+            "dpms_off": "Вимк.",
+            "night_light_title": "Нічне світло (CTM)",
+            "night_light_desc": "Нативна колірна матриця Hyprland без hyprsunset",
+            "night_light_blocked": "Заблоковано іншим клієнтом (наприклад, hyprsunset)",
+            "night_light_temp": "Температура",
+            "night_light_schedule": "За розкладом (21:00–07:00)",
+            "night_light_pause_fs": "Пауза у повноекранному режимі",
+            "ddc_title": "Зовнішні монітори (DDC/CI)",
+            "ddc_found": "Знайдено моніторів DDC/CI: {count}",
+            "ddc_empty": "Зовнішніх моніторів DDC/CI не виявлено (натисніть «Сканувати»)",
+            "ddc_scan": "Сканувати"
         },
         "notificationspage": {
             "osd_title": "ЕКРАННІ ІНДИКАТОРИ (OSD)",
@@ -1783,7 +1812,8 @@ var dict = {
             "no_widgets_added_yet": "Ще немає доданих віджетів",
             "unknown_type": "  (неизвестный тип)",
             "configure": "Налаштувати",
-            "add_to_value": "Додати на {target}"
+            "add_to_value": "Додати на {target}",
+            "auto_layout_calm": "Авторозташування (спокійна зона)"
         },
         "aboutpage": {
             "description": "QuickShellUA — оболонка для Hyprland на базі Quickshell.",
@@ -3092,5 +3122,30 @@ var dict = {
         "palette_picker_desc": "8× лупа з HEX / RGB / OKLCH",
         "palette_qr": "Сканер QR-коду",
         "palette_qr_desc": "Розпізнати QR-код на екрані"
+    },
+    "polkit": {
+        "title": "Потрібна автентифікація",
+        "default_message": "Введіть пароль адміністратора для підтвердження дії",
+        "password_placeholder": "Пароль...",
+        "cancel": "Скасувати",
+        "authenticate": "Підтвердити"
+    },
+    "privacy": {
+        "sharing_active": "Демонстрація / запис екрана — сповіщення приховано"
+    },
+    "btpair": {
+        "title": "Запит сполучення Bluetooth",
+        "confirm_desc": "Переконайтеся, що цей код збігається з кодом на пристрої:",
+        "enter_pin": "Введіть PIN-код для сполучення:",
+        "enter_passkey": "Введіть цифровий ключ доступу:",
+        "display_desc": "Введіть цей код на пристрої Bluetooth:",
+        "authorize_desc": "Дозволити сполучення та підключення цьому пристрою?",
+        "accept": "Підтвердити",
+        "reject": "Відхилити",
+        "close": "Закрити"
+    },
+    "switcher": {
+        "title": "Перемикач вікон",
+        "hint": "Tab — далі · Shift+Tab — назад · Enter — обрати · Esc — скасувати"
     }
 }

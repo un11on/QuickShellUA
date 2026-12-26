@@ -2,8 +2,8 @@
 name = "hypr-d"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Native Hyprland IPC UNIX-socket & CapsLock/NumLock daemon for QuickShellUA"
-license.workspace = true
 
 [dependencies]
 hypr-ipc = { path = "../hypr-ipc" }

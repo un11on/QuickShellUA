@@ -150,18 +150,11 @@ QtObject {
         CtrlService.sendNotification(title, body, "alarm-symbolic")
 
         if (root.soundEnabled) {
-            Quickshell.execDetached([
-                "sh", "-c",
-                "for f in /usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga " +
-                "/usr/share/sounds/freedesktop/stereo/complete.oga " +
-                "/usr/share/sounds/freedesktop/stereo/bell.oga; do " +
-                "  if [ -r \"$f\" ]; then " +
-                "    if command -v pw-play >/dev/null 2>&1; then exec pw-play \"$f\"; " +
-                "    elif command -v paplay >/dev/null 2>&1; then exec paplay \"$f\"; fi; " +
-                "  fi; " +
-                "done",
-                "sh"
-            ])
+            DaemonService.send("media", {
+                id: 0,
+                cmd: "sound.play",
+                args: { kind: "timer" }
+            })
         }
     }
 

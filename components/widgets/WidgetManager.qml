@@ -475,4 +475,85 @@ QtObject {
                                  record.widgetWidth, record.widgetHeight, false)
         }
     }
+
+    // Smart Calm-Zone Auto-Layout: calls `wall.analyze` in qsua daemon and places
+    // widgets into calm non-overlapping zones with collision reflow + grid snap.
+    function autoLayoutCalmZones(screen, callback) {
+        if (!screen) {
+            if (typeof callback === "function") callback(false, "no screen")
+            return
+        }
+        var key = root.screenKeyForScreen(screen)
+        var wallPath = WallpaperService.wallpaperForScreen(screen.name) || WallpaperService.currentPath || ""
+        var mw = Math.max(800, Number(screen.width || 1920))
+        var mh = Math.max(600, Number(screen.height || 1080))
+        var topMargin = 56
+        var gap = 16
+
+        function applyZones(zones) {
+            var placed = []
+            var widgetIndices = []
+            for (var i = 0; i < instances.count; ++i) {
+                var rec = instances.get(i)
+                if (rec.screenKey === key && rec.instanceEnabled)
+                    widgetIndices.push(i)
+            }
+            for (var k = 0; k < widgetIndices.length; ++k) {
+                var rec2 = instances.get(widgetIndices[k])
+                var ww = Math.max(120, Number(rec2.widgetWidth || 280))
+                var wh = Math.max(80, Number(rec2.widgetHeight || 160))
+                var z = (zones && zones.length > 0) ? zones[k % zones.length] : null
+                var tx = z ? Math.round(z.pxX) : (48 + (k % 3) * 340)
+                var ty = z ? Math.max(topMargin, Math.round(z.pxY)) : (topMargin + 20 + Math.floor(k / 3) * 240)
+
+                // Collision reflow solver: shift down or right until no overlap
+                var tries = 0
+                while (tries < 24) {
+                    var hit = false
+                    for (var p = 0; p < placed.length; ++p) {
+                        var b = placed[p]
+                        if (tx < b.x + b.w + gap && tx + ww + gap > b.x &&
+                            ty < b.y + b.h + gap && ty + wh + gap > b.y) {
+                            hit = true
+                            ty = b.y + b.h + gap
+                            if (ty + wh > mh - 24) {
+                                ty = topMargin + 16
+                                tx = b.x + b.w + gap
+                                if (tx + ww > mw - 24)
+                                    tx = 24
+                            }
+                            break
+                        }
+                    }
+                    if (!hit) break
+                    tries++
+                }
+                // Snap to grid
+                tx = Math.max(16, Math.min(mw - ww - 16, Math.round(tx / root.gridSize) * root.gridSize))
+                ty = Math.max(topMargin, Math.min(mh - wh - 16, Math.round(ty / root.gridSize) * root.gridSize))
+                placed.push({ x: tx, y: ty, w: ww, h: wh })
+                root.setGeometry(rec2.instanceId, tx, ty, ww, wh, false)
+            }
+            root.persist()
+            root.revision++
+        }
+
+        if (wallPath !== "" && DaemonService.running) {
+            DaemonService.request("wall", "analyze", {
+                path: wallPath,
+                monitorW: mw,
+                monitorH: mh,
+                topBarPx: topMargin
+            }, function(ok, data, err) {
+                var zones = (ok && data && Array.isArray(data.recommendedZones)) ? data.recommendedZones : []
+                applyZones(zones)
+                if (typeof callback === "function")
+                    callback(true, zones.length > 0 ? "calm" : "grid")
+            })
+        } else {
+            applyZones([])
+            if (typeof callback === "function")
+                callback(true, "grid")
+        }
+    }
 }

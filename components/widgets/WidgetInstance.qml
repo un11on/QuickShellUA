@@ -37,7 +37,22 @@ Item {
     // повертаємо стандартну підкладку, щоб було видно межі та ручки.
     readonly property bool frameHidden: root.frameless && !root.editMode
 
-    x: displayX
+    // Subtle secondary parallax (~0.25x of wallpaper parallax, zero timers)
+    readonly property bool _parallaxOn: !root.editMode && !root.moving
+        && !!(Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallax !== false)
+    readonly property real _parallaxStrength: Number((Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallaxStrength !== undefined) ? Config.settings.Wallpaper.parallaxStrength : 1.0)
+    readonly property real _parallaxTarget: {
+        if (!_parallaxOn) return 0
+        var ws = Math.max(1, Number(HyprService.activeWorkspaceId || 1))
+        var norm = Math.max(-1.0, Math.min(1.0, (((ws - 1) % 7) - 3) / 3.0))
+        return Math.round(-norm * 10.0 * Math.max(0.0, Math.min(1.5, _parallaxStrength)))
+    }
+    property real _parallaxOffset: _parallaxTarget
+    Behavior on _parallaxOffset {
+        NumberAnimation { duration: 450; easing.type: Easing.OutCubic }
+    }
+
+    x: displayX + _parallaxOffset
     y: displayY
     width: displayWidth
     height: displayHeight

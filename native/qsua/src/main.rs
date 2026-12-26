@@ -3,6 +3,7 @@ mod daemon;
 mod doctor;
 mod http;
 mod notes;
+mod rpc;
 
 use std::env;
 use std::path::Path;

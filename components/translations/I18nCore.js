@@ -10,10 +10,10 @@
 .import "uk.js" as Uk
 .import "en.js" as En
 
-var SUPPORTED_LANGUAGES = ["en", "uk"]
-var FALLBACK_LANGUAGE = "en"
+var SUPPORTED_LANGUAGES = ["uk", "en"]
+var FALLBACK_LANGUAGE = "uk"
 
-var _language = "en"
+var _language = "uk"
 var _warnedMissing = ({})
 
 function normalizeLanguage(lang) {
@@ -34,9 +34,9 @@ function getLanguage() {
 }
 
 function _dictionaryFor(lang) {
-    if (lang === "uk")
-        return Uk.dict
-    return En.dict
+    if (lang === "en")
+        return En.dict
+    return Uk.dict
 }
 
 function _lookup(lang, key) {

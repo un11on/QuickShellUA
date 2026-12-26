@@ -83,11 +83,15 @@ ShellOverlayWindow {
     property var _smartInstant: null
     property var _smartItems: []
     property string _smartMode: ""
+    property int _fileReqId: 0
+    property var _fileItems: []
     property bool _userMovedSelection: false
 
     readonly property bool commandMode: query.length > 0 && query.charAt(0) === ">"
     readonly property bool symbolMode: query.length > 0 && (query.charAt(0) === ":" || query.toLowerCase() === "nf" || query.toLowerCase().indexOf("nf ") === 0)
     readonly property bool calcMode: query.length > 0 && query.charAt(0) === "="
+    readonly property bool fileMode: query.length > 0 && (query.charAt(0) === "/" || query.toLowerCase().indexOf("f ") === 0)
+    readonly property string fileQuery: fileMode ? (query.charAt(0) === "/" ? query.slice(1).trim() : query.slice(2).trim()) : ""
     readonly property bool hasConfirm: confirmItem !== null
     readonly property int closeDuration: Math.max(90, Theme.animDurFor("popup", 150))
 
@@ -321,23 +325,6 @@ ShellOverlayWindow {
         }
     }
 
-    Process {
-        id: appsScanProc
-        running: false
-        command: [paletteRoot.searchCtlPath, "search", "apps"]
-        stdout: StdioCollector {
-            id: appsScanOut
-            waitForEnd: true
-        }
-        stderr: StdioCollector {
-            id: appsScanErr
-            waitForEnd: true
-        }
-        onExited: function(exitCode, exitStatus) {
-            paletteRoot.onAppsScanFinished(exitCode)
-        }
-    }
-
     Timer {
         id: smartQueryTimer
         interval: 45
@@ -345,39 +332,33 @@ ShellOverlayWindow {
         onTriggered: paletteRoot.runSmartQuery()
     }
 
-    Process {
-        id: smartQueryProc
-        running: false
-        stdout: StdioCollector {
-            id: smartQueryOut
-            waitForEnd: true
-        }
-        onExited: function(exitCode, exitStatus) {
-            if (paletteRoot._smartInFlightId !== paletteRoot._smartReqId) {
-                if (paletteRoot.shown && !paletteRoot.closing && paletteRoot.query.trim().length > 0
-                        && !paletteRoot.commandMode && !paletteRoot.helpVisible)
-                    paletteRoot.runSmartQuery()
-                return
-            }
-            if (!paletteRoot.shown || paletteRoot.closing || exitCode !== 0)
-                return
-            var text = String(smartQueryOut.text || "").trim()
-            if (text.length === 0 || text.charAt(0) !== "{")
-                return
-            try {
-                var data = JSON.parse(text)
-                paletteRoot._smartMode = String(data.mode || "")
-                paletteRoot._smartInstant = data.instant || null
-                paletteRoot._smartItems = Array.isArray(data.items) ? data.items : []
-                paletteRoot.rebuild(false)
-            } catch (e) {}
-        }
+    Timer {
+        id: fileQueryTimer
+        interval: 160
+        repeat: false
+        onTriggered: paletteRoot.runFileQuery()
     }
 
     function scheduleSmartQuery() {
         paletteRoot._smartReqId++
         paletteRoot._userMovedSelection = false
         var q = paletteRoot.query.trim()
+        if (paletteRoot.fileMode) {
+            smartQueryTimer.stop()
+            paletteRoot._smartInstant = null
+            paletteRoot._smartItems = []
+            paletteRoot._smartMode = ""
+            paletteRoot._fileReqId++
+            if (paletteRoot.fileQuery.length < 2) {
+                fileQueryTimer.stop()
+                paletteRoot._fileItems = []
+            } else {
+                fileQueryTimer.restart()
+            }
+            return
+        }
+        fileQueryTimer.stop()
+        paletteRoot._fileItems = []
         if (q.length === 0 || paletteRoot.commandMode || paletteRoot.helpVisible) {
             smartQueryTimer.stop()
             paletteRoot._smartInstant = null
@@ -394,15 +375,40 @@ ShellOverlayWindow {
         }
     }
 
+    function runFileQuery() {
+        var fq = paletteRoot.fileQuery
+        if (!paletteRoot.fileMode || fq.length < 2) {
+            paletteRoot._fileItems = []
+            return
+        }
+        var reqId = paletteRoot._fileReqId
+        DaemonService.request("search", "files", {
+            query: fq,
+            limit: 25,
+            maxCandidates: 500,
+            budgetMs: 1200
+        }, function(ok, data) {
+            if (reqId !== paletteRoot._fileReqId || !paletteRoot.shown || paletteRoot.closing || !ok || !data)
+                return
+            paletteRoot._fileItems = Array.isArray(data.items) ? data.items : []
+            paletteRoot.rebuild(false)
+        }, 2500)
+    }
+
     function runSmartQuery() {
         var q = paletteRoot.query.trim()
         if (q.length === 0 || paletteRoot.commandMode || paletteRoot.helpVisible)
             return
-        if (smartQueryProc.running)
-            return
-        paletteRoot._smartInFlightId = paletteRoot._smartReqId
-        smartQueryProc.command = [paletteRoot.searchCtlPath, "search", "query", q, "--limit", "24"]
-        smartQueryProc.running = true
+        var reqId = paletteRoot._smartReqId
+        paletteRoot._smartInFlightId = reqId
+        DaemonService.request("search", "query", { query: q, limit: 24 }, function(ok, data) {
+            if (reqId !== paletteRoot._smartReqId || !paletteRoot.shown || paletteRoot.closing || !ok || !data)
+                return
+            paletteRoot._smartMode = String(data.mode || "")
+            paletteRoot._smartInstant = data.instant || null
+            paletteRoot._smartItems = Array.isArray(data.items) ? data.items : []
+            paletteRoot.rebuild(false)
+        }, 4000)
     }
 
     function copyInstantAnswer() {
@@ -665,15 +671,27 @@ ShellOverlayWindow {
     // Application index (native Rust `qsua search apps`)
     // ========================================================================
     function requestAppsScan() {
-        if (appsScanProc.running)
+        if (paletteRoot._appsLoading)
             return
         paletteRoot._appsLoading = true
-        appsScanProc.command = [paletteRoot.searchCtlPath, "search", "apps"]
-        appsScanProc.running = true
+        DaemonService.request("search", "apps", {}, function(ok, resp, err) {
+            paletteRoot._appsLoading = false
+            if (!ok || !resp) {
+                console.warn("Palette: application scan failed:", err)
+                return
+            }
+            var data = resp.data !== undefined ? resp.data : resp
+            if (typeof data === "string") {
+                try { data = JSON.parse(data) } catch (e) { return }
+            }
+            if (data) {
+                paletteRoot.applyAppsScan(data)
+            }
+        }, 8000)
     }
 
     function ensureApps(force) {
-        if (appsScanProc.running)
+        if (paletteRoot._appsLoading)
             return
         if (paletteRoot._appsReady && force !== true)
             return
@@ -1166,6 +1184,40 @@ ShellOverlayWindow {
                 for (var nj = 0; nj < noteRows.length; ++nj)
                     rows.push(noteRows[nj])
             }
+        }
+
+        if (paletteRoot.fileMode) {
+            if (paletteRoot.fileQuery.length < 2) {
+                return [paletteRoot.hintRow("hint:files-short",
+                    I18n.t("palette.commandpalette.files_hint_title"),
+                    I18n.t("palette.commandpalette.files_hint_desc"))]
+            }
+            if (paletteRoot._fileItems.length === 0) {
+                return [paletteRoot.hintRow("hint:files-empty",
+                    I18n.t("palette.commandpalette.files_no_matches"),
+                    paletteRoot.fileQuery)]
+            }
+            var frows = [paletteRoot.headerRow(I18n.t("palette.commandpalette.files_header"), paletteRoot._fileItems.length)]
+            for (var fi = 0; fi < paletteRoot._fileItems.length; ++fi) {
+                var f = paletteRoot._fileItems[fi]
+                if (!f) continue
+                frows.push({
+                    kind: "item",
+                    category: "files",
+                    id: "file:" + f.path,
+                    title: String(f.name || f.path),
+                    subtitle: String(f.dir || ""),
+                    glyph: f.isDir ? "󰉋" : "󰈔",
+                    iconSource: "",
+                    hint: f.ext ? String(f.ext).toUpperCase() : (f.isDir ? "DIR" : "FILE"),
+                    handler: "openFile",
+                    payload: String(f.path || ""),
+                    favoriteId: "",
+                    recordable: false,
+                    danger: false
+                })
+            }
+            return frows
         }
 
         var categories = activeCategory === "all"
@@ -1696,6 +1748,14 @@ ShellOverlayWindow {
             var val = String(item.copyValue || item.payload || "")
             if (val.length > 0)
                 ClipboardService.setText(val)
+        } else if (handler === "openFile") {
+            var fp = String(item.payload || "")
+            if (fp.length > 0)
+                DaemonService.request("search", "open", { path: fp })
+        } else if (handler === "revealFile") {
+            var rp = String(item.payload || "")
+            if (rp.length > 0)
+                DaemonService.request("search", "reveal", { path: rp })
         } else if (handler === "openNote") {
             var noteId = String(item.payload || "")
             if (noteId.length > 0)
@@ -1919,11 +1979,10 @@ ShellOverlayWindow {
     // ========================================================================
     Rectangle {
         anchors.fill: parent
-        // Light scrim only: the desktop must stay sharp behind the card.
-        // Background blur is disabled for this namespace in hyprland.lua.
-        color: Theme.isLightTheme
-            ? Qt.rgba(0, 0, 0, 0.16)
-            : Qt.rgba(0, 0, 0, 0.30)
+        // Strictly transparent outside the card (alpha = 0.0) so Hyprland's
+        // `blur = true, ignore_alpha = 0.1` blurs ONLY the card and keeps the
+        // desktop behind it 100% sharp with zero fullscreen haze.
+        color: "transparent"
         opacity: paletteRoot.shown ? 1 : 0
         Behavior on opacity {
             NumberAnimation {

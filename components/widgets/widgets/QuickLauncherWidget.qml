@@ -17,45 +17,27 @@ Item {
     property var favorites: settings.favorites || []
     property string searchQuery: ""
 
-    // Load .desktop files
-    Process {
-        id: appLoader
-        running: false
-        command: ["sh", "-c",
-            "find /usr/share/applications /usr/local/share/applications " +
-            "$HOME/.local/share/applications -name '*.desktop' -maxdepth 2 2>/dev/null | " +
-            "while IFS= read -r f; do " +
-            "  name=$(grep -m1 '^Name=' \"$f\" | cut -d= -f2-); " +
-            "  icon=$(grep -m1 '^Icon=' \"$f\" | cut -d= -f2-); " +
-            "  exec=$(grep -m1 '^Exec=' \"$f\" | cut -d= -f2- | sed 's/ %[a-zA-Z]//g'); " +
-            "  nodisplay=$(grep -m1 '^NoDisplay=' \"$f\" | cut -d= -f2-); " +
-            "  hidden=$(grep -m1 '^Hidden=' \"$f\" | cut -d= -f2-); " +
-            "  if [ -n \"$name\" ] && [ \"$nodisplay\" != \"true\" ] && [ \"$hidden\" != \"true\" ]; then " +
-            "    printf '%s\\t%s\\t%s\\n' \"$name\" \"$icon\" \"$exec\"; " +
-            "  fi; " +
-            "done | sort -t$'\t' -k1,1 -u 2>&1"
-        ]
-        stdout: StdioCollector { id: appOutput }
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode === 0) {
-                var lines = appOutput.text.trim().split("\n")
-                var result = []
-                for (var i = 0; i < lines.length; i++) {
-                    var parts = lines[i].split("\t")
-                    if (parts.length >= 3 && parts[0].trim()) {
-                        result.push({
-                            name: parts[0].trim(),
-                            icon: parts[1] ? parts[1].trim() : "",
-                            exec: parts[2] ? parts[2].trim() : ""
-                        })
-                    }
-                }
-                root.allApps = result
-            } else {
-                console.error("QuickLauncher: appLoader exited with code", exitCode)
-                console.error("QuickLauncher: stdout/stderr:", appOutput.text)
-            }
+    // Native Quickshell DesktopEntries (0 sh/find/grep Process!)
+    function _loadFromDesktopEntries() {
+        var list = (DesktopEntries.applications && DesktopEntries.applications.values)
+            ? DesktopEntries.applications.values : []
+        var result = []
+        var seen = ({})
+        for (var i = 0; i < list.length; ++i) {
+            var e = list[i]
+            if (!e || e.noDisplay) continue
+            var nm = String(e.name || "").trim()
+            if (!nm || seen[nm]) continue
+            seen[nm] = true
+            result.push({
+                name: nm,
+                icon: String(e.icon || ""),
+                exec: String(e.id || nm),
+                entry: e
+            })
         }
+        result.sort(function(a, b) { return a.name.localeCompare(b.name) })
+        root.allApps = result
     }
 
     property bool _appsRequested: false
@@ -64,7 +46,7 @@ Item {
         if (root.previewMode || root._appsRequested)
             return
         root._appsRequested = true
-        appLoader.running = true
+        root._loadFromDesktopEntries()
     }
 
     function filteredApps() {
@@ -72,8 +54,6 @@ Item {
         var result = []
 
         if (!needle && root.favorites.length > 0) {
-            // Show favorites first. Before the lazy .desktop scan completes,
-            // keep favorites visible as lightweight placeholders.
             for (var f = 0; f < root.favorites.length; f++) {
                 var found = false
                 for (var a = 0; a < root.allApps.length; a++) {
@@ -84,7 +64,7 @@ Item {
                     }
                 }
                 if (!found)
-                    result.push({ name: root.favorites[f], icon: "", exec: "" })
+                    result.push({ name: root.favorites[f], icon: "", exec: "", entry: null })
             }
             return result
         }
@@ -97,15 +77,18 @@ Item {
         return result.slice(0, 50)
     }
 
-    function launchApp(exec) {
-        if (!exec) { root.ensureApps(); return }
-        launchProc.command = ["sh", "-c", exec + " &"]
-        launchProc.running = true
-    }
-
-    Process {
-        id: launchProc
-        running: false
+    function launchApp(execOrId) {
+        if (!execOrId) { root.ensureApps(); return }
+        for (var i = 0; i < root.allApps.length; ++i) {
+            var a = root.allApps[i]
+            if (a && (a.exec === execOrId || a.name === execOrId) && a.entry) {
+                a.entry.execute()
+                return
+            }
+        }
+        var found = DesktopEntries.byId(String(execOrId))
+        if (found)
+            found.execute()
     }
 
     function toggleFavorite(appName) {

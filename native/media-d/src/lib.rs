@@ -877,6 +877,23 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 viz.unsubscribe();
                 reply(&emitter, cmd.id, Ok(()));
             }
+            "sound.play" => {
+                let kind = args
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("timer")
+                    .to_string();
+                let path = args
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let em = emitter.clone();
+                let req_id = cmd.id;
+                thread::spawn(move || {
+                    let res = pw::play_sound(&kind, path.as_deref());
+                    reply(&em, req_id, res);
+                });
+            }
             other => {
                 reply(&emitter, cmd.id, Err(format!("unknown command: {other}")));
             }
