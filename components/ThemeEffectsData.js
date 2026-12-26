@@ -77,71 +77,71 @@ var thematicEffects = {
     },
 
     // -------------------------------------------------------------
-    // WINTER (Зима): 4 light + 4 dark (snowflakes, aurora stars, ice glare)
+    // WINTER (Зима): 4 light + 4 dark with unique festive identities
     // -------------------------------------------------------------
     "Glacial Ice": {
-        category: "winter", title: "Glacial Ice Snowflakes",
-        particleType: "snowflake", particleCount: 18, particleSpeed: 0.75, sizeMin: 2.5, sizeMax: 5.5,
-        particleColors: ["#156199", "#267e9c", "#4d9ec7", "#7ac0e0"],
-        glowType: "icy", glowColor: "#267e9c", glowIntensity: 0.34, glowRadius: 14,
-        borderStyle: "icy", borderColor: "#156199", borderPulse: false, borderSpeed: 0.7,
-        ambientGlowColor: "#4d9ec7", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.2, gravity: 0.35
+        category: "winter", winterVariant: "light_crystal", title: "Glacial Ice Crystals",
+        particleType: "snowflake", particleCount: 18, particleSpeed: 0.72, sizeMin: 2.5, sizeMax: 5.5,
+        particleColors: ["#12639e", "#2888a8", "#4da3cc", "#82c5e6"],
+        glowType: "icy", glowColor: "#2888a8", glowIntensity: 0.34, glowRadius: 14,
+        borderStyle: "icy", borderColor: "#12639e", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#4da3cc", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.2, gravity: 0.35
     },
     "Snow Minimal": {
-        category: "winter", title: "Quiet Minimal Snowfall",
-        particleType: "snowflake", particleCount: 16, particleSpeed: 0.6, sizeMin: 2.5, sizeMax: 5.0,
-        particleColors: ["#375c85", "#4d7799", "#7c9bb8", "#9cb4cc"],
-        glowType: "soft", glowColor: "#4d7799", glowIntensity: 0.28, glowRadius: 12,
-        borderStyle: "icy", borderColor: "#375c85", borderPulse: false, borderSpeed: 0.6,
-        ambientGlowColor: "#7c9bb8", ambientGlowOpacity: 0.06, shimmer: false, wind: 0.1, gravity: 0.3
+        category: "winter", winterVariant: "light_snow", title: "Quiet Minimal Snowfall",
+        particleType: "snowflake", particleCount: 16, particleSpeed: 0.58, sizeMin: 2.5, sizeMax: 5.0,
+        particleColors: ["#355d8a", "#527da6", "#7c9bb8", "#9cb4cc"],
+        glowType: "soft", glowColor: "#527da6", glowIntensity: 0.28, glowRadius: 12,
+        borderStyle: "icy", borderColor: "#355d8a", borderPulse: false, borderSpeed: 0.6,
+        ambientGlowColor: "#7c9bb8", ambientGlowOpacity: 0.06, shimmer: false, wind: 0.12, gravity: 0.3
     },
     "Frosty Morning": {
-        category: "winter", title: "Turquoise Rime Crystals",
-        particleType: "snowflake", particleCount: 18, particleSpeed: 0.8, sizeMin: 2.5, sizeMax: 5.2,
-        particleColors: ["#147582", "#3a6c94", "#5aa8b5", "#8cc7d1"],
-        glowType: "icy", glowColor: "#147582", glowIntensity: 0.32, glowRadius: 14,
-        borderStyle: "icy", borderColor: "#147582", borderPulse: false, borderSpeed: 0.75,
+        category: "winter", winterVariant: "light_crystal", title: "Turquoise Rime Crystals",
+        particleType: "snowflake", particleCount: 18, particleSpeed: 0.78, sizeMin: 2.5, sizeMax: 5.2,
+        particleColors: ["#127887", "#386f99", "#5aa8b5", "#8cc7d1"],
+        glowType: "icy", glowColor: "#127887", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "icy", borderColor: "#127887", borderPulse: false, borderSpeed: 0.75,
         ambientGlowColor: "#5aa8b5", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.25, gravity: 0.38
     },
     "Crystal Day": {
-        category: "winter", title: "Sparkling Ice Crystal Glint",
+        category: "winter", winterVariant: "light_crystal", title: "Sparkling Ice Crystal Glint",
         particleType: "glare", particleCount: 16, particleSpeed: 0.65, sizeMin: 2.0, sizeMax: 4.8,
-        particleColors: ["#434ea6", "#2b77a8", "#7985d9", "#8ec5e8"],
-        glowType: "icy", glowColor: "#434ea6", glowIntensity: 0.32, glowRadius: 14,
-        borderStyle: "icy", borderColor: "#434ea6", borderPulse: false, borderSpeed: 0.7,
-        ambientGlowColor: "#7985d9", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.15, gravity: 0.15
+        particleColors: ["#4452b0", "#2a7cb0", "#7985d9", "#8ec5e8"],
+        glowType: "icy", glowColor: "#4452b0", glowIntensity: 0.32, glowRadius: 14,
+        borderStyle: "icy", borderColor: "#4452b0", borderPulse: false, borderSpeed: 0.7,
+        ambientGlowColor: "#7985d9", ambientGlowOpacity: 0.08, shimmer: true, wind: 0.15, gravity: 0.18
     },
     "Polar Night": {
-        category: "winter", title: "Polar Cyan Starlight",
-        particleType: "star", particleCount: 22, particleSpeed: 0.55, sizeMin: 2.0, sizeMax: 4.8,
-        particleColors: ["#78dcff", "#9cb8ff", "#ffffff", "#b8e8ff"],
-        glowType: "icy", glowColor: "#78dcff", glowIntensity: 0.48, glowRadius: 18,
-        borderStyle: "icy", borderColor: "#78dcff", borderPulse: true, borderSpeed: 0.75,
-        ambientGlowColor: "#78dcff", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.1, gravity: 0.05
+        category: "winter", winterVariant: "starry", title: "Starry New Year Night & Snowfall",
+        particleType: "star", particleCount: 24, particleSpeed: 0.58, sizeMin: 2.0, sizeMax: 5.0,
+        particleColors: ["#ffd98a", "#b8dcff", "#ffffff", "#ffe8b3"],
+        glowType: "icy", glowColor: "#ffd98a", glowIntensity: 0.50, glowRadius: 18,
+        borderStyle: "icy", borderColor: "#b8dcff", borderPulse: true, borderSpeed: 0.72,
+        ambientGlowColor: "#b8dcff", ambientGlowOpacity: 0.13, shimmer: true, wind: 0.16, gravity: 0.18
     },
     "Northern Lights": {
-        category: "winter", title: "Arctic Aurora Shimmer",
-        particleType: "star", particleCount: 20, particleSpeed: 0.65, sizeMin: 2.0, sizeMax: 5.0,
-        particleColors: ["#5ef2c0", "#78c7ff", "#a6ffdf", "#d4f5ff"],
-        glowType: "neon", glowColor: "#5ef2c0", glowIntensity: 0.54, glowRadius: 20,
-        borderStyle: "neon", borderColor: "#5ef2c0", borderPulse: true, borderSpeed: 1.0,
-        ambientGlowColor: "#5ef2c0", ambientGlowOpacity: 0.14, shimmer: true, wind: 0.15, gravity: -0.15
+        category: "winter", winterVariant: "aurora", title: "Living Aurora Borealis",
+        particleType: "star", particleCount: 20, particleSpeed: 0.62, sizeMin: 2.0, sizeMax: 4.8,
+        particleColors: ["#4ef2c4", "#78c7ff", "#a78bfa", "#d4fff5"],
+        glowType: "neon", glowColor: "#4ef2c4", glowIntensity: 0.56, glowRadius: 22,
+        borderStyle: "neon", borderColor: "#4ef2c4", borderPulse: true, borderSpeed: 0.92,
+        ambientGlowColor: "#4ef2c4", ambientGlowOpacity: 0.15, shimmer: true, wind: 0.14, gravity: -0.10
     },
     "Arctic Frost": {
-        category: "winter", title: "Arctic Blizzard Gust",
-        particleType: "snowflake", particleCount: 24, particleSpeed: 1.25, sizeMin: 2.0, sizeMax: 5.2,
-        particleColors: ["#70c4ff", "#a8dfff", "#ffffff", "#c9ebff"],
-        glowType: "icy", glowColor: "#70c4ff", glowIntensity: 0.48, glowRadius: 16,
-        borderStyle: "icy", borderColor: "#70c4ff", borderPulse: true, borderSpeed: 1.05,
-        ambientGlowColor: "#70c4ff", ambientGlowOpacity: 0.11, shimmer: true, wind: 0.7, gravity: 0.5
+        category: "winter", winterVariant: "crystal", title: "Crystal Palace & Ice Shimmer",
+        particleType: "snowflake", particleCount: 24, particleSpeed: 0.95, sizeMin: 2.2, sizeMax: 5.4,
+        particleColors: ["#7dd3fc", "#e0f2fe", "#ffffff", "#bae6fd"],
+        glowType: "icy", glowColor: "#7dd3fc", glowIntensity: 0.50, glowRadius: 18,
+        borderStyle: "icy", borderColor: "#7dd3fc", borderPulse: true, borderSpeed: 0.95,
+        ambientGlowColor: "#7dd3fc", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.45, gravity: 0.44
     },
     "Winter Pine": {
-        category: "winter", title: "Silver Pine Snowfall",
-        particleType: "snowflake", particleCount: 18, particleSpeed: 0.7, sizeMin: 2.5, sizeMax: 5.5,
-        particleColors: ["#86e0ce", "#9bc7e8", "#ffffff", "#d4f2ed"],
-        glowType: "icy", glowColor: "#86e0ce", glowIntensity: 0.42, glowRadius: 16,
-        borderStyle: "icy", borderColor: "#86e0ce", borderPulse: false, borderSpeed: 0.7,
-        ambientGlowColor: "#86e0ce", ambientGlowOpacity: 0.10, shimmer: false, wind: 0.2, gravity: 0.38
+        category: "winter", winterVariant: "garland", title: "Festive Pine & Warm Garland",
+        particleType: "snowflake", particleCount: 16, particleSpeed: 0.62, sizeMin: 2.2, sizeMax: 5.0,
+        particleColors: ["#f2c97d", "#ffe8b3", "#ffffff", "#5fd6a8"],
+        glowType: "warm", glowColor: "#f2c97d", glowIntensity: 0.48, glowRadius: 18,
+        borderStyle: "warm", borderColor: "#f2c97d", borderPulse: true, borderSpeed: 0.65,
+        ambientGlowColor: "#f2c97d", ambientGlowOpacity: 0.12, shimmer: true, wind: 0.16, gravity: 0.30
     },
 
     // -------------------------------------------------------------

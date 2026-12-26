@@ -243,6 +243,14 @@ ShellOverlayWindow {
                     color: Theme.topHighlight
                 }
 
+                // Winter Atmosphere / Theme effects overlay (auto-pauses when SidePanel is closed)
+                ThemeEffectOverlay {
+                    radius: Theme.radiusLg
+                    showParticles: false
+                    showBorder: false
+                    suspended: !root.isOpen
+                }
+
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 14

@@ -35,11 +35,29 @@ Item {
     // Повний click-through: декоративний шар ніколи не перехоплює кліки.
     enabled: false
 
-    readonly property bool isEffectActive: Theme.effectsEnabled && !root.suspended
+    readonly property bool isEffectActive: (Theme.effectsEnabled || Theme.winterAtmosphereEnabled) && !root.suspended
                                            && root.visible && root.width > 0 && root.height > 0
-    readonly property bool isWinter: Theme.effectsEnabled && Theme.effectCategory === "winter"
+    readonly property bool isWinter: Theme.winterActive
+    readonly property string winterVariant: {
+        if (Theme.winterAtmosphereEnabled) {
+            var p = Theme.winterEffectivePreset
+            if (p === "festive") return "garland"
+            if (p === "aurora") return "aurora"
+            if (p === "polar") return "starry"
+            return Theme.isLightTheme ? "light_crystal" : "crystal"
+        }
+        return Theme.winterVariant
+    }
+    readonly property bool showFestiveGarland: root.isEffectActive && Theme.winterGarlandActive
+    readonly property bool showAuroraCurtain: root.isEffectActive && Theme.winterAuroraActive && !Theme.isLightTheme
+    readonly property bool showCrystalCap: root.isEffectActive && Theme.winterFrostCapsActive
+                                           && (root.showWinterCap || root.height >= 90)
+    readonly property bool showMiniSnowman: root.isEffectActive && Theme.winterSnowmenActive
+                                            && root.allowPulse && root.height >= 260 && root.width >= 260
+    readonly property bool animateGarland: root.showFestiveGarland && (root.allowPulse || Theme.winterAtmosphereEnabled)
 
-    readonly property bool hasParticles: root.showParticles && Theme.effectParticlesEnabled && root.maxParticles > 0
+    readonly property bool hasParticles: root.showParticles && root.maxParticles > 0
+        && (Theme.winterSnowfallActive || Theme.effectParticlesEnabled)
     readonly property bool hasAurora: root.isWinter && root.showAurora && !Theme.isLightTheme
     readonly property bool hasGlint: root.isWinter && root.showGlassSheen && root.allowPulse && !EffectGovernor.lowPower
     readonly property bool hasAmbient: root.showGlow && Theme.effectsEnabled && Theme.effectAmbientOpacity > 0.01
@@ -50,7 +68,8 @@ Item {
 
     // Register with EffectGovernor ONLY while this overlay actually needs frames.
     readonly property bool needsClock: root.isEffectActive && Theme.animEnabled
-        && (root.hasParticles || root.hasAurora || root.hasGlint || root.hasBorderPulse)
+        && (root.hasParticles || root.hasAurora || root.hasGlint || root.hasBorderPulse
+            || root.animateGarland || (root.allowPulse && root.showAuroraCurtain))
     property bool _clockAcquired: false
 
     onNeedsClockChanged: {
@@ -80,6 +99,8 @@ Item {
     function _particleTypeCode() {
         if (!root.hasParticles)
             return 0.0
+        if (Theme.winterSnowfallActive)
+            return 1.0
         var t = String(Theme.effectParticleType || "")
         if (t === "snowflake") return 1.0
         if (t === "star") return 2.0
@@ -91,6 +112,8 @@ Item {
     }
 
     function _primaryParticleColor() {
+        if (Theme.winterSnowfallActive)
+            return Theme.isLightTheme ? Qt.color("#4c8ec4") : Qt.color("#eef7ff")
         var colors = Theme.effectParticleColors
         if (colors && colors.length > 0)
             return colors[0]
@@ -106,13 +129,23 @@ Item {
 
         property vector2d uSize: Qt.vector2d(Math.max(1, width), Math.max(1, height))
         property real uTime: EffectGovernor.time
-        property real uIntensity: Theme.effectsIntensity
+        property real uIntensity: Theme.winterSnowfallActive
+            ? Math.max(Theme.effectsIntensity, Theme.winterIntensityScale)
+            : Theme.effectsIntensity
         property real uParticleType: root._particleTypeCode()
-        property real uDensity: root.hasParticles
-            ? Math.min(0.65, Math.max(0.08, Math.min(root.maxParticles, Theme.effectActiveParticleCount) / 48.0))
-            : 0.0
-        property real uSpeed: Theme.effectParticleSpeed
-        property real uGravity: Theme.effectGravity
+        property real uDensity: {
+            if (!root.hasParticles) return 0.0
+            if (Theme.winterSnowfallActive) {
+                var baseD = Config.winterAtmosphereIntensity === "gentle" ? 0.34
+                          : (Config.winterAtmosphereIntensity === "max" ? 0.65 : 0.48)
+                return EffectGovernor.lowPower ? Math.min(baseD, 0.36) : baseD
+            }
+            return Math.min(0.65, Math.max(0.08, Math.min(root.maxParticles, Theme.effectActiveParticleCount) / 48.0))
+        }
+        property real uSpeed: Theme.winterSnowfallActive
+            ? (0.95 * Theme.winterSnowSpeed)
+            : Theme.effectParticleSpeed
+        property real uGravity: Theme.winterSnowfallActive ? 0.85 : Theme.effectGravity
         property real uWind: Theme.effectWind
         property real uAurora: root.hasAurora ? 1.0 : 0.0
         property real uGlint: root.hasGlint ? 1.0 : 0.0
@@ -143,20 +176,20 @@ Item {
         }
     }
 
-    // ================= 2. WINTER CORNER FROST CRYSTALS (STATIC, GPU-CACHED) =================
+    // ================= 2. WINTER CORNER CRYSTALS / STARS / PINE ACCENTS (STATIC, GPU-CACHED) =================
     Loader {
         id: frostLoader
         anchors.fill: parent
-        active: root.isWinter && root.showWinterFrost
+        active: root.isEffectActive && Theme.winterFrostCapsActive && root.showWinterFrost
         sourceComponent: Component {
         Canvas {
             id: frostCanvas
             anchors.fill: parent
-            visible: root.isWinter && root.showWinterFrost
+            visible: root.isEffectActive && Theme.winterFrostCapsActive && root.showWinterFrost
             renderTarget: Canvas.Image
             layer.enabled: visible
             layer.smooth: true
-            opacity: Math.min(1.0, 0.85 * Theme.effectsIntensity)
+            opacity: Math.min(1.0, 0.90 * Theme.effectsIntensity)
 
             onVisibleChanged: if (visible) requestPaint()
             onWidthChanged: if (visible) requestPaint()
@@ -166,82 +199,445 @@ Item {
                 target: Theme
                 function onIsLightThemeChanged() { if (frostCanvas.visible) frostCanvas.requestPaint() }
                 function onActiveEffectChanged() { if (frostCanvas.visible) frostCanvas.requestPaint() }
+                function onWinterVariantChanged() { if (frostCanvas.visible) frostCanvas.requestPaint() }
             }
 
             onPaint: {
                 var ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
-                if (!visible || width < 40 || height < 40) return
+                if (!visible || width < 48 || height < 44) return
 
                 var isLight = Theme.isLightTheme
-                var col = isLight ? "rgba(45, 108, 162, 0.24)" : "rgba(210, 240, 255, 0.28)"
-                var glowCol = isLight ? "rgba(95, 160, 215, 0.14)" : "rgba(165, 225, 255, 0.14)"
-                var reach = Math.min(54, Math.min(width, height) * 0.28)
+                var variant = Theme.winterVariant
 
-                function drawBranch(x, y, ang, len, depth) {
-                    if (depth <= 0 || len < 4) return
-                    var ex = x + Math.cos(ang) * len
-                    var ey = y + Math.sin(ang) * len
-                    ctx.beginPath()
-                    ctx.moveTo(x, y)
-                    ctx.lineTo(ex, ey)
-                    ctx.stroke()
-                    if (depth > 1) {
-                        var mx = x + (ex - x) * 0.55
-                        var my = y + (ey - y) * 0.55
-                        drawBranch(mx, my, ang + 0.52, len * 0.48, depth - 1)
-                        drawBranch(mx, my, ang - 0.52, len * 0.48, depth - 1)
-                    }
-                }
-
-                function drawCorner(cx, cy, baseAng) {
-                    var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, reach)
-                    grad.addColorStop(0, glowCol)
-                    grad.addColorStop(1, "rgba(0,0,0,0)")
-                    ctx.fillStyle = grad
-                    ctx.beginPath()
-                    ctx.arc(cx, cy, reach, 0, Math.PI * 2)
-                    ctx.fill()
-
+                function drawHexSnowflake(cx, cy, r, col, lw) {
+                    ctx.save()
+                    ctx.translate(cx, cy)
                     ctx.strokeStyle = col
-                    ctx.lineWidth = 1.0
-                    drawBranch(cx, cy, baseAng - 0.35, reach * 0.78, 3)
-                    drawBranch(cx, cy, baseAng, reach * 0.92, 3)
-                    drawBranch(cx, cy, baseAng + 0.35, reach * 0.72, 3)
+                    ctx.lineWidth = lw
+                    ctx.lineCap = "round"
+                    for (var i = 0; i < 6; ++i) {
+                        var a = i * Math.PI / 3
+                        var ex = Math.cos(a) * r
+                        var ey = Math.sin(a) * r
+                        ctx.beginPath()
+                        ctx.moveTo(0, 0)
+                        ctx.lineTo(ex, ey)
+                        ctx.stroke()
+                        // Crisp crystalline chevrons at 55% and 80%
+                        for (var k = 0; k < 2; ++k) {
+                            var frac = k === 0 ? 0.52 : 0.78
+                            var bLen = r * (k === 0 ? 0.34 : 0.20)
+                            var mx = Math.cos(a) * r * frac
+                            var my = Math.sin(a) * r * frac
+                            ctx.beginPath()
+                            ctx.moveTo(mx, my)
+                            ctx.lineTo(mx + Math.cos(a + 0.65) * bLen, my + Math.sin(a + 0.65) * bLen)
+                            ctx.moveTo(mx, my)
+                            ctx.lineTo(mx + Math.cos(a - 0.65) * bLen, my + Math.sin(a - 0.65) * bLen)
+                            ctx.stroke()
+                        }
+                    }
+                    ctx.restore()
                 }
 
-                drawCorner(4, 4, Math.PI * 0.25)
-                drawCorner(width - 4, 4, Math.PI * 0.75)
-                if (height >= 120) {
-                    drawCorner(4, height - 4, -Math.PI * 0.25)
-                    drawCorner(width - 4, height - 4, -Math.PI * 0.75)
+                function drawFourPointStar(cx, cy, r, col) {
+                    ctx.fillStyle = col
+                    ctx.beginPath()
+                    ctx.moveTo(cx, cy - r)
+                    ctx.lineTo(cx + r * 0.24, cy - r * 0.24)
+                    ctx.lineTo(cx + r, cy)
+                    ctx.lineTo(cx + r * 0.24, cy + r * 0.24)
+                    ctx.lineTo(cx, cy + r)
+                    ctx.lineTo(cx - r * 0.24, cy + r * 0.24)
+                    ctx.lineTo(cx - r, cy)
+                    ctx.lineTo(cx - r * 0.24, cy - r * 0.24)
+                    ctx.closePath()
+                    ctx.fill()
+                }
+
+                if (variant === "starry") {
+                    // Polar Night: soft lunar top rim halo + crisp gold & silver 4-point star sparkles
+                    var lun = ctx.createLinearGradient(0, 0, width, 0)
+                    lun.addColorStop(0, "rgba(184, 220, 255, 0.04)")
+                    lun.addColorStop(0.5, "rgba(255, 217, 138, 0.22)")
+                    lun.addColorStop(1, "rgba(184, 220, 255, 0.04)")
+                    ctx.fillStyle = lun
+                    ctx.fillRect(Math.min(root.radius, 14), 1, Math.max(0, width - Math.min(root.radius, 14) * 2), 2)
+
+                    drawFourPointStar(18, 16, 6.5, "rgba(255, 217, 138, 0.55)")
+                    drawFourPointStar(34, 11, 3.5, "rgba(184, 220, 255, 0.45)")
+                    drawFourPointStar(width - 18, 16, 6.5, "rgba(184, 220, 255, 0.55)")
+                    drawFourPointStar(width - 34, 11, 3.5, "rgba(255, 217, 138, 0.45)")
+                } else if (variant === "garland") {
+                    // Winter Pine: subtle golden-emerald corner sparkles (garland is drawn in garlandLoader)
+                    drawFourPointStar(16, height - 16, 5.0, "rgba(242, 201, 125, 0.42)")
+                    drawFourPointStar(width - 16, height - 16, 5.0, "rgba(95, 214, 168, 0.40)")
+                } else if (variant === "aurora") {
+                    // Northern Lights: polar star glints near corners (aurora ribbon in auroraCurtainLoader)
+                    drawFourPointStar(18, 15, 5.5, "rgba(78, 242, 196, 0.55)")
+                    drawFourPointStar(width - 18, 15, 5.5, "rgba(167, 139, 250, 0.55)")
+                } else {
+                    // Arctic Frost & Light Winter: crisp geometric hexagonal ice crystals (NO blurry cobwebs!)
+                    var mainCol = isLight ? "rgba(24, 98, 156, 0.32)" : "rgba(205, 240, 255, 0.42)"
+                    var subCol = isLight ? "rgba(42, 124, 176, 0.22)" : "rgba(125, 211, 252, 0.28)"
+                    var rBig = Math.min(18, Math.max(10, Math.min(width, height) * 0.14))
+                    var rSm = rBig * 0.55
+                    drawHexSnowflake(18, 18, rBig, mainCol, 1.15)
+                    drawHexSnowflake(38, 12, rSm, subCol, 0.9)
+                    drawHexSnowflake(width - 18, 18, rBig, mainCol, 1.15)
+                    drawHexSnowflake(width - 38, 12, rSm, subCol, 0.9)
+                    if (height >= 140) {
+                        drawHexSnowflake(16, height - 16, rSm, subCol, 0.95)
+                        drawHexSnowflake(width - 16, height - 16, rSm, subCol, 0.95)
+                    }
                 }
             }
         }
-
-        // ================= 3. WINTER TOP SNOW CAP & ICICLES (STATIC, GPU-CACHED) =================
         }
     }
 
+    // ================= 3. FESTIVE WARM GARLAND (WINTER PINE / OPTIONAL ALL WINTER) =================
+    HoverHandler {
+        id: garlandHover
+        enabled: root.showFestiveGarland
+    }
+
+    Loader {
+        id: garlandLoader
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root.height < 64 ? Math.min(30, root.height) : 40
+        active: root.showFestiveGarland
+        sourceComponent: Component {
+        Canvas {
+            id: garlandCanvas
+            anchors.fill: parent
+            visible: root.showFestiveGarland
+            renderTarget: Canvas.Image
+            layer.enabled: !root.animateGarland && visible
+            layer.smooth: true
+            opacity: Math.min(1.0, 0.96 * Theme.winterIntensityScale)
+
+            Connections {
+                target: EffectGovernor
+                enabled: root.animateGarland && root.needsClock
+                function onTimeChanged() {
+                    if (garlandCanvas.visible && garlandCanvas.width > 40)
+                        garlandCanvas.requestPaint()
+                }
+            }
+
+            Connections {
+                target: Theme
+                function onWinterGarlandPaletteChanged() { if (garlandCanvas.visible) garlandCanvas.requestPaint() }
+                function onWinterIntensityScaleChanged() { if (garlandCanvas.visible) garlandCanvas.requestPaint() }
+                function onAccentChanged() { if (garlandCanvas.visible && Theme.winterGarlandPalette === "theme") garlandCanvas.requestPaint() }
+            }
+
+            onWidthChanged: if (visible) requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
+            Component.onCompleted: if (visible) requestPaint()
+
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                if (!visible || width < 60) return
+
+                var t = EffectGovernor.time * Math.max(0.45, Theme.effectsSpeed)
+                var scale = Theme.winterIntensityScale
+                var compact = root.height < 64
+                var pad = compact ? 14 : Math.min(Math.max(root.radius * 0.65, 10), 22)
+                var span = Math.max(20, width - pad * 2)
+                var count = compact
+                    ? Math.max(16, Math.min(26, Math.round(span / 82)))
+                    : Math.max(8, Math.min(16, Math.round(span / 46)))
+                var topY = compact ? 1.5 : 3.0
+                var sag = compact ? 7.5 : 14.5
+
+                // Dark pine-silver festive wire
+                ctx.strokeStyle = Theme.isLightTheme ? "rgba(38, 62, 52, 0.78)" : "rgba(180, 215, 200, 0.45)"
+                ctx.lineWidth = compact ? 1.3 : 1.6
+                ctx.beginPath()
+                ctx.moveTo(pad, topY)
+                for (var i = 0; i < count; ++i) {
+                    var x0 = pad + (i / count) * span
+                    var x1 = pad + ((i + 1) / count) * span
+                    ctx.quadraticCurveTo((x0 + x1) * 0.5, topY + sag, x1, topY)
+                }
+                ctx.stroke()
+
+                var bulbs
+                var pal = Theme.winterGarlandPalette
+                if (pal === "theme") {
+                    var a = Theme.accent
+                    var s = Theme.cfgSecondaryAccent
+                    var ok = Theme.success
+                    var w = Theme.warning
+                    bulbs = [
+                        [Math.round(a.r * 255),  Math.round(a.g * 255),  Math.round(a.b * 255)],
+                        [Math.round(s.r * 255),  Math.round(s.g * 255),  Math.round(s.b * 255)],
+                        [Math.round(ok.r * 255), Math.round(ok.g * 255), Math.round(ok.b * 255)],
+                        [Math.round(w.r * 255),  Math.round(w.g * 255),  Math.round(w.b * 255)],
+                        [255, 245, 214]
+                    ]
+                } else if (pal === "icy") {
+                    bulbs = [
+                        [230, 248, 255],
+                        [86,  204, 242],
+                        [186, 230, 253],
+                        [165, 180, 252],
+                        [245, 251, 255]
+                    ]
+                } else {
+                    bulbs = [
+                        [255, 209, 102], // warm gold #FFD166
+                        [255, 77,  109], // festive ruby #FF4D6D
+                        [46,  229, 157], // bright emerald #2EE59D
+                        [86,  204, 242], // ice blue #56CCF2
+                        [255, 243, 196]  // warm white #FFF3C4
+                    ]
+                }
+                var hoverX = garlandHover.hovered ? garlandHover.point.position.x : -9999
+                var hoverY = garlandHover.hovered ? garlandHover.point.position.y : -9999
+
+                for (var b = 0; b < count; ++b) {
+                    var bx = pad + ((b + 0.5) / count) * span
+                    var by = topY + sag * 0.62
+                    var col = bulbs[b % bulbs.length]
+
+                    var pulse = 0.65 + 0.35 * Math.sin(t * 1.45 + b * 0.95)
+                    var dist = Math.hypot(bx - hoverX, by - hoverY)
+                    var boost = (hoverY >= 0 && hoverY < 80 && dist < 120)
+                        ? Math.pow(1.0 - dist / 120.0, 2) * 0.75
+                        : 0.0
+                    var glowAlpha = Math.min(1.0, (0.78 * pulse + boost) * Math.min(1.25, scale))
+                    var glowR = ((compact ? 12.5 : 16.5) + pulse * (compact ? 4.0 : 6.0) + boost * 8.0) * Math.min(1.2, 0.8 + scale * 0.25)
+
+                    // Vivid colored glow halo
+                    var grad = ctx.createRadialGradient(bx, by + 2.5, 0.8, bx, by + 2.5, glowR)
+                    grad.addColorStop(0.0, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + glowAlpha.toFixed(3) + ")")
+                    grad.addColorStop(0.42, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + (glowAlpha * 0.42).toFixed(3) + ")")
+                    grad.addColorStop(1.0, "rgba(" + col[0] + "," + col[1] + "," + col[2] + ",0)")
+                    ctx.fillStyle = grad
+                    ctx.beginPath()
+                    ctx.arc(bx, by + 2.5, glowR, 0, Math.PI * 2)
+                    ctx.fill()
+
+                    // Bulb socket cap
+                    ctx.fillStyle = "rgba(32, 46, 38, 0.92)"
+                    ctx.fillRect(bx - 1.6, by - 2.2, 3.2, 2.4)
+
+                    // Droplet bulb body
+                    var br = compact ? 3.5 : 4.2
+                    ctx.fillStyle = "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + Math.min(1.0, 0.88 + 0.12 * pulse).toFixed(3) + ")"
+                    ctx.beginPath()
+                    ctx.ellipse(bx, by + 2.6, br * 0.78, br, 0, 0, Math.PI * 2)
+                    ctx.fill()
+
+                    // Bright white hot filament core
+                    ctx.fillStyle = "rgba(255, 255, 255, " + (0.65 + 0.30 * pulse).toFixed(3) + ")"
+                    ctx.beginPath()
+                    ctx.arc(bx - 0.6, by + 1.8, br * 0.32, 0, Math.PI * 2)
+                    ctx.fill()
+                }
+            }
+        }
+        }
+    }
+
+    // ================= 4. NORTHERN LIGHTS AURORA RIBBON =================
+    Loader {
+        id: auroraCurtainLoader
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root.height < 64 ? root.height : Math.min(92, Math.max(48, root.height * 0.28))
+        active: root.showAuroraCurtain
+        sourceComponent: Component {
+        Canvas {
+            id: auroraCanvas
+            anchors.fill: parent
+            visible: root.showAuroraCurtain
+            renderTarget: Canvas.Image
+            layer.enabled: !root.allowPulse && visible
+            layer.smooth: true
+            opacity: Math.min(1.0, 0.94 * Theme.winterIntensityScale)
+
+            Connections {
+                target: EffectGovernor
+                enabled: root.allowPulse && root.needsClock && root.showAuroraCurtain
+                function onTimeChanged() {
+                    if (auroraCanvas.visible && auroraCanvas.width > 40)
+                        auroraCanvas.requestPaint()
+                }
+            }
+
+            onWidthChanged: if (visible) requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
+            Component.onCompleted: if (visible) requestPaint()
+
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                if (!visible || width < 40) return
+
+                var t = EffectGovernor.time * Math.max(0.4, Theme.effectsSpeed)
+                var bands = [
+                    { r: 58,  g: 245, b: 196, a: 0.38, spd: 0.55, freq: 0.011 },
+                    { r: 86,  g: 204, b: 255, a: 0.30, spd: -0.40, freq: 0.015 },
+                    { r: 175, g: 135, b: 255, a: 0.26, spd: 0.32, freq: 0.008 }
+                ]
+                for (var bi = 0; bi < bands.length; ++bi) {
+                    var bd = bands[bi]
+                    var g = ctx.createLinearGradient(0, 0, 0, height)
+                    g.addColorStop(0.0, "rgba(" + bd.r + "," + bd.g + "," + bd.b + "," + bd.a.toFixed(3) + ")")
+                    g.addColorStop(0.65, "rgba(" + bd.r + "," + bd.g + "," + bd.b + "," + (bd.a * 0.28).toFixed(3) + ")")
+                    g.addColorStop(1.0, "rgba(" + bd.r + "," + bd.g + "," + bd.b + ",0)")
+                    ctx.fillStyle = g
+                    ctx.beginPath()
+                    ctx.moveTo(0, 0)
+                    var step = Math.max(18, width / 20)
+                    for (var x = 0; x <= width + step; x += step) {
+                        var hFrac = 0.58 + 0.34 * Math.sin(x * bd.freq + t * bd.spd + bi * 2.1)
+                        ctx.lineTo(x, height * hFrac)
+                    }
+                    ctx.lineTo(width, 0)
+                    ctx.closePath()
+                    ctx.fill()
+                }
+            }
+        }
+        }
+    }
+
+    // ================= 4B. COZY CORNER SNOWMAN & MINI CHRISTMAS TREE (STATIC GPU-CACHED) =================
+    Loader {
+        id: miniSnowmanLoader
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: Math.max(6, root.radius * 0.35)
+        anchors.bottomMargin: 2
+        width: 164
+        height: 92
+        active: root.showMiniSnowman
+        sourceComponent: Component {
+            Canvas {
+                id: miniSnowCanvas
+                anchors.fill: parent
+                visible: root.showMiniSnowman
+                renderTarget: Canvas.Image
+                layer.enabled: visible
+                layer.smooth: true
+                opacity: Theme.isLightTheme ? 0.72 : 0.78
+
+                onVisibleChanged: if (visible) requestPaint()
+                Component.onCompleted: if (visible) requestPaint()
+
+                Connections {
+                    target: Theme
+                    function onAccentChanged() { if (miniSnowCanvas.visible) miniSnowCanvas.requestPaint() }
+                    function onIsLightThemeChanged() { if (miniSnowCanvas.visible) miniSnowCanvas.requestPaint() }
+                }
+
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    if (!visible) return
+
+                    var scarf = Theme.winterGarlandPalette === "classic"
+                        ? "rgba(235, 68, 86, 0.96)"
+                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.96).toString()
+
+                    // Decorated mini Christmas tree beside snowman
+                    var tx = width - 82
+                    var ty = height - 10
+                    ctx.fillStyle = "rgba(22, 82, 62, 0.90)"
+                    for (var tr = 0; tr < 3; ++tr) {
+                        var yBot = ty - tr * 13
+                        var tw = 34 - tr * 7
+                        var th = 22
+                        ctx.beginPath()
+                        ctx.moveTo(tx, yBot - th)
+                        ctx.lineTo(tx + tw * 0.5, yBot)
+                        ctx.lineTo(tx - tw * 0.5, yBot)
+                        ctx.closePath()
+                        ctx.fill()
+                    }
+                    // Tiny glowing baubles + gold star on tree
+                    var baubles = [[tx - 6, ty - 8, "#FF4D6D"], [tx + 6, ty - 14, "#FFD166"], [tx - 3, ty - 24, "#56CCF2"], [tx + 4, ty - 31, "#2EE59D"]]
+                    for (var bi = 0; bi < baubles.length; ++bi) {
+                        ctx.fillStyle = baubles[bi][2]
+                        ctx.beginPath(); ctx.arc(baubles[bi][0], baubles[bi][1], 2.1, 0, Math.PI * 2); ctx.fill()
+                    }
+                    ctx.fillStyle = "#FFD166"
+                    ctx.beginPath(); ctx.arc(tx, ty - 49, 3.2, 0, Math.PI * 2); ctx.fill()
+
+                    // Soft snowdrift
+                    var dg = ctx.createLinearGradient(0, height - 24, 0, height)
+                    dg.addColorStop(0.0, Theme.isLightTheme ? "rgba(215, 236, 255, 0.85)" : "rgba(235, 246, 255, 0.62)")
+                    dg.addColorStop(1.0, Theme.isLightTheme ? "rgba(182, 214, 242, 0.95)" : "rgba(195, 224, 248, 0.78)")
+                    ctx.fillStyle = dg
+                    ctx.beginPath()
+                    ctx.moveTo(6, height)
+                    ctx.quadraticCurveTo(width * 0.52, height - 26, width, height - 16)
+                    ctx.lineTo(width, height)
+                    ctx.closePath()
+                    ctx.fill()
+
+                    // Cozy snowman
+                    var cx = width - 34
+                    var by = height - 8
+                    var balls = [[cx, by - 12, 13], [cx, by - 29, 9.5], [cx, by - 42, 6.8]]
+                    for (var i = 0; i < balls.length; ++i) {
+                        var g = ctx.createRadialGradient(balls[i][0] - 2.5, balls[i][1] - 2.5, 1, balls[i][0], balls[i][1], balls[i][2])
+                        g.addColorStop(0, "rgba(255, 255, 255, 0.98)")
+                        g.addColorStop(1, "rgba(190, 218, 242, 0.94)")
+                        ctx.fillStyle = g
+                        ctx.beginPath(); ctx.arc(balls[i][0], balls[i][1], balls[i][2], 0, Math.PI * 2); ctx.fill()
+                    }
+                    // Scarf & flowing tail
+                    ctx.fillStyle = scarf
+                    ctx.fillRect(cx - 6.8, by - 37.5, 13.6, 3.2)
+                    ctx.fillRect(cx + 2.5, by - 35.5, 3.4, 9.0)
+                    // Eyes, buttons, carrot nose
+                    ctx.fillStyle = "rgba(24, 30, 44, 0.95)"
+                    ctx.beginPath(); ctx.arc(cx - 2.3, by - 43.2, 1.1, 0, Math.PI * 2); ctx.fill()
+                    ctx.beginPath(); ctx.arc(cx + 2.3, by - 43.2, 1.1, 0, Math.PI * 2); ctx.fill()
+                    ctx.beginPath(); ctx.arc(cx, by - 31.5, 1.2, 0, Math.PI * 2); ctx.fill()
+                    ctx.beginPath(); ctx.arc(cx, by - 26.5, 1.2, 0, Math.PI * 2); ctx.fill()
+                    ctx.fillStyle = "#FF8C32"
+                    ctx.beginPath()
+                    ctx.moveTo(cx, by - 42.0); ctx.lineTo(cx + 6.2, by - 40.8); ctx.lineTo(cx, by - 40.0)
+                    ctx.closePath(); ctx.fill()
+                    // Beanie with white pom-pom
+                    ctx.fillStyle = scarf
+                    ctx.beginPath(); ctx.arc(cx, by - 45.2, 6.2, Math.PI, 0); ctx.closePath(); ctx.fill()
+                    ctx.fillStyle = "#FFFFFF"
+                    ctx.beginPath(); ctx.arc(cx, by - 51.8, 2.2, 0, Math.PI * 2); ctx.fill()
+                }
+            }
+        }
+    }
+
+    // ================= 5. CRISP SNOW CAP & ICICLES (INSET INSIDE RADIUS) =================
     Loader {
         id: snowCapLoader
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: Math.min(28, Math.max(18, root.height * 0.28))
-        active: root.isWinter && root.showWinterCap
+        height: Math.min(34, Math.max(20, root.height * 0.25))
+        active: root.showCrystalCap
         sourceComponent: Component {
         Canvas {
             id: snowCapCanvas
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            height: Math.min(28, Math.max(18, root.height * 0.28))
-            visible: root.isWinter && root.showWinterCap
+            anchors.fill: parent
+            visible: root.showCrystalCap
             renderTarget: Canvas.Image
             layer.enabled: visible
             layer.smooth: true
-            opacity: Math.min(1.0, 0.9 * Theme.effectsIntensity)
+            opacity: Math.min(1.0, 0.95 * Theme.winterIntensityScale)
 
             onVisibleChanged: if (visible) requestPaint()
             onWidthChanged: if (visible) requestPaint()
@@ -258,54 +654,50 @@ Item {
                 if (!visible || width < 60) return
 
                 var isLight = Theme.isLightTheme
-                var compact = root.height < 100
-                var capH = compact ? 4.5 : 6.5
-                var pad = Math.min(root.radius * 0.6, 14)
+                var compact = root.height < 90
+                var capH = compact ? 5.5 : 7.5
+                var pad = Math.min(Math.max(root.radius * 0.70, 10), 18)
 
-                var icicleStep = compact ? 38 : 44
+                var icicleStep = compact ? 36 : 42
                 for (var ix = pad + 18; ix < width - pad - 18; ix += icicleStep) {
                     var seed = Math.abs(Math.sin(ix * 0.13))
-                    var iLen = (compact ? 5 : 7) + seed * (compact ? 5 : 9)
-                    var iW = 2.0 + seed * 1.8
-                    var grad = ctx.createLinearGradient(ix, capH - 1, ix, capH + iLen)
+                    var iLen = (compact ? 6 : 9) + seed * (compact ? 6 : 12)
+                    var iW = 2.2 + seed * 2.0
+                    var grad = ctx.createLinearGradient(ix, capH, ix, capH + iLen)
                     if (isLight) {
-                        grad.addColorStop(0, "rgba(130, 185, 225, 0.42)")
-                        grad.addColorStop(1, "rgba(130, 185, 225, 0.04)")
+                        grad.addColorStop(0, "rgba(95, 168, 222, 0.72)")
+                        grad.addColorStop(1, "rgba(130, 195, 240, 0.14)")
                     } else {
-                        grad.addColorStop(0, "rgba(205, 240, 255, 0.42)")
-                        grad.addColorStop(1, "rgba(160, 220, 255, 0.04)")
+                        grad.addColorStop(0, "rgba(232, 248, 255, 0.85)")
+                        grad.addColorStop(0.55, "rgba(148, 222, 255, 0.55)")
+                        grad.addColorStop(1, "rgba(125, 211, 252, 0.08)")
                     }
                     ctx.fillStyle = grad
                     ctx.beginPath()
-                    ctx.moveTo(ix - iW, capH - 1)
-                    ctx.lineTo(ix + iW, capH - 1)
+                    ctx.moveTo(ix - iW, capH - 0.5)
+                    ctx.lineTo(ix + iW, capH - 0.5)
                     ctx.lineTo(ix, capH + iLen)
                     ctx.closePath()
                     ctx.fill()
                 }
 
                 ctx.beginPath()
-                ctx.moveTo(pad, 0)
-                ctx.lineTo(width - pad, 0)
-                var waveCount = Math.max(4, Math.round((width - pad * 2) / 56))
+                ctx.moveTo(pad, 0.5)
+                ctx.lineTo(width - pad, 0.5)
+                var waveCount = Math.max(4, Math.round((width - pad * 2) / 52))
                 var segW = (width - pad * 2) / waveCount
-                ctx.lineTo(width - pad, capH * 0.7)
+                ctx.lineTo(width - pad, capH * 0.78)
                 for (var w = waveCount - 1; w >= 0; w--) {
                     var x1 = pad + (w + 0.5) * segW
                     var x0 = pad + w * segW
-                    var dip = capH * (0.75 + 0.35 * ((w % 2 === 0) ? 1 : 0.45))
-                    ctx.quadraticCurveTo(x1, dip, x0, capH * 0.65)
+                    var dip = capH * (0.85 + 0.34 * ((w % 2 === 0) ? 1 : 0.45))
+                    ctx.quadraticCurveTo(x1, dip, x0, capH * 0.72)
                 }
                 ctx.closePath()
 
-                if (isLight) {
-                    ctx.strokeStyle = "rgba(55, 115, 165, 0.24)"
-                    ctx.lineWidth = 1.0
-                    ctx.stroke()
-                }
-                var snowGrad = ctx.createLinearGradient(0, 0, 0, capH + 2)
-                snowGrad.addColorStop(0, isLight ? "rgba(255, 255, 255, 0.88)" : "rgba(235, 248, 255, 0.55)")
-                snowGrad.addColorStop(1, isLight ? "rgba(225, 242, 255, 0.52)" : "rgba(190, 230, 255, 0.16)")
+                var snowGrad = ctx.createLinearGradient(0, 0.5, 0, capH + 3)
+                snowGrad.addColorStop(0, "rgba(255, 255, 255, 0.94)")
+                snowGrad.addColorStop(1, isLight ? "rgba(205, 232, 255, 0.72)" : "rgba(186, 228, 255, 0.48)")
                 ctx.fillStyle = snowGrad
                 ctx.fill()
             }

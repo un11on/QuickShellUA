@@ -142,12 +142,11 @@ if hl.layer_rule then
     })
 
     hl.layer_rule({
-        name = "qsua-notifications-privacy",
+        name = "qsua-notifications-glass",
         match = { namespace = "^quickshell-notifications$" },
         blur = true,
         ignore_alpha = 0.1,
         animation = "slide right",
-        no_screen_share = true,
     })
 
     hl.layer_rule({
@@ -160,20 +159,18 @@ if hl.layer_rule then
     })
 
     hl.layer_rule({
-        name = "qsua-workspaceoverview-privacy",
+        name = "qsua-workspaceoverview-glass",
         match = { namespace = "^qsua-workspaceoverview$" },
         blur = false,
         blur_popups = false,
         dim_around = false,
         animation = "popin 95%",
-        no_screen_share = true,
     })
 
     hl.layer_rule({
-        name = "qsua-shot-privacy",
+        name = "qsua-shot-anim",
         match = { namespace = "^qsua-shot$" },
         no_anim = true,
-        no_screen_share = true,
     })
 
     hl.layer_rule({
@@ -190,6 +187,38 @@ if hl.layer_rule then
         blur_popups = false,
         dim_around = false,
     })
+
+    -- Dynamic privacy rules toggled live by QuickShellUA Video Showcase Mode (OBS)
+    _G.qsua_privacy_rules = {
+        hl.layer_rule({
+            name = "qsua-notifications-noshare",
+            match = { namespace = "^quickshell-notifications$" },
+            no_screen_share = true,
+        }),
+        hl.layer_rule({
+            name = "qsua-workspaceoverview-noshare",
+            match = { namespace = "^qsua-workspaceoverview$" },
+            no_screen_share = true,
+        }),
+        hl.layer_rule({
+            name = "qsua-switcher-noshare",
+            match = { namespace = "^qsua-switcher$" },
+            no_screen_share = true,
+        }),
+        hl.layer_rule({
+            name = "qsua-shot-noshare",
+            match = { namespace = "^qsua-shot$" },
+            no_screen_share = true,
+        }),
+    }
+
+    function _G.qsua_set_video_showcase(enabled)
+        for _, rule in ipairs(_G.qsua_privacy_rules or {}) do
+            if rule and rule.set_enabled then
+                rule:set_enabled(not enabled)
+            end
+        end
+    end
 
     hl.layer_rule({
         name = "qsua-wallpaperpicker-glass",

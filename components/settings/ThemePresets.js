@@ -180,14 +180,14 @@ var thematicPresets = [
     _normal("Autumn Mist", "Осінь", "#1f1d1b", "#312d2a", "#e39a54", "#c9b073", "#f2ede8", "#bfb5ab", "#575049", 0.90),
 
     // Зима — 1-й ряд: 4 світлі, 2-й ряд: 4 темні (льодовиковий, срібло, сапфір, полярна ніч)
-    _normal("Glacial Ice", "Зима", "#e4f2f8", "#cde4f0", "#156199", "#267e9c", "#142838", "#3f5c70", "#97bed4", 0.95),
-    _normal("Snow Minimal", "Зима", "#f1f4f8", "#dde4ec", "#375c85", "#4d7799", "#1c2633", "#4b5b6e", "#aebccb", 0.97),
-    _normal("Frosty Morning", "Зима", "#e8eff2", "#d3e0e6", "#147582", "#3a6c94", "#192930", "#465d66", "#9fb8c2", 0.95),
-    _normal("Crystal Day", "Зима", "#ececf8", "#dadcf0", "#434ea6", "#2b77a8", "#1e223b", "#4d5473", "#aab0d1", 0.95),
-    _normal("Polar Night", "Зима", "#0d1526", "#182642", "#78dcff", "#9cb8ff", "#eef6ff", "#a8bdd9", "#344d78", 0.92),
-    _normal("Northern Lights", "Зима", "#0a2026", "#13353d", "#5ef2c0", "#78c7ff", "#e8fcf6", "#a0ccc4", "#295b66", 0.89),
-    _normal("Arctic Frost", "Зима", "#131b26", "#212e40", "#70c4ff", "#a8dfff", "#eff6fc", "#adbfd4", "#3e5470", 0.91),
-    _normal("Winter Pine", "Зима", "#102122", "#1b3436", "#86e0ce", "#9bc7e8", "#ebf7f6", "#a7c4c4", "#33595c", 0.91),
+    _normal("Glacial Ice", "Зима", "#e8f4fa", "#d0e6f3", "#12639e", "#2888a8", "#122636", "#3d5a6e", "#95bdd4", 0.95),
+    _normal("Snow Minimal", "Зима", "#f2f6fa", "#dee6f0", "#355d8a", "#527da6", "#1a2533", "#495a6e", "#adc0d1", 0.97),
+    _normal("Frosty Morning", "Зима", "#e9f2f5", "#d3e3e9", "#127887", "#386f99", "#172930", "#455e68", "#9cb8c4", 0.95),
+    _normal("Crystal Day", "Зима", "#eef0fa", "#dbdff2", "#4452b0", "#2a7cb0", "#1c213b", "#4b5375", "#aab2d4", 0.95),
+    _normal("Polar Night", "Зима", "#0c1226", "#151f3d", "#b8dcff", "#ffd98a", "#f0f5ff", "#a4b6db", "#2e4170", 0.92),
+    _normal("Northern Lights", "Зима", "#091926", "#11293b", "#4ef2c4", "#a78bfa", "#eafbf7", "#9cc4ce", "#254b61", 0.90),
+    _normal("Arctic Frost", "Зима", "#0e1a29", "#182b42", "#7dd3fc", "#e0f2fe", "#f0f8ff", "#a8c5e0", "#355478", 0.91),
+    _normal("Winter Pine", "Зима", "#0d1b18", "#162b26", "#f2c97d", "#5fd6a8", "#f4f7f2", "#aec4bc", "#2e4f46", 0.92),
 
     // Весна — 1-й ряд: 4 світлі, 2-й ряд: 4 темні (сакура, м'ята, бузок, весняний луг)
     _normal("Sakura Blossom", "Весна", "#fbf0f4", "#f1dce4", "#c23b70", "#4a7d5c", "#361f2b", "#664857", "#d4a9ba", 0.96),

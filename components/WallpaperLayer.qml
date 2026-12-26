@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 // ============================================================================
 // WallpaperLayer — нативний рендеринг шпалер на шарі `WlrLayer.Background`
@@ -300,6 +301,23 @@ Scope {
 
                     fragmentShader: Qt.resolvedUrl("../shaders/wallpaper_transition.frag.qsb")
                 }
+            }
+
+            // Desktop winter fairytale (snowfall / snowmen / aurora):
+            // Lives on WlrLayer.Background (strictly UNDER all app windows).
+            // Pauses ONLY on real fullscreen (games/video) or during wallpaper transition,
+            // so snow stays visible on empty desktop, around floating windows, and through
+            // translucent terminals (kitty).
+            readonly property bool _fullscreenPaused: EffectGovernor.fullscreenActive || HyprService.fullscreen
+
+            WinterBackdropEffect {
+                anchors.fill: parent
+                z: 5
+                active: Theme.winterSnowfallActive && !wallWin._fullscreenPaused && !wallWin.transitioning
+                showTopGarland: false
+                allowAurora: false
+                allowSnowmen: false
+                allowStars: false
             }
         }
     }

@@ -222,6 +222,13 @@ Scope {
                     suspended: !LockService.locked
                 }
 
+                // Winter fairytale snowfall / aurora / snowmen / festive garland behind lock clock
+                WinterBackdropEffect {
+                    anchors.fill: parent
+                    active: LockService.locked && Theme.winterActive
+                    showTopGarland: Theme.winterGarlandActive
+                }
+
                 // ---------------- Secondary Monitor Minimalist Clock ----------------
                 ColumnLayout {
                     visible: !lockSurface.isPrimary

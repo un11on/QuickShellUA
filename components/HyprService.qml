@@ -161,6 +161,30 @@ QtObject {
         return root.sendCommand("hypr.monitors.apply", { rules: Array.isArray(rules) ? rules : [] }, cb)
     }
 
+    function setVideoShowcase(enabled, cb) {
+        var flag = enabled === true ? "true" : "false"
+        return root.evalLua("if _G.qsua_set_video_showcase then _G.qsua_set_video_showcase(" + flag + ") end", cb)
+    }
+
+    property Connections _showcaseConfigConn: Connections {
+        target: Config
+        function onVideoShowcaseModeChanged() {
+            if (root.active)
+                root.setVideoShowcase(Config.videoShowcaseMode)
+        }
+    }
+
+    property Connections _showcaseSelfConn: Connections {
+        target: root
+        function onSnapshotReceived() {
+            root.setVideoShowcase(Config.videoShowcaseMode)
+        }
+        function onHyprEvent(name, data) {
+            if (name === "configreloaded")
+                root.setVideoShowcase(Config.videoShowcaseMode)
+        }
+    }
+
     Component.onCompleted: {
         DaemonService.registerService(
             "hypr",

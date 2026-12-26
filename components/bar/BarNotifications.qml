@@ -14,7 +14,8 @@ Item {
     readonly property int h: barWindow ? barWindow.btnSize : 28
     readonly property int unread: NotificationService.unreadCount
     readonly property bool hasUnread: unread > 0
-    readonly property bool sharingActive: !!(HyprService.sharing && HyprService.sharing.active)
+    readonly property bool sharingActive: !Config.videoShowcaseMode
+        && !!(HyprService.sharing && HyprService.sharing.active)
 
     property int _prevUnread: 0
     onUnreadChanged: {

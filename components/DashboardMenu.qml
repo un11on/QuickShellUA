@@ -234,7 +234,10 @@ PopupWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 12
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            anchors.bottomMargin: 12
+            anchors.topMargin: Theme.winterGarlandActive ? 24 : 12
             spacing: root.gap
 
             // ---------- Шапка: заголовок + закриття ----------

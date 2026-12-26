@@ -44,7 +44,7 @@
       <img src="assets/screenshots/appearance-studio.webp" alt="QuickShellUA Appearance Studio showing the theme library with Arctic Frost presets" width="100%">
       <br>
       <b>Appearance Studio</b><br>
-      <sub>Browse the built-in theme library and tune colors, gradients and shader effects that apply live.</sub>
+      <sub>Browse the built-in theme library, tune colors, gradients, shader effects, and 1-click independent Winter Atmosphere live.</sub>
     </td>
   </tr>
 </table>
@@ -61,7 +61,7 @@
 - **Built-in Native Lock Screen (`Super + L`)** — Wayland `WlSessionLock` multi-monitor lock screen styled with your live theme & blurred wallpaper + GPU theme shader, mini media player with GPU visualizer, keyboard layout & CapsLock indicators, automatic `IdleMonitor` (`ext-idle-notify-v1`) timer with fullscreen inhibit, suspend/lid-close auto-lock (`PrepareForSleep`), and zero-build-dep PAM authentication (`qsua auth` via `dlopen`). Configurable in **Settings → Displays → Lock Screen**.
 - **Power Overlay (`Super + Esc`)** — lazy-loaded, blur-free power menu with keyboard navigation (`←/→`, `1–5`, `Enter`, `Esc`), live system uptime, instant Lock, and a 5-second cancellable countdown for Suspend, Reboot, Shutdown and Logout.
 - **Native On-Screen Display (OSD)** — click-through Wayland layer-shell overlay on the focused Hyprland monitor for output volume (including >100% overdrive and mute), microphone, screen brightness (auto-detecting laptop `eDP`/`LVDS`/`DSI`/`raw` backlights), keyboard layout changes, CapsLock/NumLock, and power profiles (`power-saver`, `balanced`, `performance`).
-- **Control Center and Settings** — scrollable sidebar navigation covering system monitor, appearance, panel, media player, notifications & OSD, keyboard, displays, cursor, wallpapers, widgets, animations, language and an **About** page with QuickShellUA update checks, **Screenshot Mode** (keep windows and popups open during `slurp`/`hyprshot`), and a built-in **Keybinds** reference.
+- **Control Center and Settings** — scrollable sidebar navigation covering system monitor, appearance (including the 5-tab **Appearance Studio** with independent 1-click **Winter Atmosphere**), panel, media player, notifications & OSD, keyboard, displays, cursor, wallpapers, widgets, animations, language and an **About** page with QuickShellUA update checks, **Screenshot Mode**, **Video Showcase Mode** (OBS-friendly live `no_screen_share` & Privacy Auto-DND toggle), and a built-in **Keybinds** reference.
 - **Cursor Manager** — discover, preview, install and apply cursor themes with configurable size.
 - **Update Checker** — checks only QuickShellUA stable releases through the official GitHub API; updates are never downloaded or installed automatically.
 - **Command Palette & Raycast Engine (`search-ctl`)** — `< 1 ms` instant math calculator (`= expr`, `256 * 16`, `sqrt(144)`, `0xff & 0x0f`), base/unit/currency converter (`0xff to bin`, `10 km to mi`, `100 c to f`, `100 usd to uah` with 12h cached FX rates), full-text Markdown notes search, Emoji & Nerd Fonts picker (`:fire`, `:arch`, `nf rust`), plus cached `.desktop` application indexing with frecency ranking and Latin/Cyrillic fuzzy search.

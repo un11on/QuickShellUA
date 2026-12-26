@@ -58,6 +58,7 @@ StudioSearchField 1.0 StudioSearchField.qml
 StudioCombo 1.0 StudioCombo.qml
 WallpaperPicker 1.0 WallpaperPicker.qml
 ThemeEffectOverlay 1.0 ThemeEffectOverlay.qml
+WinterBackdropEffect 1.0 WinterBackdropEffect.qml
 ThemeBorderGlow 1.0 ThemeBorderGlow.qml
 WorkspaceOverview 1.0 WorkspaceOverview.qml
 WorkspaceOverviewCard 1.0 WorkspaceOverviewCard.qml

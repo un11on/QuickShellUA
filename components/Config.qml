@@ -15,7 +15,8 @@ QtObject {
             // Не впливає на розкладки клавіатури (секція Keyboard).
             "language": "en",
             // Режим скріншотів: не закривати вікна та popup-меню при втраті фокусу.
-            "screenshotMode": false
+            "screenshotMode": false,
+            "videoShowcaseMode": false
         },
         "Panel": {
             "height": 40,
@@ -101,7 +102,22 @@ QtObject {
             "effectsIntensity": 1.0,
             "effectsSpeed": 1.0,
             "effectsParticleCount": 20,
-            "effectsPerformanceMode": false
+            "effectsPerformanceMode": false,
+            "desktopSnowfall": true,
+            "winterGarland": false
+        },
+        "winterAtmosphere": {
+            "enabled": false,
+            "preset": "festive",
+            "intensity": "festive",
+            "snowfall": true,
+            "snowDensity": 0.75,
+            "snowSpeed": 1.0,
+            "garland": true,
+            "garlandPalette": "classic",
+            "snowmen": true,
+            "frostCaps": true,
+            "aurora": true
         },
         "Animations": {
             "enabled": true,
@@ -810,6 +826,7 @@ QtObject {
     // ----- Expose leaf properties for direct binding -----
     // Interface
     property bool screenshotMode: (settings && settings.Interface && settings.Interface.screenshotMode === true) ? true : false
+    property bool videoShowcaseMode: (settings && settings.Interface && settings.Interface.videoShowcaseMode === true) ? true : false
     // Panel
     property int panelHeight: settings.Panel.height
     property int panelMargin: settings.Panel.margin
@@ -884,6 +901,99 @@ QtObject {
     property real   themeEffectsSpeed: (settings && settings.Theme && settings.Theme.effectsSpeed !== undefined) ? Number(settings.Theme.effectsSpeed) : 1.0
     property int    themeEffectsParticleCount: (settings && settings.Theme && settings.Theme.effectsParticleCount !== undefined) ? Math.round(Number(settings.Theme.effectsParticleCount)) : 20
     property bool   themeEffectsPerformanceMode: (settings && settings.Theme && settings.Theme.effectsPerformanceMode !== undefined) ? settings.Theme.effectsPerformanceMode : false
+    property bool   themeDesktopSnowfall: (settings && settings.Theme && settings.Theme.desktopSnowfall !== undefined) ? settings.Theme.desktopSnowfall : true
+    property bool   themeWinterGarland: (settings && settings.Theme && settings.Theme.winterGarland !== undefined) ? settings.Theme.winterGarland : false
+    // Winter Atmosphere (independent seasonal overlay over any theme)
+    property bool   winterAtmosphereEnabled: (settings && settings.winterAtmosphere && settings.winterAtmosphere.enabled !== undefined)
+        ? settings.winterAtmosphere.enabled === true : defaults.winterAtmosphere.enabled
+    property string winterAtmospherePreset: (settings && settings.winterAtmosphere && settings.winterAtmosphere.preset !== undefined)
+        ? String(settings.winterAtmosphere.preset) : defaults.winterAtmosphere.preset
+    property string winterAtmosphereIntensity: {
+        var v = (settings && settings.winterAtmosphere && settings.winterAtmosphere.intensity !== undefined)
+            ? String(settings.winterAtmosphere.intensity) : defaults.winterAtmosphere.intensity
+        return (v === "gentle" || v === "festive" || v === "max") ? v : "festive"
+    }
+    property bool   winterAtmosphereSnowfall: (settings && settings.winterAtmosphere && settings.winterAtmosphere.snowfall !== undefined)
+        ? settings.winterAtmosphere.snowfall !== false : defaults.winterAtmosphere.snowfall
+    property real   winterAtmosphereSnowDensity: {
+        var v = Number(settings && settings.winterAtmosphere && settings.winterAtmosphere.snowDensity !== undefined
+            ? settings.winterAtmosphere.snowDensity : defaults.winterAtmosphere.snowDensity)
+        return (!isNaN(v) && v >= 0.1 && v <= 1.5) ? v : defaults.winterAtmosphere.snowDensity
+    }
+    property real   winterAtmosphereSnowSpeed: {
+        var v = Number(settings && settings.winterAtmosphere && settings.winterAtmosphere.snowSpeed !== undefined
+            ? settings.winterAtmosphere.snowSpeed : defaults.winterAtmosphere.snowSpeed)
+        return (!isNaN(v) && v >= 0.25 && v <= 2.2) ? v : defaults.winterAtmosphere.snowSpeed
+    }
+    property bool   winterAtmosphereGarland: (settings && settings.winterAtmosphere && settings.winterAtmosphere.garland !== undefined)
+        ? settings.winterAtmosphere.garland !== false : defaults.winterAtmosphere.garland
+    property string winterAtmosphereGarlandPalette: {
+        var p = (settings && settings.winterAtmosphere && settings.winterAtmosphere.garlandPalette !== undefined)
+            ? String(settings.winterAtmosphere.garlandPalette) : defaults.winterAtmosphere.garlandPalette
+        return (p === "classic" || p === "theme" || p === "icy") ? p : "classic"
+    }
+    property bool   winterAtmosphereSnowmen: (settings && settings.winterAtmosphere && settings.winterAtmosphere.snowmen !== undefined)
+        ? settings.winterAtmosphere.snowmen !== false : defaults.winterAtmosphere.snowmen
+    property bool   winterAtmosphereFrostCaps: (settings && settings.winterAtmosphere && settings.winterAtmosphere.frostCaps !== undefined)
+        ? settings.winterAtmosphere.frostCaps !== false : defaults.winterAtmosphere.frostCaps
+    property bool   winterAtmosphereAurora: (settings && settings.winterAtmosphere && settings.winterAtmosphere.aurora !== undefined)
+        ? settings.winterAtmosphere.aurora === true : defaults.winterAtmosphere.aurora
+
+    function enableAllWinterAtmosphere() {
+        setProp("winterAtmosphere.enabled", true)
+        setProp("winterAtmosphere.preset", "festive")
+        setProp("winterAtmosphere.intensity", "festive")
+        setProp("winterAtmosphere.garland", true)
+        setProp("winterAtmosphere.snowfall", true)
+        setProp("winterAtmosphere.snowmen", true)
+        setProp("winterAtmosphere.frostCaps", true)
+        setProp("winterAtmosphere.aurora", true)
+    }
+
+    function applyWinterPreset(presetId, enableAtmosphere) {
+        var p = String(presetId || "festive")
+        if (enableAtmosphere === true)
+            setProp("winterAtmosphere.enabled", true)
+        setProp("winterAtmosphere.preset", p)
+        if (p === "festive") {
+            setProp("winterAtmosphere.intensity", "festive")
+            setProp("winterAtmosphere.snowfall", true)
+            setProp("winterAtmosphere.snowDensity", 0.80)
+            setProp("winterAtmosphere.snowSpeed", 1.0)
+            setProp("winterAtmosphere.garland", true)
+            setProp("winterAtmosphere.garlandPalette", "classic")
+            setProp("winterAtmosphere.snowmen", true)
+            setProp("winterAtmosphere.frostCaps", true)
+            setProp("winterAtmosphere.aurora", true)
+        } else if (p === "polar") {
+            setProp("winterAtmosphere.snowfall", true)
+            setProp("winterAtmosphere.snowDensity", 0.90)
+            setProp("winterAtmosphere.snowSpeed", 0.90)
+            setProp("winterAtmosphere.garland", false)
+            setProp("winterAtmosphere.garlandPalette", "icy")
+            setProp("winterAtmosphere.snowmen", false)
+            setProp("winterAtmosphere.frostCaps", true)
+            setProp("winterAtmosphere.aurora", false)
+        } else if (p === "aurora") {
+            setProp("winterAtmosphere.snowfall", true)
+            setProp("winterAtmosphere.snowDensity", 0.65)
+            setProp("winterAtmosphere.snowSpeed", 0.95)
+            setProp("winterAtmosphere.garland", false)
+            setProp("winterAtmosphere.garlandPalette", "theme")
+            setProp("winterAtmosphere.snowmen", false)
+            setProp("winterAtmosphere.frostCaps", false)
+            setProp("winterAtmosphere.aurora", true)
+        } else if (p === "frost") {
+            setProp("winterAtmosphere.snowfall", true)
+            setProp("winterAtmosphere.snowDensity", 0.45)
+            setProp("winterAtmosphere.snowSpeed", 0.80)
+            setProp("winterAtmosphere.garland", false)
+            setProp("winterAtmosphere.garlandPalette", "icy")
+            setProp("winterAtmosphere.snowmen", false)
+            setProp("winterAtmosphere.frostCaps", true)
+            setProp("winterAtmosphere.aurora", false)
+        }
+    }
     // Animations
     property bool   animationsEnabled: settings.Animations.enabled
     property int    animationsDuration: settings.Animations.duration

@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-26
+
+### Added
+
+- **Independent Winter Atmosphere Studio (`Appearance Studio → ❄ Winter`)** — new 5th tab
+  that layers a complete festive winter atmosphere over **any** active theme (200 Standard,
+  50 Gradient, Custom, or Wallpaper-derived OKLCH palettes) without altering its colors, and
+  automatically syncs with the upgraded thematic Winter presets (`Winter Pine`,
+  `Northern Lights`, `Polar Night`, `Arctic Frost`, plus refined light winter themes):
+  - **1-Click Master Switch** — enables all 5 festive elements at once (`Garland`,
+    `Desktop Snowfall`, `Snowmen & Trees`, `Frost & Icicles`, `Aurora`), with individual
+    toggle cards, 3 garland bulb palettes (`Festive`, `Match theme`, `Icy glow`), and 3
+    richness presets (`Gentle`, `Festive`, `Maximum`).
+  - **Clean Desktop Snowfall (`WallpaperLayer`)** — renders crisp 3-layer falling snow
+    (sparkling snow dust, rotating 6-point carved snowflakes, and soft bokeh) strictly on
+    `WlrLayer.Background` underneath app windows, pausing automatically in fullscreen
+    while keeping `TopBar`, `DashboardMenu`, `ControlCenter`, `SidePanel`, and `LockScreen`
+    festively decorated with GPU-cached snowmen/pines, glowing garlands, snow caps, icicles,
+    and Aurora Borealis ribbons (`0%` idle GPU when disabled).
+- **OBS Video Showcase Mode (`Settings → About`)** — live toggle that disables
+  `no_screen_share` privacy rules in Hyprland `0.57+` via dynamic Lua handles
+  (`_G.qsua_privacy_rules` / `_G.qsua_set_video_showcase` in `docs/quickshellua.lua`) and
+  pauses Privacy Auto-DND during screen recording, preventing black screens on `ShotOverlay`
+  and shell overlays in OBS.
+
+### Fixed
+
+- **`AppearancePage` Effects tab contrast** — fixed unreadable inactive `Effect preset`
+  chips (`Gentle` / `Maximum`) by replacing an undefined surface token with `Theme.bgSurface`
+  + `Theme.text` and high-contrast `Theme.accent` + `Theme.contrastText(Theme.accent)`.
+
 ## [2.3.1] - 2026-12-26
 
 ### Fixed

@@ -464,6 +464,55 @@ QtObject {
 
     // Convenience properties for fast visual binding in UI components
     readonly property string effectCategory: activeEffect.category || "classic_dark"
+    readonly property string winterVariant: activeEffect.winterVariant || (effectCategory === "winter" ? (isLightTheme ? "light_crystal" : "crystal") : "")
+    readonly property bool   isWinterTheme: effectCategory === "winter"
+    readonly property bool   isNonWinterSeasonalTheme: effectCategory === "autumn" || effectCategory === "spring" || effectCategory === "summer"
+
+    // Independent Winter Atmosphere (works over ANY Standard/Gradient/Custom/Wallpaper theme)
+    readonly property bool   winterAtmosphereEnabled: Config.winterAtmosphereEnabled === true
+    readonly property bool   winterActive: winterAtmosphereEnabled || (effectsEnabled && isWinterTheme)
+    readonly property string winterEffectivePreset: {
+        if (winterAtmosphereEnabled)
+            return Config.winterAtmospherePreset
+        if (winterVariant === "garland") return "festive"
+        if (winterVariant === "aurora") return "aurora"
+        if (winterVariant === "starry") return "polar"
+        return "frost"
+    }
+    readonly property real   winterIntensityScale: {
+        var lvl = Config.winterAtmosphereIntensity
+        if (lvl === "gentle") return 0.72
+        if (lvl === "max") return 1.38
+        return 1.05
+    }
+    readonly property bool   winterSnowfallActive: winterActive && (winterAtmosphereEnabled ? Config.winterAtmosphereSnowfall : true)
+    readonly property real   winterSnowDensity: {
+        var lvl = Config.winterAtmosphereIntensity
+        if (lvl === "gentle") return 0.48
+        if (lvl === "max") return 1.25
+        return 0.85
+    }
+    readonly property real   winterSnowSpeed: {
+        var lvl = Config.winterAtmosphereIntensity
+        if (lvl === "gentle") return 0.85
+        if (lvl === "max") return 1.20
+        return 1.0
+    }
+    readonly property bool   winterGarlandActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereGarland
+        : (winterVariant === "garland" || Config.themeWinterGarland))
+    readonly property string winterGarlandPalette: Config.winterAtmosphereGarlandPalette
+    readonly property bool   winterSnowmenActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereSnowmen
+        : (winterVariant === "garland"))
+    readonly property bool   winterFrostCapsActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereFrostCaps
+        : (winterVariant === "crystal" || winterVariant === "light_crystal" || winterVariant === "garland"))
+    readonly property bool   winterAuroraActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereAurora
+        : (winterVariant === "aurora"))
+    readonly property bool   winterStarryActive: winterActive && (winterEffectivePreset === "polar" || winterVariant === "starry")
+    readonly property bool   desktopSnowfallActive: winterActive && (winterSnowfallActive || winterAuroraActive || winterSnowmenActive)
     readonly property string effectTitle: activeEffect.title || I18n.t("theme.default_effect_title")
 
     // Display-only theme name; activeThemeName stays an internal lookup key.

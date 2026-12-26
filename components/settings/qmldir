@@ -9,3 +9,4 @@ SettingsCard 1.0 SettingsCard.qml
 SettingsToggleRow 1.0 SettingsToggleRow.qml
 SettingsSliderRow 1.0 SettingsSliderRow.qml
 SettingsSegmentedRow 1.0 SettingsSegmentedRow.qml
+WinterAtmosphereTab 1.0 WinterAtmosphereTab.qml

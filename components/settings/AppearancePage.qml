@@ -171,10 +171,24 @@ Item {
         Config.setProp("Theme.opacity", p.op)
         Config.setProp("Theme.gradientEnabled", p.gradEnabled === true)
         Config.setProp("Theme.activeTheme", p.name)
-        // Для тематичних тем автоматично вмикаємо візуальні ефекти;
-        // користувач може будь-коли вимкнути їх вручну на вкладці «Ефекти».
+        // Для тематичних тем автоматично вмикаємо візуальні ефекти та синхронізуємо
+        // зимову атмосферу (зимові теми підлаштовують пресет; осінь/весна/літо
+        // автоматично поступаються місцем власним сезонним ефектам).
         if (appearanceRoot._isThematicPreset(p)) {
             Config.setProp("Theme.effectsEnabled", true)
+            if (p.section === "Зима") {
+                var wName = String(p.name || "")
+                if (wName === "Winter Pine")
+                    Config.applyWinterPreset("festive", false)
+                else if (wName === "Northern Lights")
+                    Config.applyWinterPreset("aurora", false)
+                else if (wName === "Polar Night")
+                    Config.applyWinterPreset("polar", false)
+                else
+                    Config.applyWinterPreset("frost", false)
+            } else {
+                Config.setProp("winterAtmosphere.enabled", false)
+            }
         }
         // Кольори градієнта змінюємо лише для пресетів із градієнтом, щоб
         // ручні налаштування Gradient Studio не затиралися при перемиканні.
@@ -437,11 +451,11 @@ Item {
         return "Custom"
     }
 
-    // --- Вкладки «Студії оформлення» (0: Бібліотека, 1: Кольори, 2: Градієнти, 3: Ефекти) ---
+    // --- Вкладки «Студії оформлення» (0: Бібліотека, 1: Кольори, 2: Градієнти, 3: Ефекти, 4: Зима) ---
     property int activeTab: 0
 
     function _syncSidebarSubItem() {
-        SurfaceRouter.activeSubItem = (appearanceRoot.activeTab === 3)
+        SurfaceRouter.activeSubItem = (appearanceRoot.activeTab === 3 || appearanceRoot.activeTab === 4)
             ? "appearance.effects" : "appearance.themes"
     }
 
@@ -456,6 +470,8 @@ Item {
             appearanceRoot.activeTab = 2
         else if (sub === "effects")
             appearanceRoot.activeTab = 3
+        else if (sub === "winter")
+            appearanceRoot.activeTab = 4
         else if (sid === "appearance.presets")
             appearanceRoot.activeTab = 0
         else if (sid === "appearance.colors" || sid === "appearance.opacity"
@@ -480,7 +496,8 @@ Item {
         { icon: "󰏘", label: I18n.t("settings.appearancepage.tab_library") },
         { icon: "󰌁", label: I18n.t("settings.appearancepage.tab_colors") },
         { icon: "󰉦", label: I18n.t("settings.appearancepage.tab_gradients") },
-        { icon: "󰑮", label: I18n.t("settings.appearancepage.tab_effects") }
+        { icon: "󰑮", label: I18n.t("settings.appearancepage.tab_effects") },
+        { icon: "❄", label: I18n.t("settings.appearancepage.tab_winter") }
     ]
     onActiveTabChanged: {
         pageScroll.contentY = 0
@@ -552,7 +569,7 @@ Item {
                         required property int index
                         readonly property bool selected: appearanceRoot.activeTab === index
 
-                        implicitWidth: studioTabInner.implicitWidth + 24
+                        implicitWidth: studioTabInner.implicitWidth + 18
                         implicitHeight: 28
 
                         Rectangle {
@@ -653,6 +670,16 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: item ? item.implicitHeight : 0
                     sourceComponent: effectsTabComp
+                }
+
+                Loader {
+                    active: appearanceRoot.activeTab === 4
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: item ? item.implicitHeight : 0
+                    sourceComponent: Component {
+                        WinterAtmosphereTab {}
+                    }
                 }
 
                 Item { Layout.fillHeight: true }
@@ -1462,6 +1489,56 @@ Item {
                                     }
                                 }
                             }
+                        }
+
+                        // Intensity presets (Gentle / Festive / Maximum)
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                font.family: Theme.fontUi
+                                text: I18n.t("settings.appearancepage.intensity_preset")
+                                color: Theme.textSub
+                                font.pixelSize: 11
+                            }
+
+                            Repeater {
+                                model: [
+                                    { key: "settings.appearancepage.intensity_gentle", val: 0.55 },
+                                    { key: "settings.appearancepage.intensity_festive", val: 1.0 },
+                                    { key: "settings.appearancepage.intensity_max", val: 1.55 }
+                                ]
+                                delegate: Rectangle {
+                                    id: effectPresetChip
+                                    required property var modelData
+                                    readonly property bool active: Math.abs(Config.themeEffectsIntensity - modelData.val) < 0.08
+                                    implicitHeight: 24
+                                    implicitWidth: presetLabel.implicitWidth + 18
+                                    radius: 12
+                                    color: active ? Theme.accent : Theme.bgSurface
+                                    border.width: 1
+                                    border.color: active ? Theme.accent : Theme.softBorder
+
+                                    Text {
+                                        id: presetLabel
+                                        anchors.centerIn: parent
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 11
+                                        font.weight: effectPresetChip.active ? Font.DemiBold : Font.Normal
+                                        color: effectPresetChip.active ? Theme.contrastText(Theme.accent) : Theme.text
+                                        text: I18n.t(effectPresetChip.modelData.key)
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.setProp("Theme.effectsIntensity", effectPresetChip.modelData.val)
+                                    }
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
                         }
                     }
                 }
