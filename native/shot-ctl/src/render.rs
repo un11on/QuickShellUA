@@ -747,7 +747,7 @@ pub fn export_region(
                     phys_h: ch,
                     logical_w,
                     logical_h,
-                    error: Some(format!("clip-d copy failed: {e}")),
+                    error: Some(format!("clipboard copy failed: {e}")),
                 };
             }
         }

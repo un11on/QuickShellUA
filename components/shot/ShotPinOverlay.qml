@@ -115,7 +115,7 @@ Item {
                     logicalH: pin.logicalH
                 })
             } else {
-                pinMgr.toastRequested("󰅚", I18n.t("shot.toast_error"), String(err || "save failed"))
+                pinMgr.toastRequested("󰅚", I18n.t("shot.toast_error_save"), String(err || "save failed"))
             }
         }, 5000)
     }

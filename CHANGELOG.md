@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-26
+
+### Fixed
+
+- **Screenshot clipboard copy via unified daemon socket** — `clip-d` now sends
+  image copies through the embedded clip service in `$XDG_RUNTIME_DIR/qsua/daemon.sock`
+  with correlated `reqId` replies and a 4-level fallback chain (`daemon.sock` → legacy
+  `qsua-clip.sock` → direct Wayland data-control owner → `wl-copy --type <mime>`),
+  plus inode-safe socket cleanup and daemon socket path self-healing. Export
+  failures are now reported as `clipboard copy failed:`.
+- **`ShotToast` error layout & headings** — separate `Copy error` / `Save error`
+  headings based on the failed operation (`op`), a fixed `420px` card width, and
+  single-line title + wrapped/elided 2-line subtitle so long errors never overflow.
+- **`ShotPinLayerHost` `rebuildMask` guard** — deferred mask rebuild callbacks now
+  capture the host root before model updates and guard against destroyed delegates,
+  fixing `TypeError: Cannot read property 'rebuildMask' of undefined`.
+
 ## [2.4.0] - 2026-12-26
 
 ### Added

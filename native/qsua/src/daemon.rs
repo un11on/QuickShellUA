@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -651,6 +651,10 @@ fn spawn_all_services(
     handles
 }
 
+fn socket_identity(path: &Path) -> Option<(u64, u64)> {
+    fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
 fn bind_daemon_socket(sock_path: &Path) -> Result<UnixListener, i32> {
     if let Some(parent) = sock_path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -676,10 +680,12 @@ fn bind_daemon_socket(sock_path: &Path) -> Result<UnixListener, i32> {
 }
 
 fn run_socket_mode(sock_path: PathBuf, idle_exit_secs: Option<u64>) -> i32 {
-    let listener = match bind_daemon_socket(&sock_path) {
+    let mut listener = match bind_daemon_socket(&sock_path) {
         Ok(l) => l,
         Err(code) => return code,
     };
+    let mut sock_ident = socket_identity(&sock_path);
+    let mut last_sock_guard = Instant::now();
 
     let hub = ClientHub::new();
     let emitter = MuxEmitter::from_hub(hub.clone());
@@ -699,6 +705,24 @@ fn run_socket_mode(sock_path: PathBuf, idle_exit_secs: Option<u64>) -> i32 {
     let mut ever_connected = false;
 
     while !shutdown.load(Ordering::Relaxed) {
+        // Self-heal if our socket path vanished (e.g. runtime cleanup removed
+        // the directory while the daemon stayed alive). Existing accepted
+        // connections remain valid; we just rebind the public path.
+        if last_sock_guard.elapsed() >= Duration::from_secs(1) {
+            last_sock_guard = Instant::now();
+            if fs::metadata(&sock_path).is_err() {
+                if let Some(parent) = sock_path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                    let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+                }
+                if let Ok(new_listener) = UnixListener::bind(&sock_path) {
+                    let _ = fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600));
+                    let _ = new_listener.set_nonblocking(true);
+                    listener = new_listener;
+                    sock_ident = socket_identity(&sock_path);
+                }
+            }
+        }
         match listener.accept() {
             Ok((stream, _)) => {
                 ever_connected = true;
@@ -812,7 +836,9 @@ fn run_socket_mode(sock_path: PathBuf, idle_exit_secs: Option<u64>) -> i32 {
             *g = None;
         }
     }
-    let _ = fs::remove_file(&sock_path);
+    if sock_ident.is_some() && socket_identity(&sock_path) == sock_ident {
+        let _ = fs::remove_file(&sock_path);
+    }
     thread::sleep(Duration::from_millis(80));
     std::process::exit(0);
 }

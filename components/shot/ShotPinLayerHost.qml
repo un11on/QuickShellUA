@@ -74,7 +74,15 @@ PanelWindow {
         Repeater {
             id: pinRepeater
             model: hostWin.layerPins
-            onCountChanged: Qt.callLater(hostRoot.rebuildMask)
+            onCountChanged: {
+                var root = hostRoot
+                Qt.callLater(function() {
+                    try {
+                        if (root)
+                            root.rebuildMask()
+                    } catch (e) {}
+                })
+            }
 
             delegate: Item {
                 id: pinCard
@@ -90,8 +98,24 @@ PanelWindow {
                 height: cardH
                 z: hostWin.draggingPinId === modelData.id ? 25 : 10
 
-                Component.onCompleted: Qt.callLater(hostRoot.rebuildMask)
-                Component.onDestruction: Qt.callLater(hostRoot.rebuildMask)
+                Component.onCompleted: {
+                    var root = hostRoot
+                    Qt.callLater(function() {
+                        try {
+                            if (root)
+                                root.rebuildMask()
+                        } catch (e) {}
+                    })
+                }
+                Component.onDestruction: {
+                    var root = hostRoot
+                    Qt.callLater(function() {
+                        try {
+                            if (root)
+                                root.rebuildMask()
+                        } catch (e) {}
+                    })
+                }
 
                 Region {
                     id: cardRegion
@@ -170,16 +194,31 @@ PanelWindow {
                         onReleased: {
                             if (hostWin.draggingPinId === pinCard.modelData.id) {
                                 hostWin.draggingPinId = 0
+                                var targetId = pinCard.modelData.id
+                                var nx = Math.round(pinCard.x)
+                                var ny = Math.round(pinCard.y)
+                                var root = hostRoot
                                 if (hostWin.pinMgr)
-                                    hostWin.pinMgr.updatePin(pinCard.modelData.id, { x: Math.round(pinCard.x), y: Math.round(pinCard.y) })
-                                Qt.callLater(hostRoot.rebuildMask)
+                                    hostWin.pinMgr.updatePin(targetId, { x: nx, y: ny })
+                                Qt.callLater(function() {
+                                    try {
+                                        if (root)
+                                            root.rebuildMask()
+                                    } catch (e) {}
+                                })
                             }
                         }
 
                         onCanceled: {
                             if (hostWin.draggingPinId === pinCard.modelData.id) {
                                 hostWin.draggingPinId = 0
-                                Qt.callLater(hostRoot.rebuildMask)
+                                var root = hostRoot
+                                Qt.callLater(function() {
+                                    try {
+                                        if (root)
+                                            root.rebuildMask()
+                                    } catch (e) {}
+                                })
                             }
                         }
 

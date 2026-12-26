@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -41,12 +41,40 @@ pub fn socket_path() -> PathBuf {
     PathBuf::from(format!("/tmp/qsua-clip-{uid}.sock"))
 }
 
+/// Path of the unified `qsua daemon` multiplexed socket.
+pub fn daemon_socket_path() -> PathBuf {
+    if let Ok(rt) = std::env::var("XDG_RUNTIME_DIR") {
+        if !rt.trim().is_empty() {
+            return PathBuf::from(rt).join("qsua").join("daemon.sock");
+        }
+    }
+    let uid = unsafe { libc::getuid() };
+    PathBuf::from(format!("/run/user/{uid}/qsua/daemon.sock"))
+}
+
+fn unique_req_id() -> String {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("clip-{}-{ts}-{n}", std::process::id())
+}
+
+fn socket_identity(path: &Path) -> Option<(u64, u64)> {
+    fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcRequest {
     pub cmd: String,
     #[serde(default)]
     pub id: String,
+    /// Optional correlation id for embedded/daemon replies (`reqId` in JSON).
+    #[serde(default)]
+    pub req_id: String,
     #[serde(default)]
     pub mime: String,
     #[serde(default)]
@@ -942,6 +970,9 @@ fn run_daemon_core(
 
     // Bind Unix socket for CLI/external IPC
     let sock_path = socket_path();
+    if let Some(parent) = sock_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
     let _ = fs::remove_file(&sock_path);
     let listener = match UnixListener::bind(&sock_path) {
         Ok(l) => l,
@@ -951,6 +982,7 @@ fn run_daemon_core(
         }
     };
     let _ = fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600));
+    let sock_ident = socket_identity(&sock_path);
     let _ = listener.set_nonblocking(true);
     let sock_fd = listener.as_raw_fd();
     let sock_str = sock_path.to_string_lossy().into_owned();
@@ -1116,7 +1148,8 @@ fn run_daemon_core(
                                 running = false;
                                 break;
                             }
-                            if req.cmd == "snapshot" || req.cmd == "list" {
+                            let req_id = req.req_id.clone();
+                            if req_id.is_empty() && (req.cmd == "snapshot" || req.cmd == "list") {
                                 emit_push(
                                     &*emit,
                                     "ready",
@@ -1126,8 +1159,23 @@ fn run_daemon_core(
                                 );
                                 continue;
                             }
-                            let (_resp, changed) =
+                            let (resp, changed) =
                                 handle_ipc_request(req, &mut store, &mut state, &qh, &sock_str);
+                            if !req_id.is_empty() {
+                                if let Ok(mut val) = serde_json::to_value(&resp) {
+                                    if let Some(obj) = val.as_object_mut() {
+                                        obj.insert(
+                                            "type".to_string(),
+                                            serde_json::Value::String("reply".to_string()),
+                                        );
+                                        obj.insert(
+                                            "id".to_string(),
+                                            serde_json::Value::String(req_id),
+                                        );
+                                    }
+                                    emit(val.to_string());
+                                }
+                            }
                             if changed {
                                 let _ = conn.flush();
                                 emit_push(
@@ -1153,13 +1201,15 @@ fn run_daemon_core(
 
     // Keep wake_write alive until daemon exits
     let _ = (&wake_read, &wake_write);
-    let _ = fs::remove_file(&sock_path);
+    // Only unlink the socket if it still belongs to this daemon instance.
+    if sock_ident.is_some() && socket_identity(&sock_path) == sock_ident {
+        let _ = fs::remove_file(&sock_path);
+    }
     0
 }
 
-pub fn send_ipc(req: &serde_json::Value) -> Result<String, String> {
-    let path = socket_path();
-    let mut stream = UnixStream::connect(&path)
+fn send_ipc_at(path: &Path, req: &serde_json::Value) -> Result<String, String> {
+    let mut stream = UnixStream::connect(path)
         .map_err(|e| format!("failed to connect to {}: {e}", path.display()))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
@@ -1171,4 +1221,104 @@ pub fn send_ipc(req: &serde_json::Value) -> Result<String, String> {
         .read_line(&mut resp)
         .map_err(|e| format!("read error: {e}"))?;
     Ok(resp.trim().to_string())
+}
+
+/// Send a clip-service request through `$XDG_RUNTIME_DIR/qsua/daemon.sock`,
+/// waiting for the correlated `{"type":"reply","id":...}` emitted by the
+/// embedded clip service. Non-reply broadcast events (hello, clip ready,
+/// snapshots) are skipped.
+fn send_clip_via_daemon(req: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let path = daemon_socket_path();
+    let mut payload = req
+        .as_object()
+        .cloned()
+        .ok_or_else(|| "clip request must be a JSON object".to_string())?;
+    let req_id = unique_req_id();
+    payload.insert(
+        "reqId".to_string(),
+        serde_json::Value::String(req_id.clone()),
+    );
+    let line = serde_json::json!({
+        "svc": "clip",
+        "payload": serde_json::Value::Object(payload),
+    });
+    let mut stream = UnixStream::connect(&path)
+        .map_err(|e| format!("failed to connect to {}: {e}", path.display()))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(4)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
+    writeln!(stream, "{line}").map_err(|e| format!("write error: {e}"))?;
+    stream.flush().map_err(|e| format!("flush error: {e}"))?;
+    let mut reader = BufReader::new(stream);
+    let mut raw = String::new();
+    for _ in 0..64 {
+        raw.clear();
+        let n = reader
+            .read_line(&mut raw)
+            .map_err(|e| format!("read error: {e}"))?;
+        if n == 0 {
+            return Err("daemon closed connection before clip reply".to_string());
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(raw.trim()) else {
+            continue;
+        };
+        let is_reply = val.get("type").and_then(|v| v.as_str()) == Some("reply");
+        let matches_id = val.get("id").and_then(|v| v.as_str()) == Some(req_id.as_str());
+        if is_reply && matches_id {
+            if val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                return Ok(val);
+            }
+            let err = val
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("clip service returned error")
+                .to_string();
+            return Err(err);
+        }
+    }
+    Err("timed out waiting for clip reply".to_string())
+}
+
+/// Primary path: ask the embedded clip service inside `qsua daemon` to set the image.
+pub fn set_image_via_daemon(path: &str, mime: &str) -> Result<serde_json::Value, String> {
+    send_clip_via_daemon(&serde_json::json!({
+        "cmd": "set_image",
+        "path": path,
+        "mime": mime,
+    }))
+}
+
+/// Secondary path: legacy standalone `qsua-clip.sock` daemon.
+pub fn set_image_via_legacy_socket(path: &str, mime: &str) -> Result<serde_json::Value, String> {
+    let path_sock = socket_path();
+    let resp = send_ipc_at(
+        &path_sock,
+        &serde_json::json!({
+            "cmd": "set_image",
+            "path": path,
+            "mime": mime,
+        }),
+    )?;
+    let val: serde_json::Value =
+        serde_json::from_str(&resp).map_err(|e| format!("invalid clip-d response: {e}"))?;
+    if val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+        Ok(val)
+    } else {
+        Err(val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("clip-d set_image failed")
+            .to_string())
+    }
+}
+
+pub fn send_ipc(req: &serde_json::Value) -> Result<String, String> {
+    let legacy_path = socket_path();
+    let legacy_err = match send_ipc_at(&legacy_path, req) {
+        Ok(resp) => return Ok(resp),
+        Err(e) => e,
+    };
+    match send_clip_via_daemon(req) {
+        Ok(val) => Ok(val.to_string()),
+        Err(daemon_err) => Err(format!("{legacy_err}; daemon: {daemon_err}")),
+    }
 }

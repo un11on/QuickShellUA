@@ -398,6 +398,7 @@ PanelWindow {
                         shotWin.close()
                         shotWin.exported({
                             action: "error",
+                            op: String(msg.action || ""),
                             error: String(msg.error || "Export failed")
                         })
                     }

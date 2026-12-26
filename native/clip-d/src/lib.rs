@@ -1,3 +1,4 @@
+pub mod direct;
 pub mod sha256;
 pub mod store;
 pub mod wayland;
@@ -127,28 +128,77 @@ fn cmd_list(args: &[String]) -> i32 {
     0
 }
 
-/// Direct helper for other crates (e.g. `shot-ctl`) to push an image file into `clip-d`.
+/// Copy an image file to the Wayland clipboard using the most reliable available
+/// backend. Order:
+/// 1. Unified `qsua daemon` embedded clip service (`$XDG_RUNTIME_DIR/qsua/daemon.sock`)
+/// 2. Legacy standalone clip daemon (`$XDG_RUNTIME_DIR/qsua-clip.sock`)
+/// 3. Self-contained Wayland data-control owner (forked background process)
+/// 4. `wl-copy --type <mime>` external fallback
 pub fn set_image_from_path(path: &str, mime: &str) -> Result<serde_json::Value, String> {
     let m = if mime.trim().is_empty() {
         "image/png"
     } else {
-        mime
+        mime.trim()
     };
-    let resp = wayland::send_ipc(&json!({
-        "cmd": "set_image",
-        "path": path,
-        "mime": m,
-    }))?;
-    let val: serde_json::Value =
-        serde_json::from_str(&resp).map_err(|e| format!("invalid clip-d response: {e}"))?;
-    if val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-        Ok(val)
+    let mut failures: Vec<String> = Vec::new();
+
+    match wayland::set_image_via_daemon(path, m) {
+        Ok(val) => return Ok(val),
+        Err(e) => failures.push(format!("daemon socket: {e}")),
+    }
+
+    match wayland::set_image_via_legacy_socket(path, m) {
+        Ok(val) => return Ok(val),
+        Err(e) => failures.push(format!("clip socket: {e}")),
+    }
+
+    match direct::copy_image_direct(path, m) {
+        Ok(()) => {
+            return Ok(json!({
+                "ok": true,
+                "fallback": "wayland-data-control",
+            }))
+        }
+        Err(e) => failures.push(format!("direct wayland: {e}")),
+    }
+
+    match set_image_via_wl_copy(path, m) {
+        Ok(()) => {
+            return Ok(json!({
+                "ok": true,
+                "fallback": "wl-copy",
+            }))
+        }
+        Err(e) => failures.push(format!("wl-copy: {e}")),
+    }
+
+    Err(format!(
+        "all clipboard backends failed ({})",
+        failures.join("; ")
+    ))
+}
+
+fn set_image_via_wl_copy(path: &str, mime: &str) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let file = std::fs::File::open(path).map_err(|e| format!("open {path}: {e}"))?;
+    let output = Command::new("wl-copy")
+        .arg("--type")
+        .arg(mime)
+        .stdin(Stdio::from(file))
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("spawn wl-copy: {e}"))?;
+    if output.status.success() {
+        Ok(())
     } else {
-        Err(val
-            .get("error")
-            .and_then(|v| v.as_str())
-            .unwrap_or("clip-d set_image failed")
-            .to_string())
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let msg = stderr.trim();
+        if msg.is_empty() {
+            Err(format!("wl-copy exited with {}", output.status))
+        } else {
+            Err(msg.to_string())
+        }
     }
 }
 

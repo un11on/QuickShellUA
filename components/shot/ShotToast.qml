@@ -43,8 +43,8 @@ PanelWindow {
         right: 16
     }
 
-    implicitWidth: Math.min(440, Math.max(260, toastCard.implicitWidth))
-    implicitHeight: toastCard.implicitHeight
+    implicitWidth: 420
+    implicitHeight: Math.max(58, mainCol.implicitHeight + 20)
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "qsua-shot-toast"
@@ -63,7 +63,12 @@ PanelWindow {
     function showShot(info) {
         if (!info) return
         if (info.action === "error") {
-            toastWin.showMessage("󰅚", I18n.t("shot.toast_error"), String(info.error || ""))
+            var failedOp = String(info.op || info.failedAction || "").trim().toLowerCase()
+            var copyFailed = failedOp === "copy" || failedOp === "copy_and_save"
+            var errTitle = copyFailed
+                ? I18n.t("shot.toast_error_copy")
+                : I18n.t("shot.toast_error_save")
+            toastWin.showMessage("󰅚", errTitle, String(info.error || ""))
             return
         }
         toastWin.mode = "shot"
@@ -136,8 +141,7 @@ PanelWindow {
 
     Rectangle {
         id: toastCard
-        implicitWidth: mainCol.implicitWidth + 24
-        implicitHeight: Math.max(58, mainCol.implicitHeight + 20)
+        anchors.fill: parent
         radius: Theme.radiusMd
         color: Theme.glassPopupSolid
         border.width: 1
@@ -216,22 +220,32 @@ PanelWindow {
 
                     Text {
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        Layout.minimumWidth: 0
                         text: toastWin.titleText
                         color: Theme.text
                         font.family: toastWin.mode === "color" ? Theme.fontMono : Theme.fontUi
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
+                        wrapMode: Text.NoWrap
+                        maximumLineCount: 1
                         elide: Text.ElideRight
                     }
 
                     Text {
+                        id: subtitleTxt
                         visible: toastWin.subtitleText.length > 0
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        Layout.minimumWidth: 0
                         text: toastWin.subtitleText
                         color: Theme.textSub
                         font.family: toastWin.savedPath.length > 0 ? Theme.fontMono : Theme.fontUi
                         font.pixelSize: 10
-                        elide: Text.ElideMiddle
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        clip: true
                     }
                 }
             }

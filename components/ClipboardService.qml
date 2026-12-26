@@ -1,9 +1,11 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 
 // Native Wayland clipboard client routed through unified `DaemonService` (`bin/qsua daemon`).
 // Listens to Wayland ext_data_control_v1 (with zwlr_data_control_v1 fallback) +
-// $XDG_RUNTIME_DIR/qsua-clip.sock inside the shared daemon at 0.0% idle CPU.
+// the embedded clip service inside the shared daemon (0.0% idle CPU), with
+// a detached `bin/qsua clip set-image` fallback when the daemon is unavailable.
 QtObject {
     id: root
 
@@ -43,11 +45,26 @@ QtObject {
     function setImage(path, mime) {
         var p = String(path || "").trim()
         if (p.length === 0) return false
-        return _sendCmd({
-            cmd: "set_image",
-            path: p,
-            mime: mime ? String(mime) : "image/png"
-        })
+        var m = mime ? String(mime) : "image/png"
+        if (DaemonService.ready && root.ready) {
+            return _sendCmd({
+                cmd: "set_image",
+                path: p,
+                mime: m
+            })
+        }
+        // Daemon/clip service not ready: the CLI helper runs the full
+        // daemon -> legacy socket -> direct Wayland -> wl-copy fallback chain.
+        try {
+            Quickshell.execDetached([
+                Quickshell.shellDir + "/bin/qsua",
+                "clip", "set-image", "--mime", m, p
+            ])
+            return true
+        } catch (e) {
+            console.warn("ClipboardService: fallback setImage failed:", e)
+            return false
+        }
     }
 
     function deleteItem(id) {
@@ -84,6 +101,10 @@ QtObject {
         target: DaemonService
         function onReconnected() {
             root.refresh()
+        }
+        function onServiceRestarted(target, restarts, reason) {
+            if (target === "clip")
+                root.ready = false
         }
     }
 
