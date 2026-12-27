@@ -60,9 +60,11 @@ PopupWindow {
 
     readonly property real trackLength: hasPlayer && player.lengthSupported
         && player.length > 0 ? Number(player.length) : 0
-    readonly property real trackPosition: hasPlayer && player.positionSupported
+    readonly property real _rawTrackPosition: hasPlayer && player.positionSupported
         ? Math.max(0, Math.min(root.trackLength > 0 ? root.trackLength : Number(player.position),
                                Number(player.position))) : 0
+    readonly property real trackPosition: MediaService.effectivePosition(
+        root._rawTrackPosition, root.trackLength, root.playing)
     readonly property bool progressAvailable: hasPlayer && !isVideo
         && player.canSeek && player.positionSupported
         && player.lengthSupported && root.trackLength > 0
@@ -292,14 +294,7 @@ PopupWindow {
             return
         if (root.isVideo && !root.player.canControl)
             return
-        var target = Math.max(0, root.trackLength > 0
-            ? Math.min(root.trackLength, Number(value)) : Number(value))
-        if (root.player.positionSupported) {
-            root.player.position = target
-            root.player.positionChanged()
-        } else {
-            root.player.seek(target - Number(root.player.position))
-        }
+        MediaService.seekTo(value, root.player)
     }
 
     function cycleLoop() {
@@ -406,7 +401,7 @@ PopupWindow {
             return -1
         if (!root.player.positionSupported)
             return -1
-        var pos = Number(root.player.position)
+        var pos = root.trackPosition
         if (!isFinite(pos))
             pos = 0
         var idx = 0
@@ -1046,10 +1041,12 @@ PopupWindow {
                 visible: root.progressAvailable
 
                 SeekBar {
+                    id: mainSeekBar
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     external: root.trackPosition
                     total: root.trackLength
+                    canSeek: root.hasPlayer && root.player.canSeek && (!root.isVideo || root.player.canControl)
                     onSeeked: value => root.seekTo(value)
                 }
 
@@ -1058,8 +1055,8 @@ PopupWindow {
                     spacing: 0
 
                     Text {
-                        text: root.timeText(root.trackPosition)
-                        color: Theme.textSub
+                        text: root.timeText(mainSeekBar.displayPosition)
+                        color: mainSeekBar.isScrubbing ? Theme.accent : Theme.textSub
                         font.family: Theme.fontMono
                         font.pixelSize: 9
                     }
@@ -1463,60 +1460,141 @@ PopupWindow {
         }
     }
 
-    // Тонкий слайдер у стилі DashboardMenu: перемотка та гучність.
-    component SeekBar: Slider {
+    // Надійна полоса перемотки: 0 спаму під час перетягування, 1 seek на release,
+    // висока 22 px hit-область, скрол коліщатком (±5 с з debounce 120 мс).
+    component SeekBar: Item {
         id: sb
 
         property real external: 0
         property real total: 1
+        property bool canSeek: true
+        property bool isScrubbing: false
+        property real scrubPosition: 0
+        readonly property real displayPosition: sb.isScrubbing
+            ? sb.scrubPosition
+            : Math.max(0, Math.min(Math.max(1, sb.total), sb.external))
+        readonly property real ratio: sb.total > 0
+            ? Math.max(0, Math.min(1, sb.displayPosition / sb.total)) : 0
 
         signal seeked(real value)
 
-        from: 0
-        to: Math.max(1, sb.total)
-        live: false
-        topPadding: 4
-        bottomPadding: 4
+        implicitHeight: 22
+        height: 22
 
-        Binding on value {
-            value: Math.max(sb.from, Math.min(sb.to, sb.external))
-            when: !sb.pressed
+        property real _wheelTarget: -1
+        Timer {
+            id: wheelSeekTimer
+            interval: 120
+            repeat: false
+            onTriggered: {
+                if (sb._wheelTarget >= 0) {
+                    var t = sb._wheelTarget
+                    sb._wheelTarget = -1
+                    sb.isScrubbing = false
+                    sb.seeked(t)
+                }
+            }
         }
 
-        onMoved: sb.seeked(value)
+        onVisibleChanged: {
+            if (!visible) {
+                wheelSeekTimer.stop()
+                sb._wheelTarget = -1
+                sb.isScrubbing = false
+            }
+        }
 
-        background: Rectangle {
-            x: sb.leftPadding
-            y: sb.topPadding + sb.availableHeight / 2 - height / 2
-            width: sb.availableWidth
-            height: 6
-            radius: 3
+        function _posFromX(mx) {
+            var w = Math.max(1, sb.width)
+            var frac = Math.max(0, Math.min(1, mx / w))
+            var maxTarget = sb.total > 0.5 ? (sb.total - 0.5) : sb.total
+            return frac * Math.max(0, maxTarget)
+        }
+
+        // Visual track (6 px) centered inside 22 px hit area
+        Rectangle {
+            id: trackBg
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: sb.isScrubbing || sbMa.containsMouse ? 7 : 5
+            radius: height / 2
             color: Theme.bgSurface
             border.color: Theme.glassBorder
             border.width: 1
 
-            Rectangle {
-                width: Math.min(parent.width, sb.visualPosition * parent.width)
-                height: parent.height
-                radius: 3
-                color: sb.pressed ? Theme.accentHover : Theme.accent
+            Behavior on height {
+                enabled: Theme.animEnabled
+                NumberAnimation { duration: Theme.animFast }
+            }
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            Rectangle {
+                width: Math.min(parent.width, sb.ratio * parent.width)
+                height: parent.height
+                radius: height / 2
+                color: sb.isScrubbing ? Theme.accentHover : Theme.accent
+
+                Behavior on color { enabled: Theme.animEnabled; ColorAnimation { duration: Theme.animFast } }
             }
         }
 
-        handle: Rectangle {
-            x: sb.leftPadding + sb.visualPosition * (sb.availableWidth - width)
-            y: sb.topPadding + sb.availableHeight / 2 - height / 2
-            implicitWidth: sb.pressed ? 14 : 10
-            implicitHeight: sb.pressed ? 14 : 10
-            radius: height / 2
+        // Handle dot (scales smoothly on hover / drag)
+        Rectangle {
+            readonly property real handleSize: sb.isScrubbing ? 15 : (sbMa.containsMouse ? 13 : 10)
+            width: handleSize
+            height: handleSize
+            radius: handleSize / 2
+            x: Math.max(0, Math.min(sb.width - width, sb.ratio * sb.width - width / 2))
+            anchors.verticalCenter: parent.verticalCenter
             color: Theme.accent
             border.color: Theme.accentHover
             border.width: 2
 
-            Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast } }
-            Behavior on implicitHeight { NumberAnimation { duration: Theme.animFast } }
+            Behavior on width { enabled: Theme.animEnabled; NumberAnimation { duration: Theme.animFast } }
+            Behavior on height { enabled: Theme.animEnabled; NumberAnimation { duration: Theme.animFast } }
+        }
+
+        MouseArea {
+            id: sbMa
+            anchors.fill: parent
+            enabled: sb.canSeek
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: sb.canSeek ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+            onPressed: function(mouse) {
+                wheelSeekTimer.stop()
+                sb._wheelTarget = -1
+                sb.isScrubbing = true
+                sb.scrubPosition = sb._posFromX(mouse.x)
+            }
+            onPositionChanged: function(mouse) {
+                if (sb.isScrubbing)
+                    sb.scrubPosition = sb._posFromX(mouse.x)
+            }
+            onReleased: function(mouse) {
+                if (!sb.isScrubbing)
+                    return
+                var target = sb._posFromX(mouse.x)
+                sb.scrubPosition = target
+                sb.isScrubbing = false
+                sb.seeked(target)
+            }
+            onCanceled: {
+                sb.isScrubbing = false
+            }
+            onWheel: function(wheel) {
+                if (!sb.canSeek || sb.total <= 0)
+                    return
+                var base = sb._wheelTarget >= 0 ? sb._wheelTarget : sb.displayPosition
+                var delta = wheel.angleDelta.y > 0 ? 5.0 : -5.0
+                var maxT = sb.total > 0.5 ? (sb.total - 0.5) : sb.total
+                sb._wheelTarget = Math.max(0, Math.min(maxT, base + delta))
+                sb.scrubPosition = sb._wheelTarget
+                sb.isScrubbing = true
+                wheelSeekTimer.restart()
+                wheel.accepted = true
+            }
         }
     }
 }

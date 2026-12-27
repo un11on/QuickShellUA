@@ -122,7 +122,8 @@ QtObject {
             return
         }
         var n = Number(p.position)
-        root._position = (isFinite(n) && n >= 0) ? n : 0
+        var raw = (isFinite(n) && n >= 0) ? n : 0
+        root._position = MediaService.effectivePosition(raw, root.trackLength, root.playing)
     }
 
     function _refresh(force) {
@@ -216,11 +217,20 @@ QtObject {
         function onTrackArtistChanged() { root._trackEpoch = root._trackEpoch + 1 }
     }
 
-    // Runs ONLY while at least one LyricsWidget is mounted AND track is playing
+    property Connections _daemonConn: Connections {
+        target: DaemonService
+        function onRunningChanged() {
+            if (DaemonService.running && root.subscriberCount > 0 && root.state !== "ready")
+                root._refresh(false)
+        }
+    }
+
+    // Runs ONLY while at least one LyricsWidget is mounted, track is playing, and not fullscreen
     property Timer _posTimer: Timer {
         interval: 250
         repeat: true
         running: root.subscriberCount > 0 && root.playing && root.timed
+            && !HyprService.trueFullscreen && !EffectGovernor.paused
         onTriggered: root._syncPosition()
     }
 }

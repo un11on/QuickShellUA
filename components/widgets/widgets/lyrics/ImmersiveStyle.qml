@@ -39,8 +39,6 @@ Item {
             sourceSize.width: 256
             sourceSize.height: 256
             smooth: true
-            sourceSize.width: 256
-            sourceSize.height: 256
             opacity: status === Image.Ready ? 1 : 0
         }
 

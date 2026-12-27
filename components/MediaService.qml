@@ -25,6 +25,80 @@ QtObject {
         && (player.isPlaying === true || player.playbackState === MprisPlaybackState.Playing)
     readonly property string mediaType: root.detectMediaType(player)
 
+    // ================= UNIFIED SEEK & OPTIMISTIC LOCK =================
+    property real pendingSeekTarget: -1
+    property double seekLockUntilMs: 0
+    property double _seekLockStartMs: 0
+
+    property Timer _seekLockTimer: Timer {
+        interval: 1100
+        repeat: false
+        onTriggered: root.clearSeekLock()
+    }
+
+    function clearSeekLock() {
+        _seekLockTimer.stop()
+        root.pendingSeekTarget = -1
+        root.seekLockUntilMs = 0
+        root._seekLockStartMs = 0
+    }
+
+    function clampSeekPosition(sec, lengthSec) {
+        var v = Number(sec)
+        if (!isFinite(v) || v <= 0)
+            return 0
+        var len = Number(lengthSec)
+        if (isFinite(len) && len > 0.5)
+            return Math.min(len - 0.5, v)
+        return v
+    }
+
+    // Pure read-only calculation (never mutates properties inside QML bindings!)
+    function effectivePosition(rawPos, lengthSec, isPlaying) {
+        var raw = Number(rawPos)
+        if (!isFinite(raw) || raw < 0)
+            raw = 0
+        if (root.pendingSeekTarget >= 0) {
+            var now = Date.now()
+            if (now >= root.seekLockUntilMs || Math.abs(raw - root.pendingSeekTarget) <= 2.0)
+                return raw
+            var elapsed = isPlaying ? Math.max(0, (now - root._seekLockStartMs) / 1000.0) : 0
+            return root.clampSeekPosition(root.pendingSeekTarget + elapsed, lengthSec)
+        }
+        return raw
+    }
+
+    function seekTo(targetSec, targetPlayer) {
+        var p = targetPlayer || root.player
+        if (!p || !p.canSeek)
+            return
+        var len = (p.lengthSupported && isFinite(Number(p.length)) && Number(p.length) > 0)
+            ? Number(p.length) : 0
+        var target = root.clampSeekPosition(targetSec, len)
+
+        // Optimistic seek lock: prevents slider snap-back while Spotify/MPRIS applies seek
+        var now = Date.now()
+        root.pendingSeekTarget = target
+        root._seekLockStartMs = now
+        root.seekLockUntilMs = now + 1100
+        _seekLockTimer.restart()
+
+        // Prefer native media-d D-Bus SetPosition + automatic Seek(offset) fallback
+        if (MediaAudioService.active && typeof MediaAudioService.seek === "function") {
+            MediaAudioService.seek(target)
+        } else {
+            var cur = (p.positionSupported && isFinite(Number(p.position))) ? Number(p.position) : 0
+            try {
+                if (typeof p.seek === "function") {
+                    p.seek(target - cur)
+                } else if (p.positionSupported) {
+                    p.position = target
+                }
+            } catch (e) {}
+        }
+        try { p.positionChanged() } catch (e) {}
+    }
+
     // ================= RELIABLE ALBUM ART PIPELINE =================
     readonly property string rawArtUrl: hasPlayer && player && player.trackArtUrl
         ? String(player.trackArtUrl).trim() : ""
@@ -100,7 +174,10 @@ QtObject {
         }
     }
 
-    onTrackArtKeyChanged: root._resetArtState()
+    onTrackArtKeyChanged: {
+        root.clearSeekLock()
+        root._resetArtState()
+    }
     onNormalizedArtUrlChanged: {
         // Spotify often delivers mpris:artUrl 200-800ms after track metadata
         if (root.normalizedArtUrl !== "") {

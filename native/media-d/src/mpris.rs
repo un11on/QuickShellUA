@@ -238,24 +238,99 @@ pub fn call_simple(conn: &Connection, bus: Option<&str>, preferred: Option<&str>
     Ok(())
 }
 
+pub fn clamp_seek_sec(position_sec: f64, length_sec: f64) -> f64 {
+    if !position_sec.is_finite() || position_sec <= 0.0 {
+        return 0.0;
+    }
+    if length_sec.is_finite() && length_sec > 0.5 {
+        position_sec.min((length_sec - 0.5).max(0.0))
+    } else {
+        position_sec
+    }
+}
+
+pub fn sec_to_us(sec: f64) -> i64 {
+    if !sec.is_finite() || sec <= 0.0 {
+        return 0;
+    }
+    (sec * 1_000_000.0).round() as i64
+}
+
+pub fn is_valid_track_id(track_id: &str) -> bool {
+    !track_id.is_empty()
+        && track_id.starts_with('/')
+        && track_id != "/org/mpris/MediaPlayer2/TrackList/NoTrack"
+}
+
 pub fn seek(conn: &Connection, bus: Option<&str>, preferred: Option<&str>, position_sec: f64) -> Result<(), String> {
     let dest = resolve_target_bus(conn, bus, preferred)?;
     let st = read_state(conn, Some(&dest));
-    let track_id = st
+    let (cur_pos_sec, cur_len_sec, track_id) = st
         .active
         .as_ref()
-        .map(|p| p.track_id.clone())
-        .filter(|t| t.starts_with('/'))
-        .unwrap_or_else(|| "/org/mpris/MediaPlayer2/TrackList/NoTrack".to_string());
-    let obj = ObjectPath::try_from(track_id.as_str()).map_err(|e| e.to_string())?;
-    let pos_us = (position_sec.max(0.0) * 1_000_000.0).round() as i64;
+        .map(|p| (p.position_sec, p.length_sec, p.track_id.clone()))
+        .unwrap_or((0.0, 0.0, String::new()));
+
+    let target_sec = clamp_seek_sec(position_sec, cur_len_sec);
+    let target_us = sec_to_us(target_sec);
+
+    // 1. Try absolute SetPosition when mpris:trackid is valid
+    if is_valid_track_id(&track_id) {
+        if let Ok(obj) = ObjectPath::try_from(track_id.as_str()) {
+            if conn
+                .call_method(
+                    Some(dest.as_str()),
+                    MPRIS_PATH,
+                    Some(MPRIS_PLAYER_IFACE),
+                    "SetPosition",
+                    &(obj, target_us),
+                )
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+    }
+
+    // 2. Fallback to relative Seek(offset_us) for Spotify / browsers / players with NoTrack or rejected SetPosition
+    let current_us = sec_to_us(cur_pos_sec);
+    let offset_us = target_us - current_us;
     conn.call_method(
         Some(dest.as_str()),
         MPRIS_PATH,
         Some(MPRIS_PLAYER_IFACE),
-        "SetPosition",
-        &(obj, pos_us),
+        "Seek",
+        &(offset_us,),
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod seek_tests {
+    use super::*;
+
+    #[test]
+    fn clamp_seek_respects_bounds_and_margin() {
+        assert_eq!(clamp_seek_sec(-5.0, 180.0), 0.0);
+        assert_eq!(clamp_seek_sec(f64::NAN, 180.0), 0.0);
+        assert_eq!(clamp_seek_sec(200.0, 180.0), 179.5);
+        assert_eq!(clamp_seek_sec(42.5, 180.0), 42.5);
+        assert_eq!(clamp_seek_sec(10.0, 0.0), 10.0);
+    }
+
+    #[test]
+    fn track_id_validation_rejects_empty_and_notrack() {
+        assert!(!is_valid_track_id(""));
+        assert!(!is_valid_track_id("spotify:track:abc"));
+        assert!(!is_valid_track_id("/org/mpris/MediaPlayer2/TrackList/NoTrack"));
+        assert!(is_valid_track_id("/com/spotify/track/3n3Ppam7vgaVa1iaRUc9Lp"));
+    }
+
+    #[test]
+    fn sec_to_us_converts_accurately() {
+        assert_eq!(sec_to_us(0.0), 0);
+        assert_eq!(sec_to_us(-3.0), 0);
+        assert_eq!(sec_to_us(12.5), 12_500_000);
+    }
 }

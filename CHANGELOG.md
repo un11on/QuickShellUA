@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   top-level sidebar tab, moved `Media Player` under `Panel & Workspace`, renamed `Language` to
   `Language & Fonts`, fixed horizontal overflow clipping of `MY WIDGETS` / settings toggles in
   `WidgetsPage`, and upgraded `<= 4`-option widget choices to segmented buttons.
+- **MPRIS Music Seeking (Spotify & MPRIS2)** — added `[0, length - 0.5]` clamping and
+  `SetPosition` → relative `Seek(offset)` fallback in `media-d`, unified `MediaService.seekTo`
+  with an optimistic 1100 ms seek lock, and replaced `Slider` in `MediaPlayerPanel` with a
+  22 px zero-spam scrub bar (1 seek on release + `±5 s` debounced wheel scrub).
+- **Lyrics 2.0 Desktop Widget (`lyrics`)** — removed duplicate `sourceSize` properties in
+  `ImmersiveStyle.qml` that broke widget loading and added `DaemonService` reconnect + fullscreen
+  pause handling in `LyricsService.qml`.
 
 ## [2.5.0] - 2026-12-26
 
