@@ -57,6 +57,7 @@ Rectangle {
                 text: root.title
                 color: root.active ? Theme.textDark : Theme.text
                 font.bold: true
+                font.family: Theme.fontFamily
                 font.pixelSize: 12
                 elide: Text.ElideRight
                 Layout.fillWidth: true
@@ -66,6 +67,8 @@ Rectangle {
             Text {
                 text: root.subtitle
                 color: root.active ? Qt.rgba(0.1, 0.1, 0.15, 0.8) : Theme.textSub
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
                 elide: Text.ElideRight
                 Layout.fillWidth: true

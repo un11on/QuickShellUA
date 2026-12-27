@@ -151,6 +151,11 @@ PopupWindow {
         if (!root.visible)
             return
         openAnim.stop()
+        hoverOpenTimer.stop()
+        hoverCloseTimer.stop()
+        root.lyricsPinned = false
+        root.lyricsHovered = false
+        root._suppressHoverUntilExit = false
         root.abortLyricsRequest()
         root.visible = false
         panelTranslate.y = -9999
@@ -192,6 +197,11 @@ PopupWindow {
     onVisibleChanged: {
         if (!root.visible) {
             root._lastClose = Date.now()
+            hoverOpenTimer.stop()
+            hoverCloseTimer.stop()
+            root.lyricsPinned = false
+            root.lyricsHovered = false
+            root._suppressHoverUntilExit = false
             root.abortLyricsRequest()
         }
     }
@@ -204,14 +214,22 @@ PopupWindow {
 
     onMediaTypeChanged: {
         if (root.isVideo) {
-            root.lyricsOpen = false
+            hoverOpenTimer.stop()
+            hoverCloseTimer.stop()
+            root.lyricsPinned = false
+            root.lyricsHovered = false
+            root._suppressHoverUntilExit = false
             root.abortLyricsRequest()
         }
     }
 
     onLyricsAvailableChanged: {
         if (!root.lyricsAvailable) {
-            root.lyricsOpen = false
+            hoverOpenTimer.stop()
+            hoverCloseTimer.stop()
+            root.lyricsPinned = false
+            root.lyricsHovered = false
+            root._suppressHoverUntilExit = false
             root.abortLyricsRequest()
         }
     }
@@ -316,14 +334,51 @@ PopupWindow {
         return (h > 0 ? h + ":" + root.pad2(m) : String(m)) + ":" + root.pad2(sec)
     }
 
+    // Висота шторки тексту (комфортні ~220 px за замовчуванням, поважає налаштування користувача до 320 px)
+    readonly property int drawerTargetHeight: Math.max(180, Math.min(320, root.cfgLyricsHeight < 160 ? 220 : root.cfgLyricsHeight))
+
     // ------------------------------------------------------------------
-    // Lyrics: локальний .lrc → lrclib.net (лише за запитом)
+    // Lyrics: Hover-to-peek + Click-to-pin drawer (єдиний RPC media.lyrics.get)
     // ------------------------------------------------------------------
-    property bool lyricsOpen: false
+    property bool lyricsPinned: false
+    property bool lyricsHovered: false
+    property bool _suppressHoverUntilExit: false
+    readonly property bool lyricsExpanded: root.lyricsAvailable && (root.lyricsPinned || root.lyricsHovered)
+    readonly property bool lyricsOpen: root.lyricsExpanded
     property string lyricsState: "idle" // idle | loading | ready | unavailable | error
     property bool lyricsTimed: false
     property var lyricsLines: []
     property var lyricsRequest: null
+
+    onLyricsExpandedChanged: {
+        if (root.lyricsExpanded) {
+            if (root.hasPlayer && root.lyricsState !== "ready" && root.lyricsState !== "loading")
+                root.requestLyrics(false)
+        } else {
+            root.abortLyricsRequest()
+        }
+    }
+
+    Timer {
+        id: hoverOpenTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (root.visible && root.lyricsAvailable && !root.lyricsPinned
+                    && !root._suppressHoverUntilExit && lyricsZoneHover.hovered)
+                root.lyricsHovered = true
+        }
+    }
+
+    Timer {
+        id: hoverCloseTimer
+        interval: 260
+        repeat: false
+        onTriggered: {
+            if (!root.lyricsPinned && !lyricsZoneHover.hovered)
+                root.lyricsHovered = false
+        }
+    }
 
     readonly property bool lyricsActionVisible: root.lyricsState === "idle"
         || root.lyricsState === "unavailable" || root.lyricsState === "error"
@@ -485,14 +540,17 @@ PopupWindow {
     function toggleLyrics() {
         if (!root.lyricsAvailable || !root.hasPlayer)
             return
-        if (root.lyricsOpen) {
-            root.lyricsOpen = false
-            root.abortLyricsRequest()
+        hoverOpenTimer.stop()
+        hoverCloseTimer.stop()
+        if (root.lyricsPinned) {
+            root.lyricsPinned = false
+            root.lyricsHovered = false
+            root._suppressHoverUntilExit = true
             return
         }
-        root.lyricsOpen = true
-        if (root.lyricsState !== "ready" && root.lyricsState !== "loading")
-            root.requestLyrics()
+        root.lyricsPinned = true
+        root.lyricsHovered = false
+        root._suppressHoverUntilExit = false
     }
 
     // Повторний пошук без кешу — для кнопки у вкладці «Медіаплеєр» та
@@ -782,6 +840,7 @@ PopupWindow {
         ThemeEffectOverlay {
             radius: Theme.radiusXl
             maxParticles: 18
+            showSnowmen: false
             visible: root.visible
             suspended: !root.visible || openAnim.running
         }
@@ -839,6 +898,7 @@ PopupWindow {
                     Text {
                         text: root.isVideo ? I18n.t("mediaplayerpanel.video_2") : I18n.t("mediaplayerpanel.music")
                         color: Theme.text
+                        font.family: Theme.fontFamily
                         font.pixelSize: 10
                         font.bold: true
                         font.letterSpacing: 1.2
@@ -847,6 +907,8 @@ PopupWindow {
                         Layout.fillWidth: true
                         text: root.appName
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 8
                         elide: Text.ElideRight
                         visible: text.length > 0
@@ -934,6 +996,7 @@ PopupWindow {
                         Layout.fillWidth: true
                         text: root.trackTitle
                         color: Theme.text
+                        font.family: Theme.fontFamily
                         font.pixelSize: 15
                         font.bold: true
                         wrapMode: Text.WordWrap
@@ -946,6 +1009,8 @@ PopupWindow {
                         visible: root.trackArtist.length > 0
                         text: root.trackArtist
                         color: Theme.accent
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -955,6 +1020,8 @@ PopupWindow {
                         visible: root.trackAlbum.length > 0
                         text: root.trackAlbum
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         elide: Text.ElideRight
                     }
@@ -964,6 +1031,8 @@ PopupWindow {
                         visible: root.isVideo && root.appName.length > 0
                         text: I18n.t("mediaplayerpanel.player_value", { player: root.appName })
                         color: Theme.textSub
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
@@ -1000,6 +1069,36 @@ PopupWindow {
                         color: Theme.textMuted
                         font.family: Theme.fontMono
                         font.pixelSize: 9
+                    }
+                }
+            }
+
+            // ---------- GPU Аудіо-візуалізатор (активний лише при відкритому попапі й відтворенні) ----------
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 32
+                visible: Config.mediaPlayerVisualizerEnabled && root.hasPlayer
+                radius: Theme.radiusSm
+                color: Qt.rgba(0, 0, 0, Theme.isLightTheme ? 0.06 : 0.22)
+                border.color: Theme.glassBorder
+                border.width: 1
+                clip: true
+
+                Loader {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    active: root.visible
+                        && Config.mediaPlayerVisualizerEnabled
+                        && root.playing
+                        && !EffectGovernor.paused
+                    sourceComponent: Component {
+                        AudioVisualizer {
+                            barCount: 32
+                            running: true
+                            styleMode: Config.mediaPlayerVisualizerStyle
+                            primaryColor: Theme.accent
+                            secondaryColor: Theme.accentSecondary
+                        }
                     }
                 }
             }
@@ -1083,176 +1182,228 @@ PopupWindow {
 
 
 
-            // ---------- Кнопка Lyrics (лише музика та дозвіл налаштувань) ----------
-            Rectangle {
+            // ---------- Ультра-мінімалістична шторка Lyrics (стрілочка + Hover-to-open / Click-to-pin) ----------
+            Item {
+                id: lyricsDrawerZone
                 Layout.fillWidth: true
-                Layout.preferredHeight: 30
+                property real drawerHeight: root.lyricsExpanded ? root.drawerTargetHeight : 0
+                Behavior on drawerHeight {
+                    enabled: Theme.animEnabled
+                    NumberAnimation { duration: Theme.animDurFor("popup", 180); easing.type: Theme.easingStandard }
+                }
+                Layout.preferredHeight: visible
+                    ? (lyricsArrowBar.height + (drawerHeight > 0.5 ? (6 + drawerHeight) : 0))
+                    : 0
                 visible: root.lyricsAvailable
-                radius: Theme.radiusMd
 
-                color: lyricsMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-                border.color: root.lyricsOpen ? Theme.glassBorderFocus : Theme.glassBorder
-                border.width: 1
-
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    spacing: 7
-
-                    Text {
-                        text: "󰈙"
-                        color: root.lyricsOpen ? Theme.accent : Theme.textSub
-                        font.family: Theme.fontMono
-                        font.pixelSize: 13
-
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.lyricsOpen ? I18n.t("mediaplayerpanel.hide_lyrics") : I18n.t("mediaplayerpanel.lyrics")
-                        color: root.lyricsOpen ? Theme.text : Theme.textSub
-                        font.pixelSize: 10
-                        font.bold: root.lyricsOpen
-                        elide: Text.ElideRight
-                    }
-
-                    Text {
-                        visible: root.lyricsState === "loading"
-                        text: "…"
-                        color: Theme.accent
-                        font.pixelSize: 13
+                HoverHandler {
+                    id: lyricsZoneHover
+                    enabled: root.visible && root.lyricsAvailable
+                    onHoveredChanged: {
+                        if (hovered) {
+                            hoverCloseTimer.stop()
+                            if (!root.lyricsPinned && !root.lyricsHovered && !root._suppressHoverUntilExit)
+                                hoverOpenTimer.restart()
+                        } else {
+                            hoverOpenTimer.stop()
+                            root._suppressHoverUntilExit = false
+                            if (!root.lyricsPinned && root.lyricsHovered)
+                                hoverCloseTimer.restart()
+                        }
                     }
                 }
 
-                MouseArea {
-                    id: lyricsMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.toggleLyrics()
-                }
-            }
+                // Компактна зона-стрілочка (22 px, прозора без рамки, м'який hover)
+                Rectangle {
+                    id: lyricsArrowBar
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 22
+                    radius: Theme.radiusSm
+                    color: (lyricsMa.containsMouse || lyricsZoneHover.hovered)
+                        ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
+                        : "transparent"
 
-            // ---------- Вікно Lyrics ----------
-            Rectangle {
-                id: lyricsBox
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.cfgLyricsHeight
-                visible: root.lyricsAvailable && root.lyricsOpen
-                radius: Theme.radiusMd
-                color: root.cfgLyricsBoxColor
-                border.color: root.cfgLyricsBgOpacity > 0.01 ? Theme.glassBorder : "transparent"
-                border.width: 1
-                clip: true
+                    Behavior on color { enabled: Theme.animEnabled; ColorAnimation { duration: Theme.animFast } }
 
-                // Стани без готового тексту
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: parent.width - 24
-                    spacing: 5
-                    visible: root.lyricsState !== "ready"
-
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.lyricsMessage
-                        color: root.lyricsState === "error" ? Theme.accentRed : Theme.textSub
-                        font.pixelSize: 10
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        implicitWidth: 104
-                        implicitHeight: 24
-                        radius: 8
-                        visible: root.lyricsActionVisible
-                        color: retryMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
-                        border.color: retryMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
-                        border.width: 1
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 5
 
                         Text {
-                            anchors.centerIn: parent
-                            text: root.lyricsActionText
-                            color: retryMa.containsMouse ? Theme.accent : Theme.textSub
-                            font.pixelSize: 9
-                            font.bold: true
+                            text: "󰅀"
+                            color: root.lyricsPinned
+                                ? Theme.accent
+                                : (root.lyricsExpanded || lyricsZoneHover.hovered ? Theme.text : Theme.textMuted)
+                            font.family: Theme.iconFont
+                            font.pixelSize: 14
+                            rotation: root.lyricsExpanded ? 180 : 0
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            Behavior on rotation {
+                                enabled: Theme.animEnabled
+                                NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
+                            }
+                            Behavior on color { enabled: Theme.animEnabled; ColorAnimation { duration: Theme.animFast } }
                         }
 
-                        MouseArea {
-                            id: retryMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.refreshLyrics()
+                        // Крихітний акцентний індикатор фіксації (5×5 px), коли закріплено кліком
+                        Rectangle {
+                            visible: root.lyricsPinned
+                            width: 5
+                            height: 5
+                            radius: 2.5
+                            color: Theme.accent
+                            anchors.verticalCenter: parent.verticalCenter
                         }
+                    }
+
+                    MouseArea {
+                        id: lyricsMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.toggleLyrics()
                     }
                 }
 
-                // Синхронізований LRC: 5 рядків навколо поточної позиції
-                // Karaoke-виділення працює лише коли є часові мітки; для
-                // звичайного тексту — статичний fallback (активного рядка немає).
-                Column {
-                    anchors.centerIn: parent
-                    width: parent.width - 16
-                    visible: root.lyricsState === "ready" && root.lyricsTimed
-                    spacing: Math.max(0, Math.round((root.cfgLyricsLineSpacing - 1.0) * 8))
-
-                    Repeater {
-                        model: 5
-
-                        Text {
-                            required property int index
-                            readonly property int slot: index - 2
-                            readonly property bool current: root.activeLyricIndex >= 0 && slot === 0
-
-                            width: parent.width
-                            height: Math.round(root.cfgLyricsFontSize * 1.7)
-                            text: root.lyricWindowLine(slot)
-                            color: current ? root.cfgLyricsActive : root.cfgLyricsText
-                            font.pixelSize: current
-                                ? root.cfgLyricsFontSize
-                                : Math.max(8, root.cfgLyricsFontSize - 1)
-                            font.bold: current
-                            horizontalAlignment: root.cfgLyricsAlignLeft
-                                ? Text.AlignLeft : Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                            opacity: text.length > 0
-                                ? (current ? 1 : (Math.abs(slot) === 1 ? 0.75 : 0.5)) : 0
-
-                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                        }
-                    }
-                }
-
-                // Звичайний текст без часових міток
-                Flickable {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    visible: root.lyricsState === "ready" && !root.lyricsTimed
-                    contentWidth: width
-                    contentHeight: plainText.implicitHeight
+                // Висувний контейнер тексту (завжди керується drawerHeight без дедлоку visible/height)
+                Rectangle {
+                    id: lyricsBox
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: lyricsArrowBar.bottom
+                    anchors.topMargin: 6
+                    height: lyricsDrawerZone.drawerHeight
+                    visible: lyricsDrawerZone.drawerHeight > 0.5 || root.lyricsExpanded
+                    opacity: root.drawerTargetHeight > 0
+                        ? Math.min(1.0, lyricsDrawerZone.drawerHeight / root.drawerTargetHeight)
+                        : 0.0
+                    radius: Theme.radiusMd
+                    color: root.cfgLyricsBoxColor
+                    border.color: root.cfgLyricsBgOpacity > 0.01 ? Theme.glassBorder : "transparent"
+                    border.width: 1
                     clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    flickableDirection: Flickable.VerticalFlick
-                    interactive: contentHeight > height
 
-                    Text {
-                        id: plainText
-                        width: parent.width
-                        text: root.plainLyricsText
-                        color: root.cfgLyricsText
-                        font.pixelSize: root.cfgLyricsFontSize
-                        lineHeight: root.cfgLyricsLineSpacing
-                        horizontalAlignment: root.cfgLyricsAlignLeft
-                            ? Text.AlignLeft : Text.AlignHCenter
-                        wrapMode: Text.WordWrap
+                    Loader {
+                        anchors.fill: parent
+                        active: root.lyricsExpanded || lyricsDrawerZone.drawerHeight > 1
+                        sourceComponent: Component {
+                            Item {
+                                anchors.fill: parent
+
+                                // Стани без готового тексту (завантаження / не знайдено / помилка)
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 24
+                                    spacing: 6
+                                    visible: root.lyricsState !== "ready"
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: root.lyricsMessage
+                                        color: root.lyricsState === "error" ? Theme.accentRed : Theme.textSub
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        implicitWidth: 108
+                                        implicitHeight: 26
+                                        radius: 8
+                                        visible: root.lyricsActionVisible
+                                        color: retryMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
+                                        border.color: retryMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: root.lyricsActionText
+                                            color: retryMa.containsMouse ? Theme.accent : Theme.textSub
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 10
+                                            font.weight: Theme.fontWeightBold
+                                        }
+
+                                        MouseArea {
+                                            id: retryMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.refreshLyrics()
+                                        }
+                                    }
+                                }
+
+                                // Синхронізований LRC: 5 рядків навколо поточної позиції
+                                Column {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 16
+                                    visible: root.lyricsState === "ready" && root.lyricsTimed
+                                    spacing: Math.max(2, Math.round((root.cfgLyricsLineSpacing - 1.0) * 10))
+
+                                    Repeater {
+                                        model: 5
+
+                                        Text {
+                                            required property int index
+                                            readonly property int slot: index - 2
+                                            readonly property bool current: root.activeLyricIndex >= 0 && slot === 0
+
+                                            width: parent.width
+                                            height: Math.round(root.cfgLyricsFontSize * 1.8)
+                                            text: root.lyricWindowLine(slot)
+                                            color: current ? root.cfgLyricsActive : root.cfgLyricsText
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: current
+                                                ? root.cfgLyricsFontSize
+                                                : Math.max(9, root.cfgLyricsFontSize - 1)
+                                            font.weight: current ? Theme.fontWeightBold : Theme.fontWeightRegular
+                                            horizontalAlignment: root.cfgLyricsAlignLeft
+                                                ? Text.AlignLeft : Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideRight
+                                            opacity: text.length > 0
+                                                ? (current ? 1 : (Math.abs(slot) === 1 ? 0.75 : 0.48)) : 0
+
+                                            Behavior on color { enabled: Theme.animEnabled; ColorAnimation { duration: Theme.animFast } }
+                                        }
+                                    }
+                                }
+
+                                // Звичайний текст без часових міток (скрол коліщатком не закриває шторку)
+                                Flickable {
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    visible: root.lyricsState === "ready" && !root.lyricsTimed
+                                    contentWidth: width
+                                    contentHeight: plainText.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    flickableDirection: Flickable.VerticalFlick
+                                    interactive: contentHeight > height
+
+                                    Text {
+                                        id: plainText
+                                        width: parent.width
+                                        text: root.plainLyricsText
+                                        color: root.cfgLyricsText
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
+                                        font.pixelSize: root.cfgLyricsFontSize
+                                        lineHeight: root.cfgLyricsLineSpacing
+                                        horizontalAlignment: root.cfgLyricsAlignLeft
+                                            ? Text.AlignLeft : Text.AlignHCenter
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

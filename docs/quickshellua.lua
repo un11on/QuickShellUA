@@ -229,3 +229,9 @@ if hl.layer_rule then
         animation = "popin 95%",
     })
 end
+
+-- Optional: apply QuickShellUA synced animations if enabled in Settings -> Animations
+do
+    local cfg = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
+    pcall(dofile, cfg .. "/hypr/quickshellua-animations.lua")
+end

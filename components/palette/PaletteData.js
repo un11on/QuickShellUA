@@ -82,7 +82,8 @@ ACTIONS = [
     { key: "brightness.down", title: I18nCore.t("palette.palettedata.brightness_darker"), subtitle: I18nCore.t("palette.palettedata.built_in_display_10_2"), icon: "󰃞", keywords: "brightness яскравість яркость темно dim", handler: "brightnessDown" },
 
     { key: "widgets.manager", title: I18nCore.t("palette.palettedata.manage_widgets"), subtitle: I18nCore.t("palette.palettedata.widgets_page_in_control_center"), icon: "󰕮", keywords: "widgets віджети віджет manager керування", handler: "widgetManager" },
-    { key: "widgets.edit", title: I18nCore.t("palette.palettedata.edit_widgets_on_screen"), subtitle: I18nCore.t("palette.palettedata.move_and_configure_on_the_current_monitor"), icon: "󰑕", keywords: "widgets edit редагувати віджети переміщення", handler: "widgetEdit" }
+    { key: "widgets.edit", title: I18nCore.t("palette.palettedata.edit_widgets_on_screen"), subtitle: I18nCore.t("palette.palettedata.move_and_configure_on_the_current_monitor"), icon: "󰑕", keywords: "widgets edit редагувати віджети переміщення", handler: "widgetEdit" },
+    { key: "animations.toggle", title: I18nCore.t("settings.animationspage.palette_toggle"), subtitle: I18nCore.t("settings.animationspage.palette_toggle_desc"), icon: "󰚀", keywords: "animations toggle disable enable анімації вимкнути увімкнути hyprland", handler: "animationsToggle" }
 ]
 }
 

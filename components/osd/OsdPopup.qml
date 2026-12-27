@@ -335,6 +335,7 @@ PanelWindow {
                             text: OsdService.badgeSubtext
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }

@@ -99,6 +99,7 @@ Item {
                         if (id === "mediaplayer")   return compMediaPlayer
                         if (id === "keyboardlayout") return compKeyboardLayout
                         if (id === "capsule")       return compCapsule
+                        if (id === "visualizer")    return compVisualizer
                         return null
                     }
 
@@ -128,4 +129,5 @@ Item {
     Component { id: compMediaPlayer; BarMediaPlayer {} }
     Component { id: compKeyboardLayout; BarKeyboardLayout {} }
     Component { id: compCapsule; BarCapsule {} }
+    Component { id: compVisualizer; BarVisualizer {} }
 }

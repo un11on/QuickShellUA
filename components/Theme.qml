@@ -192,7 +192,99 @@ QtObject {
     readonly property color textMuted: isLightTheme ? "#6c6f85" : "#6c7086"
 
     readonly property string fontMono: "JetBrainsMono Nerd Font"
-    readonly property string fontUi: "Open Sans"
+    readonly property string iconFont: fontMono
+
+    // Resolve first installed family from candidates without persisting Qt.fontFamilies() in memory
+    function resolveFontFamily(candidates, fallback) {
+        var list = Qt.fontFamilies()
+        if (list && list.length > 0) {
+            var set = ({})
+            for (var i = 0; i < list.length; ++i)
+                set[String(list[i])] = true
+            for (var j = 0; j < candidates.length; ++j) {
+                var c = String(candidates[j] || "").trim()
+                if (c.length > 0 && set[c])
+                    return c
+            }
+        }
+        return fallback || "Open Sans"
+    }
+
+    readonly property var fontPresetSpecs: ({
+        "clean": {
+            candidates: ["Open Sans", "Noto Sans", "Adwaita Sans", "DejaVu Sans"],
+            fallback: "Open Sans",
+            weightReg: Font.Normal, weightMed: Font.Medium, weightBold: Font.Bold,
+            boldBadge: false
+        },
+        "bold_ui": {
+            candidates: ["Adwaita Sans", "Open Sans SemiBold", "Noto Sans", "DejaVu Sans"],
+            fallback: "Adwaita Sans",
+            weightReg: Font.DemiBold, weightMed: Font.Bold, weightBold: Font.ExtraBold,
+            boldBadge: true
+        },
+        "serif_bold": {
+            candidates: ["Noto Serif", "DejaVu Serif", "Liberation Serif", "Georgia"],
+            fallback: "Noto Serif",
+            weightReg: Font.DemiBold, weightMed: Font.Bold, weightBold: Font.ExtraBold,
+            boldBadge: true
+        },
+        "expressive": {
+            candidates: ["FantasqueSansM Nerd Font Propo", "FantasqueSansM Nerd Font", "DejaVu Sans Condensed", "Cantarell"],
+            fallback: "FantasqueSansM Nerd Font Propo",
+            weightReg: Font.Normal, weightMed: Font.Medium, weightBold: Font.Bold,
+            boldBadge: false
+        },
+        "mono": {
+            candidates: ["JetBrainsMono Nerd Font", "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono"],
+            fallback: "JetBrainsMono Nerd Font",
+            weightReg: Font.Normal, weightMed: Font.Medium, weightBold: Font.Bold,
+            boldBadge: false
+        },
+        "mono_bold": {
+            candidates: ["JetBrainsMono Nerd Font", "JetBrains Mono", "Hack", "Adwaita Mono", "DejaVu Sans Mono"],
+            fallback: "JetBrainsMono Nerd Font",
+            weightReg: Font.DemiBold, weightMed: Font.Bold, weightBold: Font.ExtraBold,
+            boldBadge: true
+        },
+        "serif_clean": {
+            candidates: ["Liberation Serif", "DejaVu Serif", "Georgia", "Noto Serif"],
+            fallback: "Liberation Serif",
+            weightReg: Font.Normal, weightMed: Font.Medium, weightBold: Font.Bold,
+            boldBadge: false
+        },
+        "condensed": {
+            candidates: ["DejaVu Sans Condensed", "Open Sans Condensed", "Nimbus Sans Narrow", "DejaVu Sans"],
+            fallback: "DejaVu Sans Condensed",
+            weightReg: Font.Normal, weightMed: Font.Medium, weightBold: Font.Bold,
+            boldBadge: false
+        },
+        "soft_ui": {
+            candidates: ["Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans"],
+            fallback: "Cantarell",
+            weightReg: Font.Normal, weightMed: Font.Medium, weightBold: Font.Bold,
+            boldBadge: false
+        },
+        "expressive_bold": {
+            candidates: ["FantasqueSansM Nerd Font Propo", "FantasqueSansM Nerd Font", "DejaVu Sans", "Cantarell"],
+            fallback: "FantasqueSansM Nerd Font Propo",
+            weightReg: Font.Bold, weightMed: Font.Bold, weightBold: Font.ExtraBold,
+            boldBadge: true
+        }
+    })
+
+    function presetResolvedFamily(presetId) {
+        var spec = fontPresetSpecs[String(presetId || "clean")] || fontPresetSpecs["clean"]
+        return resolveFontFamily(spec.candidates, spec.fallback)
+    }
+
+    readonly property var _activeFontSpec: fontPresetSpecs[Config.typographyFontPreset] || fontPresetSpecs["clean"]
+    readonly property string fontUi: presetResolvedFamily(Config.typographyFontPreset)
+    readonly property string fontFamily: fontUi
+
+    readonly property int fontWeightRegular: _activeFontSpec.weightReg
+    readonly property int fontWeightMedium: _activeFontSpec.weightMed
+    readonly property int fontWeightBold: _activeFontSpec.weightBold
 
     // === RADII ===
     readonly property int radiusSm: 8

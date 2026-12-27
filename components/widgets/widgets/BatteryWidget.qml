@@ -79,6 +79,7 @@ Item {
                 Text {
                     text: BatteryService.hasBattery ? I18n.t("system.batterytab.battery") : I18n.t("system.gpumanagertab.power_2")
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: 14
                     font.bold: true
                 }
@@ -87,6 +88,8 @@ Item {
                         ? root.statusText(BatteryService.status)
                         : I18n.t("widgets.widgets.batterywidget.ac_power")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                 }
             }
@@ -141,6 +144,8 @@ Item {
 
             // Power
             Text {
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 visible: BatteryService.hasBattery && BatteryService.powerWatts > 0
                 text: I18n.t("widgets.widgets.batterywidget.power"); color: Theme.textMuted; font.pixelSize: 11
             }
@@ -155,6 +160,8 @@ Item {
 
             // Time remaining
             Text {
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 visible: BatteryService.hasBattery && BatteryService.timeRemainingHours > 0
                 text: BatteryService.status === "Charging" ? I18n.t("widgets.widgets.batterywidget.until_full") : I18n.t("widgets.widgets.batterywidget.remaining")
                 color: Theme.textMuted; font.pixelSize: 11
@@ -198,6 +205,8 @@ Item {
                 Layout.fillWidth: true
                 text: I18n.t("widgets.widgets.batterywidget.ac_power_2")
                 color: Theme.textSub
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 14
                 horizontalAlignment: Text.AlignHCenter
             }

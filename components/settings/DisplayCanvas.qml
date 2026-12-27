@@ -315,6 +315,7 @@ Rectangle {
             text: I18n.t("settings.displaycanvas.workspace_layout_drag_displays_with_the_mous")
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             elide: Text.ElideRight
             Layout.fillWidth: true
@@ -353,6 +354,7 @@ Rectangle {
                 text: I18n.t("settings.displaycanvas.fit")
                 color: Theme.accent
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
             }
             MouseArea {

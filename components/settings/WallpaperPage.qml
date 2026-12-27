@@ -436,6 +436,7 @@ Item {
                         text: I18n.t("settings.wallpaperpage.dialog_tool_missing")
                         color: Theme.accentYellow
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -495,6 +496,7 @@ Item {
                             avif: WallpaperService.supportsAvif ? ", avif" : ""
                         })
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     }
@@ -883,6 +885,7 @@ Item {
                         text: I18n.t("settings.wallpaperpage.auto_colors_desc")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -999,6 +1002,7 @@ Item {
                                     text: I18n.t("settings.wallpaperpage.palette_candidates_empty")
                                     color: Theme.textMuted
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                 }
                             }
@@ -1012,6 +1016,7 @@ Item {
                                     text: I18n.t("settings.wallpaperpage.palette_scheme_title")
                                     color: Theme.textSub
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                 }
 
@@ -1078,6 +1083,7 @@ Item {
                                         text: I18n.t("settings.wallpaperpage.palette_surface_tint")
                                         color: Theme.textSub
                                         font.family: Theme.fontUi
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                     }
                                     Text {
@@ -1115,6 +1121,7 @@ Item {
                                         text: I18n.t("settings.wallpaperpage.palette_vibrancy")
                                         color: Theme.textSub
                                         font.family: Theme.fontUi
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                     }
                                     Text {
@@ -1181,6 +1188,7 @@ Item {
                                 text: I18n.t("settings.wallpaperpage.sys_theme_desc")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -1354,6 +1362,7 @@ Item {
                                                     text: I18n.t("settings.wallpaperpage.sys_theme_copy")
                                                     color: Theme.text
                                                     font.family: Theme.fontUi
+                                                    font.weight: Theme.fontWeightRegular
                                                     font.pixelSize: 9
                                                 }
 
@@ -1391,6 +1400,7 @@ Item {
                         text: I18n.t("settings.wallpaperpage.native_layer_desc")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -1482,6 +1492,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.wallpaperpage.picker_opens_as_a_separate_window_and_works")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     }
@@ -1587,6 +1598,7 @@ Item {
                             text: WallpaperService.packStatusText
                             color: WallpaperService.downloadingPack ? Theme.accent : Theme.wpSuccess
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -1623,6 +1635,7 @@ Item {
                         text: WallpaperService.onlineError
                         color: Theme.wpError
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -1757,6 +1770,7 @@ Item {
                                     text: String(cardWrap.modelData.name || cardWrap.modelData.id || "")
                                     color: Theme.textSub
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 9
                                     elide: Text.ElideRight
                                 }

@@ -88,6 +88,7 @@ ColumnLayout {
                         font.family: Theme.fontUi
                         text: I18n.t("settings.appearancepage.winter_hero_subtitle")
                         color: Theme.textSub
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }
@@ -132,6 +133,7 @@ ColumnLayout {
                         Text {
                             Layout.fillWidth: true
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             color: Theme.text
                             elide: Text.ElideRight
@@ -297,6 +299,7 @@ ColumnLayout {
                             font.family: Theme.fontUi
                             text: I18n.t(card.modelData.descKey)
                             color: Theme.textSub
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             wrapMode: Text.WordWrap
                         }

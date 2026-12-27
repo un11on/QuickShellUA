@@ -305,6 +305,7 @@ Item {
                             text: I18n.t("cursor.low_themes_text")
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         }
@@ -362,6 +363,7 @@ Item {
                     text: CursorManager.scanError
                     color: Theme.accentRed
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -372,6 +374,7 @@ Item {
                     text: I18n.t("cursor.empty_list")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -542,6 +545,7 @@ Item {
                     text: I18n.t("cursor.install_hint")
                     color: Theme.textSub
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -590,6 +594,7 @@ Item {
                         text: CursorManager.installError !== "" ? CursorManager.installError : CursorManager.installStatus
                         color: CursorManager.installError !== "" ? Theme.accentRed : Theme.accentGreen
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         visible: text !== ""
@@ -602,6 +607,7 @@ Item {
                     text: CursorManager.pickError
                     color: Theme.accentRed
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -616,6 +622,7 @@ Item {
                     text: I18n.t("cursor.collection_description")
                     color: Theme.textSub
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -668,6 +675,7 @@ Item {
                     text: CursorManager.downloadError !== "" ? CursorManager.downloadError : CursorManager.downloadSummary
                     color: CursorManager.downloadError !== "" ? Theme.accentRed : Theme.textSub
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -747,6 +755,7 @@ Item {
                                     text: collectionRow.state && collectionRow.state.message ? String(collectionRow.state.message) : ""
                                     color: Theme.accentRed
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 9
                                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                 }
@@ -809,6 +818,7 @@ Item {
                     text: root.statusLine
                     color: root.statusIsError ? Theme.accentRed : Theme.accent
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -818,6 +828,7 @@ Item {
                     text: root.noteLine
                     color: CursorManager.applyWarning !== "" ? Theme.accentYellow : Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 9
                     elide: Text.ElideRight
                     maximumLineCount: 2

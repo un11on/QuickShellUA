@@ -94,6 +94,7 @@ Item {
                     Layout.fillWidth: true
                     text: root.title
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: 11
                     font.bold: true
                     elide: Text.ElideRight
@@ -103,6 +104,8 @@ Item {
                     Layout.fillWidth: true
                     text: root.subtitle
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 9
                     elide: Text.ElideRight
                 }
@@ -237,6 +240,8 @@ Item {
                         width: Math.min(implicitWidth, 164)
                         text: root.labelFor(modelData)
                         color: current ? Theme.accent : Theme.textSub
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         elide: Text.ElideRight
                     }

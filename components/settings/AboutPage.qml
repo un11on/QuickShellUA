@@ -253,6 +253,7 @@ Item {
             text: row.label
             color: Theme.textSub
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 12
             Layout.preferredWidth: 190
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -324,6 +325,7 @@ Item {
                     text: root.errorDetail
                     color: Theme.accentRed
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -332,6 +334,7 @@ Item {
                     text: I18n.t("settings.aboutpage.auto_check_note")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
@@ -442,6 +445,7 @@ Item {
                             text: I18n.t("settings.aboutpage.screenshot_mode_desc")
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
@@ -519,6 +523,7 @@ Item {
                             text: I18n.t("settings.aboutpage.video_showcase_desc")
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
@@ -592,6 +597,7 @@ Item {
                             text: I18n.t(modelData.labelKey)
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }
@@ -655,6 +661,7 @@ Item {
                             text: I18n.t(modelData.labelKey)
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }

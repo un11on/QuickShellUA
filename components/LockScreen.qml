@@ -249,6 +249,7 @@ Scope {
                         text: lockRoot.currentDateStr
                         color: Theme.textSub
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 18
                     }
                 }
@@ -280,6 +281,7 @@ Scope {
                             text: lockRoot.currentDateStr
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 17
                             font.capitalization: Font.Capitalize
                         }
@@ -369,6 +371,7 @@ Scope {
                                             text: I18n.t("lockscreen.enter_password")
                                             color: Theme.textMuted
                                             font.family: Theme.fontUi
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 11
                                         }
                                     }
@@ -413,6 +416,7 @@ Scope {
                                                 text: I18n.t("lockscreen.password_placeholder")
                                                 color: Theme.textMuted
                                                 font.family: Theme.fontUi
+                                                font.weight: Theme.fontWeightRegular
                                                 font.pixelSize: 13
                                                 visible: pwInput.text.length === 0
                                             }
@@ -635,6 +639,7 @@ Scope {
                                             text: MediaService.artist || ""
                                             color: Theme.textMuted
                                             font.family: Theme.fontUi
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 10
                                             elide: Text.ElideRight
                                             visible: text.length > 0

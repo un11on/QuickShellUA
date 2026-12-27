@@ -46,6 +46,7 @@ Item {
                             + " " + root.viewYear
                 }
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 16
                 font.bold: true
                 elide: Text.ElideRight
@@ -71,6 +72,7 @@ Item {
                 required property var model
                 text: model.shortName
                 color: Theme.textMuted
+                font.family: Theme.fontFamily
                 font.pixelSize: 10
                 font.bold: true
                 horizontalAlignment: Text.AlignHCenter
@@ -104,6 +106,7 @@ Item {
                     color: cell.model.today ? Theme.textDark
                           : (cell.inMonth ? Theme.text : Theme.textMuted)
                     opacity: cell.inMonth ? 1 : 0.45
+                    font.family: Theme.fontFamily
                     font.pixelSize: 12
                     font.bold: cell.model.today
                 }

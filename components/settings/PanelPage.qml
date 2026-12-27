@@ -80,6 +80,7 @@ Item {
                 text: csRoot.label
                 color: Theme.textSub
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
                 elide: Text.ElideRight
             }
@@ -311,6 +312,7 @@ Item {
                                 text: I18n.t("settings.panelpage.bar_style")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
 
@@ -395,6 +397,7 @@ Item {
                                 text: I18n.t("settings.panelpage.density_mode")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
 
@@ -485,6 +488,7 @@ Item {
                             text: I18n.t("settings.panelpage.panel_position")
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                         }
 
@@ -605,6 +609,7 @@ Item {
                             font.family: Theme.fontUi
                             text: I18n.t("settings.panelpage.colors_opacity_and_accent_are_inherited_from")
                             color: Theme.textMuted
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                     }
@@ -675,6 +680,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: wsStyleCard.modelData.hint
                                         color: Theme.textMuted
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 9
                                         horizontalAlignment: Text.AlignHCenter
                                         elide: Text.ElideRight
@@ -823,6 +829,7 @@ Item {
                                 text: I18n.t("settings.panelpage.hide_at_the_screen_edge_appear_under_the_cur")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -896,6 +903,7 @@ Item {
                         visible: Config.panelAutoHide
                         text: I18n.t("settings.panelpage.the_panel_will_not_hide_while_any_related_po")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         font.italic: true
                         wrapMode: Text.WordWrap
@@ -950,6 +958,7 @@ Item {
                             font.family: Theme.fontUi
                             text: panelRoot.advExpanded ? "" : I18n.t("settings.panelpage.backgrounds_and_rounding_spacing")
                             color: Theme.textMuted
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
 
@@ -967,6 +976,7 @@ Item {
                         visible: panelRoot.advExpanded
                         text: I18n.t("settings.panelpage.spacing_between_panel_blocks_and_inside_isla")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap

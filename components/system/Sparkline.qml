@@ -150,6 +150,8 @@ Item {
         visible: !root.available
         text: root.emptyText
         color: Theme.textMuted
+        font.family: Theme.fontFamily
+        font.weight: Theme.fontWeightRegular
         font.pixelSize: 11
     }
 }

@@ -162,6 +162,8 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             text: I18n.t("wallpapercard.no_preview")
             color: Theme.wpTextMuted
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 9
         }
     }

@@ -276,6 +276,7 @@ ColumnLayout {
               })
             : I18n.t("dashboardmenu.settings")
         color: Theme.text
+        font.family: Theme.fontFamily
         font.pixelSize: 14
         font.bold: true
     }
@@ -350,6 +351,8 @@ ColumnLayout {
             visible: root.citySearchRunning
             text: I18n.t("widgets.widgetsettingeditor.search_city")
             color: Theme.accent
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             SequentialAnimation on opacity {
                 running: parent.visible
@@ -365,6 +368,8 @@ ColumnLayout {
             text: root.citySearchError
             color: Theme.accentRed
             wrapMode: Text.WordWrap
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
         }
 
@@ -393,6 +398,8 @@ ColumnLayout {
             Layout.fillWidth: true
             text: I18n.t("settings.keyboardpage.unsaved_changes")
             color: Theme.accent
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             font.italic: true
         }
@@ -412,8 +419,11 @@ ColumnLayout {
 
             Text {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: settingRow.modelData.label
                 color: Theme.textSub
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
             }
@@ -435,8 +445,60 @@ ColumnLayout {
                                                                  text.trim())
             }
 
+            // Segmented button row for compact choice fields (<= 4 options, e.g. Bars | Mirror | Wave)
+            RowLayout {
+                visible: settingRow.modelData.type === "choice"
+                    && root.settingOptions(settingRow.modelData).length > 0
+                    && root.settingOptions(settingRow.modelData).length <= 4
+                spacing: 6
+
+                Repeater {
+                    model: (settingRow.modelData.type === "choice"
+                        && root.settingOptions(settingRow.modelData).length <= 4)
+                        ? root.settingOptions(settingRow.modelData).length : 0
+
+                    delegate: Rectangle {
+                        id: segBtn
+                        required property int index
+                        readonly property var optVal: root.settingOptions(settingRow.modelData)[index]
+                        readonly property string optLabel: root.settingLabels(settingRow.modelData)[index] || String(optVal)
+                        readonly property bool selected: String(settingRow.currentValue || "") === String(optVal)
+
+                        implicitWidth: segTxt.implicitWidth + 18
+                        implicitHeight: 28
+                        radius: Theme.radiusSm
+                        color: selected
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                            : (segMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface)
+                        border.color: selected ? Theme.accent : Theme.softBorder
+                        border.width: 1
+
+                        Text {
+                            id: segTxt
+                            anchors.centerIn: parent
+                            text: segBtn.optLabel
+                            color: segBtn.selected ? Theme.text : Theme.textSub
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            font.weight: segBtn.selected ? Theme.fontWeightBold : Theme.fontWeightRegular
+                        }
+
+                        MouseArea {
+                            id: segMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: WidgetManager.updateSetting(root.instanceId,
+                                                                   settingRow.modelData.key,
+                                                                   segBtn.optVal)
+                        }
+                    }
+                }
+            }
+
             WidgetComboBox {
                 visible: settingRow.modelData.type === "choice"
+                    && root.settingOptions(settingRow.modelData).length > 4
                 Layout.preferredWidth: 190
                 model: root.settingLabels(settingRow.modelData)
                 currentIndex: root.settingChoiceIndex(settingRow.modelData, settingRow.currentValue)

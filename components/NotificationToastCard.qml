@@ -404,6 +404,7 @@ Rectangle {
                         Layout.minimumWidth: 0
                         text: root.appName.length > 0 ? root.appName : I18n.t("notificationtoastcard.notifications")
                         color: Theme.accent
+                        font.family: Theme.fontFamily
                         font.pixelSize: Math.round(root.m.appFont)
                         font.bold: true
                         elide: Text.ElideRight
@@ -434,6 +435,7 @@ Rectangle {
                     visible: text.length > 0
                     text: root.summary
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: Math.round(root.m.titleFont)
                     font.bold: true
                     wrapMode: Text.WrapAnywhere
@@ -537,6 +539,8 @@ Rectangle {
             visible: !root.expanded && text.length > 0
             text: root.body
             color: Theme.textSub
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: Math.round(root.m.bodyFont)
             wrapMode: Text.WrapAnywhere
             maximumLineCount: root.m.bodyLines
@@ -576,6 +580,8 @@ Rectangle {
                     width: bodyFlick.width
                     text: root.body
                     color: Theme.textSub
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: Math.round(root.m.bodyFont)
                     wrapMode: Text.WrapAnywhere
                     textFormat: Text.PlainText
@@ -619,6 +625,7 @@ Rectangle {
                         text: actionBtn.modelData.text
                         color: actionMa.containsMouse
                             ? root.actionTextHover : root.actionTextColor
+                        font.family: Theme.fontFamily
                         font.pixelSize: Math.round(root.m.actionFont)
                         font.bold: true
                         elide: Text.ElideRight

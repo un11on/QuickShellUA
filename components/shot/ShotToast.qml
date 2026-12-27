@@ -241,6 +241,7 @@ PanelWindow {
                         text: toastWin.subtitleText
                         color: Theme.textSub
                         font.family: toastWin.savedPath.length > 0 ? Theme.fontMono : Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
@@ -343,6 +344,7 @@ PanelWindow {
                         text: I18n.t("shot.action_pin")
                         color: Theme.text
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                     }
 

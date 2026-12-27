@@ -422,6 +422,7 @@ pub fn try_handle(
         "fs" | "http" | "notes" | "search" | "wall" | "pkg" | "cursor" | "shot" | "notify"
         | "memory" => true,
         "clip" => matches!(cmd, "page" | "preview"),
+        "hypr" => matches!(cmd, "animations.apply"),
         "sysmon" => matches!(cmd, "battery" | "storage" | "discovery" | "smart"),
         "ctrl" => matches!(
             cmd,
@@ -532,6 +533,7 @@ pub fn try_handle(
                         .map(|saved| json!({ "savedPath": saved }))
                 }
             }
+            ("hypr", "animations.apply") => hypr_d::anim::apply_hypr_animations(&args),
             ("notify", "archive.append") => notify_archive_store().append(&args),
             ("notify", "archive.page") => {
                 let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;

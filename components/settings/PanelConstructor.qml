@@ -85,6 +85,7 @@ Rectangle {
         "activewindow":   { name: I18n.t("settings.panelconstructor.active_window"),   icon: "󰖲", desc: I18n.t("settings.panelconstructor.title_of_the_currently_active_window") },
         "clock":          { name: I18n.t("settings.panelconstructor.clock_date"),      icon: "󰥔", desc: I18n.t("settings.panelconstructor.time_calendar_and_menu_button") },
         "capsule":        { name: I18n.t("settings.panelconstructor.smart_capsule"),   icon: "󱓻", desc: I18n.t("settings.panelconstructor.smart_capsule_desc") },
+        "visualizer":     { name: I18n.t("settings.panelconstructor.bar_visualizer"),  icon: "󰺢", desc: I18n.t("settings.panelconstructor.bar_visualizer_desc") },
         "wifi":           { name: "Wi-Fi",                                             icon: "󰤨", desc: I18n.t("settings.panelconstructor.network_status_and_list_of_access_points") },
         "bluetooth":      { name: "Bluetooth",                                         icon: "󰂯", desc: I18n.t("settings.panelconstructor.bluetooth_status_and_devices") },
         "volume":         { name: I18n.t("audiocontrolpopup.volume"),                  icon: "󰕾", desc: I18n.t("settings.panelconstructor.volume_level_and_switch") },
@@ -112,7 +113,7 @@ Rectangle {
 
     function defaultZoneFor(id) {
         if (id === "workspaces" || id === "activewindow") return "left"
-        if (id === "clock" || id === "capsule") return "center"
+        if (id === "clock" || id === "capsule" || id === "visualizer") return "center"
         return "right"
     }
 
@@ -759,6 +760,7 @@ Rectangle {
                     text: I18n.t("settings.panelconstructor.spacing_between_blocks")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                 }
 
@@ -795,6 +797,7 @@ Rectangle {
                     text: I18n.t("settings.panelconstructor.padding_inside_the_island")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                 }
 
@@ -932,6 +935,7 @@ Rectangle {
                     text: I18n.t("settings.panelconstructor.inspector_hint")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     elide: Text.ElideRight
                 }
@@ -984,6 +988,7 @@ Rectangle {
                         text: inspectorCol.meta.desc
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
@@ -1164,6 +1169,7 @@ Rectangle {
                             text: I18n.t("settings.panelconstructor.size_label")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                         }
 
@@ -1230,6 +1236,7 @@ Rectangle {
                             text: I18n.t("settings.panelconstructor.display_label")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                         }
 
@@ -1387,6 +1394,7 @@ Rectangle {
                         text: I18n.t("settings.panelconstructor.title")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                     }
 
@@ -1467,6 +1475,7 @@ Rectangle {
                             text: I18n.t("settings.panelconstructor.capsule_idle_mode")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
 
@@ -1510,6 +1519,7 @@ Rectangle {
                             text: I18n.t("settings.panelconstructor.capsule_trigger")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
 
@@ -1592,6 +1602,143 @@ Rectangle {
                         }
                     }
                 }
+
+                // Рядок E: специфічні опції Audio Visualizer (лише коли обраний visualizer)
+                Rectangle {
+                    visible: inspectorCol.modId === "visualizer"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.7)
+                }
+
+                ColumnLayout {
+                    visible: inspectorCol.modId === "visualizer"
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    // Style chips: Bars / Mirror / Wave
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: I18n.t("settings.notificationspage.style")
+                            color: Theme.textSub
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
+                            font.pixelSize: 11
+                            Layout.preferredWidth: 74
+                        }
+
+                        Repeater {
+                            model: [
+                                { id: "bars",   key: "settings.mediaplayerpage.visualizer_style_bars" },
+                                { id: "mirror", key: "settings.mediaplayerpage.visualizer_style_mirror" },
+                                { id: "wave",   key: "settings.mediaplayerpage.visualizer_style_wave" }
+                            ]
+                            delegate: Rectangle {
+                                id: vzChip
+                                required property var modelData
+                                readonly property bool active: Config.barVisualizerStyle === modelData.id
+                                height: 22
+                                width: vzChipTxt.implicitWidth + 16
+                                radius: 11
+                                color: active ? Theme.accent : Theme.bgSurface
+                                border.width: 1
+                                border.color: active ? Theme.accent : Theme.softBorder
+                                Text {
+                                    id: vzChipTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.t(vzChip.modelData.key)
+                                    color: vzChip.active ? Theme.contrastText(Theme.accent) : Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 10
+                                    font.bold: vzChip.active
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp("BarVisualizer.style", vzChip.modelData.id)
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // Width slider (60..220 px)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            text: I18n.t("settings.panelconstructor.visualizer_width")
+                            color: Theme.textSub
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
+                            font.pixelSize: 11
+                            Layout.preferredWidth: 74
+                        }
+
+                        Slider {
+                            id: vzWidthSlider
+                            Layout.fillWidth: true
+                            from: 60
+                            to: 220
+                            stepSize: 5
+                            value: Config.barVisualizerWidth
+                            onMoved: Config.setProp("BarVisualizer.width", Math.round(value))
+                        }
+
+                        Text {
+                            text: Config.barVisualizerWidth + " px"
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            Layout.preferredWidth: 40
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+
+                    // Toggle chips: Hide when idle & Hide in fullscreen
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Repeater {
+                            model: [
+                                { prop: "BarVisualizer.hideWhenIdle",     on: Config.barVisualizerHideWhenIdle,     key: "settings.panelconstructor.visualizer_hide_idle" },
+                                { prop: "BarVisualizer.hideInFullscreen", on: Config.barVisualizerHideInFullscreen, key: "settings.panelconstructor.capsule_hide_fs" }
+                            ]
+                            delegate: Rectangle {
+                                id: vzTog
+                                required property var modelData
+                                height: 22
+                                width: vzTogTxt.implicitWidth + 16
+                                radius: 11
+                                color: modelData.on
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                    : Theme.bgSurface
+                                border.width: 1
+                                border.color: modelData.on ? Theme.accent : Theme.softBorder
+                                Text {
+                                    id: vzTogTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.t(vzTog.modelData.key)
+                                    color: vzTog.modelData.on ? Theme.accent : Theme.textSub
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 10
+                                    font.bold: vzTog.modelData.on
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp(vzTog.modelData.prop, !vzTog.modelData.on)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1636,6 +1783,7 @@ Rectangle {
                     text: I18n.t("settings.panelconstructor.all_modules_are_active_on_the_panel")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                 }
 

@@ -278,6 +278,7 @@ Rectangle {
                             text: card.modelData.preview
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             lineHeight: 1.25
                             wrapMode: Text.WordWrap
@@ -337,6 +338,7 @@ Rectangle {
                                 text: I18n.t("sidepanel.notes.tpl_new_from")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                             }
                             MouseArea {

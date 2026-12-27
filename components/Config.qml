@@ -19,6 +19,10 @@ QtObject {
             // Режим показу на відео (OBS): вимикає no_screen_share, авто-DND та автоблюр.
             "videoShowcaseMode": false
         },
+        "Typography": {
+            // clean | bold_ui | serif_bold | expressive | mono | mono_bold | serif_clean | condensed | soft_ui | expressive_bold
+            "fontPreset": "clean"
+        },
         "Panel": {
             "height": 40,
             "margin": 6,
@@ -135,17 +139,25 @@ QtObject {
                 "ai": true
             }
         },
+        "BarVisualizer": {
+            "style": "wave",
+            "width": 110,
+            "hideWhenIdle": true,
+            "hideInFullscreen": true
+        },
         "Diagnostics": {
             "memoryPressureMonitor": false,
             "memoryPressureThresholdMiB": 420
         },
         "Animations": {
             "enabled": true,
-            "duration": 140,
+            "preset": "snappy",
+            "syncHyprland": false,
+            "duration": 125,
             "springEnabled": false,
             "springStiffness": 150,
             "springDamping": 18,
-            "overshoot": 1.2,
+            "overshoot": 1.05,
             "window": 1.0,
             "popup": 1.0,
             "element": 1.0,
@@ -244,6 +256,7 @@ QtObject {
             "openOnClick": true,
             "closeOnEscape": true,
             // ---- GPU Аудіо-візуалізатор (bars | mirror | wave) ----
+            "visualizerEnabled": true,
             "visualizerStyle": "bars"
         },
         "Wallpaper": {
@@ -588,7 +601,7 @@ QtObject {
     }
 
     function normalizeLayout(layout) {
-        var allIds = ["workspaces", "activewindow", "clock", "capsule", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer", "keyboardlayout"]
+        var allIds = ["workspaces", "activewindow", "clock", "capsule", "visualizer", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer", "keyboardlayout"]
         var res = {
             left: (layout && Array.isArray(layout.left)) ? JSON.parse(JSON.stringify(layout.left)) : [],
             center: (layout && Array.isArray(layout.center)) ? JSON.parse(JSON.stringify(layout.center)) : [],
@@ -847,6 +860,29 @@ QtObject {
     // Interface
     property bool screenshotMode: (settings && settings.Interface && settings.Interface.screenshotMode === true) ? true : false
     property bool videoShowcaseMode: (settings && settings.Interface && settings.Interface.videoShowcaseMode === true) ? true : false
+
+    // Typography (10 curated presets; safe migration from legacy values)
+    readonly property var validFontPresets: [
+        "clean", "bold_ui", "serif_bold", "expressive", "mono",
+        "mono_bold", "serif_clean", "condensed", "soft_ui", "expressive_bold"
+    ]
+
+    property string typographyFontPreset: {
+        var raw = (settings && settings.Typography && settings.Typography.fontPreset)
+            ? String(settings.Typography.fontPreset) : defaults.Typography.fontPreset
+        if (validFontPresets.indexOf(raw) !== -1)
+            return raw
+        if (raw === "geo_bold") return "bold_ui"
+        if (raw === "soft") return "soft_ui"
+        return "clean"
+    }
+
+    function applyFontPreset(presetId) {
+        var key = String(presetId || "clean")
+        if (validFontPresets.indexOf(key) === -1)
+            key = "clean"
+        setProp("Typography.fontPreset", key)
+    }
     // Panel
     property int panelHeight: settings.Panel.height
     property int panelMargin: settings.Panel.margin
@@ -977,6 +1013,15 @@ QtObject {
         ? settings.Capsule.showQuickControls !== false : defaults.Capsule.showQuickControls
     property bool   capsuleHideInFullscreen: (settings && settings.Capsule && settings.Capsule.hideInFullscreen !== undefined)
         ? settings.Capsule.hideInFullscreen !== false : defaults.Capsule.hideInFullscreen
+    // BarVisualizer (TopBar LEGO module)
+    property string barVisualizerStyle: (settings && settings.BarVisualizer && settings.BarVisualizer.style)
+        ? String(settings.BarVisualizer.style) : defaults.BarVisualizer.style
+    property int    barVisualizerWidth: (settings && settings.BarVisualizer && settings.BarVisualizer.width !== undefined)
+        ? Math.max(60, Math.min(220, Number(settings.BarVisualizer.width))) : defaults.BarVisualizer.width
+    property bool   barVisualizerHideWhenIdle: (settings && settings.BarVisualizer && settings.BarVisualizer.hideWhenIdle !== undefined)
+        ? settings.BarVisualizer.hideWhenIdle !== false : defaults.BarVisualizer.hideWhenIdle
+    property bool   barVisualizerHideInFullscreen: (settings && settings.BarVisualizer && settings.BarVisualizer.hideInFullscreen !== undefined)
+        ? settings.BarVisualizer.hideInFullscreen !== false : defaults.BarVisualizer.hideInFullscreen
     property bool   capsuleSourceNotifications: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.notifications !== undefined)
         ? settings.Capsule.sources.notifications !== false : defaults.Capsule.sources.notifications
     property bool   capsuleSourcePackages: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.packages !== undefined)
@@ -1053,6 +1098,10 @@ QtObject {
     }
     // Animations
     property bool   animationsEnabled: settings.Animations.enabled
+    property string animationsPreset: (settings && settings.Animations && settings.Animations.preset !== undefined)
+        ? String(settings.Animations.preset) : defaults.Animations.preset
+    property bool   animationsSyncHyprland: (settings && settings.Animations && settings.Animations.syncHyprland !== undefined)
+        ? settings.Animations.syncHyprland === true : defaults.Animations.syncHyprland
     property int    animationsDuration: settings.Animations.duration
     property bool   animationsSpringEnabled: settings.Animations.springEnabled
     property int    animationsSpringStiffness: settings.Animations.springStiffness
@@ -1064,6 +1113,104 @@ QtObject {
     property real   animationsTab: settings.Animations.tab
     property real   animationsHover: settings.Animations.hover
     property real   animationsPanel: settings.Animations.panel
+
+    readonly property var animationPresets: ({
+        "minimal": {
+            duration: 75, springEnabled: false, springStiffness: 180, springDamping: 24, overshoot: 1.0,
+            window: 0.85, popup: 0.85, element: 0.85, tab: 0.85, hover: 0.85, panel: 0.85
+        },
+        "snappy": {
+            duration: 125, springEnabled: false, springStiffness: 150, springDamping: 18, overshoot: 1.05,
+            window: 1.0, popup: 1.0, element: 1.0, tab: 1.0, hover: 1.0, panel: 1.0
+        },
+        "smooth": {
+            duration: 200, springEnabled: false, springStiffness: 140, springDamping: 20, overshoot: 1.0,
+            window: 1.05, popup: 1.05, element: 1.05, tab: 1.05, hover: 1.05, panel: 1.05
+        },
+        "bouncy": {
+            duration: 185, springEnabled: true, springStiffness: 220, springDamping: 16, overshoot: 1.35,
+            window: 1.1, popup: 1.1, element: 1.1, tab: 1.1, hover: 1.1, panel: 1.1
+        },
+        "cinematic": {
+            duration: 285, springEnabled: true, springStiffness: 130, springDamping: 20, overshoot: 1.12,
+            window: 1.2, popup: 1.2, element: 1.2, tab: 1.2, hover: 1.2, panel: 1.2
+        }
+    })
+
+    property Timer _hyprAnimSyncTimer: Timer {
+        interval: 150
+        repeat: false
+        onTriggered: root._pushHyprlandAnimationsNow()
+    }
+
+    function scheduleHyprlandAnimationSync() {
+        if (!root.animationsSyncHyprland)
+            return
+        _hyprAnimSyncTimer.restart()
+    }
+
+    function _pushHyprlandAnimationsNow() {
+        if (!root.animationsSyncHyprland)
+            return
+        DaemonService.request("hypr", "animations.apply", {
+            enabled: root.animationsEnabled,
+            preset: root.animationsPreset,
+            duration: root.animationsDuration,
+            behaviorType: root.animationsSpringEnabled ? "spring" : "standard",
+            overshoot: root.animationsOvershoot,
+            categories: {
+                windows: root.animationsWindow,
+                popups: root.animationsPopup,
+                elements: root.animationsElement,
+                tabs: root.animationsTab,
+                hover: root.animationsHover,
+                panels: root.animationsPanel
+            }
+        })
+    }
+
+    function applyAnimationPreset(name) {
+        var key = String(name || "").toLowerCase()
+        var p = root.animationPresets[key]
+        if (!p)
+            return false
+        setProp("Animations.enabled", true)
+        setProp("Animations.preset", key)
+        setProp("Animations.duration", p.duration)
+        setProp("Animations.springEnabled", p.springEnabled)
+        setProp("Animations.springStiffness", p.springStiffness)
+        setProp("Animations.springDamping", p.springDamping)
+        setProp("Animations.overshoot", p.overshoot)
+        setProp("Animations.window", p.window)
+        setProp("Animations.popup", p.popup)
+        setProp("Animations.element", p.element)
+        setProp("Animations.tab", p.tab)
+        setProp("Animations.hover", p.hover)
+        setProp("Animations.panel", p.panel)
+        root.scheduleHyprlandAnimationSync()
+        return true
+    }
+
+    function setAnimationProp(subKey, val) {
+        setProp("Animations." + subKey, val)
+        if (subKey !== "enabled" && subKey !== "syncHyprland" && subKey !== "preset") {
+            if (root.animationsPreset !== "custom")
+                setProp("Animations.preset", "custom")
+        }
+        if (subKey === "syncHyprland") {
+            if (val === true)
+                root.scheduleHyprlandAnimationSync()
+        } else {
+            root.scheduleHyprlandAnimationSync()
+        }
+    }
+
+    function toggleAnimations() {
+        var next = !root.animationsEnabled
+        setProp("Animations.enabled", next)
+        root.scheduleHyprlandAnimationSync()
+        return next
+    }
     // Notifications
     property bool   notificationsDnd: settings.Notifications.dnd
     property bool   notificationsPrivacyAutoDnd: (settings && settings.Notifications && settings.Notifications.privacyAutoDnd !== false)
@@ -1176,6 +1323,8 @@ QtObject {
         ? settings.MediaPlayer.openOnClick === true : defaults.MediaPlayer.openOnClick
     property bool   mediaPlayerCloseOnEscape: (settings && settings.MediaPlayer && settings.MediaPlayer.closeOnEscape !== undefined)
         ? settings.MediaPlayer.closeOnEscape === true : defaults.MediaPlayer.closeOnEscape
+    property bool   mediaPlayerVisualizerEnabled: (settings && settings.MediaPlayer && settings.MediaPlayer.visualizerEnabled !== undefined)
+        ? settings.MediaPlayer.visualizerEnabled !== false : true
     property string mediaPlayerVisualizerStyle: (settings && settings.MediaPlayer && settings.MediaPlayer.visualizerStyle)
         ? String(settings.MediaPlayer.visualizerStyle) : "bars"
     // Wallpaper Studio

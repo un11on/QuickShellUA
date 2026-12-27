@@ -211,6 +211,7 @@ Item {
                     text: field.suffix
                     color: Theme.textSub
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                 }
             }
@@ -484,6 +485,7 @@ Item {
                     text: root.errorText || root.statusError
                     color: Theme.accentRed
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                     wrapMode: Text.WrapAnywhere
                 }

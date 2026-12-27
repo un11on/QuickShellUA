@@ -771,6 +771,7 @@ ShellOverlayWindow {
                         Layout.fillWidth: true
                         text: I18n.t("clipboard.clipboardmanager.clipboard")
                         color: Theme.text
+                        font.family: Theme.fontFamily
                         font.pixelSize: 15
                         font.bold: true
                         elide: Text.ElideRight
@@ -786,6 +787,8 @@ ShellOverlayWindow {
                             : I18n.plural("clipboard.clipboardmanager.clipboard_entries",
                                           root._items.length)
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
@@ -845,6 +848,7 @@ ShellOverlayWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             text: I18n.t("aisidebar.clear")
                             color: root._items.length > 0 ? Theme.accentRed : Theme.textMuted
+                            font.family: Theme.fontFamily
                             font.pixelSize: 10
                             font.bold: true
                         }
@@ -902,6 +906,8 @@ ShellOverlayWindow {
                         ? I18n.t("clipboard.clipboardmanager.confirm_action")
                         : I18n.t("clipboard.clipboardmanager.search_history")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 14
                     elide: Text.ElideRight
                 }
@@ -918,6 +924,7 @@ ShellOverlayWindow {
                     color: Theme.text
                     selectionColor: Theme.accent
                     selectedTextColor: Theme.textDark
+                    font.family: Theme.fontFamily
                     font.pixelSize: 14
                     clip: true
                     selectByMouse: true
@@ -1025,6 +1032,7 @@ ShellOverlayWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: chip.modelData.label
                                 color: chip.active ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 font.bold: chip.active
                             }
@@ -1195,6 +1203,7 @@ ShellOverlayWindow {
                                 text: row.modelData.display
                                 textFormat: Text.PlainText
                                 color: Theme.text
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.bold: row.selected
                                 maximumLineCount: 2
@@ -1209,6 +1218,8 @@ ShellOverlayWindow {
                                 text: row.modelData.meta
                                 textFormat: Text.PlainText
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -1342,6 +1353,7 @@ ShellOverlayWindow {
                                     ? I18n.t("wallpaperpicker.nothing_found")
                                     : I18n.t("clipboard.clipboardmanager.history_is_empty")))
                         color: Theme.textSub
+                        font.family: Theme.fontFamily
                         font.pixelSize: 13
                         font.bold: true
                         elide: Text.ElideRight
@@ -1360,6 +1372,8 @@ ShellOverlayWindow {
                                     ? I18n.t("clipboard.clipboardmanager.try_changing_the_query_or_type_filter")
                                     : I18n.t("clipboard.clipboardmanager.copy_text_or_an_image_will_save_it")))
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         lineHeight: 1.25
                     }
@@ -1384,6 +1398,8 @@ ShellOverlayWindow {
                     color: root.statusIsError
                         ? Theme.accentRed
                         : (root.statusMessage !== "" ? Theme.accent : Theme.textMuted)
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 9
                     elide: Text.ElideRight
                 }
@@ -1446,6 +1462,7 @@ ShellOverlayWindow {
                             Layout.fillWidth: true
                             text: I18n.t("clipboard.clipboardmanager.image_preview")
                             color: Theme.text
+                            font.family: Theme.fontFamily
                             font.pixelSize: 14
                             font.bold: true
                             elide: Text.ElideRight
@@ -1457,6 +1474,8 @@ ShellOverlayWindow {
                                 ? String(root.previewItem.display || "")
                                 : ""
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -1495,6 +1514,7 @@ ShellOverlayWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: I18n.t("clipboard.clipboardmanager.copy")
                                 color: Theme.accent
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 font.bold: true
                             }
@@ -1634,6 +1654,7 @@ ShellOverlayWindow {
                             horizontalAlignment: Text.AlignHCenter
                             text: I18n.t("clipboard.clipboardmanager.loading_image")
                             color: Theme.textSub
+                            font.family: Theme.fontFamily
                             font.pixelSize: 12
                             font.bold: true
                         }
@@ -1645,6 +1666,8 @@ ShellOverlayWindow {
                             wrapMode: Text.WordWrap
                             text: I18n.t("clipboard.clipboardmanager.decoding_clipboard_entry")
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                     }
@@ -1670,6 +1693,7 @@ ShellOverlayWindow {
                             horizontalAlignment: Text.AlignHCenter
                             text: I18n.t("clipboard.clipboardmanager.failed_to_open_image_2")
                             color: Theme.text
+                            font.family: Theme.fontFamily
                             font.pixelSize: 12
                             font.bold: true
                             elide: Text.ElideRight
@@ -1682,6 +1706,8 @@ ShellOverlayWindow {
                             wrapMode: Text.WordWrap
                             text: root.previewError
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             lineHeight: 1.25
                         }
@@ -1711,6 +1737,8 @@ ShellOverlayWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: I18n.t("clipboard.clipboardmanager.format")
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 8
                             }
 
@@ -1742,6 +1770,8 @@ ShellOverlayWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: I18n.t("clipboard.clipboardmanager.pixels")
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 8
                             }
 
@@ -1773,6 +1803,8 @@ ShellOverlayWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: I18n.t("clipboard.clipboardmanager.size")
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 8
                             }
 
@@ -1796,6 +1828,8 @@ ShellOverlayWindow {
                         color: root.statusIsError
                             ? Theme.accentRed
                             : (root.statusMessage !== "" ? Theme.accent : Theme.textMuted)
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignRight
@@ -1857,6 +1891,7 @@ ShellOverlayWindow {
                                 ? I18n.t("clipboard.clipboardmanager.clear_history")
                                 : I18n.t("clipboard.clipboardmanager.delete_entry")
                             color: Theme.text
+                            font.family: Theme.fontFamily
                             font.pixelSize: 14
                             font.bold: true
                             elide: Text.ElideRight
@@ -1870,6 +1905,8 @@ ShellOverlayWindow {
                                      { count: root.totalCount })
                             : I18n.t("clipboard.clipboardmanager.the_entry_will_be_deleted_from_clipboard_hist")
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                         lineHeight: 1.25
@@ -1894,6 +1931,8 @@ ShellOverlayWindow {
                                 anchors.centerIn: parent
                                 text: I18n.t("wifimenu.cancel")
                                 color: Theme.textSub
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                             }
 
@@ -1921,6 +1960,7 @@ ShellOverlayWindow {
                                 anchors.centerIn: parent
                                 text: root.confirmAction === "wipe" ? I18n.t("aisidebar.clear") : I18n.t("clipboard.clipboardmanager.delete")
                                 color: Theme.bgCrust
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 font.bold: true
                             }

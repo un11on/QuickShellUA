@@ -103,6 +103,7 @@ Item {
                                     ? Theme.accentRed
                                     : (root.nlEnabled ? Theme.accent : Theme.textMuted)
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -189,6 +190,7 @@ Item {
                                 text: I18n.t("dashboardmenu.tools_schedule_short")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -206,6 +208,7 @@ Item {
                                 text: I18n.t("dashboardmenu.tools_pause_fs_short")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -249,6 +252,7 @@ Item {
                                 text: String(modelData.name || modelData.id || "DDC")
                                 color: Theme.text
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 Layout.preferredWidth: 100
                                 elide: Text.ElideRight

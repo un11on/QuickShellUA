@@ -539,6 +539,7 @@ PopupWindow {
                 Text {
                     text: I18n.t("notificationhistory.notification_history")
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: 13
                     font.bold: true
                     elide: Text.ElideRight
@@ -592,6 +593,7 @@ PopupWindow {
                         Text {
                             text: I18n.t("aisidebar.clear")
                             color: histClearMa.containsMouse ? Theme.accentHover : Theme.accent
+                            font.family: Theme.fontFamily
                             font.pixelSize: 10
                             font.bold: true
                         }
@@ -676,12 +678,16 @@ PopupWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: I18n.t("notificationhistory.no_notifications")
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: I18n.t("notificationhistory.new_messages_will_appear_here")
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         opacity: 0.8
                     }
@@ -865,6 +871,7 @@ PopupWindow {
                                     Layout.maximumWidth: Math.max(120, appHeader.width * 0.5)
                                     text: entry.appName.length > 0 ? entry.appName : I18n.t("notificationhistory.untitled")
                                     color: Theme.accent
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: Math.round(history.m.histHeaderFont)
                                     font.bold: true
                                     elide: Text.ElideRight
@@ -904,6 +911,7 @@ PopupWindow {
                                 Text {
                                     text: entry.collapsed ? "▸" : "▾"
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: 11
                                     font.bold: true
                                 }
@@ -983,6 +991,7 @@ PopupWindow {
                                         visible: text.length > 0
                                         text: entry.summary
                                         color: Theme.text
+                                        font.family: Theme.fontFamily
                                         font.pixelSize: Math.round(history.m.histTitleFont)
                                         font.bold: true
                                         wrapMode: Text.WrapAnywhere
@@ -1007,6 +1016,8 @@ PopupWindow {
                                     visible: !entry.isExpanded && text.length > 0
                                     text: entry.body
                                     color: Theme.textSub
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: Math.round(history.m.histBodyFont)
                                     wrapMode: Text.WrapAnywhere
                                     maximumLineCount: history.m.histBodyLines
@@ -1019,6 +1030,8 @@ PopupWindow {
                                     visible: entry.isExpanded && text.length > 0
                                     text: entry.body
                                     color: Theme.textSub
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: Math.round(history.m.histBodyFont)
                                     wrapMode: Text.WrapAnywhere
                                     textFormat: Text.PlainText
@@ -1056,6 +1069,7 @@ PopupWindow {
                                                 horizontalAlignment: Text.AlignHCenter
                                                 text: histActionBtn.modelData.text
                                                 color: Theme.accent
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: Math.max(9, Math.round(history.m.actionFont))
                                                 font.bold: true
                                                 elide: Text.ElideRight

@@ -32,6 +32,7 @@ Item {
             Text {
                 text: I18n.t("widgets.widgets.audiovisualizerwidget.audio")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 14
                 font.bold: true
                 Layout.fillWidth: true
@@ -66,6 +67,8 @@ Item {
                 anchors.centerIn: parent
                 text: I18n.t("widgets.widgets.audiovisualizerwidget.paused")
                 color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 12
             }
         }

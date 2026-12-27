@@ -479,6 +479,7 @@ Item {
             text: kv.label
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 11
         }
         Text {
@@ -670,6 +671,7 @@ Item {
             text: I18n.t("system.cpumanagertab.detecting_processor")
             color: Theme.textSub
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 13
         }
     }
@@ -735,6 +737,7 @@ Item {
                               .filter(function(x) { return x && x.length > 0 }).join(" · ")
                         color: Theme.textSub
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -1225,6 +1228,7 @@ Item {
                     text: I18n.t("system.cpumanagertab.period")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                 }
                 Repeater {
@@ -1362,6 +1366,7 @@ Item {
                 text: I18n.t("system.cpumanagertab.too_many_cores_for_the_mini_chart_grid_histo")
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
             }
 
@@ -1552,6 +1557,7 @@ Item {
                             text: I18n.t("system.cpumanagertab.frequency_interface_cpufreq_unavailable")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                         Flow {
@@ -1638,6 +1644,7 @@ Item {
                             text: I18n.t("system.cpumanagertab.no_cpu_temperature_sensors_found_no_coretemp")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             wrapMode: Text.WordWrap
                         }
@@ -1750,6 +1757,7 @@ Item {
                                   : I18n.t("system.cpumanagertab.cpu_power_sensors_unavailable_no_rapl_hwmon")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         }
@@ -1846,6 +1854,7 @@ Item {
                             text: I18n.t("system.cpumanagertab.thermal_throttle_counters_unavailable")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                         ColumnLayout {
@@ -1886,6 +1895,7 @@ Item {
                                 text: I18n.t("system.cpumanagertab.counters_accumulate_since_boot_and_show_actu")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 9
                                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                             }
@@ -1977,6 +1987,7 @@ Item {
                         })
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                     }
                 }

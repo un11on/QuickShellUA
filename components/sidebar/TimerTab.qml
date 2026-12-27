@@ -230,6 +230,7 @@ Item {
                                 : TimerService.timerLabel.trim()
                             color: TimerService.alarmRinging ? Theme.accentRed : Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             elide: Text.ElideRight
                             Layout.maximumWidth: 160
@@ -409,6 +410,7 @@ Item {
                                             text: numBox.modelData.unit
                                             color: Theme.textMuted
                                             font.family: Theme.fontUi
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 10
                                         }
                                     }
@@ -466,6 +468,7 @@ Item {
                                 text: I18n.t("sidepanel.timer.label_placeholder")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 12
                             }
                         }
@@ -620,6 +623,7 @@ Item {
                         text: I18n.t("sidepanel.timer.no_laps")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 12
                     }
                 }

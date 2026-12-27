@@ -234,6 +234,7 @@ Item {
             font.family: Theme.fontUi
             text: psRoot.label
             color: psRoot.enabled ? Theme.textSub : Theme.textMuted
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 12
             Layout.preferredWidth: 150
             elide: Text.ElideRight
@@ -329,6 +330,7 @@ Item {
                     Layout.fillWidth: true
                     text: sw.label
                     color: Theme.text
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
@@ -338,6 +340,7 @@ Item {
                     visible: sw.hint.length > 0
                     text: sw.hint
                     color: Theme.textMuted
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 9
                     elide: Text.ElideRight
                 }
@@ -448,6 +451,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.mediaplayerpage.this_is_the_same_mediaplayer_module_from_the")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -500,6 +504,7 @@ Item {
                                         Layout.alignment: Qt.AlignHCenter
                                         text: modeCard.modelData.hint
                                         color: Theme.textMuted
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 9
                                     }
                                 }
@@ -582,6 +587,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.mediaplayerpage.0_automatic_by_mode_block_height_equals_pane")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         font.italic: true
                         wrapMode: Text.WordWrap
@@ -770,6 +776,7 @@ Item {
                             font.family: Theme.fontUi
                             text: I18n.t("settings.mediaplayerpage.text_color")
                             color: Theme.textSub
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
                         }
@@ -830,6 +837,7 @@ Item {
                             font.family: Theme.fontUi
                             text: I18n.t("settings.mediaplayerpage.active_line_color")
                             color: Theme.textSub
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
                         }
@@ -898,6 +906,7 @@ Item {
                             font.family: Theme.fontUi
                             text: I18n.t("settings.mediaplayerpage.alignment")
                             color: Theme.textSub
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
                         }
@@ -1003,6 +1012,7 @@ Item {
                             Layout.fillWidth: true
                             text: I18n.t("settings.mediaplayerpage.karaoke_highlights_the_active_line_only_for")
                             color: Theme.textMuted
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 9
                             font.italic: true
                             wrapMode: Text.WordWrap
@@ -1080,6 +1090,7 @@ Item {
                             Layout.fillWidth: true
                             text: mediaRoot.retryNote
                             color: Theme.textMuted
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -1090,6 +1101,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.mediaplayerpage.sources_local_lrc_next_to_the_file_then_lrcl")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         font.italic: true
                         wrapMode: Text.WordWrap
@@ -1123,13 +1135,23 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.mediaplayerpage.visualizer_desc")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("settings.mediaplayerpage.visualizer_enabled")
+                        hint: I18n.t("settings.mediaplayerpage.visualizer_enabled_hint")
+                        value: Config.mediaPlayerVisualizerEnabled
+                        onToggled: v => Config.setProp("MediaPlayer.visualizerEnabled", v)
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
+                        opacity: Config.mediaPlayerVisualizerEnabled ? 1.0 : 0.45
+                        enabled: Config.mediaPlayerVisualizerEnabled
 
                         Repeater {
                             model: [
@@ -1170,7 +1192,7 @@ Item {
                         }
                     }
 
-                    // Live GPU shader preview strip
+                    // Live GPU shader preview strip (lazy Loader: unsubscribes immediately on close/disable)
                     Rectangle {
                         Layout.fillWidth: true
                         height: 44
@@ -1179,15 +1201,23 @@ Item {
                         border.color: Theme.softBorder
                         border.width: 1
                         clip: true
+                        opacity: Config.mediaPlayerVisualizerEnabled ? 1.0 : 0.45
 
-                        AudioVisualizer {
+                        Loader {
                             anchors.fill: parent
                             anchors.margins: 6
-                            barCount: 32
-                            running: mediaRoot.visible
-                            styleMode: Config.mediaPlayerVisualizerStyle
-                            primaryColor: Theme.accent
-                            secondaryColor: Theme.accentSecondary
+                            active: mediaRoot.visible
+                                && Config.mediaPlayerVisualizerEnabled
+                                && !EffectGovernor.fullscreenActive
+                            sourceComponent: Component {
+                                AudioVisualizer {
+                                    barCount: 32
+                                    running: true
+                                    styleMode: Config.mediaPlayerVisualizerStyle
+                                    primaryColor: Theme.accent
+                                    secondaryColor: Theme.accentSecondary
+                                }
+                            }
                         }
                     }
                 }
@@ -1234,6 +1264,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.mediaplayerpage.clicking_the_block_again_closes_the_window_c")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         font.italic: true
                         wrapMode: Text.WordWrap

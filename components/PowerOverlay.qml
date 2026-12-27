@@ -573,6 +573,7 @@ ShellOverlayWindow {
                                     text: I18n.t("poweroverlay.cancel")
                                     color: Theme.textSub
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                 }
 

@@ -301,6 +301,7 @@ Item {
                                 text: root.gpuShortName
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
@@ -423,6 +424,7 @@ Item {
                         text: root.swapCompactText
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 12
                     }
                 }
@@ -464,6 +466,7 @@ Item {
                             text: I18n.t("monitorpage.read")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             Layout.fillWidth: true
                         }
@@ -482,6 +485,7 @@ Item {
                             text: I18n.t("monitorpage.write")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             Layout.fillWidth: true
                         }

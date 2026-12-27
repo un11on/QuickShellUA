@@ -108,6 +108,7 @@ Item {
             Text {
                 text: I18n.t("workspaceoverview.workspaces")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 13
                 font.bold: true
                 Layout.fillWidth: true
@@ -123,6 +124,7 @@ Item {
                     text: I18n.plural("widgets.widgets.workspaceoverviewwidget.workspace_count",
                                       root.workspaces.length)
                     color: Theme.accent
+                    font.family: Theme.fontFamily
                     font.pixelSize: 10
                     font.bold: true
                 }
@@ -171,6 +173,8 @@ Item {
                             text: I18n.plural("workspaceoverview.window_count",
                                               wsCard.modelData.windows)
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 9
                         }
                     }
@@ -197,6 +201,8 @@ Item {
             Layout.fillWidth: true
             text: I18n.t("widgets.widgets.workspaceoverviewwidget.hyprland_not_detected")
             color: Theme.textMuted
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 11
             horizontalAlignment: Text.AlignHCenter
         }

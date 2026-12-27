@@ -946,6 +946,7 @@ PopupWindow {
                                 color: root.viewMode === "orbit"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                             }
                             MouseArea {
@@ -971,6 +972,7 @@ PopupWindow {
                                 color: root.viewMode === "list"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                             }
                             MouseArea {
@@ -1099,6 +1101,7 @@ PopupWindow {
                                 color: root.connected
                                     ? Theme.solarConnected : Theme.contrastText(Theme.cfgAccent)
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 8
                                 font.letterSpacing: 0.5
                             }
@@ -1282,6 +1285,7 @@ PopupWindow {
                                 text: networkPlanet.modelData.ssid
                                 color: networkPlanet.isSelected || networkPlanet.isConnected
                                     ? Theme.solarText : Theme.solarTextSub
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 9
                                 font.bold: true
                                 elide: Text.ElideRight
@@ -1349,6 +1353,7 @@ PopupWindow {
                         text: I18n.t("wifimenu.current_connection")
                         color: Theme.solarText
                         font.bold: true
+                        font.family: Theme.fontFamily
                         font.pixelSize: 12
                     }
 
@@ -1424,6 +1429,7 @@ PopupWindow {
                                                 text: connectedRow.modelData.ssid
                                                 color: Theme.solarText
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 12
                                                 elide: Text.ElideRight
                                             }
@@ -1431,6 +1437,8 @@ PopupWindow {
                                                 Layout.fillWidth: true
                                                 text: root.netSubtitle(connectedRow.modelData)
                                                 color: Theme.solarTextMuted
+                                                font.family: Theme.fontFamily
+                                                font.weight: Theme.fontWeightRegular
                                                 font.pixelSize: 10
                                                 elide: Text.ElideRight
                                             }
@@ -1463,6 +1471,7 @@ PopupWindow {
                                                 text: root.netActionText(connectedRow.modelData)
                                                 color: Theme.solarError
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 10
                                                 elide: Text.ElideRight
                                                 horizontalAlignment: Text.AlignHCenter
@@ -1495,6 +1504,7 @@ PopupWindow {
                                           root.availableNetworks.length)
                         color: Theme.solarText
                         font.bold: true
+                        font.family: Theme.fontFamily
                         font.pixelSize: 12
                         topPadding: 2
                     }
@@ -1571,6 +1581,7 @@ PopupWindow {
                                                 text: availableRow.modelData.ssid
                                                 color: Theme.solarText
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 12
                                                 elide: Text.ElideRight
                                             }
@@ -1578,6 +1589,8 @@ PopupWindow {
                                                 Layout.fillWidth: true
                                                 text: root.netSubtitle(availableRow.modelData)
                                                 color: Theme.solarTextMuted
+                                                font.family: Theme.fontFamily
+                                                font.weight: Theme.fontWeightRegular
                                                 font.pixelSize: 10
                                                 elide: Text.ElideRight
                                             }
@@ -1607,6 +1620,7 @@ PopupWindow {
                                                 text: root.netActionText(availableRow.modelData)
                                                 color: Theme.solarText
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 10
                                                 elide: Text.ElideRight
                                                 horizontalAlignment: Text.AlignHCenter
@@ -1723,6 +1737,7 @@ PopupWindow {
                                 ? root.selectedNetwork.ssid : I18n.t("wifimenu.network_not_found")
                             color: root.selectedNetwork ? Theme.solarText : Theme.solarTextMuted
                             font.bold: true
+                            font.family: Theme.fontFamily
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }
@@ -1737,6 +1752,8 @@ PopupWindow {
                                 ? Theme.solarError
                                 : (root.selectedNetwork && root.selectedNetwork.inUse
                                     ? Theme.solarConnected : Theme.solarTextMuted)
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -1766,6 +1783,7 @@ PopupWindow {
                             color: root.selectedNetwork && root.selectedNetwork.inUse
                                 ? Theme.solarError : Theme.solarText
                             font.bold: true
+                            font.family: Theme.fontFamily
                             font.pixelSize: 10
                             elide: Text.ElideRight
                             horizontalAlignment: Text.AlignHCenter
@@ -1848,6 +1866,7 @@ PopupWindow {
                                 text: root.scanning ? I18n.t("bluetoothmenu.scanning") : I18n.t("wallpaperpicker.refresh")
                                 color: Theme.solarText
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                             }
                         }

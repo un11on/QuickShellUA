@@ -152,6 +152,7 @@ PanelWindow {
                                    ? " · " + root.activeRequest.address : ""))
                             : ""
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                         color: Theme.textMuted
                         elide: Text.ElideRight
@@ -171,6 +172,7 @@ PanelWindow {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 12
                 color: Theme.textSub
                 text: {

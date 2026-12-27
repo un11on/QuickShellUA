@@ -12,4 +12,5 @@ BarAi 1.0 BarAi.qml
 BarMediaPlayer 1.0 BarMediaPlayer.qml
 BarKeyboardLayout 1.0 BarKeyboardLayout.qml
 BarCapsule 1.0 BarCapsule.qml
+BarVisualizer 1.0 BarVisualizer.qml
 CapsulePopup 1.0 CapsulePopup.qml

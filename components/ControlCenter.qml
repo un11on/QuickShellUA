@@ -198,6 +198,7 @@ PanelWindow {
                             text: navSidebar.breadcrumb.group
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             anchors.verticalCenter: parent.verticalCenter
                         }

@@ -264,6 +264,7 @@ Item {
             text: kv.label
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 11
         }
         Text {
@@ -293,6 +294,7 @@ Item {
             text: StorageService.topologyReady ? I18n.t("system.diskmanagertab.no_physical_drives_detected") : I18n.t("system.diskmanagertab.detecting_drives")
             color: Theme.textSub
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 13
         }
         Text {
@@ -300,6 +302,8 @@ Item {
             visible: StorageService.topologyError.length > 0
             text: StorageService.topologyError
             color: Theme.textMuted
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
         }
     }
@@ -444,6 +448,7 @@ Item {
                                           : I18n.t("system.diskmanagertab.no_mounted_file_systems")
                                     color: Theme.textMuted
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     elide: Text.ElideRight
                                 }
@@ -588,6 +593,8 @@ Item {
                                     visible: root.selectedDisk && root.selectedDisk.mountedCount === 0
                                     text: I18n.t("system.diskmanagertab.file_systems_are_not_mounted_used_space_is_u")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     wrapMode: Text.WordWrap
                                 }
@@ -626,6 +633,8 @@ Item {
                                 Text {
                                     text: I18n.t("system.diskmanagertab.click_a_segment")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                 }
                             }
@@ -899,6 +908,7 @@ Item {
                                         text: I18n.t("system.diskmanagertab.serial_number")
                                         color: Theme.textMuted
                                         font.family: Theme.fontUi
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 11
                                     }
                                     Text {
@@ -925,6 +935,7 @@ Item {
                                             text: root.revealSerial ? I18n.t("system.diskmanagertab.hide") : I18n.t("system.diskmanagertab.show")
                                             color: Theme.accent
                                             font.family: Theme.fontUi
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 10
                                         }
                                         MouseArea {
@@ -989,6 +1000,7 @@ Item {
                                             text: smartCard.loading ? I18n.t("system.diskmanagertab.reading") : I18n.t("system.diskmanagertab.refresh_smart")
                                             color: Theme.accent
                                             font.family: Theme.fontUi
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 10
                                         }
                                         MouseArea {
@@ -1007,6 +1019,8 @@ Item {
                                     visible: !smartCard.smart && !smartCard.loading
                                     text: I18n.t("system.diskmanagertab.press_refresh_smart_to_read_diagnostics_read")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
@@ -1015,6 +1029,8 @@ Item {
                                     visible: smartCard.loading
                                     text: I18n.t("system.diskmanagertab.reading_smart")
                                     color: Theme.textSub
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                 }
                                 Text {
@@ -1030,6 +1046,8 @@ Item {
                                             : I18n.t("system.diskmanagertab.smart_unavailable")
                                     }
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     wrapMode: Text.WordWrap
                                 }
@@ -1116,6 +1134,8 @@ Item {
                                         Layout.fillWidth: true
                                         text: I18n.t("system.diskmanagertab.data_units_original_nvme_units_tb_is_an_appr")
                                         color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 9
                                         wrapMode: Text.WordWrap
                                     }
@@ -1124,6 +1144,8 @@ Item {
                                         Layout.fillWidth: true
                                         text: I18n.t("system.diskmanagertab.sata_attributes_depend_on_the_manufacturer_o")
                                         color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 9
                                         wrapMode: Text.WordWrap
                                     }
@@ -1163,6 +1185,8 @@ Item {
                                 Text {
                                     text: I18n.t("system.diskmanagertab.1_hz_open_tab_only")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                 }
                             }
@@ -1228,6 +1252,8 @@ Item {
                                     Text {
                                         text: I18n.t("system.diskmanagertab.read_2")
                                         color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                     }
                                     Sparkline {
@@ -1247,6 +1273,8 @@ Item {
                                     Text {
                                         text: I18n.t("system.diskmanagertab.write_2")
                                         color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                     }
                                     Sparkline {

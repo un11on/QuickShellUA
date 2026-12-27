@@ -260,6 +260,7 @@ Item {
                 text: root.hasActivity ? String(root.primary.detail || "") : root.weatherText
                 color: Theme.textSub
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
                 elide: Text.ElideRight
                 Layout.maximumWidth: 85

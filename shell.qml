@@ -1178,6 +1178,16 @@ ShellRoot {
     // Clipboard Manager — історія буфера обміну на базі нативного qsua clip (Super + C).
     // Двофазний IdleLazyLoader (40 с теплий кеш + повне вивантаження й gc()).
     readonly property bool _unifiedDaemonBoot: DaemonService.running
+    property bool _hyprAnimSyncedOnce: false
+    Connections {
+        target: DaemonService
+        function onConnectedChanged() {
+            if (DaemonService.connected && !root._hyprAnimSyncedOnce) {
+                root._hyprAnimSyncedOnce = true
+                Config.scheduleHyprlandAnimationSync()
+            }
+        }
+    }
     readonly property bool _clipDaemonBoot: ClipboardService.ready
     IdleLazyLoader {
         id: clipboardLoader
@@ -1317,6 +1327,30 @@ ShellRoot {
             if (!w)
                 return "unavailable"
             return w.iconsVisible ? "visible" : "hidden"
+        }
+    }
+
+    // Animations IPC: quickshell ipc call animations <toggle|preset>
+    IpcHandler {
+        target: "animations"
+
+        function toggle(): string {
+            var enabled = Config.toggleAnimations()
+            return JSON.stringify({ ok: true, enabled: enabled, preset: Config.animationsPreset })
+        }
+
+        function preset(name: string): string {
+            var ok = Config.applyAnimationPreset(name)
+            return JSON.stringify({ ok: ok, enabled: Config.animationsEnabled, preset: Config.animationsPreset })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                enabled: Config.animationsEnabled,
+                preset: Config.animationsPreset,
+                syncHyprland: Config.animationsSyncHyprland,
+                duration: Config.animationsDuration
+            })
         }
     }
 

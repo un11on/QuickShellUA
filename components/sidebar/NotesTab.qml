@@ -411,6 +411,8 @@ Item {
                     Text {
                         text: tab.showList ? "▴" : "▾"
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                     }
                 }
@@ -505,6 +507,7 @@ Item {
                         text: I18n.t("sidepanel.notes.search_placeholder")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                     }
                 }
@@ -657,6 +660,7 @@ Item {
                     text: I18n.t("sidepanel.notes.doc_title_placeholder")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 13
                 }
             }
@@ -757,6 +761,7 @@ Item {
                                 text: I18n.t("sidepanel.notes.style_normal")
                                 color: Theme.text
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 anchors.verticalCenter: parent.verticalCenter
                             }
@@ -857,6 +862,7 @@ Item {
                                 text: stOpt.modelData.label
                                 color: Theme.text
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                             }
                             MouseArea {
@@ -1047,6 +1053,7 @@ Item {
                         text: I18n.t("sidepanel.notes.empty_preview")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: NotesService.fontSize
                         font.italic: true
                     }
@@ -1100,6 +1107,7 @@ Item {
                                     text: blk.modelData.text
                                     color: blk.modelData.checked ? Theme.textMuted : Theme.text
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: NotesService.fontSize
                                     font.strikeout: blk.modelData.checked
                                     wrapMode: Text.WordWrap
@@ -1164,6 +1172,7 @@ Item {
                                     text: blk.modelData.text
                                     color: Theme.textSub
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: NotesService.fontSize
                                     font.italic: true
                                     wrapMode: Text.WordWrap
@@ -1239,6 +1248,7 @@ Item {
                         : I18n.t("sidepanel.notes.saved"))
                 color: tab.toastText !== "" ? Theme.accent : (NotesService.saving ? Theme.accentYellow : Theme.textMuted)
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
             }
         }

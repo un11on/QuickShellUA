@@ -163,12 +163,15 @@ Item {
                             })
                             color: Theme.text
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
                         Text {
                             text: I18n.t("settings.monitorspage.if_the_picture_disappeared_or_became_uncomfo")
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
@@ -264,6 +267,7 @@ Item {
                       ? root.manager.applyError : root.manager.applyStatus
                 color: root.manager.applyError.length > 0 ? Theme.accentRed : Theme.textSub
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
                 wrapMode: Text.WordWrap
             }
@@ -320,6 +324,8 @@ Item {
                                 visible: chip.modelData.disabled
                                 text: I18n.t("palette.commandpalette.disabled")
                                 color: Theme.accentRed
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 9
                             }
                         }
@@ -450,6 +456,7 @@ Item {
                                 text: I18n.t("settings.monitorspage.lock_screen_desc")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -518,6 +525,7 @@ Item {
                                 text: I18n.t("settings.monitorspage.lock_builtin_hint")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -633,6 +641,7 @@ Item {
                                     text: I18n.t("settings.monitorspage.lock_on_suspend_label")
                                     color: Theme.text
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 12
                                 }
                                 Text {
@@ -640,6 +649,7 @@ Item {
                                     text: I18n.t("settings.monitorspage.lock_on_suspend_hint")
                                     color: Theme.textMuted
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     wrapMode: Text.WordWrap
                                 }
@@ -663,6 +673,7 @@ Item {
                                     text: I18n.t("settings.monitorspage.lock_inhibit_fs_label")
                                     color: Theme.text
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 12
                                 }
                                 Text {
@@ -670,6 +681,7 @@ Item {
                                     text: I18n.t("settings.monitorspage.lock_inhibit_fs_hint")
                                     color: Theme.textMuted
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     wrapMode: Text.WordWrap
                                 }
@@ -693,6 +705,7 @@ Item {
                                     text: I18n.t("settings.monitorspage.dpms_timeout_label")
                                     color: Theme.text
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 12
                                 }
                                 Text {
@@ -700,6 +713,7 @@ Item {
                                     text: I18n.t("settings.monitorspage.dpms_timeout_hint")
                                     color: Theme.textMuted
                                     font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     wrapMode: Text.WordWrap
                                 }
@@ -805,6 +819,7 @@ Item {
                                     : I18n.t("settings.monitorspage.night_light_desc")
                                 color: CtrlService.nightLightBlocked ? Theme.accentRed : Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -824,6 +839,7 @@ Item {
                             text: I18n.t("settings.monitorspage.night_light_temp")
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                         }
                         StyledSlider {
@@ -857,6 +873,7 @@ Item {
                                 text: I18n.t("settings.monitorspage.night_light_schedule")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                             }
@@ -873,6 +890,7 @@ Item {
                                 text: I18n.t("settings.monitorspage.night_light_pause_fs")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                             }
@@ -932,6 +950,7 @@ Item {
                                         : I18n.t("settings.monitorspage.ddc_empty"))
                                 color: CtrlService.ddcPermissionHint !== "" ? Theme.accentRed : Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
@@ -953,6 +972,7 @@ Item {
                                 text: String(modelData.name || modelData.id || "DDC")
                                 color: Theme.text
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 Layout.preferredWidth: 140
                                 elide: Text.ElideRight

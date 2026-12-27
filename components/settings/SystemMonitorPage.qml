@@ -226,6 +226,7 @@ Item {
                     text: tile.note
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     elide: Text.ElideRight
                     Layout.fillWidth: true
@@ -331,6 +332,7 @@ Item {
                 text: tile.subtitle
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
                 elide: Text.ElideRight
             }
@@ -379,6 +381,7 @@ Item {
                 }
                 color: Theme.textSub
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 12
                 elide: Text.ElideRight
             }
@@ -388,6 +391,7 @@ Item {
                 text: I18n.t("settings.systemmonitorpage.1_hz_refresh")
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
             }
         }
@@ -810,6 +814,8 @@ Item {
                                 Text {
                                     text: I18n.t("settings.systemmonitorpage.download")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                 }
                             }
@@ -831,6 +837,8 @@ Item {
                                 Text {
                                     text: I18n.t("settings.systemmonitorpage.upload")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                 }
                             }
@@ -889,6 +897,8 @@ Item {
                         anchors.centerIn: parent
                         text: I18n.t("settings.systemmonitorpage.no_network_interfaces_detected")
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                     }
                 }
@@ -940,6 +950,8 @@ Item {
                                 text: root.connectionLabel(ifaceCard.modelData.connectionType)
                                     + (ifaceCard.modelData.isVirtual ? I18n.t("settings.systemmonitorpage.virtual_2") : "")
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                             }
                             Item { Layout.fillWidth: true }

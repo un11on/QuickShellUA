@@ -137,6 +137,7 @@ Item {
                 text: root.searchQuery.length === 0 && root.favorites.length > 0
                     ? I18n.t("widgets.widgets.quicklauncherwidget.favorites") : I18n.t("settings.wallpaperpage.startup")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 14
                 font.bold: true
                 Layout.fillWidth: true
@@ -145,6 +146,8 @@ Item {
                 text: I18n.plural("widgets.widgets.quicklauncherwidget.app_count",
                                   root.allApps.length)
                 color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 9
             }
         }
@@ -241,6 +244,7 @@ Item {
                                     anchors.centerIn: parent
                                     text: root.getAppInitial(appItem.modelData.name)
                                     color: root.initialColor(appItem.modelData.name)
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: 13
                                     font.bold: true
                                 }
@@ -250,6 +254,8 @@ Item {
                                 Layout.fillWidth: true
                                 text: appItem.modelData.name
                                 color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
                             }
@@ -259,6 +265,8 @@ Item {
                                 text: root.isFavorite(appItem.modelData.name) ? "★" : "☆"
                                 color: root.isFavorite(appItem.modelData.name)
                                     ? Theme.accentYellow : Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 14
                                 MouseArea {
                                     anchors.fill: parent
@@ -284,6 +292,8 @@ Item {
                     Layout.fillWidth: true
                     text: root.allApps.length === 0 ? I18n.t("widgets.widgets.quicklauncherwidget.loading") : I18n.t("wallpaperpicker.nothing_found")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter
                     padding: 16

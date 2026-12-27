@@ -136,6 +136,7 @@ Rectangle {
                 text: root.subtitle
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
                 elide: Text.ElideRight
             }
@@ -334,6 +335,7 @@ Rectangle {
                     text: I18n.t("system.hardwarechart.waiting_for_data")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                 }
             }
@@ -344,6 +346,7 @@ Rectangle {
                 text: root.unavailableText
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
             }
 
@@ -407,6 +410,7 @@ Rectangle {
                                 text: modelData.name || ""
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 9
                             }
                             Item { Layout.fillWidth: true }

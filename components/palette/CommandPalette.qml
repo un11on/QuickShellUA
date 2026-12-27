@@ -1828,6 +1828,8 @@ ShellOverlayWindow {
         } else if (handler === "widgetEdit") {
             if (WidgetStorage.writable)
                 WidgetManager.beginEdit(paletteRoot.targetScreen)
+        } else if (handler === "animationsToggle") {
+            Config.toggleAnimations()
         } else if (handler === "focusWindow") {
             paletteRoot.focusWindow(String(item.payload || ""))
         } else if (handler === "activateWorkspace") {
@@ -2116,6 +2118,8 @@ ShellOverlayWindow {
                             ? I18n.t("palette.commandpalette.help_press_esc_to_go_back")
                             : I18n.t("palette.commandpalette.search_applications_actions_settings"))
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 15
                     elide: Text.ElideRight
                 }
@@ -2132,6 +2136,7 @@ ShellOverlayWindow {
                     color: Theme.text
                     selectionColor: Theme.accent
                     selectedTextColor: Theme.textDark
+                    font.family: Theme.fontFamily
                     font.pixelSize: 15
                     clip: true
                     selectByMouse: true
@@ -2171,6 +2176,7 @@ ShellOverlayWindow {
                             : (paletteRoot.helpVisible ? "?"
                             : (paletteRoot.symbolMode ? "SYM" : "CALC"))
                         color: Theme.accent
+                        font.family: Theme.fontFamily
                         font.pixelSize: 9
                         font.bold: true
                         font.letterSpacing: 1
@@ -2217,6 +2223,7 @@ ShellOverlayWindow {
                             anchors.centerIn: parent
                             text: modelData.short
                             color: active ? Theme.accent : Theme.textMuted
+                            font.family: Theme.fontFamily
                             font.pixelSize: 10
                             font.bold: active
 
@@ -2287,6 +2294,8 @@ ShellOverlayWindow {
                             Layout.fillWidth: true
                             text: paletteRoot._smartInstant ? String(paletteRoot._smartInstant.subtitle || "") : ""
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -2311,6 +2320,7 @@ ShellOverlayWindow {
                             anchors.centerIn: parent
                             text: I18n.t("palette.commandpalette.enter_copy_instant")
                             color: Theme.accent
+                            font.family: Theme.fontFamily
                             font.pixelSize: 9
                             font.bold: true
                         }
@@ -2395,6 +2405,7 @@ ShellOverlayWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.isHeader ? String(row.modelData.title).toUpperCase() : ""
                             color: Theme.textSub
+                            font.family: Theme.fontFamily
                             font.pixelSize: 9
                             font.bold: true
                             font.letterSpacing: 1.1
@@ -2407,6 +2418,8 @@ ShellOverlayWindow {
                             visible: row.isHeader && row.modelData.count !== undefined
                             text: row.isHeader ? String(row.modelData.count) : ""
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 9
                         }
 
@@ -2437,6 +2450,7 @@ ShellOverlayWindow {
                                 horizontalAlignment: Text.AlignHCenter
                                 text: row.isHint ? String(row.modelData.title || "") : ""
                                 color: Theme.textSub
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.bold: true
                                 wrapMode: Text.WordWrap
@@ -2447,6 +2461,8 @@ ShellOverlayWindow {
                                 horizontalAlignment: Text.AlignHCenter
                                 text: row.isHint ? String(row.modelData.subtitle || "") : ""
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -2480,6 +2496,8 @@ ShellOverlayWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.isHelp ? String(row.modelData.title || "") : ""
                             color: Theme.textSub
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -2588,6 +2606,7 @@ ShellOverlayWindow {
                                 visible: row.isItem && row.modelData.danger === true
                                 text: "!"
                                 color: Theme.accentRed
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 12
                                 font.bold: true
                             }
@@ -2604,6 +2623,7 @@ ShellOverlayWindow {
                                     anchors.centerIn: parent
                                     text: row.isItem ? String(row.modelData.hint || "") : ""
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: 8
                                     font.bold: true
                                 }
@@ -2624,6 +2644,7 @@ ShellOverlayWindow {
                             width: parent.width
                             text: row.isItem ? String(row.modelData.title || "") : ""
                             color: Theme.text
+                            font.family: Theme.fontFamily
                             font.pixelSize: 13
                             font.bold: true
                             elide: Text.ElideRight
@@ -2634,6 +2655,8 @@ ShellOverlayWindow {
                             text: row.isItem ? String(row.modelData.subtitle || "") : ""
                             visible: text !== ""
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -2733,6 +2756,8 @@ ShellOverlayWindow {
                         color: (paletteRoot.statusIsError || !store.available)
                             ? Theme.accentRed
                             : (paletteRoot.statusMessage !== "" ? Theme.accent : Theme.textMuted)
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         elide: Text.ElideRight
                     }
@@ -2743,6 +2768,7 @@ ShellOverlayWindow {
                             : (paletteRoot.activeCategory === "all" && paletteRoot.query === ""
                                 ? "SUPER + D" : paletteRoot.activeLabel)
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
                         font.pixelSize: 8
                         font.bold: true
                         font.letterSpacing: 0.8
@@ -2783,6 +2809,7 @@ ShellOverlayWindow {
                         Layout.fillWidth: true
                         text: paletteRoot.confirmItem ? String(paletteRoot.confirmItem.title || I18n.t("palette.commandpalette.confirm_action")) : ""
                         color: Theme.text
+                        font.family: Theme.fontFamily
                         font.pixelSize: 14
                         font.bold: true
                         wrapMode: Text.WordWrap
@@ -2794,6 +2821,8 @@ ShellOverlayWindow {
                             ? String(paletteRoot.confirmItem.subtitle || I18n.t("palette.commandpalette.this_action_cannot_be_undone"))
                             : ""
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -2816,6 +2845,8 @@ ShellOverlayWindow {
                                 anchors.centerIn: parent
                                 text: I18n.t("wifimenu.cancel")
                                 color: Theme.textSub
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                             }
 
@@ -2840,6 +2871,7 @@ ShellOverlayWindow {
                                 anchors.centerIn: parent
                                 text: I18n.t("palette.commandpalette.confirm")
                                 color: Theme.textDark
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 font.bold: true
                             }

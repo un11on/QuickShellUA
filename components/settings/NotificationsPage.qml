@@ -145,6 +145,7 @@ Item {
             font.family: Theme.fontUi
             text: psRoot.label
             color: psRoot.enabled ? Theme.textSub : Theme.textMuted
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 12
             Layout.preferredWidth: 180
             elide: Text.ElideRight
@@ -234,6 +235,7 @@ Item {
                     Layout.fillWidth: true
                     text: sw.label
                     color: Theme.text
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
@@ -243,6 +245,7 @@ Item {
                     visible: sw.hint.length > 0
                     text: sw.hint
                     color: Theme.textMuted
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 9
                     elide: Text.ElideRight
                 }
@@ -470,6 +473,7 @@ Item {
                                         font.family: Theme.fontUi
                                         text: modelData[0]
                                         color: Theme.textMuted
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                         Layout.fillWidth: true
                                     }
@@ -500,6 +504,7 @@ Item {
                                 Layout.minimumWidth: 0
                                 text: I18n.t("settings.notificationspage.the_preview_card_is_interactive_text_expansi")
                                 color: Theme.textMuted
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 9
                                 font.italic: true
                                 wrapMode: Text.WordWrap
@@ -674,6 +679,7 @@ Item {
                                         horizontalAlignment: Text.AlignHCenter
                                         text: styleCard.modelData.hint
                                         color: Theme.textMuted
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 8
                                         elide: Text.ElideRight
                                     }
@@ -793,6 +799,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.notificationspage.toasts_appear_on_the_panel_s_screen_so_they")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         font.italic: true
                         wrapMode: Text.WordWrap
@@ -842,6 +849,7 @@ Item {
                                         Layout.alignment: Qt.AlignHCenter
                                         text: sizeCard.modelData.hint
                                         color: Theme.textMuted
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 8
                                     }
                                 }
@@ -928,6 +936,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.notificationspage.duration_acts_as_a_maximum_if_an_application")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         font.italic: true
                         wrapMode: Text.WordWrap
@@ -1011,6 +1020,7 @@ Item {
                             font.family: Theme.fontUi
                             text: I18n.t("settings.notificationspage.osd_position")
                             color: Theme.textSub
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                         }
 
@@ -1157,6 +1167,7 @@ Item {
                     Layout.fillWidth: true
                     text: I18n.t("settings.notificationspage.resets_style_position_size_duration_gap_maxi")
                     color: Theme.textMuted
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 9
                     font.italic: true
                     wrapMode: Text.WordWrap

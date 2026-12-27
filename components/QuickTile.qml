@@ -64,6 +64,7 @@ Rectangle {
             Text {
                 text: tile.title
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 13
                 font.bold: true
                 elide: Text.ElideRight
@@ -72,6 +73,8 @@ Rectangle {
             Text {
                 text: tile.subtitle
                 color: tile.active ? Theme.accent : Theme.textMuted
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
                 elide: Text.ElideRight
                 Layout.fillWidth: true

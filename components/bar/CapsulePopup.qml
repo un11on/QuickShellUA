@@ -303,6 +303,7 @@ PopupWindow {
                                         text: String(actCard.modelData.detail || "")
                                         color: Theme.textSub
                                         font.family: Theme.fontUi
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                         elide: Text.ElideRight
                                     }
@@ -774,6 +775,7 @@ PopupWindow {
                                 text: MediaService.player ? String(MediaService.player.trackArtist || "") : ""
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
                             }

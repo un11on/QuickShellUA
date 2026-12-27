@@ -135,6 +135,7 @@ Item {
                 text: card.subtitle
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -158,6 +159,8 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             text: I18n.t("system.batterytab.detecting_battery")
             color: Theme.textSub
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 13
         }
     }
@@ -191,6 +194,7 @@ Item {
             text: I18n.t("system.batterytab.no_battery_found_this_feature_is_only_availa")
             color: Theme.textSub
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 13
             wrapMode: Text.WordWrap
         }
@@ -200,6 +204,8 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: BatteryMonitor.errorText
             color: Theme.textMuted
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             wrapMode: Text.WordWrap
         }
@@ -368,6 +374,7 @@ Item {
                                 text: root.info.acOnline ? I18n.t("system.batterytab.network_connected") : I18n.t("system.batterytab.network_off")
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
                         }
@@ -379,6 +386,7 @@ Item {
                                 text: root.info.status === "Charging" ? I18n.t("system.batterytab.until_full") : I18n.t("system.batterytab.remaining")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
                             Text {
@@ -397,6 +405,8 @@ Item {
                             Text {
                                 text: root.info.status === "Charging" ? I18n.t("system.batterytab.until_full") : I18n.t("system.batterytab.remaining")
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
                             Text {
@@ -425,6 +435,7 @@ Item {
                             text: String(root.info.technology || "")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             elide: Text.ElideRight
                         }
@@ -520,6 +531,7 @@ Item {
                 text: I18n.t("system.batterytab.health_and_wear_are_approximated_from_full_a")
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
                 wrapMode: Text.WordWrap
             }
@@ -572,6 +584,7 @@ Item {
                                 text: root.statusLabel(batCard.modelData.status)
                                 color: root.statusColor(batCard.modelData.status, batCard.modelData.percentage)
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                             }

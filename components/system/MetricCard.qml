@@ -76,6 +76,7 @@ Rectangle {
             text: root.subtitle
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 11
             elide: Text.ElideRight
             maximumLineCount: 1

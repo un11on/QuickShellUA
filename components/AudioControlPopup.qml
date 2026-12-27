@@ -585,6 +585,7 @@ PopupWindow {
                     Text {
                         text: I18n.t("audiocontrolpopup.sound")
                         color: Theme.text
+                        font.family: Theme.fontFamily
                         font.pixelSize: 14
                         font.bold: true
                     }
@@ -600,6 +601,8 @@ PopupWindow {
                                 + root.connectionLabel(root.sink)
                         }
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         elide: Text.ElideRight
                     }
@@ -707,6 +710,8 @@ PopupWindow {
                     width: parent.width - 16
                     text: root.errorText
                     color: Theme.accentRed
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 9
                     elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
@@ -778,6 +783,7 @@ PopupWindow {
                                             ? root.nodeTitle(root.sink)
                                             : I18n.t("audiocontrolpopup.no_output_device")
                                         color: Theme.text
+                                        font.family: Theme.fontFamily
                                         font.pixelSize: 11
                                         font.bold: true
                                         elide: Text.ElideRight
@@ -791,6 +797,8 @@ PopupWindow {
                                             })
                                             : I18n.t("audiocontrolpopup.check_pipewire")
                                         color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 9
                                         elide: Text.ElideRight
                                     }
@@ -851,6 +859,8 @@ PopupWindow {
                                 Text {
                                     text: I18n.t("audiocontrolpopup.volume")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 9
                                     Layout.preferredWidth: 54
                                 }
@@ -872,6 +882,7 @@ PopupWindow {
                         Text {
                             text: I18n.t("audiocontrolpopup.output_devices")
                             color: Theme.textSub
+                            font.family: Theme.fontFamily
                             font.pixelSize: 9
                             font.bold: true
                         }
@@ -888,6 +899,8 @@ PopupWindow {
                         Text {
                             text: I18n.t("audiocontrolpopup.click_to_switch")
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 8
                         }
                     }
@@ -986,6 +999,7 @@ PopupWindow {
                                             ? root.nodeTitle(root.source)
                                             : I18n.t("audiocontrolpopup.no_microphone")
                                         color: Theme.text
+                                        font.family: Theme.fontFamily
                                         font.pixelSize: 11
                                         font.bold: true
                                         elide: Text.ElideRight
@@ -999,6 +1013,8 @@ PopupWindow {
                                             })
                                             : I18n.t("audiocontrolpopup.check_pipewire")
                                         color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 9
                                         elide: Text.ElideRight
                                     }
@@ -1059,6 +1075,8 @@ PopupWindow {
                                 Text {
                                     text: I18n.t("audiocontrolpopup.sensitivity")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 9
                                     Layout.preferredWidth: 54
                                 }
@@ -1078,6 +1096,8 @@ PopupWindow {
                                 Text {
                                     text: I18n.t("audiocontrolpopup.level")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 9
                                     Layout.preferredWidth: 54
                                 }
@@ -1129,6 +1149,8 @@ PopupWindow {
                                     Layout.fillWidth: true
                                     text: I18n.t("audiocontrolpopup.indicator_is_not_available_for_this_device")
                                     color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 8
                                     elide: Text.ElideRight
                                 }
@@ -1143,6 +1165,7 @@ PopupWindow {
                         Text {
                             text: I18n.t("audiocontrolpopup.input_devices")
                             color: Theme.textSub
+                            font.family: Theme.fontFamily
                             font.pixelSize: 9
                             font.bold: true
                         }
@@ -1159,6 +1182,8 @@ PopupWindow {
                         Text {
                             text: I18n.t("audiocontrolpopup.click_to_switch")
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 8
                         }
                     }
@@ -1210,6 +1235,7 @@ PopupWindow {
                         Text {
                             text: I18n.t("audiocontrolpopup.active_streams")
                             color: Theme.textSub
+                            font.family: Theme.fontFamily
                             font.pixelSize: 9
                             font.bold: true
                         }
@@ -1226,6 +1252,8 @@ PopupWindow {
                         Text {
                             text: I18n.t("audiocontrolpopup.volume_route")
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 8
                         }
                     }
@@ -1297,6 +1325,7 @@ PopupWindow {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: I18n.t("audiocontrolpopup.there_are_no_active_audio_streams")
                                 color: Theme.textSub
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 11
                                 font.bold: true
                                 horizontalAlignment: Text.AlignHCenter
@@ -1307,6 +1336,8 @@ PopupWindow {
                                 width: parent.width
                                 text: I18n.t("audiocontrolpopup.turn_on_playback_in_any_application_the_stre")
                                 color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 9
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignHCenter
@@ -1348,6 +1379,8 @@ PopupWindow {
                         Layout.fillWidth: true
                         text: I18n.t("audiocontrolpopup.system_audio_settings")
                         color: Theme.text
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
@@ -1356,6 +1389,8 @@ PopupWindow {
                         text: root.settingsCommand.length > 0 ? I18n.t("audiocontrolpopup.open") : I18n.t("audiocontrolpopup.unavailable")
                         color: root.settingsCommand.length > 0
                             ? Theme.textSub : Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                     }
                 }

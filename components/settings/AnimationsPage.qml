@@ -1,25 +1,25 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Layouts 1.15
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import ".."
 
 Item {
     id: animRoot
 
-    // ============ Скидання анімацій до дефолтів ============
+    readonly property var presetList: [
+        { id: "minimal",   icon: "󱐋", tag: "75 ms",   titleKey: "settings.animationspage.preset_minimal",   descKey: "settings.animationspage.preset_minimal_desc" },
+        { id: "snappy",    icon: "󰓅", tag: "125 ms",  titleKey: "settings.animationspage.preset_snappy",    descKey: "settings.animationspage.preset_snappy_desc" },
+        { id: "smooth",    icon: "󰘚", tag: "200 ms",  titleKey: "settings.animationspage.preset_smooth",    descKey: "settings.animationspage.preset_smooth_desc" },
+        { id: "bouncy",    icon: "󰔟", tag: "Spring",  titleKey: "settings.animationspage.preset_bouncy",    descKey: "settings.animationspage.preset_bouncy_desc" },
+        { id: "cinematic", icon: "󰿎", tag: "285 ms",  titleKey: "settings.animationspage.preset_cinematic", descKey: "settings.animationspage.preset_cinematic_desc" }
+    ]
+
     function resetAnimations() {
-        var d = Config.defaults.Animations
-        var keys = [
-            "enabled", "duration",
-            "springEnabled", "springStiffness", "springDamping",
-            "overshoot",
-            "window", "popup", "element", "tab", "hover", "panel"
-        ]
-        for (var i = 0; i < keys.length; ++i)
-            Config.setProp("Animations." + keys[i], d[keys[i]])
+        Config.setAnimationProp("syncHyprland", true)
+        Config.applyAnimationPreset("snappy")
     }
 
-    // ============ Переиспользуемый slider-ряд ============
+    // ============ Slider row (auto-switches preset to "custom" & debounces Hyprland sync) ============
     component AnimSlider: RowLayout {
         id: asRoot
 
@@ -27,12 +27,13 @@ Item {
         property real from: 0
         property real to: 100
         property real value: 0
-        property string prop: ""
+        property string subKey: ""
         property real step: 1
         property var format: null
         property bool enabled: true
 
         spacing: 10
+        opacity: enabled ? 1.0 : 0.45
 
         onValueChanged: Qt.callLater(function() { asCtrl.value = asRoot.value })
 
@@ -40,6 +41,7 @@ Item {
             font.family: Theme.fontUi
             text: asRoot.label
             color: Theme.textSub
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 12
             Layout.preferredWidth: 150
             elide: Text.ElideRight
@@ -54,9 +56,7 @@ Item {
             value: asRoot.value
             enabled: asRoot.enabled
             onMoved: {
-                // Нормалізуємо до 2 знаків після коми, щоб у settings.json
-                // не потрапляли плаваючі хвости від кроків слайдера
-                Config.setProp(asRoot.prop, Math.round(asCtrl.value * 100) / 100)
+                Config.setAnimationProp(asRoot.subKey, Math.round(asCtrl.value * 100) / 100)
             }
 
             background: Rectangle {
@@ -94,61 +94,16 @@ Item {
             font.pixelSize: 11
             font.family: Theme.fontMono
             horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 52
+            Layout.preferredWidth: 54
             elide: Text.ElideRight
         }
     }
 
-    // ============ Перемикач (toggle) ============
-    component AnimToggle: RowLayout {
-        id: atRoot
-
-        property string label: ""
-        property string prop: ""
-        property bool value: false
-
-        spacing: 10
-
-        Text {
-            font.family: Theme.fontUi
-            text: atRoot.label
-            color: Theme.textSub
-            font.pixelSize: 12
-            Layout.preferredWidth: 150
-            elide: Text.ElideRight
-        }
-
-        Rectangle {
-            width: 44; height: 24; radius: 12
-            color: atRoot.value ? Theme.accent : Theme.textMuted
-            border.color: Theme.softBorder; border.width: 1
-            MouseArea {
-                anchors.fill: parent
-                onClicked: Config.setProp(atRoot.prop, !atRoot.value)
-            }
-            Text {
-                anchors.centerIn: parent
-                text: atRoot.value ? "✓" : ""
-                color: Theme.textDark
-                font.pixelSize: 11
-                font.bold: true
-            }
-        }
-
-        Text {
-            text: atRoot.value ? I18n.t("settings.animationspage.enabled") : I18n.t("settings.animationspage.disabled")
-            color: atRoot.value ? Theme.accent : Theme.textMuted
-            font.pixelSize: 10
-            font.bold: true
-            font.family: Theme.fontMono
-        }
-    }
-
-    // ============ Сторінка ============
+    // ============ Page body ============
     Flickable {
         id: pageScroll
         anchors.fill: parent
-        contentHeight: contentCol.implicitHeight + 40
+        contentHeight: contentCol.implicitHeight + 48
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
@@ -165,7 +120,7 @@ Item {
         ColumnLayout {
             id: contentCol
             x: 20
-            y: 12
+            y: 22
             width: pageScroll.width - 40
             spacing: 12
 
@@ -174,7 +129,295 @@ Item {
                 subtitle: I18n.t("settings.animationspage.adjust_the_speed_and_style_of_shell_transiti")
             }
 
-            // --- Загальні налаштування ---
+            // --- 1. Master Power + Hyprland Sync bar ---
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: masterRow.implicitHeight + 24
+                radius: Theme.radiusMd
+                color: Config.animationsEnabled
+                    ? Theme.glassCard
+                    : Qt.rgba(Theme.cfgWarning.r, Theme.cfgWarning.g, Theme.cfgWarning.b, 0.10)
+                border.color: Config.animationsEnabled
+                    ? Theme.softBorder
+                    : Qt.rgba(Theme.cfgWarning.r, Theme.cfgWarning.g, Theme.cfgWarning.b, 0.45)
+                border.width: 1
+
+                RowLayout {
+                    id: masterRow
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 12
+
+                    // Prominent one-click ON/OFF button
+                    Rectangle {
+                        id: masterBtn
+                        Layout.preferredHeight: 40
+                        Layout.fillWidth: true
+                        radius: Theme.radiusSm
+                        color: Config.animationsEnabled
+                            ? (masterMa.containsMouse
+                                ? Qt.rgba(Theme.cfgError.r, Theme.cfgError.g, Theme.cfgError.b, 0.20)
+                                : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14))
+                            : (masterMa.containsMouse
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28)
+                                : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18))
+                        border.color: Config.animationsEnabled
+                            ? (masterMa.containsMouse ? Theme.cfgError : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45))
+                            : Theme.accent
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 8
+
+                            Text {
+                                text: Config.animationsEnabled ? "󰚀" : "󰚃"
+                                color: Config.animationsEnabled ? Theme.accent : Theme.cfgWarning
+                                font.family: Theme.fontMono
+                                font.pixelSize: 16
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: Config.animationsEnabled
+                                    ? I18n.t("settings.animationspage.disable_all_btn")
+                                    : I18n.t("settings.animationspage.enable_all_btn")
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+
+                            Rectangle {
+                                implicitWidth: statusLbl.implicitWidth + 14
+                                implicitHeight: 20
+                                radius: 10
+                                color: Config.animationsEnabled
+                                    ? Qt.rgba(Theme.cfgSuccess.r, Theme.cfgSuccess.g, Theme.cfgSuccess.b, 0.20)
+                                    : Qt.rgba(Theme.cfgWarning.r, Theme.cfgWarning.g, Theme.cfgWarning.b, 0.22)
+                                Text {
+                                    id: statusLbl
+                                    anchors.centerIn: parent
+                                    text: Config.animationsEnabled ? "ON" : "OFF"
+                                    color: Config.animationsEnabled ? Theme.cfgSuccess : Theme.cfgWarning
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: masterMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.toggleAnimations()
+                        }
+                    }
+
+                    // Hyprland Sync toggle card
+                    Rectangle {
+                        Layout.preferredHeight: 40
+                        Layout.preferredWidth: 230
+                        radius: Theme.radiusSm
+                        color: Theme.bgSurface
+                        border.color: Config.animationsSyncHyprland
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                            : Theme.softBorder
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Text {
+                                    text: I18n.t("settings.animationspage.sync_hyprland")
+                                    color: Theme.text
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: I18n.t("settings.animationspage.sync_hyprland_desc")
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.weight: Theme.fontWeightRegular
+                                    font.pixelSize: 9
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            Rectangle {
+                                width: 38; height: 22; radius: 11
+                                color: Config.animationsSyncHyprland ? Theme.accent : Theme.textMuted
+                                Rectangle {
+                                    width: 16; height: 16; radius: 8
+                                    y: 3
+                                    x: Config.animationsSyncHyprland ? 19 : 3
+                                    color: Theme.textDark
+                                    Behavior on x {
+                                        enabled: Theme.animEnabled
+                                        NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
+                                    }
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.setAnimationProp("syncHyprland", !Config.animationsSyncHyprland)
+                        }
+                    }
+                }
+            }
+
+            // --- 2. 5 Presets grid ---
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: presetsCol.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.glassCard
+                border.color: Theme.softBorder
+                border.width: 1
+                opacity: Config.animationsEnabled ? 1.0 : 0.45
+                enabled: Config.animationsEnabled
+
+                ColumnLayout {
+                    id: presetsCol
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            text: I18n.t("settings.animationspage.presets_title")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            font.bold: true
+                            font.family: Theme.fontMono
+                        }
+
+                        Rectangle {
+                            visible: Config.animationsPreset === "custom"
+                            implicitWidth: customLbl.implicitWidth + 12
+                            implicitHeight: 18
+                            radius: 9
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                            border.width: 1
+                            Text {
+                                id: customLbl
+                                anchors.centerIn: parent
+                                text: I18n.t("settings.animationspage.preset_custom")
+                                color: Theme.accent
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.bold: true
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 5
+                        columnSpacing: 8
+                        rowSpacing: 8
+
+                        Repeater {
+                            model: animRoot.presetList
+
+                            delegate: Rectangle {
+                                id: presetCard
+                                required property var modelData
+                                readonly property bool selected: Config.animationsPreset === modelData.id
+
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 74
+                                radius: Theme.radiusSm
+                                color: selected
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                    : (pMa.containsMouse
+                                        ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
+                                        : Theme.bgSurface)
+                                border.color: selected ? Theme.accent : Theme.softBorder
+                                border.width: selected ? 1.5 : 1
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    spacing: 3
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text {
+                                            text: presetCard.modelData.icon
+                                            color: presetCard.selected ? Theme.accent : Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 14
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Text {
+                                            text: presetCard.modelData.tag
+                                            color: presetCard.selected ? Theme.accent : Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 9
+                                            font.bold: true
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: I18n.t(presetCard.modelData.titleKey)
+                                        color: Theme.text
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 11
+                                        font.weight: presetCard.selected ? Font.DemiBold : Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: I18n.t(presetCard.modelData.descKey)
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontUi
+                                        font.weight: Theme.fontWeightRegular
+                                        font.pixelSize: 9
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: pMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.applyAnimationPreset(presetCard.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- 3. General ---
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: generalCol.implicitHeight + 28
@@ -182,6 +425,8 @@ Item {
                 color: Theme.glassCard
                 border.color: Theme.softBorder
                 border.width: 1
+                opacity: Config.animationsEnabled ? 1.0 : 0.45
+                enabled: Config.animationsEnabled
 
                 ColumnLayout {
                     id: generalCol
@@ -199,63 +444,53 @@ Item {
                         font.family: Theme.fontMono
                     }
 
-                    // Увімкнути анімації
-                    AnimToggle {
-                        label: I18n.t("settings.animationspage.enable_animations")
-                        prop: "Animations.enabled"
-                        value: Config.animationsEnabled
-                    }
-
-                    // Тривалість (ms)
                     AnimSlider {
-                        label: I18n.t("settings.animationspage.duration_ms")
-                        prop: "Animations.duration"
+                        label: I18n.t("settings.animationspage.duration")
+                        subKey: "duration"
                         from: 50
-                        to: 1000
-                        step: 10
+                        to: 400
+                        step: 5
                         value: Config.animationsDuration
-                        enabled: Config.animationsEnabled
-                        format: function(v) {
-                            return I18n.t("settings.animationspage.ms_value", {
-                                value: Math.round(v)
-                            })
-                        }
+                        format: function(v) { return Math.round(v) + " ms" }
                     }
 
-                    // Тип поведінки
+                    // Standard / Spring mode selector
                     RowLayout {
-                        spacing: 10
                         Layout.fillWidth: true
+                        spacing: 10
 
                         Text {
                             font.family: Theme.fontUi
-                            text: I18n.t("settings.animationspage.behavior_type")
+                            text: I18n.t("settings.animationspage.behavior")
                             color: Theme.textSub
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             Layout.preferredWidth: 150
+                            elide: Text.ElideRight
                         }
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 36
+                            height: 30
                             radius: Theme.radiusSm
-                            color: Config.animationsSpringEnabled ? Theme.accent : Theme.bgSurface
-                            border.color: Theme.softBorder; border.width: 1
+                            color: Theme.bgSurface
+                            border.color: Theme.softBorder
+                            border.width: 1
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 6
+                                anchors.margins: 3
                                 spacing: 4
 
                                 Rectangle {
-                                    id: stdBtn
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     radius: Theme.radiusSm - 2
                                     color: !Config.animationsSpringEnabled ? Theme.accent : "transparent"
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: Config.setProp("Animations.springEnabled", false)
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.setAnimationProp("springEnabled", false)
                                     }
                                     Text {
                                         anchors.centerIn: parent
@@ -268,14 +503,14 @@ Item {
                                 }
 
                                 Rectangle {
-                                    id: springBtn
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     radius: Theme.radiusSm - 2
                                     color: Config.animationsSpringEnabled ? Theme.accent : "transparent"
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: Config.setProp("Animations.springEnabled", true)
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.setAnimationProp("springEnabled", true)
                                     }
                                     Text {
                                         anchors.centerIn: parent
@@ -290,10 +525,9 @@ Item {
                         }
                     }
 
-                    // Spring параметри (активні лише для Spring)
                     AnimSlider {
                         label: I18n.t("settings.animationspage.spring_stiffness")
-                        prop: "Animations.springStiffness"
+                        subKey: "springStiffness"
                         from: 50
                         to: 500
                         step: 10
@@ -303,7 +537,7 @@ Item {
 
                     AnimSlider {
                         label: I18n.t("settings.animationspage.spring_damping")
-                        prop: "Animations.springDamping"
+                        subKey: "springDamping"
                         from: 5
                         to: 60
                         step: 1
@@ -313,17 +547,18 @@ Item {
 
                     AnimSlider {
                         label: I18n.t("settings.animationspage.overshoot")
-                        prop: "Animations.overshoot"
+                        subKey: "overshoot"
                         from: 0.5
                         to: 2.0
                         step: 0.05
                         value: Config.animationsOvershoot
+                        enabled: Config.animationsSpringEnabled
                         format: function(v) { return v.toFixed(2) }
                     }
                 }
             }
 
-            // --- Категорії ---
+            // --- 4. Category multipliers ---
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: catsCol.implicitHeight + 28
@@ -331,6 +566,8 @@ Item {
                 color: Theme.glassCard
                 border.color: Theme.softBorder
                 border.width: 1
+                opacity: Config.animationsEnabled ? 1.0 : 0.45
+                enabled: Config.animationsEnabled
 
                 ColumnLayout {
                     id: catsCol
@@ -350,67 +587,50 @@ Item {
 
                     AnimSlider {
                         label: I18n.t("settings.animationspage.windows")
-                        prop: "Animations.window"
-                        from: 0.25
-                        to: 2.0
-                        step: 0.05
+                        subKey: "window"
+                        from: 0.25; to: 2.0; step: 0.05
                         value: Config.animationsWindow
                         format: function(v) { return v.toFixed(2) + " ×" }
                     }
-
                     AnimSlider {
                         label: I18n.t("settings.animationspage.popups_and_menus")
-                        prop: "Animations.popup"
-                        from: 0.25
-                        to: 2.0
-                        step: 0.05
+                        subKey: "popup"
+                        from: 0.25; to: 2.0; step: 0.05
                         value: Config.animationsPopup
                         format: function(v) { return v.toFixed(2) + " ×" }
                     }
-
                     AnimSlider {
                         label: I18n.t("settings.animationspage.element_appearance")
-                        prop: "Animations.element"
-                        from: 0.25
-                        to: 2.0
-                        step: 0.05
+                        subKey: "element"
+                        from: 0.25; to: 2.0; step: 0.05
                         value: Config.animationsElement
                         format: function(v) { return v.toFixed(2) + " ×" }
                     }
-
                     AnimSlider {
                         label: I18n.t("settings.animationspage.tab_switching")
-                        prop: "Animations.tab"
-                        from: 0.25
-                        to: 2.0
-                        step: 0.05
+                        subKey: "tab"
+                        from: 0.25; to: 2.0; step: 0.05
                         value: Config.animationsTab
                         format: function(v) { return v.toFixed(2) + " ×" }
                     }
-
                     AnimSlider {
                         label: I18n.t("settings.animationspage.hover_and_press")
-                        prop: "Animations.hover"
-                        from: 0.25
-                        to: 2.0
-                        step: 0.05
+                        subKey: "hover"
+                        from: 0.25; to: 2.0; step: 0.05
                         value: Config.animationsHover
                         format: function(v) { return v.toFixed(2) + " ×" }
                     }
-
                     AnimSlider {
                         label: I18n.t("settings.animationspage.panels")
-                        prop: "Animations.panel"
-                        from: 0.25
-                        to: 2.0
-                        step: 0.05
+                        subKey: "panel"
+                        from: 0.25; to: 2.0; step: 0.05
                         value: Config.animationsPanel
                         format: function(v) { return v.toFixed(2) + " ×" }
                     }
                 }
             }
 
-            // --- Скидання ---
+            // --- 5. Reset ---
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
@@ -423,6 +643,7 @@ Item {
                     border.color: Theme.softBorder; border.width: 1
                     MouseArea {
                         anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: animRoot.resetAnimations()
                     }
                     Text {

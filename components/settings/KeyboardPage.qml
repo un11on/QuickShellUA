@@ -653,6 +653,7 @@ Item {
                                 ? I18n.t("settings.keyboardpage.hyprland_keymap_value", { value: KeyboardLayout.activeKeymap })
                                 : I18n.t("settings.keyboardpage.hyprland_keymap_determining")
                             color: Theme.textMuted
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -668,6 +669,7 @@ Item {
                             text: I18n.t("settings.keyboardpage.active_layouts_count",
                                          { count: KeyboardLayout.activeLayouts ? KeyboardLayout.activeLayouts.length : 0 })
                             color: Theme.textSub
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                         Text {
@@ -678,6 +680,7 @@ Item {
                                          { count: KeyboardLayout.keyboards.length })
                                 : I18n.t("settings.keyboardpage.hyprland_keyboards")
                             color: Theme.textMuted
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                     }
@@ -723,6 +726,8 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.keyboardpage.the_first_layout_in_the_list_is_primary_the")
                         color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -913,6 +918,7 @@ Item {
                                 : I18n.t("settings.keyboardpage.available_xkb_count",
                                          { count: KeyboardLayout.catalog.length })
                             color: Theme.textMuted
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 9
                             elide: Text.ElideRight
                         }
@@ -964,6 +970,7 @@ Item {
                                     visible: addSearch.text.length === 0
                                     text: I18n.t("settings.keyboardpage.search_layout_or_code_for_example_cz_de_ukra")
                                     color: Theme.textMuted
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
                                 }
@@ -980,6 +987,7 @@ Item {
                                     color: Theme.text
                                     selectionColor: Theme.accent
                                     selectedTextColor: Theme.textDark
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: 11
                                     clip: true
                                     selectByMouse: true
@@ -1041,6 +1049,7 @@ Item {
                                             Layout.fillWidth: true
                                             text: addRow.modelData.label
                                             color: Theme.textSub
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 11
                                             elide: Text.ElideRight
                                         }
@@ -1078,6 +1087,7 @@ Item {
                                     ? I18n.t("settings.keyboardpage.nothing_found_check_the_layout_code")
                                     : I18n.t("settings.keyboardpage.all_available_layouts_are_already_added")
                                 color: Theme.textMuted
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.WordWrap
@@ -1114,6 +1124,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.keyboardpage.choose_a_preset_or_enter_a_custom_combinatio")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
                     }
@@ -1185,6 +1196,7 @@ Item {
                                             Layout.fillWidth: true
                                             text: kbRoot.presetDescription(presetCard.modelData)
                                             color: Theme.textMuted
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 9
                                             elide: Text.ElideRight
                                         }
@@ -1269,6 +1281,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: I18n.t("settings.keyboardpage.hold_the_modifier_s_and_press_a_key_combinat")
                                 color: Theme.textMuted
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 9
                                 wrapMode: Text.WordWrap
                             }
@@ -1359,6 +1372,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: kbRoot.recordError
                                 color: Theme.accentRed
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -1454,6 +1468,7 @@ Item {
                                         return Theme.textMuted
                                     return Theme.accentGreen
                                 }
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -1504,6 +1519,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: I18n.t("settings.keyboardpage.displays_the_current_layout_en_ua_ru_on_the")
                                 color: Theme.textMuted
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -1582,6 +1598,7 @@ Item {
                                     ? I18n.t("settings.keyboardpage.the_language_layout_module_is_enabled_in_pan")
                                     : I18n.t("settings.keyboardpage.the_module_is_disabled_and_available_in_the")
                                 color: Theme.textMuted
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
@@ -1602,6 +1619,7 @@ Item {
                         Layout.fillWidth: true
                         text: I18n.t("settings.keyboardpage.the_module_is_also_available_in_settings_pan")
                         color: Theme.textMuted
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         wrapMode: Text.WordWrap
                     }
@@ -1682,6 +1700,7 @@ Item {
                                     return I18n.t("settings.keyboardpage.changes_are_applied_to_hyprland_with_one_cli")
                                 }
                                 color: Theme.textMuted
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }

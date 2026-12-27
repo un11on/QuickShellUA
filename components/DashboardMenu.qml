@@ -248,6 +248,7 @@ PopupWindow {
                 Text {
                     text: I18n.t("dashboardmenu.control_center")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
                     font.pixelSize: 9
                     font.bold: true
                     font.letterSpacing: 1.2
@@ -446,6 +447,7 @@ PopupWindow {
                                     Text {
                                         text: I18n.t("audiocontrolpopup.volume")
                                         color: Theme.textSub
+                                        font.family: Theme.fontFamily
                                         font.pixelSize: 10
                                         font.bold: true
                                         Layout.minimumWidth: 0
@@ -525,6 +527,7 @@ PopupWindow {
                                     Text {
                                         text: I18n.t("dashboardmenu.brightness")
                                         color: Theme.textSub
+                                        font.family: Theme.fontFamily
                                         font.pixelSize: 10
                                         font.bold: true
                                         Layout.minimumWidth: 0
@@ -661,6 +664,7 @@ PopupWindow {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: navBtn.modelData.label
                                     color: navBtn.current ? Theme.text : Theme.textMuted
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: 8
                                     font.bold: navBtn.current
 
@@ -784,6 +788,7 @@ PopupWindow {
                 Text {
                     text: tile.title
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: 13
                     font.bold: true
                     elide: Text.ElideRight
@@ -792,6 +797,7 @@ PopupWindow {
                 Text {
                     text: tile.subtitle
                     color: tile.active ? Theme.accent : Theme.textMuted
+                    font.family: Theme.fontFamily
                     font.pixelSize: 10
                     font.bold: tile.active
                     elide: Text.ElideRight
@@ -875,6 +881,7 @@ PopupWindow {
             Text {
                 text: I18n.t("dashboardmenu.settings")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 12
                 font.bold: true
                 Layout.fillWidth: true

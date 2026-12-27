@@ -30,8 +30,7 @@ Rectangle {
         "system": false,
         "appearance_group": false,
         "panel_group": false,
-        "devices_group": true,
-        "media_group": false
+        "devices_group": true
     })
 
     readonly property int animMs: Theme.animEnabled ? 160 : 0
@@ -84,10 +83,17 @@ Rectangle {
                 icon: "󰠳",
                 label: I18n.t("settingssidebar.group_panel_space"),
                 children: [
-                    { id: "panel.layout",      pageId: "panel",   subTab: "", settingId: "panel.style",       label: I18n.t("settingssidebar.sub_panel_layout") },
-                    { id: "panel.constructor", pageId: "panel",   subTab: "", settingId: "panel.constructor", label: I18n.t("settingssidebar.sub_panel_builder") },
-                    { id: "widgets",           pageId: "widgets", subTab: "", settingId: "",                  label: I18n.t("settingssidebar.widgets") }
+                    { id: "panel.layout",      pageId: "panel", subTab: "", settingId: "panel.style",       label: I18n.t("settingssidebar.sub_panel_layout") },
+                    { id: "panel.constructor", pageId: "panel", subTab: "", settingId: "panel.constructor", label: I18n.t("settingssidebar.sub_panel_builder") },
+                    { id: "media",             pageId: "media", subTab: "", settingId: "",                  label: I18n.t("settingssidebar.media_player") }
                 ]
+            },
+            {
+                type: "leaf",
+                id: "widgets",
+                pageId: "widgets",
+                icon: "󰕮",
+                label: I18n.t("settingssidebar.widgets")
             },
             { type: "separator" },
             {
@@ -98,17 +104,6 @@ Rectangle {
                 children: [
                     { id: "monitors", pageId: "monitors", subTab: "", settingId: "", label: I18n.t("settingssidebar.displays") },
                     { id: "keyboard", pageId: "keyboard", subTab: "", settingId: "", label: I18n.t("bluetoothmenu.keyboard") }
-                ]
-            },
-            {
-                type: "group",
-                id: "media_group",
-                icon: "󰎆",
-                label: I18n.t("settingssidebar.media_player"),
-                children: [
-                    { id: "media.topbar",     pageId: "media", subTab: "", settingId: "media.topbar",     label: I18n.t("settingssidebar.sub_media_player") },
-                    { id: "media.lyrics",     pageId: "media", subTab: "", settingId: "media.lyrics",     label: I18n.t("settingssidebar.sub_media_lyrics") },
-                    { id: "media.visualizer", pageId: "media", subTab: "", settingId: "media.visualizer", label: I18n.t("settingssidebar.sub_media_visualizer") }
                 ]
             },
             {
@@ -125,7 +120,7 @@ Rectangle {
                 id: "language",
                 pageId: "language",
                 icon: "󰗊",
-                label: I18n.t("common.language")
+                label: I18n.t("settingssidebar.language_fonts")
             },
             {
                 type: "leaf",
@@ -181,6 +176,8 @@ Rectangle {
     function isChildActive(child) {
         if (!child || child.pageId !== sidebar.currentPage)
             return false
+        if (child.pageId === "media")
+            return true
         var sub = SurfaceRouter.activeSubItem
         if (sub !== "")
             return child.id === sub
@@ -188,7 +185,6 @@ Rectangle {
         if (child.pageId === "monitoring") return child.id === "monitoring.overview"
         if (child.pageId === "appearance") return child.id === "appearance.themes"
         if (child.pageId === "panel") return child.id === "panel.layout"
-        if (child.pageId === "media") return child.id === "media.topbar"
         return true
     }
 
@@ -408,6 +404,7 @@ Rectangle {
                             text: I18n.t("settingsSearch.placeholder")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             elide: Text.ElideRight
                             visible: searchInput.text.length === 0
@@ -455,6 +452,7 @@ Rectangle {
                 text: I18n.t("settingsSearch.no_results")
                 color: Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 12
             }
 
@@ -528,6 +526,7 @@ Rectangle {
                                         textFormat: Text.StyledText
                                         color: Theme.text
                                         font.family: Theme.fontUi
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 12
                                         elide: Text.ElideRight
                                     }
@@ -545,6 +544,7 @@ Rectangle {
                                             text: resItem.modelData.pageLabel || ""
                                             color: Theme.accent
                                             font.family: Theme.fontUi
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 10
                                             elide: Text.ElideRight
                                         }
@@ -672,7 +672,7 @@ Rectangle {
                                     color: treeNode.isActiveBranch ? Theme.text : Theme.textSub
                                     font.family: Theme.fontUi
                                     font.pixelSize: 12
-                                    font.weight: treeNode.isActiveBranch ? Font.DemiBold : Font.Normal
+                                    font.weight: treeNode.isActiveBranch ? Theme.fontWeightMedium : Theme.fontWeightRegular
                                     elide: Text.ElideRight
                                 }
 
@@ -732,7 +732,7 @@ Rectangle {
                                     color: treeNode.isActiveBranch ? Theme.text : Theme.textSub
                                     font.family: Theme.fontUi
                                     font.pixelSize: 12
-                                    font.weight: treeNode.isActiveBranch ? Font.DemiBold : Font.Medium
+                                    font.weight: treeNode.isActiveBranch ? Theme.fontWeightBold : Theme.fontWeightMedium
                                     elide: Text.ElideRight
                                 }
 
@@ -848,7 +848,7 @@ Rectangle {
                                                 color: subRow.active ? Theme.text : Theme.textSub
                                                 font.family: Theme.fontUi
                                                 font.pixelSize: 11
-                                                font.weight: subRow.active ? Font.DemiBold : Font.Normal
+                                                font.weight: subRow.active ? Theme.fontWeightMedium : Theme.fontWeightRegular
                                                 elide: Text.ElideRight
                                             }
                                         }
@@ -883,6 +883,7 @@ Rectangle {
             text: "QuickShellUA v" + AppVersion.displayVersion
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             elide: Text.ElideRight
         }

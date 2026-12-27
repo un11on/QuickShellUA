@@ -48,12 +48,15 @@ Item {
                 Text {
                     text: I18n.t("monitorpage.network")
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: 14
                     font.bold: true
                 }
                 Text {
                     text: NetworkService.activeInterface || I18n.t("widgets.widgets.networkmonitorwidget.none")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                 }
             }
@@ -68,6 +71,7 @@ Item {
                     anchors.centerIn: parent
                     text: "VPN"
                     color: Theme.accentGreen
+                    font.family: Theme.fontFamily
                     font.pixelSize: 9
                     font.bold: true
                 }
@@ -98,6 +102,8 @@ Item {
                 Text {
                     text: I18n.t("system.cpumanagertab.download")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                 }
                 Text {
@@ -128,6 +134,8 @@ Item {
                 Text {
                     text: I18n.t("widgets.widgets.networkmonitorwidget.upload")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                 }
                 Text {

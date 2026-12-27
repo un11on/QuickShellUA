@@ -86,6 +86,7 @@ Item {
             Text {
                 text: I18n.t("widgets.widgets.systemuptimewidget.uptime")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 14
                 font.bold: true
                 Layout.fillWidth: true

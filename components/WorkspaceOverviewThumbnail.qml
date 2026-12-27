@@ -293,6 +293,7 @@ Item {
             anchors.bottomMargin: Math.max(3, Math.min(6, root.frameH * 0.035))
             text: root.title !== "" ? root.title : root.appLabel
             color: Theme.text
+            font.family: Theme.fontFamily
             font.pixelSize: Math.round(Math.max(6,
                 Math.min(10, root.frameH * 0.105)))
             font.bold: true

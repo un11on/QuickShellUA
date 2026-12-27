@@ -91,6 +91,7 @@ Item {
             Text {
                 text: root.isBreak ? I18n.t("widgets.widgets.pomodorowidget.break") : I18n.t("widgets.widgets.pomodorowidget.pomodoro")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 14
                 font.bold: true
             }
@@ -177,6 +178,8 @@ Item {
                     Layout.alignment: Qt.AlignHCenter
                     text: root.isBreak ? I18n.t("widgets.widgets.pomodorowidget.rest") : I18n.t("widgets.widgets.pomodorowidget.focus")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                 }
             }

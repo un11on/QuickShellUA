@@ -107,6 +107,7 @@ Item {
                             color: Theme.text
                             selectionColor: Theme.accent
                             selectedTextColor: Theme.textDark
+                            font.family: Theme.fontFamily
                             font.pixelSize: 12
                             clip: true
                             onTextChanged: root.searchText = text
@@ -116,6 +117,8 @@ Item {
                             verticalAlignment: Text.AlignVCenter
                             text: I18n.t("system.processtable.search_by_process_name_or_pid")
                             color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             visible: searchInput.text.length === 0
                         }
@@ -158,6 +161,8 @@ Item {
             Layout.fillWidth: true
             text: I18n.t("system.processtable.cpu_100_one_logical_core_like_top_htop_refre")
             color: Theme.textMuted
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             elide: Text.ElideRight
         }
@@ -299,6 +304,8 @@ Item {
                                 Layout.fillWidth: true
                                 text: row.modelData.name
                                 color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
@@ -339,6 +346,8 @@ Item {
                 visible: root.rows.length === 0
                 text: root.ready ? I18n.t("wallpaperpicker.nothing_found") : I18n.t("system.processtable.loading_processes")
                 color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 12
             }
         }

@@ -19,6 +19,7 @@ ColumnLayout {
             text: root.label
             color: Theme.text
             font.bold: true
+            font.family: Theme.fontFamily
             font.pixelSize: 13
             Layout.fillWidth: true
         }

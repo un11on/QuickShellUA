@@ -87,6 +87,7 @@ Item {
             visible: text.length > 0
             color: root.hintColor
             font.family: root.host ? root.host.fontFamily : Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: root.hintSize
             wrapMode: Text.WordWrap
         }

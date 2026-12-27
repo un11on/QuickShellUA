@@ -72,6 +72,7 @@ Item {
                 Layout.fillWidth: true
                 text: root.title
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 11
                 font.bold: true
                 elide: Text.ElideRight
@@ -81,6 +82,8 @@ Item {
                 Layout.fillWidth: true
                 text: root.subtitle
                 color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 9
                 elide: Text.ElideRight
             }

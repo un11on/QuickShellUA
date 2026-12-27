@@ -1,3 +1,5 @@
+pub mod anim;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use std::fs;

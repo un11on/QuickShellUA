@@ -1282,6 +1282,7 @@ ShellOverlayWindow {
                                 anchors.centerIn: parent
                                 text: "\u2715"
                                 color: closeMa.containsMouse ? Theme.accentRed : Theme.textSub
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 12
                                 font.bold: true
                             }
@@ -1611,6 +1612,7 @@ ShellOverlayWindow {
                     width: parent.width
                     text: root.dragSource ? String(root.dragSource.title || I18n.t("workspaceoverview.window")) : ""
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: 12
                     font.bold: true
                     elide: Text.ElideRight

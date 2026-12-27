@@ -161,6 +161,7 @@ Item {
             text: fld.placeholder
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 12
         }
     }
@@ -378,6 +379,7 @@ Item {
                                 + (AiService.hasKey ? "  ✓" : "")
                             color: AiService.hasKey ? Theme.accentGreen : Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                         }
 
@@ -436,6 +438,7 @@ Item {
                                   : ""))
                         color: AiService.modelsError !== "" ? Theme.accentRed : Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                     }
 
@@ -445,6 +448,7 @@ Item {
                         text: I18n.t("sidepanel.ai.keys_note")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 9
                         font.italic: true
                     }
@@ -504,6 +508,7 @@ Item {
                                 visible: false
                                 text: del.content
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 13
                             }
                             TextEdit {
@@ -532,6 +537,7 @@ Item {
                             text: del.content
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                             font.italic: true
                         }
@@ -675,6 +681,7 @@ Item {
                     text: I18n.t("sidepanel.ai.empty_hint")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 12
                 }
             }
@@ -901,6 +908,7 @@ Item {
                 text: AiService.modelsLoading ? I18n.t("sidepanel.ai.loading_models") : AiService.modelsError
                 color: AiService.modelsError !== "" ? Theme.accentRed : Theme.textMuted
                 font.family: Theme.fontUi
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 10
             }
 
@@ -951,6 +959,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: mrow.fav ? "★" : "☆"
                                 color: mrow.fav ? Theme.accentYellow : Theme.textMuted
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 14
                                 font.family: Theme.fontUi
                             }

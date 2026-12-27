@@ -17,25 +17,29 @@ Item {
     property bool running: true
     property int barCount: 32
     property string styleMode: Config.mediaPlayerVisualizerStyle
+    property string styleOverride: ""
     property color primaryColor: Theme.accent
     property color secondaryColor: Theme.accentSecondary
     property bool lowPower: EffectGovernor.lowPower
     // Optional external bars array (falls back to MediaAudioService.spectrumBars)
     property var externalBars: null
 
-    readonly property string _vizId: "viz-" + MediaAudioService.nextVizSubscriberId()
+    property string _vizId: ""
     readonly property bool _windowVisible: Window.window ? Window.window.visible : true
 
     readonly property bool shouldStream: root.visible
         && root._windowVisible
         && root.running
         && !EffectGovernor.fullscreenActive
+        && !HyprService.trueFullscreen
         && MediaAudioService.active
         && root.externalBars === null
 
     property bool _acquired: false
 
     function _syncSubscription() {
+        if (root._vizId === "")
+            return
         var want = root.shouldStream
         if (want && !root._acquired) {
             root._acquired = true
@@ -51,10 +55,15 @@ Item {
         if (root._acquired)
             MediaAudioService.acquireViz(root._vizId, root.lowPower)
     }
-    Component.onCompleted: _syncSubscription()
+    Component.onCompleted: {
+        if (root._vizId === "")
+            root._vizId = "viz-" + MediaAudioService.nextVizSubscriberId()
+        _syncSubscription()
+    }
     Component.onDestruction: {
         root._acquired = false
-        MediaAudioService.releaseViz(root._vizId)
+        if (root._vizId !== "")
+            MediaAudioService.releaseViz(root._vizId)
     }
 
     readonly property var _bars: {
@@ -73,7 +82,8 @@ Item {
     }
 
     readonly property real _styleIndex: {
-        var s = String(root.styleMode || "bars").toLowerCase()
+        var raw = String(root.styleOverride || "").trim()
+        var s = (raw.length > 0 ? raw : String(root.styleMode || "bars")).toLowerCase()
         if (s === "mirror") return 1.0
         if (s === "wave") return 2.0
         return 0.0

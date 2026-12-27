@@ -142,6 +142,7 @@ Item {
             Text {
                 text: I18n.t("widgets.widgets.taskswidget.tasks")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 14
                 font.bold: true
             }
@@ -156,6 +157,7 @@ Item {
                     anchors.centerIn: parent
                     text: root.activeCount + "/" + root.tasks.length
                     color: Theme.accent
+                    font.family: Theme.fontFamily
                     font.pixelSize: 10
                     font.bold: true
                 }
@@ -300,6 +302,8 @@ Item {
                                 Layout.fillWidth: true
                                 text: taskItem.modelData.text
                                 color: taskItem.modelData.done ? Theme.textMuted : Theme.text
+                                font.family: Theme.fontFamily
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 12
                                 font.strikeout: taskItem.modelData.done
                                 elide: Text.ElideRight
@@ -335,6 +339,8 @@ Item {
                     Layout.fillWidth: true
                     text: root.tasks.length === 0 ? I18n.t("widgets.widgets.taskswidget.add_your_first_task") : I18n.t("widgets.widgets.taskswidget.all_tasks_completed")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter
                     padding: 16

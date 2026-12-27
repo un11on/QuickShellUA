@@ -14,7 +14,7 @@ Item {
     property int activeTab: 0  // 0=Усі, 1=Системні, 2=Інструменти
 
     readonly property var tabSystemIds: ["system-monitor", "network-monitor", "battery", "storage-monitor", "system-uptime", "workspace-overview"]
-    readonly property var tabToolIds: ["clock", "calendar", "pomodoro", "quick-notes", "tasks", "audio-visualizer", "quick-launcher", "lyrics"]
+    readonly property var tabToolIds: ["clock", "calendar", "pomodoro", "quick-notes", "tasks", "audio-visualizer", "audio-visualizer-v2", "quick-launcher", "lyrics"]
     property string selectedInstanceId: WidgetManager.selectedInstanceId
     property var screenNames: {
         var result = []
@@ -66,35 +66,61 @@ Item {
             id: content
             x: 20
             y: 20
-            width: page.width - 40
-            spacing: 16
+            width: Math.max(200, page.width - 40)
+            spacing: 14
 
-            RowLayout {
+            // Header + controls split cleanly so RowLayout implicitWidth never exceeds page.width
+            ColumnLayout {
                 Layout.fillWidth: true
-                ColumnLayout {
+                Layout.maximumWidth: content.width
+                spacing: 8
+
+                Text {
                     Layout.fillWidth: true
-                    Text { text: I18n.t("settingssidebar.widgets"); color: Theme.text; font.pixelSize: 22; font.bold: true ; font.family: Theme.fontUi }
-                    Text { text: I18n.t("settings.widgetspage.desktop_widget_catalog_and_positions"); color: Theme.textMuted; font.pixelSize: 11 ; font.family: Theme.fontUi }
+                    Layout.minimumWidth: 0
+                    text: I18n.t("settingssidebar.widgets")
+                    color: Theme.text
+                    font.pixelSize: 22
+                    font.bold: true
+                    font.family: Theme.fontFamily
+                    elide: Text.ElideRight
                 }
-                WidgetComboBox {
-                    id: monitorCombo
-                    model: root.screenNames
-                    Layout.preferredWidth: 160
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: I18n.t("settings.widgetspage.desktop_widget_catalog_and_positions")
+                    color: Theme.textMuted
+                    font.pixelSize: 11
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
+                    elide: Text.ElideRight
                 }
-                WidgetButton {
-                    text: I18n.t("settings.widgetspage.auto_layout_calm")
-                    enabled: root.selectedScreen() !== null
-                    onClicked: WidgetManager.autoLayoutCalmZones(root.selectedScreen())
-                }
-                WidgetButton {
-                    text: WidgetManager.editScreenKey ? I18n.t("settings.widgetspage.finish_editing") : I18n.t("settings.widgetspage.edit_desktop")
-                    tone: WidgetManager.editScreenKey ? "accent" : "normal"
-                    enabled: root.selectedScreen() !== null
-                    onClicked: {
-                        if (WidgetManager.editScreenKey)
-                            WidgetManager.endEdit()
-                        else
-                            WidgetManager.beginEdit(root.selectedScreen())
+
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: content.width
+                    spacing: 8
+
+                    WidgetComboBox {
+                        id: monitorCombo
+                        model: root.screenNames
+                        width: 148
+                    }
+                    WidgetButton {
+                        text: I18n.t("settings.widgetspage.auto_layout_calm")
+                        enabled: root.selectedScreen() !== null
+                        onClicked: WidgetManager.autoLayoutCalmZones(root.selectedScreen())
+                    }
+                    WidgetButton {
+                        text: WidgetManager.editScreenKey ? I18n.t("settings.widgetspage.finish_editing") : I18n.t("settings.widgetspage.edit_desktop")
+                        tone: WidgetManager.editScreenKey ? "accent" : "normal"
+                        enabled: root.selectedScreen() !== null
+                        onClicked: {
+                            if (WidgetManager.editScreenKey)
+                                WidgetManager.endEdit()
+                            else
+                                WidgetManager.beginEdit(root.selectedScreen())
+                        }
                     }
                 }
             }
@@ -107,6 +133,7 @@ Item {
                 color: Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.14)
                 border.color: Theme.accentRed
                 Text {
+                    font.weight: Theme.fontWeightRegular
                     font.family: Theme.fontUi
                     id: storageError
                     anchors.fill: parent
@@ -184,6 +211,7 @@ Item {
                                 text: catalogCard.modelData.description
                                 color: Theme.textSub
                                 wrapMode: Text.WordWrap
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
                             Text {
@@ -212,10 +240,12 @@ Item {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.maximumWidth: content.width
                 spacing: 8
 
                 Text {
-                    font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
+                    font.family: Theme.fontFamily
                     visible: WidgetManager.instanceModel.count === 0
                     Layout.fillWidth: true
                     text: I18n.t("settings.widgetspage.no_widgets_added_yet")
@@ -237,23 +267,52 @@ Item {
                         readonly property var definition: WidgetRegistry.get(widgetId)
 
                         Layout.fillWidth: true
-                        implicitHeight: 64
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: content.width
+                        implicitHeight: 62
                         radius: Theme.radiusMd
+                        clip: true
                         color: WidgetManager.selectedInstanceId === instanceId ? Theme.glassCardActive : Theme.glassCard
                         border.color: WidgetManager.selectedInstanceId === instanceId ? Theme.glassBorderFocus : Theme.softBorder
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                Text { text: instanceCard.definition ? instanceCard.definition.icon : "?"; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 20 }
-                                ColumnLayout {
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 8
+
+                            Text {
+                                text: instanceCard.definition ? instanceCard.definition.icon : "?"
+                                color: Theme.accent
+                                font.family: Theme.iconFont
+                                font.pixelSize: 18
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+                                Text {
                                     Layout.fillWidth: true
-                                    Text { text: instanceCard.definition ? instanceCard.definition.name : instanceCard.widgetId; color: Theme.text; font.bold: true ; font.family: Theme.fontUi }
-                                    Text { text: instanceCard.screenName + " · " + instanceCard.instanceId + (instanceCard.definition ? "" : I18n.t("settings.widgetspage.unknown_type")); color: Theme.textMuted; font.pixelSize: 9; elide: Text.ElideMiddle; Layout.fillWidth: true ; font.family: Theme.fontUi }
+                                    Layout.minimumWidth: 0
+                                    text: instanceCard.definition ? instanceCard.definition.name : instanceCard.widgetId
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.weight: Theme.fontWeightBold
+                                    font.pixelSize: 13
+                                    elide: Text.ElideRight
                                 }
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: instanceCard.screenName + " · " + instanceCard.instanceId + (instanceCard.definition ? "" : I18n.t("settings.widgetspage.unknown_type"))
+                                    color: Theme.textMuted
+                                    font.pixelSize: 9
+                                    elide: Text.ElideMiddle
+                                    font.family: Theme.fontFamily
+                                }
+                            }
                             WidgetComboBox {
                                 model: root.screenNames
-                                Layout.preferredWidth: 130
+                                Layout.preferredWidth: 104
                                 currentIndex: Math.max(0, model.indexOf(instanceCard.screenName))
                                 onActivated: function(index) {
                                     WidgetManager.moveToScreen(instanceCard.instanceId,
@@ -282,8 +341,11 @@ Item {
             Rectangle {
                 visible: WidgetManager.selectedInstanceId.length > 0
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: content.width
                 implicitHeight: settingsEditor.implicitHeight + 28
                 radius: Theme.radiusLg
+                clip: true
                 color: Theme.glassCard
                 border.color: Theme.glassBorderFocus
 

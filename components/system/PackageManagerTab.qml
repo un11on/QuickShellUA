@@ -395,6 +395,7 @@ Item {
                                : I18n.t("system.packagemanagertab.all_packages_are_up_to_date"))
                         color: root.updatesList.length > 0 ? Theme.accent : Theme.textSub
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                     }
                 }
@@ -596,6 +597,7 @@ Item {
                         : I18n.t("system.packagemanagertab.no_updates_found_for_your_query")
                     color: Theme.textSub
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 13
                 }
 
@@ -647,6 +649,7 @@ Item {
                                 text: modelData.current + " → " + modelData.new
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
 
@@ -684,6 +687,7 @@ Item {
                             text: I18n.t("system.packagemanagertab.warning_partial_updates_of_system_packages_o")
                             color: Theme.accentYellow
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                             Layout.fillWidth: true
@@ -995,6 +999,7 @@ Item {
                     text: I18n.t("wallpaperpicker.nothing_found")
                     color: Theme.textSub
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 13
                 }
 
@@ -1129,6 +1134,7 @@ Item {
                                             text: root.descriptionText(modelData.description) || I18n.t("system.cpumanagertab.package_4")
                                             color: Theme.textSub
                                             font.family: Theme.fontUi
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: 11
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
@@ -1146,6 +1152,7 @@ Item {
                                         text: (modelData.category ? (root.categoryLabel(modelData.category) + (modelData.version ? " · " : "")) : "") + (modelData.version || "")
                                         color: Theme.textMuted
                                         font.family: Theme.fontUi
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true

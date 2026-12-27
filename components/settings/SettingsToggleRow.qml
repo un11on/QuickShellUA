@@ -53,6 +53,7 @@ RowLayout {
             text: tr.subtitle
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             wrapMode: Text.WordWrap
         }

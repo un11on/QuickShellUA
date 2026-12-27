@@ -274,6 +274,39 @@ QtObject {
             ]
         },
         {
+            id: "audio-visualizer-v2",
+            name: I18n.t("widgets.widgetregistry.audio_visualizer_v2"),
+            description: I18n.t("widgets.widgetregistry.audio_visualizer_v2_desc"),
+            category: "Media",
+            icon: "󰺢",
+            version: "2.0.0",
+            component: Qt.resolvedUrl("widgets/AudioVisualizerV2Widget.qml"),
+            minWidth: 160, minHeight: 56,
+            defaultWidth: 320, defaultHeight: 96,
+            resizable: true,
+            multiple: true,
+            defaults: {
+                style: "wave",
+                showTrackInfo: false,
+                transparent: false,
+                hideWhenIdle: false
+            },
+            settings: [
+                {
+                    key: "style", type: "choice", label: I18n.t("settings.notificationspage.style"),
+                    options: ["bars", "mirror", "wave"],
+                    optionLabels: [
+                        I18n.t("settings.mediaplayerpage.visualizer_style_bars"),
+                        I18n.t("settings.mediaplayerpage.visualizer_style_mirror"),
+                        I18n.t("settings.mediaplayerpage.visualizer_style_wave")
+                    ]
+                },
+                { key: "showTrackInfo", type: "bool", label: I18n.t("widgets.widgetregistry.show_track_info") },
+                { key: "transparent", type: "bool", label: I18n.t("widgets.widgetregistry.transparent_background") },
+                { key: "hideWhenIdle", type: "bool", label: I18n.t("widgets.widgetregistry.hide_when_idle") }
+            ]
+        },
+        {
             id: "audio-visualizer",
             name: I18n.t("widgets.widgetregistry.audio_visualizer"),
             description: I18n.t("widgets.widgetregistry.real_audio_signal_visualization_via_cava"),

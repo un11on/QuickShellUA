@@ -74,6 +74,7 @@ Item {
                     text: tile.label
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                     elide: Text.ElideRight
                 }
@@ -99,6 +100,7 @@ Item {
                         text: tile.extra
                         color: Theme.textSub
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                     }
                 }
@@ -236,6 +238,7 @@ Item {
                         text: WeatherForecastService.errorText
                         color: Theme.accentRed
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                     }
                     Text {
@@ -243,6 +246,7 @@ Item {
                         text: I18n.t("sidepanel.weather.loading")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 12
                     }
 
@@ -272,6 +276,7 @@ Item {
                                 text: tab.cur ? WeatherForecastService.describe(tab.cur.code) : ""
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 13
                                 elide: Text.ElideRight
                             }
@@ -286,6 +291,7 @@ Item {
                             text: tab.cur ? I18n.t("sidepanel.weather.feels_like", { value: tab.deg(tab.cur.feels) }) : ""
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 11
                         }
                         Text {
@@ -382,6 +388,7 @@ Item {
                             text: index === 0 ? I18n.t("sidepanel.weather.now") : modelData.hourLabel
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                         Text {

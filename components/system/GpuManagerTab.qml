@@ -442,6 +442,7 @@ Item {
             text: kv.label
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 11
         }
         Text {
@@ -691,6 +692,7 @@ Item {
             text: I18n.t("system.gpumanagertab.detecting_gpus")
             color: Theme.textSub
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 13
         }
     }
@@ -712,6 +714,7 @@ Item {
             text: I18n.t("system.gpumanagertab.no_gpu_detected")
             color: Theme.textSub
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 13
         }
         Text {
@@ -721,6 +724,7 @@ Item {
             text: SystemMonitor.gpuError || ""
             color: Theme.textMuted
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             wrapMode: Text.WordWrap
         }
@@ -772,6 +776,7 @@ Item {
                                             root.gpus.length)
                         color: Theme.textSub
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -1141,6 +1146,7 @@ Item {
                             text: I18n.t("system.gpumanagertab.schematic_representation_of_components_not_a")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 9
                             elide: Text.ElideRight
                         }
@@ -1471,6 +1477,7 @@ Item {
                     text: I18n.t("system.cpumanagertab.period")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 10
                 }
                 Repeater {
@@ -1644,6 +1651,7 @@ Item {
                     text: I18n.t("system.gpumanagertab.the_driver_does_not_provide_numeric_metrics")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                 }
@@ -1933,6 +1941,7 @@ Item {
                                 text: I18n.t("system.gpumanagertab.integrated_graphics_use_system_memory_these")
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 9
                                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                             }
@@ -1943,6 +1952,7 @@ Item {
                             text: I18n.t("system.gpumanagertab.vram_capacity_data_is_unavailable_for_this_d")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                     }
@@ -1993,6 +2003,7 @@ Item {
                                   : I18n.t("system.gpumanagertab.the_driver_does_not_provide_a_list_of_active")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         }
@@ -2080,6 +2091,7 @@ Item {
                             text: I18n.t("system.gpumanagertab.available_graphics_apis_not_detected")
                             color: Theme.textMuted
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
 

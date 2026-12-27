@@ -807,6 +807,7 @@ Item {
                                                 font.family: Theme.fontUi
                                                 text: colorCell.modelData.label
                                                 color: Theme.textSub
+                                                font.weight: Theme.fontWeightRegular
                                                 font.pixelSize: 10
                                                 Layout.fillWidth: true
                                                 Layout.minimumWidth: 0
@@ -871,6 +872,7 @@ Item {
                             }
                         }
                         Text {
+                            font.weight: Theme.fontWeightRegular
                             font.family: Theme.fontUi
                             text: Config.themeOpacity.toFixed(2)
                             color: Theme.textSub; font.pixelSize: 11
@@ -1165,6 +1167,7 @@ Item {
                                 }
                             }
                             Text {
+                                font.weight: Theme.fontWeightRegular
                                 font.family: Theme.fontUi
                                 text: Config.themeGradientIntensity.toFixed(2)
                                 color: Theme.textSub; font.pixelSize: 11
@@ -1272,6 +1275,7 @@ Item {
                                     })
                                     : I18n.t("settings.appearancepage.effects_disabled")
                                 color: Theme.effectsEnabled ? Theme.accent : Theme.textSub
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -1302,6 +1306,7 @@ Item {
                                     font.family: Theme.fontUi
                                     text: I18n.t("settings.appearancepage.auto_mode_bound_to_theme")
                                     color: Theme.text
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                 }
                                 SolarSwitch {
@@ -1319,6 +1324,7 @@ Item {
                                     font.family: Theme.fontUi
                                     text: I18n.t("settings.appearancepage.low_performance_mode")
                                     color: Theme.text
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                 }
                                 SolarSwitch {
@@ -1343,6 +1349,7 @@ Item {
                                     font.family: Theme.fontUi
                                     text: I18n.t("settings.appearancepage.intensity")
                                     color: Theme.textSub
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                     Layout.preferredWidth: 90
                                 }
@@ -1373,6 +1380,7 @@ Item {
                                     font.family: Theme.fontUi
                                     text: I18n.t("settings.appearancepage.speed")
                                     color: Theme.textSub
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                     Layout.preferredWidth: 80
                                 }
@@ -1403,6 +1411,7 @@ Item {
                                     font.family: Theme.fontUi
                                     text: I18n.t("settings.appearancepage.particle_count")
                                     color: Theme.textSub
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 11
                                     Layout.preferredWidth: 90
                                 }
@@ -1447,6 +1456,7 @@ Item {
                                             value: Theme.effectParticleType
                                         })
                                         color: Theme.accent
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                     }
                                 }
@@ -1466,6 +1476,7 @@ Item {
                                             value: Theme.effectBorderStyle
                                         })
                                         color: Theme.cfgSecondaryAccent
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                     }
                                 }
@@ -1485,6 +1496,7 @@ Item {
                                             value: Theme.effectGlowType
                                         })
                                         color: Theme.effectGlowColor
+                                        font.weight: Theme.fontWeightRegular
                                         font.pixelSize: 10
                                     }
                                 }
@@ -1500,6 +1512,7 @@ Item {
                                 font.family: Theme.fontUi
                                 text: I18n.t("settings.appearancepage.intensity_preset")
                                 color: Theme.textSub
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                             }
 
@@ -2441,6 +2454,7 @@ Item {
 
                     // Мінімальна бічна панель
                     Text {
+                        font.weight: Theme.fontWeightRegular
                         font.family: Theme.fontUi
                         anchors.right: parent.right; anchors.rightMargin: 7
                         text: appearanceRoot.categoryMark(presetCard.modelData.category)

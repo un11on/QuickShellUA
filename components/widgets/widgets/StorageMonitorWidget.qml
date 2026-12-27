@@ -50,6 +50,7 @@ Item {
             Text {
                 text: I18n.t("widgets.widgets.storagemonitorwidget.disks")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 14
                 font.bold: true
                 Layout.fillWidth: true
@@ -59,6 +60,8 @@ Item {
                 text: I18n.plural("widgets.widgets.storagemonitorwidget.volume_count",
                                   root.visibleMounts.length)
                 color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 9
             }
         }
@@ -91,6 +94,7 @@ Item {
                             Text {
                                 text: diskItem.modelData.mountPoint
                                 color: Theme.text
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 12
                                 font.bold: true
                                 Layout.fillWidth: true
@@ -155,6 +159,8 @@ Item {
                     Layout.fillWidth: true
                     text: StorageService.ready ? I18n.t("widgets.widgets.storagemonitorwidget.no_disk_data") : I18n.t("widgets.widgets.quicklauncherwidget.loading")
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter
                     padding: 16

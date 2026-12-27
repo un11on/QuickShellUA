@@ -117,6 +117,7 @@ ColumnLayout {
             text: fr.label
             color: Theme.textSub
             font.family: Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 12
         }
         RowLayout {
@@ -132,6 +133,8 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
         text: I18n.t("settings.displaysettingspanel.select_a_display_in_the_layout_or_in_the_lis")
         color: Theme.textMuted
+        font.family: Theme.fontFamily
+        font.weight: Theme.fontWeightRegular
         font.pixelSize: 13
     }
 
@@ -209,6 +212,7 @@ ColumnLayout {
                         text: I18n.t("settings.displaysettingspanel.make_primary")
                         color: Theme.accent
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                     }
                     MouseArea {

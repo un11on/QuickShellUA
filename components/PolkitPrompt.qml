@@ -110,6 +110,7 @@ Scope {
                             text: agent.flow && agent.flow.message ? String(agent.flow.message) : I18n.t("polkit.default_message")
                             color: Theme.textSub
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                             wrapMode: Text.WordWrap
                         }
@@ -122,6 +123,7 @@ Scope {
                     text: agent.flow ? String(agent.flow.supplementaryMessage || "") : ""
                     color: (agent.flow && agent.flow.supplementaryIsError) ? Theme.accentRed : Theme.textSub
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                 }
@@ -167,6 +169,7 @@ Scope {
                             : I18n.t("polkit.password_placeholder")
                         color: Theme.textMuted
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 12
                     }
                 }
@@ -186,6 +189,7 @@ Scope {
                             text: I18n.t("polkit.cancel")
                             color: Theme.text
                             font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 12
                         }
                         MouseArea {

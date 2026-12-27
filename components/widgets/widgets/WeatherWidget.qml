@@ -76,6 +76,7 @@ Item {
                     text: root.weather && root.weather.city ? root.weather.city
                           : (root.configured ? (root.settings.city || I18n.t("widgets.widgetregistry.weather")) : I18n.t("widgets.widgets.weatherwidget.weather_is_not_configured"))
                     color: Theme.text
+                    font.family: Theme.fontFamily
                     font.pixelSize: 15
                     font.bold: true
                     elide: Text.ElideRight
@@ -84,6 +85,8 @@ Item {
                     text: root.weather && !root.weather.loading && !WeatherService.hasError(root.weather)
                           ? root.description(root.weather.weatherCode) : ""
                     color: Theme.textSub
+                    font.family: Theme.fontFamily
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 12
                 }
             }
@@ -113,6 +116,8 @@ Item {
             Layout.fillWidth: true
             spacing: 6
             Text {
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 Layout.fillWidth: true
                 text: I18n.t("widgets.widgets.weatherwidget.select_a_city_in_the_widget_settings")
                 color: Theme.textMuted
@@ -140,6 +145,8 @@ Item {
                 }
             }
             Text {
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 Layout.fillWidth: true
                 text: I18n.t("widgets.widgets.weatherwidget.updating_weather")
                 color: Theme.textMuted
@@ -152,6 +159,8 @@ Item {
             Layout.fillWidth: true
             spacing: 8
             Text {
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 Layout.fillWidth: true
                 text: {
                     var _lang = I18n.language

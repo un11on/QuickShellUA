@@ -406,6 +406,7 @@ PanelWindow {
                                 text: modelData.label
                                 color: modelData.danger ? Theme.accentRed : Theme.text
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
                             }

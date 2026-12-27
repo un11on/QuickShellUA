@@ -1228,6 +1228,7 @@ PanelWindow {
                                 text: tBtn.tipText
                                 color: Theme.text
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                             }
                         }
@@ -1361,6 +1362,7 @@ PanelWindow {
                         text: I18n.t("shot.action_save")
                         color: Theme.text
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                     }
                     MouseArea {
@@ -1382,6 +1384,7 @@ PanelWindow {
                         text: I18n.t("shot.action_pin")
                         color: Theme.text
                         font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
                         font.pixelSize: 11
                     }
                     MouseArea {
@@ -1545,6 +1548,7 @@ PanelWindow {
                     text: I18n.t("shot.qr_not_found")
                     color: Theme.textMuted
                     font.family: Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: 12
                     Layout.alignment: Qt.AlignHCenter
                 }
@@ -1610,6 +1614,7 @@ PanelWindow {
                                 text: I18n.t("shot.qr_open")
                                 color: Theme.text
                                 font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: 10
                             }
                             MouseArea {

@@ -60,6 +60,7 @@ Item {
             Text {
                 text: I18n.t("widgets.widgets.quicknoteswidget.notes")
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 14
                 font.bold: true
                 Layout.fillWidth: true
@@ -68,6 +69,8 @@ Item {
                 text: I18n.plural("widgets.widgets.quicknoteswidget.characters_count",
                                   root.noteText.length)
                 color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.weight: Theme.fontWeightRegular
                 font.pixelSize: 9
             }
         }

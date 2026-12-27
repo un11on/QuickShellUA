@@ -61,6 +61,7 @@ Item {
             text: root.host ? root.host.plainText : ""
             color: root.textColor
             font.family: root.host ? root.host.fontFamily : Theme.fontUi
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: Math.max(8, Math.round(root.fontPixelSize))
             lineHeight: root.lineHeight
             wrapMode: Text.WordWrap

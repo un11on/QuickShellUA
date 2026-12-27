@@ -58,6 +58,8 @@ Item {
             text: root.dateText()
             horizontalAlignment: Text.AlignHCenter
             color: Theme.textSub
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: Math.max(11, Math.min(18, root.height * 0.12))
             elide: Text.ElideRight
         }

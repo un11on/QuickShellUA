@@ -165,6 +165,7 @@ Scope {
                 }
 
                 var noAnim = !allowTransition
+                    || !Theme.animEnabled
                     || wallWin.displayedUrl === ""
                     || wallWin.styleIndex >= 3.0
                     || Config.wallpaperTransitionDuration <= 0
@@ -236,10 +237,12 @@ Scope {
                 transformOrigin: Item.Center
 
                 Behavior on x {
-                    NumberAnimation { duration: 450; easing.type: Easing.OutCubic }
+                    enabled: Theme.animEnabled
+                    NumberAnimation { duration: Theme.animDurFor("panel", 450); easing.type: Theme.easingStandard }
                 }
                 Behavior on scale {
-                    NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+                    enabled: Theme.animEnabled
+                    NumberAnimation { duration: Theme.animDurFor("panel", 320); easing.type: Theme.easingStandard }
                 }
 
                 // Old wallpaper buffer (populated ONLY during transition, then cleared to free VRAM)

@@ -179,10 +179,12 @@ ShellOverlayWindow {
                 clip: true
 
                 Behavior on width {
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                    enabled: Theme.animEnabled
+                    NumberAnimation { duration: Theme.animDurFor("panel", 180); easing.type: Theme.easingStandard }
                 }
                 Behavior on opacity {
-                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    enabled: Theme.animEnabled
+                    NumberAnimation { duration: Theme.animDurFor("panel", 160); easing.type: Theme.easingStandard }
                 }
 
                 Loader {

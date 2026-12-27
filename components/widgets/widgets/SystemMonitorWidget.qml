@@ -86,6 +86,8 @@ Item {
             Layout.fillWidth: true
             text: SystemMetricsService.gpuError
             color: Theme.textMuted
+            font.family: Theme.fontFamily
+            font.weight: Theme.fontWeightRegular
             font.pixelSize: 10
             horizontalAlignment: Text.AlignHCenter
         }

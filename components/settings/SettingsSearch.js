@@ -291,8 +291,8 @@ var SETTINGS_CATALOG = [
         subTab: "",
         titleEn: "TopBar Media Player Module",
         titleUk: "Медіаплеєр на верхній панелі",
-        sectionEn: "Media Player · TopBar",
-        sectionUk: "Медіаплеєр · Верхня панель",
+        sectionEn: "Panel & Workspace · Media Player",
+        sectionUk: "Панель і простір · Медіаплеєр",
         icon: "󰎆",
         keywords: ["media", "player", "music", "spotify", "mpris", "topbar", "cover", "album", "медіа", "плеєр", "музика", "обкладинка"]
     },
@@ -302,8 +302,8 @@ var SETTINGS_CATALOG = [
         subTab: "",
         titleEn: "Synchronized Lyrics & Karaoke",
         titleUk: "Синхронізовані тексти пісень і караоке",
-        sectionEn: "Media Player · Lyrics",
-        sectionUk: "Медіаплеєр · Текст пісні",
+        sectionEn: "Panel & Workspace · Media Player",
+        sectionUk: "Панель і простір · Медіаплеєр",
         icon: "󰲹",
         keywords: ["lyrics", "karaoke", "lrc", "lrclib", "subtitles", "text", "song", "текст пісні", "субтитри", "караоке", "лірика"]
     },
@@ -313,8 +313,8 @@ var SETTINGS_CATALOG = [
         subTab: "",
         titleEn: "Lyrics Style Presets & Colors",
         titleUk: "Стилі, кольори та вирівнювання тексту пісні",
-        sectionEn: "Media Player · Lyrics Style",
-        sectionUk: "Медіаплеєр · Стиль тексту",
+        sectionEn: "Panel & Workspace · Media Player",
+        sectionUk: "Панель і простір · Медіаплеєр",
         icon: "󰏘",
         keywords: ["lyrics", "preset", "color", "alignment", "active line", "font", "стиль тексту", "колір рядка", "вирівнювання"]
     },
@@ -324,8 +324,8 @@ var SETTINGS_CATALOG = [
         subTab: "",
         titleEn: "Audio Spectrum Visualizer (GPU)",
         titleUk: "Аудіо-візуалізатор спектру (GPU)",
-        sectionEn: "Media Player · Visualizer",
-        sectionUk: "Медіаплеєр · Візуалізатор",
+        sectionEn: "Panel & Workspace · Media Player",
+        sectionUk: "Панель і простір · Медіаплеєр",
         icon: "󰺢",
         keywords: ["visualizer", "spectrum", "fft", "wave", "cava", "bars", "audio", "pipewire", "візуалізатор", "спектр", "хвиля", "еквалайзер"]
     },
@@ -335,8 +335,8 @@ var SETTINGS_CATALOG = [
         subTab: "",
         titleEn: "Media Player Behavior & Reset",
         titleUk: "Поведінка медіаплеєра та скидання",
-        sectionEn: "Media Player · Behavior",
-        sectionUk: "Медіаплеєр · Поведінка",
+        sectionEn: "Panel & Workspace · Media Player",
+        sectionUk: "Панель і простір · Медіаплеєр",
         icon: "󰐊",
         keywords: ["behavior", "click", "scroll", "volume", "reset", "поведінка", "клік", "скидання"]
     },
@@ -685,17 +685,28 @@ var SETTINGS_CATALOG = [
         keywords: ["category", "popup", "window", "hover", "osd", "timing", "категорії", "вікна", "попапи"]
     },
 
-    // ================= LANGUAGE =================
+    // ================= LANGUAGE & FONTS =================
     {
         id: "language.interface",
         pageId: "language",
         subTab: "",
         titleEn: "Interface Language (Ukrainian / English)",
         titleUk: "Мова інтерфейсу (Українська / English)",
-        sectionEn: "Language · Interface",
-        sectionUk: "Мова · Інтерфейс",
+        sectionEn: "Language & Fonts · Interface",
+        sectionUk: "Мова і шрифти · Інтерфейс",
         icon: "󰗊",
         keywords: ["language", "locale", "ukrainian", "english", "translation", "i18n", "мова", "українська", "англійська", "переклад"]
+    },
+    {
+        id: "language.fonts",
+        pageId: "language",
+        subTab: "",
+        titleEn: "Interface Fonts & Weight Presets",
+        titleUk: "Шрифти інтерфейсу та пресети жирності",
+        sectionEn: "Language & Fonts · Typography",
+        sectionUk: "Мова і шрифти · Типографіка",
+        icon: "󰛖",
+        keywords: ["font", "fonts", "typography", "bold", "weight", "preset", "custom font", "шрифт", "шрифти", "жирний", "щільний", "типографіка"]
     },
 
     // ================= ABOUT =================

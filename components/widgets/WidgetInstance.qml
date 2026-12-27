@@ -140,6 +140,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.definition ? root.definition.name : root.widgetId
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: 10
                 font.bold: true
             }

@@ -774,6 +774,7 @@ PopupWindow {
                                 color: root.viewMode === "orbit"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                             }
                             MouseArea {
@@ -799,6 +800,7 @@ PopupWindow {
                                 color: root.viewMode === "list"
                                     ? Theme.contrastText(Theme.accent) : Theme.solarTextSub
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                             }
                             MouseArea {
@@ -930,6 +932,7 @@ PopupWindow {
                                 color: root.connectedCount > 0
                                     ? Theme.solarConnected : Theme.contrastText(Theme.cfgAccent)
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 8
                                 font.letterSpacing: 0.5
                             }
@@ -1088,6 +1091,7 @@ PopupWindow {
                                 text: root.deviceName(satellite.modelData)
                                 color: satellite.isSelected || satellite.isConnected
                                     ? Theme.solarText : Theme.solarTextSub
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 9
                                 font.bold: true
                                 elide: Text.ElideRight
@@ -1156,6 +1160,7 @@ PopupWindow {
                                           root.connectedCount)
                         color: Theme.solarText
                         font.bold: true
+                        font.family: Theme.fontFamily
                         font.pixelSize: 12
                     }
 
@@ -1231,6 +1236,7 @@ PopupWindow {
                                                 text: root.deviceName(connectedRow.modelData)
                                                 color: Theme.solarText
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 12
                                                 elide: Text.ElideRight
                                             }
@@ -1238,6 +1244,8 @@ PopupWindow {
                                                 Layout.fillWidth: true
                                                 text: root.deviceSubtitle(connectedRow.modelData)
                                                 color: Theme.solarTextMuted
+                                                font.family: Theme.fontFamily
+                                                font.weight: Theme.fontWeightRegular
                                                 font.pixelSize: 10
                                                 elide: Text.ElideRight
                                             }
@@ -1262,6 +1270,7 @@ PopupWindow {
                                                     ? I18n.t("bluetoothmenu.disconnecting") : I18n.t("bluetoothmenu.disconnect")
                                                 color: Theme.solarError
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 10
                                             }
                                             MouseArea {
@@ -1292,6 +1301,7 @@ PopupWindow {
                                           root.availableDevices.length)
                         color: Theme.solarText
                         font.bold: true
+                        font.family: Theme.fontFamily
                         font.pixelSize: 12
                         topPadding: 2
                     }
@@ -1369,6 +1379,7 @@ PopupWindow {
                                                 text: root.deviceName(availableRow.modelData)
                                                 color: Theme.solarText
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 12
                                                 elide: Text.ElideRight
                                             }
@@ -1376,6 +1387,8 @@ PopupWindow {
                                                 Layout.fillWidth: true
                                                 text: root.deviceSubtitle(availableRow.modelData)
                                                 color: Theme.solarTextMuted
+                                                font.family: Theme.fontFamily
+                                                font.weight: Theme.fontWeightRegular
                                                 font.pixelSize: 10
                                                 elide: Text.ElideRight
                                             }
@@ -1400,6 +1413,7 @@ PopupWindow {
                                                     : I18n.t("bluetoothmenu.connect")
                                                 color: Theme.solarText
                                                 font.bold: true
+                                                font.family: Theme.fontFamily
                                                 font.pixelSize: 10
                                                 elide: Text.ElideRight
                                             }
@@ -1515,6 +1529,7 @@ PopupWindow {
                                 ? root.deviceName(root.selectedDevice) : I18n.t("audiocontrolpopup.device_unavailable")
                             color: root.selectedAvailable ? Theme.solarText : Theme.solarTextMuted
                             font.bold: true
+                            font.family: Theme.fontFamily
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }
@@ -1530,6 +1545,8 @@ PopupWindow {
                                 : (root.selectedAvailable && root.selectedDevice
                                     && root.selectedDevice.connected
                                     ? Theme.solarConnected : Theme.solarTextMuted)
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
                         }
@@ -1563,6 +1580,7 @@ PopupWindow {
                             color: root.selectedDevice && root.selectedDevice.connected
                                 ? Theme.solarError : Theme.solarText
                             font.bold: true
+                            font.family: Theme.fontFamily
                             font.pixelSize: 10
                         }
                         MouseArea {
@@ -1641,6 +1659,7 @@ PopupWindow {
                                 text: root.isDiscovering ? I18n.t("bluetoothmenu.scanning") : I18n.t("bluetoothmenu.scan")
                                 color: Theme.solarText
                                 font.bold: true
+                                font.family: Theme.fontFamily
                                 font.pixelSize: 10
                             }
                         }
@@ -1671,6 +1690,8 @@ PopupWindow {
                         Text {
                             text: I18n.t("bluetoothmenu.detection")
                             color: Theme.solarTextMuted
+                            font.family: Theme.fontFamily
+                            font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                         }
                         SolarSwitch {

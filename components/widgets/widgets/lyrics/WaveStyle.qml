@@ -128,6 +128,7 @@ Item {
                     text: root.host ? root.host.artist : ""
                     color: root.host ? root.host.withAlpha(root.host.textColor, 0.55) : Theme.textSub
                     font.family: root.host ? root.host.fontFamily : Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: Math.max(9, Math.round((root.host ? root.host.baseFontSize : 16) * 0.7))
                     horizontalAlignment: root.host ? root.host.textAlign : Text.AlignHCenter
                     wrapMode: Text.WordWrap
@@ -154,6 +155,7 @@ Item {
                     text: root.host ? root.host.prevLineText : ""
                     color: root.host ? root.host.withAlpha(root.host.textColor, 0.32) : Theme.textMuted
                     font.family: root.host ? root.host.fontFamily : Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: Math.max(9, Math.round((root.host ? root.host.baseFontSize : 16) * 0.78))
                     horizontalAlignment: root.host ? root.host.textAlign : Text.AlignHCenter
                     wrapMode: Text.WordWrap
@@ -180,6 +182,7 @@ Item {
                     text: root.host ? root.host.nextLineText : ""
                     color: root.host ? root.host.withAlpha(root.host.textColor, 0.5) : Theme.textSub
                     font.family: root.host ? root.host.fontFamily : Theme.fontUi
+                    font.weight: Theme.fontWeightRegular
                     font.pixelSize: Math.max(10, Math.round((root.host ? root.host.baseFontSize : 16) * 0.88))
                     horizontalAlignment: root.host ? root.host.textAlign : Text.AlignHCenter
                     wrapMode: Text.WordWrap
