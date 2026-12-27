@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-27
+
+### Added
+
+- **10 Built-in UI Font Presets (`Language & Fonts`)** — 10 visually distinct Cyrillic-capable
+  presets (`Clean Sans`, `Dense UI`, `Editorial Serif`, `Stylized`, `Terminal Mono`,
+  `Terminal Bold`, `Classic Serif`, `Compact Narrow`, `Soft UI`, `Stylized Bold`) with
+  global `Theme.fontFamily` / `Theme.fontWeight*` propagation across 95+ QML modules
+  (keeping `Theme.iconFont` Nerd glyphs untouched) and a compact 2×5 `LanguagePage` layout.
+- **Animations Overhaul & Hyprland 0.57.2 Lua Sync** — 5 presets (`Minimal`, `Snappy`,
+  `Smooth`, `Bouncy`, `Cinematic`), prominent one-click disable toggle, `animations` IPC /
+  Command Palette toggle, and live `hypr.animations.apply` RPC (`hypr_ipc::eval` without
+  `reload`, persisting to `~/.config/hypr/quickshellua-animations.lua`, opt-in by default).
+- **Audio Visualizer v2 (Desktop Widget + TopBar LEGO Module)** — new `audio-visualizer-v2`
+  desktop widget (`Bars` / `Mirror` / `Wave`, optional track title, transparent mode, hide
+  when idle) and `BarVisualizer` TopBar LEGO module (`visualizer`) with `PanelConstructor`
+  inspector controls, `styleOverride` in `AudioVisualizer`, ref-counted spectrum subscription,
+  and strict `0.0%` idle GPU/CPU when paused or hidden.
+
+### Changed & Fixed
+
+- **MediaPlayerPanel GPU Visualizer & Minimalist Lyrics Drawer** — embedded a lazy 32 px
+  GPU `AudioVisualizer` strip in `MediaPlayerPanel`, disabled the overlapping bottom snowman,
+  and replaced the bulky lyrics button with an ultra-minimalist 22 px chevron handle
+  (Hover-to-peek + Click-to-pin / Click-again-to-close), fixing the `ColumnLayout`
+  `visible: height > 1` expansion deadlock and `AudioVisualizer` `_vizId` binding loop.
+- **Settings Sidebar Reorganization & `WidgetsPage` Overflow Fix** — promoted `Widgets` to a
+  top-level sidebar tab, moved `Media Player` under `Panel & Workspace`, renamed `Language` to
+  `Language & Fonts`, fixed horizontal overflow clipping of `MY WIDGETS` / settings toggles in
+  `WidgetsPage`, and upgraded `<= 4`-option widget choices to segmented buttons.
+
 ## [2.5.0] - 2026-12-26
 
 ### Added
