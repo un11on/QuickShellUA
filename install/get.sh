@@ -17,6 +17,14 @@ INSTALL_ARGS=()
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+curl_fetch() {
+    local max_time=$1 out=$2 url=$3
+    shift 3
+    curl -fsSL --connect-timeout 10 --max-time "$max_time" \
+        --retry 3 --speed-limit 1024 --speed-time 30 \
+        "$@" -o "$out" "$url"
+}
+
 usage() {
     cat <<'EOF'
 Usage: install/get.sh [--version TAG] [install.sh options...]
@@ -87,6 +95,7 @@ if [ -z "$VERSION" ]; then
     api_url="https://api.github.com/repos/${REPO}/releases/latest"
     api_json=""
     api_json=$(curl -fsSL --connect-timeout 10 --max-time 30 \
+        --retry 3 --speed-limit 1024 --speed-time 30 \
         -H 'Accept: application/vnd.github+json' "$api_url") \
         || die "Could not query GitHub Releases API: $api_url"
     VERSION=$(printf '%s\n' "$api_json" \
@@ -107,8 +116,7 @@ manifest_path="$WORK_DIR/manifest.json"
 expected_sha=""
 
 # Prefer manifest.json (structured metadata); fall back to SHA256SUMS.txt.
-if curl -fsSL --connect-timeout 10 --max-time 30 \
-        -o "$manifest_path" "$base_url/manifest.json" 2>/dev/null; then
+if curl_fetch 30 "$manifest_path" "$base_url/manifest.json" 2>/dev/null; then
     manifest_source_json=""
     if command -v python3 >/dev/null 2>&1; then
         manifest_source_json=$(python3 - "$manifest_path" "$archive_name" <<'PYEOF' 2>/dev/null || true
@@ -166,8 +174,7 @@ fi
 
 if [ -z "$expected_sha" ]; then
     sums_path="$WORK_DIR/SHA256SUMS.txt"
-    if curl -fsSL --connect-timeout 10 --max-time 30 \
-            -o "$sums_path" "$base_url/SHA256SUMS.txt" 2>/dev/null; then
+    if curl_fetch 30 "$sums_path" "$base_url/SHA256SUMS.txt" 2>/dev/null; then
         expected_sha=$(awk -v f="$archive_name" '
             $2 == f || $2 == ("*" f) { print tolower($1); exit }
         ' "$sums_path")
@@ -179,8 +186,7 @@ if [[ ! "$expected_sha" =~ ^[0-9a-f]{64}$ ]]; then
 fi
 
 say "Downloading ${archive_name}..."
-curl -fsSL --connect-timeout 10 --max-time 180 \
-    -o "$archive_path" "$base_url/$archive_name" \
+curl_fetch 180 "$archive_path" "$base_url/$archive_name" \
     || die "Failed to download ${archive_name} for ${VERSION}."
 
 actual_sha=$(sha256sum -- "$archive_path" | awk '{print $1}')
@@ -197,7 +203,14 @@ src_dir="$WORK_DIR/QuickShellUA-${ver}"
     || die "Verified archive does not contain QuickShellUA-${ver}/install.sh."
 
 run_install() {
-    if [ ! -t 0 ] && [ -r /dev/tty ] && ( : </dev/tty ) 2>/dev/null; then
+    local non_interactive=0 arg=""
+    for arg in "${INSTALL_ARGS[@]}"; do
+        case "$arg" in
+            -y|--yes|--dry-run) non_interactive=1 ;;
+        esac
+    done
+
+    if [ "$non_interactive" -eq 0 ] && [ ! -t 0 ] && [ -r /dev/tty ] && ( : </dev/tty ) 2>/dev/null; then
         # Reopen the controlling terminal for interactive install.sh prompts
         # when this bootstrap was started from a pipe (curl ... | bash).
         (

@@ -23,11 +23,21 @@ NO_AUTOSTART=0
 NO_LAUNCH=0
 NO_CONFLICTS=0
 AUTO_YES=0
+ROLLBACK=0
 
 STAGE=""
 OLD=""
 MOVED=0
+IS_UPGRADE=0
+SUDO_KEEPALIVE_PID=""
 TEMP_DIRS=()
+
+INIT_SYSTEM="generic"
+PICTURES_DIR=""
+
+FAILED_PKGS=()
+INSTALLED_SUMMARY=()
+SKIPPED_SUMMARY=()
 
 QSUA_MODE="absent"
 QSUA_SHA256=""
@@ -35,6 +45,66 @@ QSUA_SHA256=""
 say()  { printf '==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+curl_fetch() {
+    local max_time=$1 out=$2 url=$3
+    shift 3
+    curl -fsSL --connect-timeout 10 --max-time "$max_time" \
+        --retry 3 --speed-limit 1024 --speed-time 30 \
+        "$@" -o "$out" "$url"
+}
+
+detect_init_system() {
+    if [ -d /run/systemd/system ] || command -v systemctl >/dev/null 2>&1; then
+        printf 'systemd\n'
+    elif command -v openrc-init >/dev/null 2>&1 || [ -d /run/openrc ]; then
+        printf 'openrc\n'
+    elif command -v dinit >/dev/null 2>&1 || [ -d /etc/dinit.d ]; then
+        printf 'dinit\n'
+    elif command -v runit >/dev/null 2>&1 || [ -d /run/runit ]; then
+        printf 'runit\n'
+    else
+        printf 'generic\n'
+    fi
+}
+
+detect_pictures_dir() {
+    local pics=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        pics=$(xdg-user-dir PICTURES 2>/dev/null || true)
+    fi
+    if { [ -z "$pics" ] || [ "$pics" = "$HOME" ]; } && [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" ]; then
+        pics=$(sed -n 's/^[[:space:]]*XDG_PICTURES_DIR="\(.*\)"/\1/p' \
+            "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" 2>/dev/null | head -n1 || true)
+        pics="${pics//\$HOME/$HOME}"
+    fi
+    if [ -z "$pics" ] || [ "$pics" = "$HOME" ]; then
+        pics="$HOME/Pictures"
+    fi
+    printf '%s\n' "${pics%/}"
+}
+
+start_sudo_keepalive() {
+    [ "$DRY" -eq 0 ] && [ "$NO_DEPS" -eq 0 ] || return 0
+    [ -z "$SUDO_KEEPALIVE_PID" ] || return 0
+    command -v sudo >/dev/null 2>&1 || return 0
+    if sudo -v; then
+        (
+            while true; do
+                sleep 45
+                sudo -n -v 2>/dev/null || exit 0
+            done
+        ) </dev/null >/dev/null 2>&1 &
+        SUDO_KEEPALIVE_PID=$!
+    fi
+}
+
+stop_sudo_keepalive() {
+    if [ -n "$SUDO_KEEPALIVE_PID" ]; then
+        kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+        SUDO_KEEPALIVE_PID=""
+    fi
+}
 
 # shellcheck source=scripts/lib/target_safety.sh
 [ -r "$SCRIPT_DIR/scripts/lib/target_safety.sh" ] || die "Missing scripts/lib/target_safety.sh next to install.sh."
@@ -63,6 +133,7 @@ Options:
   --no-conflicts         Do not stop or disable conflicting shells, services, or autostart entries
   --keep-existing-shell  Alias for preserving existing shell services and autostart entries
   -y, --yes              Accept interactive prompts automatically
+  --rollback             Restore previous QuickShellUA code/binaries from .previous snapshot
   --uninstall            Forward remaining arguments to uninstall.sh
   -h, --help             Show this help
 EOF
@@ -85,6 +156,7 @@ while [ $# -gt 0 ]; do
         --no-launch) NO_LAUNCH=1; shift ;;
         --no-conflicts) NO_CONFLICTS=1; shift ;;
         --keep-existing-shell) NO_CONFLICTS=1; shift ;;
+        --rollback) ROLLBACK=1; shift ;;
         -y|--yes) AUTO_YES=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "Unknown option: $1" ;;
@@ -112,6 +184,7 @@ fi
 qsua_validate_target_safety "$TARGET" "$SRC_DIR" "$STATE_BASE"
 
 cleanup() {
+    stop_sudo_keepalive
     local d=""
     for d in "${TEMP_DIRS[@]}"; do
         [ -z "$d" ] || [ ! -d "$d" ] || rm -rf -- "$d"
@@ -122,6 +195,57 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+
+save_previous_snapshot() {
+    local src_prev=$1 dest_prev=$2
+    [ -d "$src_prev" ] || return 0
+    rm -rf -- "$dest_prev"
+    mkdir -p -- "$dest_prev"
+    local item=""
+    for item in shell.qml VERSION .quickshellua-manifest components scripts assets; do
+        if [ -e "$src_prev/$item" ] && [ ! -L "$src_prev/$item" ]; then
+            cp -a -- "$src_prev/$item" "$dest_prev/$item" 2>/dev/null || true
+        fi
+    done
+    if [ -f "$src_prev/bin/qsua" ] && [ ! -L "$src_prev/bin/qsua" ]; then
+        mkdir -p -- "$dest_prev/bin"
+        cp -a -- "$src_prev/bin/qsua" "$dest_prev/bin/qsua" 2>/dev/null || true
+    fi
+    if [ -d "$src_prev/plugins/QsuaFast" ] && [ ! -L "$src_prev/plugins/QsuaFast" ]; then
+        mkdir -p -- "$dest_prev/plugins"
+        cp -a -- "$src_prev/plugins/QsuaFast" "$dest_prev/plugins/QsuaFast" 2>/dev/null || true
+    fi
+    say "Saved rollback snapshot of previous code/binaries to: $dest_prev"
+}
+
+restore_previous_snapshot() {
+    local snap_dir=$1 target_dir=$2
+    [ -d "$snap_dir" ] && [ -f "$snap_dir/shell.qml" ] || return 1
+    local item=""
+    for item in shell.qml VERSION .quickshellua-manifest; do
+        if [ -f "$snap_dir/$item" ]; then
+            cp -a -- "$snap_dir/$item" "$target_dir/$item"
+        fi
+    done
+    for item in components scripts assets; do
+        if [ -d "$snap_dir/$item" ]; then
+            rm -rf -- "${target_dir:?}/$item"
+            cp -a -- "$snap_dir/$item" "$target_dir/$item"
+        fi
+    done
+    if [ -f "$snap_dir/bin/qsua" ]; then
+        mkdir -p -- "$target_dir/bin"
+        install -m 755 -- "$snap_dir/bin/qsua" "$target_dir/bin/qsua.new"
+        mv -f -- "$target_dir/bin/qsua.new" "$target_dir/bin/qsua"
+    fi
+    if [ -d "$snap_dir/plugins/QsuaFast" ]; then
+        mkdir -p -- "$target_dir/plugins"
+        rm -rf -- "$target_dir/plugins/QsuaFast"
+        cp -a -- "$snap_dir/plugins/QsuaFast" "$target_dir/plugins/QsuaFast"
+    fi
+    say "Restored QuickShellUA code and binaries from rollback snapshot: $snap_dir (user settings preserved)."
+    return 0
+}
 
 acquire_lock() {
     if [ "$DRY" -eq 1 ]; then
@@ -161,6 +285,21 @@ ask_yes_no() {
     esac
 }
 
+# Handle manual --rollback before any preflight/network work
+if [ "$ROLLBACK" -eq 1 ]; then
+    [ "$DRY" -eq 0 ] || {
+        say "Dry run: would restore $TARGET from $TARGET/.previous (preserving user settings)."
+        exit 0
+    }
+    [ -d "$TARGET/.previous" ] && [ -f "$TARGET/.previous/shell.qml" ] \
+        || die "No rollback snapshot found at $TARGET/.previous."
+    acquire_lock
+    restore_previous_snapshot "$TARGET/.previous" "$TARGET" \
+        || die "Rollback from $TARGET/.previous failed."
+    say "Rollback complete. Restart QuickShellUA: quickshell -p \"$TARGET/shell.qml\""
+    exit 0
+fi
+
 # ---------------------------------------------------------------------------
 # Phase 1: Unified Preflight (read-only; zero writes to disk)
 # ---------------------------------------------------------------------------
@@ -179,9 +318,25 @@ FOREIGN_QS_FOUND=()
 
 qsua_load_os_release || warn "Could not read /etc/os-release or /usr/lib/os-release."
 PKG_MANAGER=$(detect_pkg_manager)
+INIT_SYSTEM=$(detect_init_system)
+PICTURES_DIR=$(detect_pictures_dir)
+
+PM_ID=""
+PM_AUTO_INSTALL=0
+PM_NOTES=()
+REPO_MISSING=()
+AUR_MISSING=()
+ARCH_SKIPPED=0
+
+PM_MODULE="$SCRIPT_DIR/scripts/lib/pm/${PKG_MANAGER}.sh"
+if [ -r "$PM_MODULE" ]; then
+    # shellcheck source=/dev/null
+    . "$PM_MODULE"
+fi
 
 say "QuickShellUA v${APP_VERSION} installer"
 say "Distribution: ${OS_PRETTY_NAME:-${OS_ID:-unknown}} (pkg manager: $PKG_MANAGER, arch-family: $IS_ARCH_FAMILY)"
+say "Init system: $INIT_SYSTEM"
 
 # 1. Check glibc version
 GLIBC_VER=$(qsua_detect_glibc_version)
@@ -259,7 +414,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
@@ -301,7 +456,7 @@ if [ -d "$TARGET" ]; then
         while IFS= read -r -d '' p; do
             b=$(basename -- "$p")
             case "$b" in
-                settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+                .previous|settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
                 bin)
                     if ! is_runtime_only_bin "$p"; then
                         RUNTIME_ONLY=0
@@ -325,7 +480,7 @@ scan_conflicts() {
     CONFLICT_PROCS_FOUND=()
     FOREIGN_QS_FOUND=()
 
-    if command -v systemctl >/dev/null 2>&1; then
+    if [ "$INIT_SYSTEM" = "systemd" ] && command -v systemctl >/dev/null 2>&1; then
         local pattern='(caelestia|noctalia|dms|waybar|ags|hyprpanel|swaync|dunst|mako|fnott|hyprpaper|awww-daemon|hypridle|hyprsunset|hyprpolkitagent|polkit-kde-agent-1|polkit-gnome-authentication-agent-1|swayosd-server)'
         local unit=""
         while IFS= read -r unit; do
@@ -394,45 +549,13 @@ scan_conflicts() {
 
 scan_conflicts
 
-# 9. Arch dependency check helper (also used for dry-run plan)
-REPO_MISSING=()
-AUR_MISSING=()
-ARCH_SKIPPED=0
-check_arch_deps_plan() {
-    REPO_MISSING=()
-    AUR_MISSING=()
-    ARCH_SKIPPED=0
-    local -a CORE_PKGS=(
-        qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
-        qt6-shadertools qt6-5compat qt6-multimedia polkit upower python
-        wireplumber networkmanager bluez bluez-utils
-    )
-    if ! command -v hyprctl >/dev/null 2>&1; then
-        CORE_PKGS=(hyprland "${CORE_PKGS[@]}")
+# 9. Package manager dependency check (via scripts/lib/pm/<pm>.sh)
+if [ "$NO_DEPS" -eq 0 ] && declare -F pm_check_plan >/dev/null 2>&1; then
+    if [ "$IS_ARCH_FAMILY" -eq 1 ] && command -v pacman >/dev/null 2>&1; then
+        pm_check_plan
+    elif [ "$PKG_MANAGER" != "pacman" ]; then
+        pm_check_plan
     fi
-    local pkg=""
-    for pkg in "${CORE_PKGS[@]}"; do
-        if pacman -Q "$pkg" >/dev/null 2>&1; then
-            ARCH_SKIPPED=$((ARCH_SKIPPED + 1))
-        elif pacman -Si "$pkg" >/dev/null 2>&1; then
-            REPO_MISSING+=("$pkg")
-        else
-            AUR_MISSING+=("$pkg")
-        fi
-    done
-    if pacman -Q ttf-jetbrains-mono-nerd >/dev/null 2>&1 \
-            || pacman -Q ttf-nerd-fonts-symbols-common >/dev/null 2>&1 \
-            || pacman -Q ttf-nerd-fonts-symbols >/dev/null 2>&1; then
-        ARCH_SKIPPED=$((ARCH_SKIPPED + 1))
-    elif pacman -Si ttf-jetbrains-mono-nerd >/dev/null 2>&1; then
-        REPO_MISSING+=("ttf-jetbrains-mono-nerd")
-    else
-        AUR_MISSING+=("ttf-jetbrains-mono-nerd")
-    fi
-}
-
-if [ "$IS_ARCH_FAMILY" -eq 1 ] && [ "$NO_DEPS" -eq 0 ] && command -v pacman >/dev/null 2>&1; then
-    check_arch_deps_plan
 fi
 
 # 10. Optional tools report
@@ -468,6 +591,8 @@ if [ "$DRY" -eq 1 ]; then
     printf '\n'
     say "=== Dry-Run Installation Plan (no changes will be written to disk) ==="
     printf '  Version       : %s\n' "$APP_VERSION"
+    printf '  Init system   : %s\n' "$INIT_SYSTEM"
+    printf '  Pictures dir  : %s\n' "$PICTURES_DIR"
     printf '  Source        : %s\n' "$SRC_DIR"
     printf '  Target        : %s (%s; QuickShellUA=%s)\n' "$TARGET" "$STATE" "$OWN"
     printf '  Project files : %d files + %s/.quickshellua-manifest\n' "${#FILES[@]}" "$TARGET"
@@ -493,6 +618,12 @@ if [ "$DRY" -eq 1 ]; then
         [ "${#AUR_MISSING[@]}" -eq 0 ] || printf '    AUR         : %s\n' "${AUR_MISSING[*]}"
     else
         qsua_print_cross_distro_guide "$PKG_MANAGER" "${PREFLIGHT_MISSING[@]}"
+        if [ "${#PM_NOTES[@]}" -gt 0 ]; then
+            pnote=""
+            for pnote in "${PM_NOTES[@]}"; do
+                printf '    note        : %s\n' "$pnote"
+            done
+        fi
     fi
 
     if [ "$NO_CONFLICTS" -eq 1 ]; then
@@ -535,107 +666,36 @@ fi
 # ---------------------------------------------------------------------------
 acquire_lock
 
-find_aur_helper() {
-    if command -v paru >/dev/null 2>&1; then
-        printf 'paru\n'
-        return 0
-    elif command -v yay >/dev/null 2>&1; then
-        printf 'yay\n'
-        return 0
-    fi
-    return 1
-}
-
-ensure_aur_helper() {
-    local helper=""
-    if helper=$(find_aur_helper); then
-        printf '%s\n' "$helper"
-        return 0
-    fi
-    say "No AUR helper (paru/yay) found. Bootstrapping yay-bin..."
-    sudo pacman -S --needed git base-devel || die "Failed to install git and base-devel for yay-bin."
-    local tmp_aur=""
-    tmp_aur=$(mktemp -d "${TMPDIR:-/tmp}/qsua-yay.XXXXXX")
-    TEMP_DIRS+=("$tmp_aur")
-    if ! git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$tmp_aur/yay-bin"; then
-        die "Failed to clone yay-bin from AUR."
-    fi
-    if ! ( cd "$tmp_aur/yay-bin" && makepkg -si --needed ); then
-        die "Failed to build/install yay-bin."
-    fi
-    helper=$(find_aur_helper) || die "yay-bin installation finished, but yay is still not in PATH."
-    printf '%s\n' "$helper"
-}
-
-install_quickshell() {
-    if command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1; then
-        say "quickshell: already installed (skipping)."
-        return 0
-    fi
-    if pacman -Si quickshell >/dev/null 2>&1; then
-        say "Installing quickshell from pacman repositories..."
-        sudo pacman -S --needed quickshell
-    elif pacman -Si quickshell-git >/dev/null 2>&1; then
-        say "Installing quickshell-git from pacman repositories..."
-        sudo pacman -S --needed quickshell-git
-    else
-        local helper=""
-        helper=$(ensure_aur_helper)
-        if "$helper" -Si quickshell >/dev/null 2>&1; then
-            say "Installing quickshell from AUR via $helper..."
-            "$helper" -S --needed quickshell
-        else
-            say "Installing quickshell-git from AUR via $helper..."
-            "$helper" -S --needed quickshell-git
-        fi
-    fi
-    command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1 \
-        || die "quickshell is still not available in PATH after installation."
-    say "quickshell installed successfully."
-}
-
-install_dependencies_arch() {
-    check_arch_deps_plan
-    say "Dependency check: $ARCH_SKIPPED already installed (skipped)."
-    if [ "${#REPO_MISSING[@]}" -eq 0 ] && [ "${#AUR_MISSING[@]}" -eq 0 ]; then
-        say "All required packages and fonts are already installed."
-        return 0
-    fi
-    if [ "${#REPO_MISSING[@]}" -gt 0 ]; then
-        say "Installing missing repository packages: ${REPO_MISSING[*]}"
-        sudo pacman -S --needed "${REPO_MISSING[@]}"
-    fi
-    if [ "${#AUR_MISSING[@]}" -gt 0 ]; then
-        local helper=""
-        helper=$(ensure_aur_helper)
-        say "Installing missing AUR packages via $helper: ${AUR_MISSING[*]}"
-        "$helper" -S --needed "${AUR_MISSING[@]}"
-    fi
-}
-
 if [ "$NO_DEPS" -eq 1 ]; then
     say "Skipping automatic dependency installation (--no-deps)."
+    SKIPPED_SUMMARY+=("System dependencies (--no-deps)")
     if [ "${#PREFLIGHT_MISSING[@]}" -gt 0 ]; then
         qsua_print_cross_distro_guide "$PKG_MANAGER" "${PREFLIGHT_MISSING[@]}"
         die "Preflight failed: install the missing prerequisites above and re-run."
     fi
-elif [ "$IS_ARCH_FAMILY" -eq 1 ] && command -v pacman >/dev/null 2>&1; then
-    install_quickshell
-    install_dependencies_arch
-    # Re-check core requirements after Arch auto-install
+elif [ "$PM_AUTO_INSTALL" -eq 1 ] && [ -n "$PM_ID" ] && command -v "$PM_ID" >/dev/null 2>&1; then
+    start_sudo_keepalive
+    pm_install_quickshell || true
+    pm_install_deps
+    INSTALLED_SUMMARY+=("System dependencies via $PM_ID")
+    # Re-check core requirements after auto-install
     command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
     command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required."
     if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ] && ! command -v python3 >/dev/null 2>&1; then
         die "python3 is required to patch Hyprland config (install python or pass --no-autostart)."
     fi
 else
-    # Cross-distro structured preflight instead of abrupt die
-    if [ "${#PREFLIGHT_MISSING[@]}" -gt 0 ]; then
+    # Cross-distro availability check & structured preflight (apt / zypper / unknown)
+    if declare -F pm_install_deps >/dev/null 2>&1; then
+        if ! pm_install_deps; then
+            die "Missing prerequisites on ${OS_PRETTY_NAME:-${OS_ID:-this distribution}}. Follow the instructions above and re-run with --no-deps."
+        fi
+    elif [ "${#PREFLIGHT_MISSING[@]}" -gt 0 ]; then
         qsua_print_cross_distro_guide "$PKG_MANAGER" "${PREFLIGHT_MISSING[@]}"
         die "Missing prerequisites on ${OS_PRETTY_NAME:-${OS_ID:-this distribution}}. Follow the instructions above and re-run with --no-deps."
-    else
-        say "Cross-distro preflight passed on ${OS_PRETTY_NAME:-${OS_ID:-unknown}} (all required tools found)."
     fi
+    say "Cross-distro preflight passed on ${OS_PRETTY_NAME:-${OS_ID:-unknown}} (all required tools found)."
+    INSTALLED_SUMMARY+=("Cross-distro preflight verified ($PKG_MANAGER)")
 fi
 
 # Re-verify quickshell minimum version post-dependency install
@@ -667,7 +727,9 @@ STAGE=$(mktemp -d "$(dirname -- "$TARGET")/.quickshellua-stage.XXXXXX")
 
 # Preserve existing user data / unknown files only for an owned installation.
 if [ "$OWN" -eq 1 ]; then
+    [ -f "$TARGET/shell.qml" ] && IS_UPGRADE=1
     cp -a -- "$TARGET/." "$STAGE/"
+    rm -rf -- "$STAGE/.previous"
     # When --no-native is explicitly requested, do not carry an old bin/qsua into stage
     if [ "$NO_NATIVE" -eq 1 ]; then
         rm -f -- "$STAGE/bin/qsua"
@@ -702,6 +764,10 @@ fi
 
 if ! mv -- "$STAGE" "$TARGET"; then die "Could not activate staged installation"; fi
 STAGE=""; MOVED=0
+if [ "$IS_UPGRADE" -eq 1 ] && [ -n "$OLD" ] && [ -d "$OLD" ]; then
+    save_previous_snapshot "$OLD" "$TARGET/.previous"
+fi
+INSTALLED_SUMMARY+=("QuickShellUA v${APP_VERSION} QML shell (${#FILES[@]} files -> $TARGET)")
 say "Installed ${#FILES[@]} project files."
 
 # ---------------------------------------------------------------------------
@@ -783,7 +849,7 @@ download_prebuilt_qsua() {
     local arch
     arch=$(uname -m 2>/dev/null || printf 'unknown')
     if [ "$arch" != "x86_64" ]; then
-        say "Architecture is $arch (prebuilt binary is x86_64); falling back to local cargo build."
+        say "Architecture is $arch (no prebuilt qsua release asset for $arch yet); falling back to local cargo build."
         return 1
     fi
     if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
@@ -801,16 +867,12 @@ download_prebuilt_qsua() {
     local manifest_glibc_min=""
 
     say "Fetching release manifest for v${APP_VERSION}..."
-    if curl -fsSL --connect-timeout 10 --max-time 30 \
-        -o "$dl_dir/manifest.json" \
-        "$base_url/manifest.json" 2>/dev/null; then
+    if curl_fetch 30 "$dl_dir/manifest.json" "$base_url/manifest.json" 2>/dev/null; then
         local parsed=""
         if parsed=$(parse_manifest_asset "$dl_dir/manifest.json"); then
             IFS='|' read -r asset_file expected_sha manifest_glibc_min <<< "$parsed"
         fi
-    elif curl -fsSL --connect-timeout 10 --max-time 30 \
-        -o "$dl_dir/SHA256SUMS.txt" \
-        "$base_url/SHA256SUMS.txt" 2>/dev/null; then
+    elif curl_fetch 30 "$dl_dir/SHA256SUMS.txt" "$base_url/SHA256SUMS.txt" 2>/dev/null; then
         expected_sha=$(awk '$2 == "qsua-linux-x86_64" || $2 == "*qsua-linux-x86_64" {print tolower($1); exit}' "$dl_dir/SHA256SUMS.txt")
     else
         warn "Could not download manifest.json or SHA256SUMS.txt for v${APP_VERSION} (fail-closed); falling back to local cargo build."
@@ -832,9 +894,7 @@ download_prebuilt_qsua() {
     fi
 
     say "Downloading prebuilt native binary ($asset_file) from GitHub Releases..."
-    if ! curl -fsSL --connect-timeout 10 --max-time 60 \
-        -o "$dl_dir/$asset_file" \
-        "$base_url/$asset_file"; then
+    if ! curl_fetch 90 "$dl_dir/$asset_file" "$base_url/$asset_file"; then
         warn "Could not download prebuilt $asset_file; falling back to local cargo build."
         return 1
     fi
@@ -850,18 +910,20 @@ download_prebuilt_qsua() {
     chmod 755 -- "$dl_dir/$asset_file"
     local smoke_out=""
     if ! smoke_out=$("$dl_dir/$asset_file" --version 2>&1); then
-        warn "Downloaded qsua binary failed smoke test (--version); falling back to local cargo build."
+        warn "Downloaded qsua binary failed smoke test (--version); preserving any existing binary and falling back to local cargo build."
         return 1
     fi
     say "Smoke test passed: $smoke_out"
 
     mkdir -p -- "$TARGET/bin"
-    install -m 755 -- "$dl_dir/$asset_file" "$TARGET/bin/qsua"
+    install -m 755 -- "$dl_dir/$asset_file" "$TARGET/bin/qsua.new"
+    mv -f -- "$TARGET/bin/qsua.new" "$TARGET/bin/qsua"
     cleanup_legacy_native_bins
     install_wave_symlink
     QSUA_MODE="release"
     QSUA_SHA256="$actual_sha"
     record_binary_in_manifest "$QSUA_SHA256"
+    INSTALLED_SUMMARY+=("Native backend bin/qsua ($smoke_out, prebuilt release)")
     say "Installed prebuilt unified native backend: $TARGET/bin/qsua (no Rust toolchain required)"
     return 0
 }
@@ -899,12 +961,14 @@ install_bundled_qsua() {
         return 1
     fi
     mkdir -p -- "$TARGET/bin"
-    install -m 755 -- "$bundled" "$TARGET/bin/qsua"
+    install -m 755 -- "$bundled" "$TARGET/bin/qsua.new"
+    mv -f -- "$TARGET/bin/qsua.new" "$TARGET/bin/qsua"
     cleanup_legacy_native_bins
     install_wave_symlink
     QSUA_MODE="bundled"
     QSUA_SHA256="$sha"
     record_binary_in_manifest "$QSUA_SHA256"
+    INSTALLED_SUMMARY+=("Native backend bin/qsua ($smoke_out, bundled)")
     say "Installed bundled native backend: $TARGET/bin/qsua ($smoke_out)"
     return 0
 }
@@ -912,6 +976,7 @@ install_bundled_qsua() {
 build_native_backends() {
     local ws_manifest="$SRC_DIR/native/Cargo.toml"
     if [ "$NO_NATIVE" -eq 1 ]; then
+        SKIPPED_SUMMARY+=("Native backend bin/qsua (--no-native)")
         warn_absent_native_backend
         return 0
     fi
@@ -927,24 +992,32 @@ build_native_backends() {
         say "Building qsua from source (--build-from-source)."
     fi
 
+    local arch=""
+    arch=$(uname -m 2>/dev/null || printf 'unknown')
+
     if [ ! -f "$ws_manifest" ]; then
+        FAILED_PKGS+=("bin/qsua (native sources absent; arch=$arch)")
         warn_absent_native_backend
         return 0
     fi
 
     if ! command -v cargo >/dev/null 2>&1; then
-        if [ "$NO_DEPS" -eq 1 ] || [ "$IS_ARCH_FAMILY" -eq 0 ] || ! command -v pacman >/dev/null 2>&1; then
-            warn "cargo not found; cannot build bin/qsua from source."
+        if [ "$NO_DEPS" -eq 1 ] || [ "$PM_AUTO_INSTALL" -eq 0 ] || ! declare -F pm_install_rust >/dev/null 2>&1; then
+            warn "cargo not found; cannot build bin/qsua from source on $arch."
+            FAILED_PKGS+=("bin/qsua (install rust/cargo and re-run with --build-from-source; arch=$arch)")
             warn_absent_native_backend
             return 0
         fi
-        if ask_yes_no "cargo is not installed. Install rust via pacman and build bin/qsua from source?"; then
-            if ! sudo pacman -S --needed rust; then
-                warn "Failed to install rust."
+        if ask_yes_no "cargo is not installed. Install Rust via $PM_ID and build bin/qsua from source?"; then
+            start_sudo_keepalive
+            if ! pm_install_rust; then
+                warn "Failed to install rust via $PM_ID."
+                FAILED_PKGS+=("rust/cargo (needed to build bin/qsua from source)")
                 warn_absent_native_backend
                 return 0
             fi
         else
+            SKIPPED_SUMMARY+=("bin/qsua source build (Rust installation declined)")
             warn_absent_native_backend
             return 0
         fi
@@ -952,6 +1025,7 @@ build_native_backends() {
 
     if ! command -v cargo >/dev/null 2>&1; then
         warn "cargo still not in PATH."
+        FAILED_PKGS+=("bin/qsua (cargo not in PATH; arch=$arch)")
         warn_absent_native_backend
         return 0
     fi
@@ -964,32 +1038,41 @@ build_native_backends() {
         if [ -f "$build_dir/release/qsua" ]; then
             local smoke_out=""
             if ! smoke_out=$("$build_dir/release/qsua" --version 2>&1); then
-                warn "Built qsua binary failed smoke test (--version)."
+                warn "Built qsua binary failed smoke test (--version); preserving any existing binary."
+                FAILED_PKGS+=("bin/qsua (built binary failed --version smoke test)")
                 warn_absent_native_backend
                 return 0
             fi
-            install -m 755 -- "$build_dir/release/qsua" "$TARGET/bin/qsua"
+            install -m 755 -- "$build_dir/release/qsua" "$TARGET/bin/qsua.new"
+            mv -f -- "$TARGET/bin/qsua.new" "$TARGET/bin/qsua"
             cleanup_legacy_native_bins
             install_wave_symlink
             QSUA_MODE="source"
             QSUA_SHA256=$(sha256sum -- "$TARGET/bin/qsua" | awk '{print $1}')
             record_binary_in_manifest "$QSUA_SHA256"
+            INSTALLED_SUMMARY+=("Native backend bin/qsua ($smoke_out, built from source)")
             say "Installed locally built native backend: $TARGET/bin/qsua ($smoke_out)"
             return 0
         fi
     fi
 
     warn "cargo build --release --locked failed (offline, missing lockfile deps, or toolchain issue)."
+    FAILED_PKGS+=("bin/qsua (cargo build failed; re-run with --build-from-source once toolchain/deps are ready)")
     warn_absent_native_backend
 }
 
 build_qsuafast_plugin() {
-    [ "$NO_NATIVE" -eq 0 ] || return 0
+    if [ "$NO_NATIVE" -eq 1 ]; then
+        SKIPPED_SUMMARY+=("QsuaFast C++ plugin (--no-native)")
+        return 0
+    fi
     local script="$SRC_DIR/scripts/build_qsuafast.sh"
     [ -f "$script" ] || return 0
     if bash "$script" "$TARGET/plugins/QsuaFast" >/dev/null 2>&1; then
+        INSTALLED_SUMMARY+=("QsuaFast C++ Scene Graph plugin ($TARGET/plugins/QsuaFast)")
         say "[OK] QsuaFast C++ plugin built ($TARGET/plugins/QsuaFast)"
     else
+        SKIPPED_SUMMARY+=("QsuaFast C++ plugin (fallback to QML ShaderEffect; install cmake + g++ + Qt6Quick dev to build)")
         say "[INFO] Skipping QsuaFast (fallback to QML ShaderEffect)"
     fi
     return 0
@@ -1113,6 +1196,10 @@ check_backlight_permissions() {
 disable_conflicting_user_services() {
     if [ "$NO_CONFLICTS" -eq 1 ]; then
         say "Keeping existing user services (--no-conflicts)."
+        return 0
+    fi
+    if [ "$INIT_SYSTEM" != "systemd" ]; then
+        say "Init system is '$INIT_SYSTEM' (non-systemd): skipping systemctl --user service checks; using Hyprland autostart."
         return 0
     fi
     scan_conflicts
@@ -1523,7 +1610,10 @@ PYEOF
 }
 
 install_systemd_user_unit() {
-    command -v systemctl >/dev/null 2>&1 || return 0
+    if [ "$INIT_SYSTEM" != "systemd" ] || ! command -v systemctl >/dev/null 2>&1; then
+        say "Init system is '$INIT_SYSTEM': skipping systemd user unit (Hyprland autostart handles launch)."
+        return 0
+    fi
     local unit_dir="$XDG_CONFIG_CANON/systemd/user"
     local unit_file="$unit_dir/quickshellua.service"
     local env_prefix=""
@@ -1548,10 +1638,24 @@ EOF
     say "Installed systemd user unit: $unit_file"
 }
 
+_start_quickshell_process() {
+    local env_prefix=$1
+    local unit_file="$XDG_CONFIG_CANON/systemd/user/quickshellua.service"
+    if [ "$INIT_SYSTEM" = "systemd" ] && [ -f "$unit_file" ] && command -v systemctl >/dev/null 2>&1 \
+            && systemctl --user is-enabled --quiet quickshellua.service 2>/dev/null; then
+        systemctl --user restart quickshellua.service >/dev/null 2>&1 || true
+    else
+        # shellcheck disable=SC2086
+        nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null &
+        disown 2>/dev/null || true
+    fi
+}
+
 launch_quickshell_now() {
     if [ -z "${WAYLAND_DISPLAY:-}" ] || [ -z "${XDG_RUNTIME_DIR:-}" ]; then
         warn "WAYLAND_DISPLAY or XDG_RUNTIME_DIR is not set; skipping live launch."
         say "Start manually inside your Wayland session: quickshell -p \"$TARGET/shell.qml\""
+        SKIPPED_SUMMARY+=("Live launch (no active Wayland session)")
         return 0
     fi
 
@@ -1561,21 +1665,34 @@ launch_quickshell_now() {
 
     local env_prefix=""
     env_prefix=$(build_quickshell_env_prefix)
+    _start_quickshell_process "$env_prefix"
 
-    local unit_file="$XDG_CONFIG_CANON/systemd/user/quickshellua.service"
-    if [ -f "$unit_file" ] && command -v systemctl >/dev/null 2>&1 \
-            && systemctl --user is-enabled --quiet quickshellua.service 2>/dev/null; then
-        systemctl --user restart quickshellua.service >/dev/null 2>&1 || true
-    else
-        # shellcheck disable=SC2086
-        nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null &
-        disown 2>/dev/null || true
+    # Interactive upgrade crash-guard: verify quickshell stays alive for 5s;
+    # if it crashes during those 5s in a live Wayland session, roll back to .previous.
+    local interactive_upgrade=0
+    if [ "$IS_UPGRADE" -eq 1 ] && [ "$DRY" -eq 0 ] && [ "$AUTO_YES" -eq 0 ] \
+            && [ -d "$TARGET/.previous" ] && { [ -t 0 ] || [ -r /dev/tty ]; }; then
+        interactive_upgrade=1
     fi
 
-    # Health-check after startup
-    sleep 1.8
+    local alive=1
+    if [ "$interactive_upgrade" -eq 1 ]; then
+        local sec=0
+        for sec in 1 2 3 4 5; do
+            sleep 1
+            if ! pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1; then
+                alive=0
+                warn "QuickShellUA exited unexpectedly within ${sec}s after upgrade."
+                break
+            fi
+        done
+    else
+        sleep 1.8
+        pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1 || alive=0
+    fi
+
     local sock="${XDG_RUNTIME_DIR}/qsua/daemon.sock"
-    if pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1; then
+    if [ "$alive" -eq 1 ]; then
         if [ -S "$sock" ]; then
             say "QuickShellUA is running and daemon socket is healthy ($sock)."
         else
@@ -1585,6 +1702,21 @@ launch_quickshell_now() {
             hyprctl reload >/dev/null 2>&1 || warn "hyprctl reload returned non-zero (continuing)."
         fi
         return 0
+    fi
+
+    if [ "$interactive_upgrade" -eq 1 ]; then
+        warn "Attempting automatic rollback to previous working snapshot ($TARGET/.previous)..."
+        if restore_previous_snapshot "$TARGET/.previous" "$TARGET"; then
+            _start_quickshell_process "$env_prefix"
+            sleep 1.5
+            if pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1; then
+                warn "Rollback succeeded: previous QuickShellUA version is running again."
+            else
+                warn "Previous version restored, but did not stay running automatically."
+            fi
+            FAILED_PKGS+=("Upgrade v${APP_VERSION} crashed on startup and was automatically rolled back (run 'qsua doctor' to inspect)")
+            return 1
+        fi
     fi
 
     warn "QuickShellUA did not stay running after launch."
@@ -1630,6 +1762,39 @@ if [ "$NO_LAUNCH" -eq 0 ]; then
     fi
 fi
 
+print_install_summary() {
+    printf '\n'
+    say "=== QuickShellUA Installation Summary ==="
+    printf '  Version       : %s (init: %s, pm: %s)\n' "$APP_VERSION" "$INIT_SYSTEM" "$PKG_MANAGER"
+    printf '  Target        : %s\n' "$TARGET"
+    printf '  Pictures dir  : %s\n' "$PICTURES_DIR"
+    if [ -d "$TARGET/.previous" ]; then
+        printf '  Rollback      : ./install.sh --rollback (snapshot: %s/.previous)\n' "$TARGET"
+    fi
+    if [ "${#INSTALLED_SUMMARY[@]}" -gt 0 ]; then
+        printf '  Installed     :\n'
+        local item=""
+        for item in "${INSTALLED_SUMMARY[@]}"; do
+            printf '    + %s\n' "$item"
+        done
+    fi
+    if [ "${#SKIPPED_SUMMARY[@]}" -gt 0 ]; then
+        printf '  Skipped       :\n'
+        local item=""
+        for item in "${SKIPPED_SUMMARY[@]}"; do
+            printf '    - %s\n' "$item"
+        done
+    fi
+    if [ "${#FAILED_PKGS[@]}" -gt 0 ]; then
+        printf '  Needs attention / manual install:\n'
+        local item=""
+        for item in "${FAILED_PKGS[@]}"; do
+            printf '    ! %s\n' "$item"
+        done
+    fi
+}
+
+print_install_summary
 say "Start: quickshell -p \"$TARGET/shell.qml\""
 say "State saved: $STATE_DIR/state (version=$APP_VERSION, qsua_mode=$QSUA_MODE)"
 

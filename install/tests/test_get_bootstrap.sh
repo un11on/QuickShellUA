@@ -28,7 +28,7 @@ while [ "$#" -gt 0 ]; do
             out=$2
             shift 2
             ;;
-        -H|--connect-timeout|--max-time)
+        -H|--connect-timeout|--max-time|--retry|--speed-limit|--speed-time)
             shift 2
             ;;
         -*)
