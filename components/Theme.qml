@@ -301,11 +301,16 @@ QtObject {
     readonly property int spaceLg: 16
     readonly property int spaceXl: 24
 
+    // === DPI & RENDERING TOKENS (DisplayScaleService) ===
+    readonly property int textRenderType: DisplayScaleService.activeTextRenderType
+    readonly property real hairline: DisplayScaleService.activeHairline
+    readonly property real uiScale: DisplayScaleService.activeUiScale
+
     // === RADII ===
-    readonly property int radiusSm: 8
-    readonly property int radiusMd: 12
-    readonly property int radiusLg: 16
-    readonly property int radiusXl: 20
+    readonly property int radiusSm: Math.round(8 * DisplayScaleService.activeRadiusScale)
+    readonly property int radiusMd: Math.round(12 * DisplayScaleService.activeRadiusScale)
+    readonly property int radiusLg: Math.round(16 * DisplayScaleService.activeRadiusScale)
+    readonly property int radiusXl: Math.round(20 * DisplayScaleService.activeRadiusScale)
     readonly property int radiusRound: 9999
 
     // ================= АНІМАЦІЇ (Config.Animations.*) =================

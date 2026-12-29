@@ -311,6 +311,7 @@ var dict = {
         "group_panel_space": "Panel & Workspace",
         "sub_panel_layout": "Layout & Style",
         "sub_panel_builder": "Builder",
+        "sub_workspace_profiles": "Profiles",
         "group_devices": "Devices",
         "sub_media_player": "Player",
         "sub_media_lyrics": "Lyrics",
@@ -452,6 +453,7 @@ var dict = {
         "no_networks_found": "No networks found",
         "click_update_at_the_bottom": "Click Update at the bottom",
         "current_connection": "Current connection",
+        "share_qr": "Share (QR)",
         "no_active_wi_fi_connection": "No active Wi-Fi connection",
         "available_networks": "Available networks · ",
         "network_not_found": "Network not found",
@@ -483,6 +485,16 @@ var dict = {
         "online": "ONLINE",
         "standby": "STANDBY"
     },
+    "wifi_qr": {
+        "title": "Share Wi-Fi",
+        "show": "Show",
+        "hide": "Hide",
+        "loading": "Loading…",
+        "open_network": "Open network",
+        "unknown_network": "Unknown network",
+        "err_no_wifi": "No active Wi-Fi connection",
+        "err_password_unavailable": "Could not read the network password"
+    },
     "workspaceoverview": {
         "window_moved_to_workspace": "Window moved to workspace ",
         "workspaces": "WORKSPACES",
@@ -494,6 +506,10 @@ var dict = {
         "close": "close",
         "screen_2": "screen",
         "no_workspaces_found": "No workspaces found",
+        "profiles_label": "Profiles",
+        "profile_launched": "Launched '{name}' ({count})",
+        "profile_empty_hint": "Profile '{name}' has no apps yet.",
+        "profile_open_settings": "Configure",
         "release_over_the_desired_workspace": "Release over the desired workspace",
         "drag_the_window_to_another_workspace": "Drag the window to another workspace",
         "esc_to_close": "Esc to close",
@@ -823,7 +839,16 @@ var dict = {
             "files_hint_title": "File Search",
             "files_hint_desc": "Type at least 2 characters after f or /",
             "files_no_matches": "No matching files",
-            "files_header": "Files"
+            "files_header": "Files",
+            "power_proc_title": "Processes & ports",
+            "power_svc_title": "User systemd services",
+            "power_loading": "Loading…",
+            "power_ssh_empty": "~/.ssh/config not found",
+            "power_docker_missing": "Docker is not installed or daemon unavailable",
+            "power_proc_footer": "Enter: SIGTERM · Shift+Enter: SIGKILL · Alt+R: renice +10",
+            "power_ssh_footer": "Enter: open SSH in terminal",
+            "power_docker_footer": "Enter: start/stop · Shift+Enter: logs · Alt+R: restart",
+            "power_svc_footer": "Enter: restart · Shift+Enter: journalctl · Alt+R: start/stop"
         },
         "palettedata": {
             "applications": "Applications",
@@ -1621,6 +1646,14 @@ var dict = {
             "bar_visualizer_desc": "GPU audio spectrum strip (Bars / Mirror / Wave)",
             "visualizer_width": "Width",
             "visualizer_hide_idle": "Hide when idle",
+            "scratchpad": "Scratchpad",
+            "scratchpad_desc": "Quick Hyprland special workspaces and stashed windows",
+            "scratchpad_style": "Style:",
+            "scratchpad_style_icons": "Icons",
+            "scratchpad_style_compact": "Compact",
+            "scratchpad_show_empty": "Show unlaunched slots",
+            "scratchpad_slots": "Slots and commands",
+            "scratchpad_cmd_placeholder": "Auto-detect (or custom command)",
             "smart_capsule_desc": "Live activities, task progress, media & quick access hub",
             "capsule_idle_mode": "Idle mode:",
             "capsule_mode_clock_media": "Clock + Media",
@@ -1700,6 +1733,16 @@ var dict = {
             "density_mode": "Density mode",
             "geometry_only_manual_changes_below_are_avail": "geometry only; manual changes below are available",
             "workspace_indicator_style": "Workspace indicator style",
+            "ws_profiles_title": "Workspace profiles",
+            "ws_profiles_hint": "Available in Super+Tab → Profiles",
+            "ws_profile_icon": "Icon:",
+            "ws_profile_name": "Name:",
+            "ws_short": "WS",
+            "ws_profile_cmd_placeholder": "Command (e.g. code, kitty, spotify)",
+            "ws_profile_empty": "No apps configured in this profile yet",
+            "ws_profile_add_app": "Add app",
+            "ws_profile_silent": "Silent",
+            "ws_profile_launch": "Launch profile",
             "digits_occupied": "Digits + occupied",
             "dots": "Dots",
             "segments": "Segments",
@@ -1930,6 +1973,7 @@ var dict = {
             "kb_overview": "Workspace Overview",
             "kb_power": "Power Overlay",
             "kb_ws_icons": "Toggle workspace app icons",
+            "kb_magnifier": "GPU screen magnifier (zoomIn / zoomOut)",
             "kb_osd": "On-screen display (volume, brightness, Caps/NumLock)",
             "keybinds_rmb_title": "Control Center · right-click shortcuts",
             "kb_rmb_wifi": "Wi-Fi Solar System",
@@ -1944,6 +1988,11 @@ var dict = {
             "kb_rmb_dnd_key": "RMB · DND",
             "video_showcase_title": "Video Showcase Mode",
             "video_showcase_desc": "Disables OBS layer hiding (no_screen_share), auto-DND, and automatic privacy blur while recording video (screenshot studio, workspace overview, notifications).",
+            "shot_redact_title": "Pixelate redaction tool (Redact)",
+            "shot_redact_desc": "Irreversibly pixelates selected private areas (tokens, IPs, emails, faces) directly in the PNG pixel buffer before saving or copying.",
+            "shot_redact_block_size": "Pixelation block size",
+            "shot_redact_size_medium": "Medium (14 px)",
+            "shot_redact_size_large": "Large (24 px)",
             "updates_section": "Shell updates",
             "update_to_version": "Update to {version}",
             "rollback_button": "Roll back to previous version",
@@ -3031,7 +3080,8 @@ var dict = {
             "intelligence": "Intelligence",
             "weather": "Weather",
             "notes": "Notes",
-            "timer": "Timer"
+            "timer": "Timer",
+            "qr": "QR"
         },
         "ai": {
             "select_model": "Select model",
@@ -3121,11 +3171,14 @@ var dict = {
             "copy_md": "Copy Markdown",
             "export_md": "Export to ~/Documents/*.md",
             "exported": "Exported to ~/Documents",
-            "editor_placeholder": "Start writing… Markdown & checklists (- [ ]) are supported",
+            "editor_placeholder": "Start writing…",
             "empty_preview": "Note is empty — switch to Edit to start writing.",
             "words_chars": "{words} w · {chars} ch",
             "saving": "Saving…",
             "saved": "Saved",
+            "clear": "Clear",
+            "copy": "Copy",
+            "copied": "Copied",
             "doc_title_placeholder": "Document title…",
             "sheet_placeholder": "Start writing or click ← to pick a ready-made template…",
             "templates_tooltip": "Templates & Examples",
@@ -3177,6 +3230,17 @@ var dict = {
             "blk_link_title": "Link & Divider",
             "blk_link_preview": "Clickable Markdown link + horizontal line",
             "blk_link_body": "[Link title](https://example.com)\n\n---"
+        },
+        "qr": {
+            "from_clipboard": "From clipboard",
+            "text": "Text",
+            "current_wifi": "Current Wi-Fi",
+            "placeholder": "Enter text or a link…",
+            "wifi_placeholder": "Wi-Fi: {ssid}",
+            "empty": "Enter text or pick a source",
+            "clipboard_empty": "Clipboard is empty",
+            "wifi_loading": "Reading Wi-Fi details…",
+            "wifi_loaded": "Wi-Fi: {ssid}"
         },
         "timer": {
             "subtab_timer": "Timer",
@@ -3341,5 +3405,102 @@ var dict = {
         "doc_build_btn": "Build",
         "doc_copy_fix": "Copy command",
         "doc_copied": "Copied"
+    },
+    "scratchpad": {
+        "title": "Scratchpad",
+        "stash_active": "Stash window",
+        "quick_slots": "Quick slots",
+        "stashed_windows": "Stashed windows",
+        "status_open": "Open",
+        "status_running": "Running",
+        "app_not_found": "App for '{name}' not found. Set a command in Panel Constructor."
+    },
+    "keystroke": {
+        "title": "Keystroke Visualizer",
+        "status_on": "Active (evdev · click-through)",
+        "status_off": "Off (0% overhead)",
+        "shortcuts_only_short": "Shortcuts only",
+        "auto_record_short": "Auto on screen record",
+        "perm_hint": "No access to /dev/input — run: sudo usermod -aG input $USER"
+    },
+    "magnifier": {
+        "title": "GPU Magnifier (FastMagnifier)",
+        "zoom_status": "Zoom: {zoom}",
+        "loupe_button": "Pixel loupe"
+    },
+    "bluetooth_battery": {
+        "low_title": "Low Bluetooth battery",
+        "low_body": "{name}: {percent}% remaining"
+    },
+    "audio_autopause": {
+        "on_disconnect": "Auto-pause on headphone disconnect",
+        "on_disconnect_hint": "Pauses playback when Bluetooth or wired headphones fall back to built-in speakers",
+        "on_lock": "Auto-pause on screen lock",
+        "on_lock_hint": "Pauses active media players when the session locks",
+        "toast_title": "Playback paused",
+        "toast_headphone_body": "Headphones disconnected"
+    },
+    "audio_dsp": {
+        "equalizer": "Equalizer",
+        "mic_muted": "Microphone muted",
+        "voice_check": "Voice check",
+        "voice_recording": "Recording…",
+        "voice_playing": "Playing…",
+        "denoise": "Noise suppression"
+    },
+    "eco": {
+        "title": "Eco Mode",
+        "status_on": "Active · effects paused, power-saver",
+        "status_off": "Auto-trigger at ≤ {threshold}% battery",
+        "auto_label": "Auto on low battery",
+        "auto_enabled_title": "Eco Mode enabled",
+        "auto_enabled_body": "Battery at {percent}% — decorative effects paused, power-saver activated"
+    },
+    "vpn": {
+        "module_desc": "Active VPN indicator (WireGuard / OpenVPN / Tailscale)",
+        "status_off": "VPN disconnected",
+        "profiles_count": "Profiles: {count}",
+        "no_profiles": "No VPN profiles",
+        "empty_hint": "Add WireGuard or OpenVPN in NetworkManager or install Tailscale"
+    },
+    "safemode": {
+        "banner_title": "Safe Mode (basic bar)",
+        "exit_button": "Exit Safe Mode",
+        "module_failed_title": "Module isolated",
+        "module_failed_body": "Failed to load '{module}' — click the badge to retry or disable the module",
+        "widget_error": "Widget '{name}' failed",
+        "retry": "Retry",
+        "disable": "Disable"
+    },
+    "voice": {
+        "dictate": "Voice",
+        "transcribing": "Transcribing…",
+        "missing_bin": "Voice dictation needs whisper-cli and a local model (~148 MB)",
+        "missing_model": "Local speech model ggml-base.bin is not downloaded yet (~148 MB)",
+        "failed": "Voice transcription failed",
+        "empty_result": "No speech detected",
+        "install_button": "Install",
+        "installing_short": "Installing whisper-cli…",
+        "installing_progress": "Installing… {percent}%",
+        "install_capsule_title": "Installing voice dictation",
+        "install_done": "Voice dictation ready",
+        "install_failed": "Failed to install whisper-cli"
+    },
+    "updates": {
+        "capsule_title": "{count} updates available",
+        "capsule_detail": "Review",
+        "view_action": "Review",
+        "dismiss_action": "Hide",
+        "popup_title": "System updates ({count})",
+        "run_terminal": "Update in terminal",
+        "copy_cmd": "Copy command",
+        "settings_title": "Update monitor (Quiet window)",
+        "settings_subtitle": "Rootless check every {hours} h",
+        "quiet_window_title": "Quiet window",
+        "quiet_window_desc": "Defers Smart Capsule card during fullscreen, DND, screen recording, and Eco Mode",
+        "check_now": "Check now"
+    },
+    "display_scale": {
+        "auto_adapt_title": "Auto-adapt DPI and fonts"
     }
 }

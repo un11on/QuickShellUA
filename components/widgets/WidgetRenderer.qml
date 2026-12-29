@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import ".."
 import "."
 
 PanelWindow {
@@ -34,7 +35,7 @@ PanelWindow {
     }
 
     screen: targetScreen
-    visible: targetScreen !== null
+    visible: targetScreen !== null && !SafeModeService.safeMode
     color: Qt.rgba(0, 0, 0, 0)
     surfaceFormat.opaque: false
     exclusionMode: ExclusionMode.Ignore

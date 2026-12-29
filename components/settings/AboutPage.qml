@@ -1017,6 +1017,137 @@ Item {
                         }
                     }
                 }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: Theme.softBorder
+                    opacity: 0.6
+                }
+
+                // Redact / Pixelate tool in qsua shot
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: Math.max(redactTextCol.implicitHeight, redactToggle.height)
+
+                    Column {
+                        id: redactTextCol
+                        anchors.left: parent.left
+                        anchors.right: redactToggle.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        Text {
+                            width: parent.width
+                            text: I18n.t("settings.aboutpage.shot_redact_title")
+                            color: Theme.text
+                            font.family: Theme.fontUi
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: I18n.t("settings.aboutpage.shot_redact_desc")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: redactToggle
+                        anchors.right: parent.right
+                        anchors.rightMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        z: 5
+                        color: Config.shotEnableRedactTool ? Theme.accent : Theme.bgSurface
+                        border.color: Config.shotEnableRedactTool
+                            ? Theme.accent
+                            : (redactMa.containsMouse ? Theme.accent : Theme.glassBorderHover)
+                        border.width: 1
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                        Rectangle {
+                            x: Config.shotEnableRedactTool ? parent.width - width - 3 : 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: Config.shotEnableRedactTool ? Theme.bgBase : Theme.textSub
+                            Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
+                        }
+
+                        MouseArea {
+                            id: redactMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.setProp("Shot.enableRedactTool", !Config.shotEnableRedactTool)
+                        }
+                    }
+                }
+
+                // Pixelate block size selector (Середній 14 px / Великий 24 px)
+                RowLayout {
+                    visible: Config.shotEnableRedactTool
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Text {
+                        text: I18n.t("settings.aboutpage.shot_redact_block_size")
+                        color: Theme.textSub
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                        Layout.fillWidth: true
+                    }
+
+                    Repeater {
+                        model: [
+                            { size: 14, key: "settings.aboutpage.shot_redact_size_medium" },
+                            { size: 24, key: "settings.aboutpage.shot_redact_size_large" }
+                        ]
+
+                        delegate: Rectangle {
+                            id: bsChip
+                            required property var modelData
+                            readonly property bool active: Config.shotRedactBlockSize === modelData.size
+
+                            Layout.preferredHeight: 26
+                            Layout.preferredWidth: bsTxt.implicitWidth + 18
+                            radius: 8
+                            color: active
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                : Theme.bgSurface
+                            border.width: 1
+                            border.color: active ? Theme.accent : Theme.softBorder
+
+                            Text {
+                                id: bsTxt
+                                anchors.centerIn: parent
+                                text: I18n.t(bsChip.modelData.key)
+                                color: bsChip.active ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                font.weight: bsChip.active ? Font.DemiBold : Font.Normal
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Config.setProp("Shot.redactBlockSize", bsChip.modelData.size)
+                            }
+                        }
+                    }
+                }
             }
 
             InfoCard {
@@ -1032,6 +1163,7 @@ Item {
                         { labelKey: "settings.aboutpage.kb_overview",   keys: "SUPER + TAB" },
                         { labelKey: "settings.aboutpage.kb_power",      keys: "SUPER + ESC" },
                         { labelKey: "settings.aboutpage.kb_ws_icons",   keys: "SUPER + X" },
+                        { labelKey: "settings.aboutpage.kb_magnifier",  keys: "SUPER + SCROLL" },
                         { labelKey: "settings.aboutpage.kb_osd",        keys: "VOL / BRI / LOCK" }
                     ]
 
@@ -1202,6 +1334,44 @@ Item {
                             gc()
                             Qt.callLater(perfCard.refreshPerf)
                         }
+                    }
+                }
+            }
+
+            // ---------------- Монітор системних оновлень (Тихе вікно) ----------------
+            SettingsCard {
+                Layout.fillWidth: true
+
+                SettingsToggleRow {
+                    title: I18n.t("updates.settings_title")
+                    subtitle: UpdateMonitorService.count > 0
+                        ? I18n.t("updates.capsule_title", { count: UpdateMonitorService.count })
+                        : I18n.t("updates.settings_subtitle", { hours: Config.updatesIntervalHours })
+                    checked: Config.updatesEnabled
+                    onToggled: Config.setProp("Updates.enabled", !Config.updatesEnabled)
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: Theme.hairline
+                    color: Theme.softBorder
+                    opacity: 0.7
+                }
+
+                SettingsRow {
+                    title: I18n.t("updates.quiet_window_title")
+                    subtitle: I18n.t("updates.quiet_window_desc")
+                    showDivider: false
+
+                    SettingsSwitch {
+                        checked: Config.updatesQuietWindowEnabled
+                        onToggled: Config.setProp("Updates.quietWindowEnabled", !Config.updatesQuietWindowEnabled)
+                    }
+
+                    StudioButton {
+                        label: UpdateMonitorService.checking ? "…" : I18n.t("updates.check_now")
+                        primary: true
+                        onClicked: UpdateMonitorService.checkNow()
                     }
                 }
             }

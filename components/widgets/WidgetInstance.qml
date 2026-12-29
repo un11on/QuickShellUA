@@ -86,16 +86,14 @@ Item {
         border.width: root.frameHidden ? 0 : (root.editMode ? (root.selected ? 3 : 2) : 1)
         clip: true
 
-        Loader {
+        SafeModuleHost {
             id: widgetLoader
             anchors.fill: parent
-            anchors.margins: root.editMode ? 24 : 0
+            contentMargins: root.editMode ? 24 : 0
+            moduleId: root.widgetId
+            moduleKind: "widget"
+            compact: false
             source: root.definition ? root.definition.component : ""
-
-            onStatusChanged: {
-                if (status === Loader.Error)
-                    console.error("Widget load failed:", root.widgetId, source)
-            }
         }
 
         Binding {

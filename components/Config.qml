@@ -75,6 +75,7 @@ QtObject {
                 ],
                 "disabled": [
                     { "id": "activewindow", "size": "normal", "display": "both" },
+                    { "id": "scratchpad", "size": "normal", "display": "icon" },
                     { "id": "mediaplayer", "size": "normal", "display": "both",
                       "showArt": true, "showArtist": true, "showTitle": true,
                       "showControls": true, "maxTitleLength": 28,
@@ -148,9 +149,33 @@ QtObject {
             "hideWhenIdle": true,
             "hideInFullscreen": true
         },
+        "Scratchpad": {
+            "style": "icons",
+            "showEmptySlots": true,
+            "slots": [
+                { "id": "term",     "label": "Термінал",    "icon": "󰆍", "command": "", "enabled": true },
+                { "id": "telegram", "label": "Telegram",    "icon": "󰍡", "command": "", "enabled": true },
+                { "id": "notes",    "label": "Нотатки",     "icon": "󰠮", "command": "", "enabled": true },
+                { "id": "calc",     "label": "Калькулятор", "icon": "󰃬", "command": "", "enabled": true }
+            ]
+        },
+        "workspaceProfiles": [
+            { "id": "code",   "name": "Код",        "icon": "󰨞", "apps": [] },
+            { "id": "stream", "name": "Стрім",      "icon": "󰑋", "apps": [] },
+            { "id": "chill",  "name": "Відпочинок", "icon": "󰊗", "apps": [] }
+        ],
         "Diagnostics": {
             "memoryPressureMonitor": false,
             "memoryPressureThresholdMiB": 420
+        },
+        "Shot": {
+            "enableRedactTool": true,
+            "redactBlockSize": 14
+        },
+        "Keystroke": {
+            "enabled": false,
+            "shortcutsOnly": true,
+            "autoOnRecord": false
         },
         "Animations": {
             "enabled": true,
@@ -327,6 +352,29 @@ QtObject {
             "weatherLat": 0.0,
             "weatherLon": 0.0,
             "weatherUnit": "celsius"
+        },
+        "Audio": {
+            "autoPauseOnHeadphoneDisconnect": true,
+            "autoPauseOnLock": true,
+            "eqPreset": "flat",
+            "micDenoise": false
+        },
+        "Power": {
+            "ecoAutoEnabled": true,
+            "ecoThreshold": 20
+        },
+        "Voice": {
+            "whisperBin": "",
+            "modelPath": "",
+            "language": "auto"
+        },
+        "Updates": {
+            "enabled": true,
+            "intervalHours": 72,
+            "quietWindowEnabled": true
+        },
+        "Display": {
+            "autoAdaptDpi": true
         }
     })
 
@@ -618,7 +666,7 @@ QtObject {
     }
 
     function normalizeLayout(layout) {
-        var allIds = ["workspaces", "activewindow", "clock", "capsule", "visualizer", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer", "keyboardlayout"]
+        var allIds = ["workspaces", "activewindow", "clock", "capsule", "visualizer", "scratchpad", "vpn", "wifi", "bluetooth", "volume", "notifications", "tray", "ai", "mediaplayer", "keyboardlayout"]
         var res = {
             left: (layout && Array.isArray(layout.left)) ? JSON.parse(JSON.stringify(layout.left)) : [],
             center: (layout && Array.isArray(layout.center)) ? JSON.parse(JSON.stringify(layout.center)) : [],
@@ -1066,6 +1114,52 @@ QtObject {
         ? settings.BarVisualizer.hideWhenIdle !== false : defaults.BarVisualizer.hideWhenIdle
     property bool   barVisualizerHideInFullscreen: (settings && settings.BarVisualizer && settings.BarVisualizer.hideInFullscreen !== undefined)
         ? settings.BarVisualizer.hideInFullscreen !== false : defaults.BarVisualizer.hideInFullscreen
+    // Scratchpad Dock (TopBar LEGO module)
+    property string scratchpadStyle: (settings && settings.Scratchpad && settings.Scratchpad.style === "compact")
+        ? "compact" : "icons"
+    property bool   scratchpadShowEmptySlots: (settings && settings.Scratchpad && settings.Scratchpad.showEmptySlots !== undefined)
+        ? settings.Scratchpad.showEmptySlots !== false : defaults.Scratchpad.showEmptySlots
+    property var    scratchpadSlots: {
+        var raw = (settings && settings.Scratchpad && Array.isArray(settings.Scratchpad.slots))
+            ? settings.Scratchpad.slots : defaults.Scratchpad.slots
+        var out = []
+        for (var i = 0; i < raw.length; ++i) {
+            var s = raw[i]
+            if (!s || !s.id) continue
+            out.push({
+                id: String(s.id),
+                label: String(s.label || s.id),
+                icon: String(s.icon || "󰏤"),
+                command: String(s.command || ""),
+                enabled: s.enabled !== false
+            })
+        }
+        return out.length > 0 ? out : defaults.Scratchpad.slots
+    }
+
+    function setScratchpadSlotProp(slotId, prop, value) {
+        var sid = String(slotId || "").trim()
+        if (!sid) return
+        var updated = JSON.parse(JSON.stringify(settings))
+        if (!updated.Scratchpad || typeof updated.Scratchpad !== "object")
+            updated.Scratchpad = JSON.parse(JSON.stringify(defaults.Scratchpad))
+        if (!Array.isArray(updated.Scratchpad.slots) || updated.Scratchpad.slots.length === 0)
+            updated.Scratchpad.slots = JSON.parse(JSON.stringify(defaults.Scratchpad.slots))
+        for (var i = 0; i < updated.Scratchpad.slots.length; ++i) {
+            if (updated.Scratchpad.slots[i] && String(updated.Scratchpad.slots[i].id) === sid) {
+                if (prop === "enabled")
+                    updated.Scratchpad.slots[i].enabled = value === true
+                else if (prop === "command")
+                    updated.Scratchpad.slots[i].command = String(value || "").trim().slice(0, 160)
+                else if (prop === "label")
+                    updated.Scratchpad.slots[i].label = String(value || sid).trim().slice(0, 40)
+                break
+            }
+        }
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
     property bool   capsuleSourceNotifications: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.notifications !== undefined)
         ? settings.Capsule.sources.notifications !== false : defaults.Capsule.sources.notifications
     property bool   capsuleSourcePackages: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.packages !== undefined)
@@ -1076,6 +1170,121 @@ QtObject {
         ? settings.Capsule.sources.timers !== false : defaults.Capsule.sources.timers
     property bool   capsuleSourceAi: (settings && settings.Capsule && settings.Capsule.sources && settings.Capsule.sources.ai !== undefined)
         ? settings.Capsule.sources.ai !== false : defaults.Capsule.sources.ai
+    // Workspace Profiles (3 editable profiles for Super+Tab / WorkspaceOverview)
+    property var workspaceProfiles: {
+        var raw = (settings && Array.isArray(settings.workspaceProfiles))
+            ? settings.workspaceProfiles : defaults.workspaceProfiles
+        var out = []
+        for (var i = 0; i < raw.length && i < 3; ++i) {
+            var p = raw[i]
+            if (!p || typeof p !== "object") continue
+            var apps = []
+            if (Array.isArray(p.apps)) {
+                for (var j = 0; j < p.apps.length && j < 12; ++j) {
+                    var a = p.apps[j]
+                    if (!a || typeof a !== "object") continue
+                    var ws = Math.max(1, Math.min(10, Math.round(Number(a.workspace) || 1)))
+                    apps.push({
+                        workspace: ws,
+                        cmd: String(a.cmd || "").trim().slice(0, 200),
+                        silent: a.silent !== false
+                    })
+                }
+            }
+            out.push({
+                id: String(p.id || ("profile-" + (i + 1))),
+                name: String(p.name || ("Profile " + (i + 1))).slice(0, 32),
+                icon: String(p.icon || "󰍹").slice(0, 12),
+                apps: apps
+            })
+        }
+        return out.length > 0 ? out : defaults.workspaceProfiles
+    }
+
+    function _ensureWorkspaceProfiles(updated) {
+        if (!Array.isArray(updated.workspaceProfiles) || updated.workspaceProfiles.length === 0)
+            updated.workspaceProfiles = JSON.parse(JSON.stringify(defaults.workspaceProfiles))
+        return updated.workspaceProfiles
+    }
+
+    function setWorkspaceProfileProp(profileId, prop, value) {
+        var pid = String(profileId || "")
+        var updated = JSON.parse(JSON.stringify(settings))
+        var list = _ensureWorkspaceProfiles(updated)
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] && String(list[i].id) === pid) {
+                if (prop === "name")
+                    list[i].name = String(value || "").trim().slice(0, 32)
+                else if (prop === "icon")
+                    list[i].icon = String(value || "󰍹").trim().slice(0, 12)
+                break
+            }
+        }
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
+
+    function addWorkspaceProfileApp(profileId, workspace, cmd, silent) {
+        var pid = String(profileId || "")
+        var updated = JSON.parse(JSON.stringify(settings))
+        var list = _ensureWorkspaceProfiles(updated)
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] && String(list[i].id) === pid) {
+                if (!Array.isArray(list[i].apps))
+                    list[i].apps = []
+                if (list[i].apps.length < 12) {
+                    list[i].apps.push({
+                        workspace: Math.max(1, Math.min(10, Math.round(Number(workspace) || 1))),
+                        cmd: String(cmd || "").trim().slice(0, 200),
+                        silent: silent !== false
+                    })
+                }
+                break
+            }
+        }
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
+
+    function removeWorkspaceProfileApp(profileId, appIndex) {
+        var pid = String(profileId || "")
+        var idx = Number(appIndex)
+        var updated = JSON.parse(JSON.stringify(settings))
+        var list = _ensureWorkspaceProfiles(updated)
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] && String(list[i].id) === pid && Array.isArray(list[i].apps)) {
+                if (idx >= 0 && idx < list[i].apps.length)
+                    list[i].apps.splice(idx, 1)
+                break
+            }
+        }
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
+
+    function setWorkspaceProfileAppProp(profileId, appIndex, prop, value) {
+        var pid = String(profileId || "")
+        var idx = Number(appIndex)
+        var updated = JSON.parse(JSON.stringify(settings))
+        var list = _ensureWorkspaceProfiles(updated)
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] && String(list[i].id) === pid && Array.isArray(list[i].apps) && list[i].apps[idx]) {
+                if (prop === "workspace")
+                    list[i].apps[idx].workspace = Math.max(1, Math.min(10, Math.round(Number(value) || 1)))
+                else if (prop === "cmd")
+                    list[i].apps[idx].cmd = String(value || "").trim().slice(0, 200)
+                else if (prop === "silent")
+                    list[i].apps[idx].silent = value === true
+                break
+            }
+        }
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
     // Diagnostics / Memory Pressure (disabled by default -> 0 idle timers)
     property bool   diagnosticsMemoryPressureMonitor: (settings && settings.Diagnostics && settings.Diagnostics.memoryPressureMonitor !== undefined)
         ? settings.Diagnostics.memoryPressureMonitor === true : defaults.Diagnostics.memoryPressureMonitor
@@ -1084,6 +1293,19 @@ QtObject {
             ? settings.Diagnostics.memoryPressureThresholdMiB : defaults.Diagnostics.memoryPressureThresholdMiB)
         return (!isNaN(v) && v >= 200 && v <= 2048) ? Math.round(v) : defaults.Diagnostics.memoryPressureThresholdMiB
     }
+    // Shot Studio (qsua shot)
+    property bool   shotEnableRedactTool: (settings && settings.Shot && settings.Shot.enableRedactTool !== undefined)
+        ? settings.Shot.enableRedactTool !== false : defaults.Shot.enableRedactTool
+    property int    shotRedactBlockSize: {
+        var bs = Number(settings && settings.Shot && settings.Shot.redactBlockSize !== undefined
+            ? settings.Shot.redactBlockSize : defaults.Shot.redactBlockSize)
+        return (bs === 24) ? 24 : 14
+    }
+    // Keystroke Visualizer (Screenkey; 0% idle & 0 evdev fds when disabled)
+    property bool   keystrokeEnabled: (settings && settings.Keystroke && settings.Keystroke.enabled === true)
+    property bool   keystrokeShortcutsOnly: (settings && settings.Keystroke && settings.Keystroke.shortcutsOnly !== undefined)
+        ? settings.Keystroke.shortcutsOnly !== false : defaults.Keystroke.shortcutsOnly
+    property bool   keystrokeAutoOnRecord: (settings && settings.Keystroke && settings.Keystroke.autoOnRecord === true)
 
     function enableAllWinterAtmosphere() {
         setProp("winterAtmosphere.enabled", true)
@@ -1371,6 +1593,37 @@ QtObject {
         ? settings.MediaPlayer.visualizerEnabled !== false : true
     property string mediaPlayerVisualizerStyle: (settings && settings.MediaPlayer && settings.MediaPlayer.visualizerStyle)
         ? String(settings.MediaPlayer.visualizerStyle) : "bars"
+    // Audio auto-pause
+    property bool   audioAutoPauseOnHeadphoneDisconnect: (settings && settings.Audio && settings.Audio.autoPauseOnHeadphoneDisconnect !== undefined)
+        ? settings.Audio.autoPauseOnHeadphoneDisconnect !== false : true
+    property bool   audioAutoPauseOnLock: (settings && settings.Audio && settings.Audio.autoPauseOnLock !== undefined)
+        ? settings.Audio.autoPauseOnLock !== false : true
+    property string audioEqPreset: (settings && settings.Audio && settings.Audio.eqPreset)
+        ? String(settings.Audio.eqPreset) : "flat"
+    property bool   audioMicDenoise: (settings && settings.Audio && settings.Audio.micDenoise !== undefined)
+        ? settings.Audio.micDenoise === true : false
+    // Eco Mode Auto-Trigger
+    property bool   powerEcoAutoEnabled: (settings && settings.Power && settings.Power.ecoAutoEnabled !== undefined)
+        ? settings.Power.ecoAutoEnabled !== false : true
+    property int    powerEcoThreshold: (settings && settings.Power && settings.Power.ecoThreshold !== undefined)
+        ? Math.max(10, Math.min(40, Math.round(Number(settings.Power.ecoThreshold)))) : 20
+    // Voice dictation (whisper.cpp)
+    property string voiceWhisperBin: (settings && settings.Voice && settings.Voice.whisperBin !== undefined)
+        ? String(settings.Voice.whisperBin) : ""
+    property string voiceModelPath: (settings && settings.Voice && settings.Voice.modelPath !== undefined)
+        ? String(settings.Voice.modelPath) : ""
+    property string voiceLanguage: (settings && settings.Voice && settings.Voice.language)
+        ? String(settings.Voice.language) : "auto"
+    // System update monitor (Smart Capsule + Quiet Window)
+    property bool   updatesEnabled: (settings && settings.Updates && settings.Updates.enabled !== undefined)
+        ? settings.Updates.enabled !== false : true
+    property int    updatesIntervalHours: (settings && settings.Updates && settings.Updates.intervalHours !== undefined)
+        ? Math.max(1, Math.min(336, Math.round(Number(settings.Updates.intervalHours)))) : 72
+    property bool   updatesQuietWindowEnabled: (settings && settings.Updates && settings.Updates.quietWindowEnabled !== undefined)
+        ? settings.Updates.quietWindowEnabled !== false : true
+    // Automatic DPI / font / hairline adaptation
+    property bool   displayAutoAdaptDpi: (settings && settings.Display && settings.Display.autoAdaptDpi !== undefined)
+        ? settings.Display.autoAdaptDpi !== false : true
     // Wallpaper Studio
     property string wallpaperFolder: (settings && settings.Wallpaper && settings.Wallpaper.folder !== undefined)
         ? String(settings.Wallpaper.folder) : defaults.Wallpaper.folder

@@ -912,6 +912,61 @@ PopupWindow {
                     }
                 }
 
+                // MPRIS Cross-Player Switcher (тільки якщо >1 плеєра)
+                Row {
+                    visible: MediaService.players.length > 1
+                    spacing: 4
+
+                    Repeater {
+                        model: MediaService.players
+                        delegate: Rectangle {
+                            id: mpSw
+                            required property var modelData
+                            readonly property bool selected: MediaService.activePlayerId === modelData.id
+                            width: 22
+                            height: 22
+                            radius: 6
+                            color: selected
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                : (mpSwMa.containsMouse ? Theme.glassBgHover : Theme.bgSurface)
+                            border.width: 1
+                            border.color: selected ? Theme.accent : Theme.softBorder
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: mpSw.modelData.icon
+                                color: mpSw.selected ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                            }
+
+                            // 4px індикатор активного відтворення
+                            Rectangle {
+                                visible: mpSw.modelData.isPlaying
+                                width: 4; height: 4; radius: 2
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: 2
+                                color: Theme.accentGreen
+                            }
+
+                            MouseArea {
+                                id: mpSwMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: MediaService.selectPlayer(mpSw.modelData.id)
+                            }
+
+                            ToolTip.visible: mpSwMa.containsMouse
+                            ToolTip.delay: 350
+                            ToolTip.text: mpSw.modelData.title
+                                ? (mpSw.modelData.identity + " · " + mpSw.modelData.title)
+                                : mpSw.modelData.identity
+                        }
+                    }
+                }
+
                 Rectangle {
                     implicitWidth: 24
                     implicitHeight: 24

@@ -64,6 +64,7 @@ Rectangle {
                 font.family: Theme.fontUi
                 font.pixelSize: 13
                 font.weight: Theme.fontWeightMedium
+                renderType: Theme.textRenderType
                 elide: Text.ElideRight
             }
 
@@ -75,6 +76,7 @@ Rectangle {
                 font.family: Theme.fontUi
                 font.weight: Theme.fontWeightRegular
                 font.pixelSize: 11
+                renderType: Theme.textRenderType
                 wrapMode: Text.WordWrap
             }
         }
@@ -92,7 +94,7 @@ Rectangle {
         anchors.leftMargin: Theme.spaceLg
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 1
+        height: Theme.hairline
         color: Theme.softBorder
         opacity: 0.7
     }

@@ -9,6 +9,7 @@ import "./components/widgets"
 import "./components/clipboard"
 import "./components/keyboard"
 import "./components/osd"
+import "./components/settings/ThemePresets.js" as ThemePresets
 
 ShellRoot {
     id: root
@@ -1833,6 +1834,552 @@ ShellRoot {
         function onIsFirstRunChanged() {
             if (Config.isFirstRun)
                 onboardingManager.open()
+        }
+    }
+
+    // =========================================================================
+    // Keystroke Visualizer (IdleLazyLoader: 0 RAM / 0 evdev fds when disabled)
+    // =========================================================================
+    readonly property bool keystrokeShouldRun: Config.keystrokeEnabled
+        || (Config.keystrokeAutoOnRecord && HyprService.sharing && HyprService.sharing.active === true)
+
+    IdleLazyLoader {
+        id: keystrokeLoader
+        sourceUrl: "components/KeystrokeOverlay.qml"
+        wanted: root.keystrokeShouldRun
+        unloadDelay: 400
+        onItemLoaded: function(loadedItem) {
+            loadedItem.activeStream = Qt.binding(function() { return root.keystrokeShouldRun })
+            loadedItem.privacyBlocked = Qt.binding(function() {
+                return (polkitPrompt && polkitPrompt.isActive === true) || LockService.locked
+            })
+        }
+    }
+
+    IpcHandler {
+        target: "keystroke"
+
+        function toggle(): string {
+            var next = !Config.keystrokeEnabled
+            Config.setProp("Keystroke.enabled", next)
+            return JSON.stringify({ ok: true, enabled: next, loaded: keystrokeLoader.loaded })
+        }
+
+        function on(): string {
+            Config.setProp("Keystroke.enabled", true)
+            return JSON.stringify({ ok: true, enabled: true, loaded: keystrokeLoader.loaded })
+        }
+
+        function off(): string {
+            Config.setProp("Keystroke.enabled", false)
+            return JSON.stringify({ ok: true, enabled: false, loaded: keystrokeLoader.loaded })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                enabled: Config.keystrokeEnabled,
+                shortcutsOnly: Config.keystrokeShortcutsOnly,
+                autoOnRecord: Config.keystrokeAutoOnRecord,
+                active: root.keystrokeShouldRun,
+                loaded: keystrokeLoader.loaded
+            })
+        }
+    }
+
+    // =========================================================================
+    // FastMagnifier (IdleLazyLoader: 0 RAM when zoom HUD hidden & loupe closed)
+    // =========================================================================
+    IdleLazyLoader {
+        id: magnifierLoader
+        sourceUrl: "components/FastMagnifierOverlay.qml"
+        wanted: MagnifierService.overlayNeeded
+        unloadDelay: 500
+    }
+
+    IpcHandler {
+        target: "magnifier"
+
+        function zoomIn(): string {
+            var z = MagnifierService.zoomIn()
+            return JSON.stringify({ ok: true, zoom: z })
+        }
+
+        function zoomOut(): string {
+            var z = MagnifierService.zoomOut()
+            return JSON.stringify({ ok: true, zoom: z })
+        }
+
+        function reset(): string {
+            var z = MagnifierService.reset()
+            return JSON.stringify({ ok: true, zoom: z })
+        }
+
+        function toggleLoupe(): string {
+            var open = MagnifierService.toggleLoupe()
+            return JSON.stringify({ ok: true, loupeOpen: open })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                zoom: MagnifierService.zoomFactor,
+                loupeOpen: MagnifierService.loupeOpen,
+                hudVisible: MagnifierService.hudVisible,
+                loaded: magnifierLoader.loaded,
+                imageReady: MagnifierService.loupeImageReady,
+                imageW: MagnifierService.loupeImageW,
+                imageH: MagnifierService.loupeImageH,
+                monitor: MagnifierService.loupeMonitor
+            })
+        }
+    }
+
+    // IPC для Audio DSP (MicMeter, EQ, Denoise, VoiceCheck)
+    IpcHandler {
+        target: "audio"
+
+        function micMeter(action: string): string {
+            var a = String(action || "stop").trim().toLowerCase()
+            if (a === "start")
+                MediaAudioService.startMicMeter()
+            else
+                MediaAudioService.stopMicMeter()
+            return JSON.stringify({ ok: true, active: MediaAudioService.micMeterActive })
+        }
+
+        function eq(preset: string): string {
+            var p = String(preset || "flat").trim().toLowerCase()
+            Config.setProp("Audio.eqPreset", p)
+            MediaAudioService.setEqPreset(p)
+            return JSON.stringify({ ok: true, preset: p })
+        }
+
+        function denoise(enabled: string): string {
+            var on = String(enabled || "").toLowerCase() === "true" || enabled === "1" || enabled === "on"
+            Config.setProp("Audio.micDenoise", on)
+            MediaAudioService.setDenoise(on)
+            return JSON.stringify({ ok: true, enabled: on })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                eqPreset: MediaAudioService.eqPreset,
+                eqTargetSink: MediaAudioService.eqTargetSink,
+                denoiseEnabled: MediaAudioService.denoiseEnabled,
+                denoiseBackend: MediaAudioService.denoiseBackend,
+                micMeterActive: MediaAudioService.micMeterActive,
+                micPeak: MediaAudioService.micPeak,
+                voiceCheckState: MediaAudioService.voiceCheckState
+            })
+        }
+    }
+
+    // IPC для Eco Mode та зовнішніх моніторів DDC/CI
+    property var _ecoModeBootstrap: EcoModeService
+
+    IpcHandler {
+        target: "eco"
+
+        function toggle(): string {
+            var active = EcoModeService.toggle()
+            return JSON.stringify({ ok: true, ecoActive: active, powerProfile: CtrlService.powerProfile })
+        }
+
+        function on(): string {
+            EcoModeService.activate(false)
+            return JSON.stringify({ ok: true, ecoActive: EcoModeService.ecoActive, powerProfile: CtrlService.powerProfile })
+        }
+
+        function off(): string {
+            EcoModeService.deactivate(true)
+            return JSON.stringify({ ok: true, ecoActive: EcoModeService.ecoActive, powerProfile: CtrlService.powerProfile })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                ecoActive: EcoModeService.ecoActive,
+                activatedByAuto: EcoModeService.activatedByAuto,
+                autoEnabled: Config.powerEcoAutoEnabled,
+                threshold: Config.powerEcoThreshold,
+                onBattery: EcoModeService.onBattery,
+                batteryPercent: EcoModeService.batteryPercent,
+                powerProfile: CtrlService.powerProfile,
+                effectsPaused: EffectGovernor.paused
+            })
+        }
+    }
+
+    IpcHandler {
+        target: "ddc"
+
+        function status(): string {
+            return JSON.stringify({
+                status: CtrlService.ddcStatus,
+                permissionHint: CtrlService.ddcPermissionHint,
+                displays: CtrlService.externalDisplays
+            })
+        }
+
+        function refresh(): string {
+            CtrlService.refreshDdc()
+            return JSON.stringify({ ok: true })
+        }
+    }
+
+    // IPC для VPN та Safe Mode (+ лінивий банер «Безпечний режим» при 3 крашах за 30с)
+    property var _vpnBootstrap: VpnService
+    property var _safeModeBootstrap: SafeModeService
+    property string _safeTestSource: ""
+
+    Loader {
+        id: safeModeBannerLoader
+        active: SafeModeService.safeMode
+        sourceComponent: PanelWindow {
+            screen: PanelController.panelScreen ? PanelController.panelScreen : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+            anchors { top: true }
+            margins.top: Config.panelHeight + 12
+            implicitWidth: bannerRow.implicitWidth + 24
+            implicitHeight: 36
+            color: "transparent"
+            exclusiveZone: 0
+            exclusionMode: ExclusionMode.Ignore
+            aboveWindows: true
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 10
+                color: Theme.glassPopupSolid
+                border.width: 1
+                border.color: Theme.accentYellow
+
+                Row {
+                    id: bannerRow
+                    anchors.centerIn: parent
+                    spacing: 10
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "󰀪  " + I18n.t("safemode.banner_title")
+                        color: Theme.accentYellow
+                        font.family: Theme.fontUi
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitWidth: exitSafeTxt.implicitWidth + 14
+                        height: 24
+                        radius: 6
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+                        border.width: 1
+                        border.color: Theme.accent
+                        Text {
+                            id: exitSafeTxt
+                            anchors.centerIn: parent
+                            text: I18n.t("safemode.exit_button")
+                            color: Theme.text
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+                            font.bold: true
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: SafeModeService.exitSafeMode()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Діагностичний хост SafeModuleHost (активний ЛИШЕ під час ручного IPC тесту `safemode testFault`)
+    SafeModuleHost {
+        id: safeFaultProbe
+        visible: false
+        active: root._safeTestSource !== ""
+        moduleId: "test-broken-widget"
+        moduleKind: "widget"
+        source: root._safeTestSource
+    }
+
+    IpcHandler {
+        target: "vpn"
+
+        function status(): string {
+            return JSON.stringify({
+                anyActive: VpnService.anyActive,
+                activeLabel: VpnService.activeLabel,
+                profiles: VpnService.profiles,
+                tailscaleAvailable: VpnService.tailscaleAvailable,
+                tailscaleConnected: VpnService.tailscaleConnected,
+                tailscaleIp: VpnService.tailscaleIp
+            })
+        }
+
+        function refresh(): string {
+            VpnService.refresh(true)
+            return JSON.stringify({ ok: true })
+        }
+    }
+
+    IpcHandler {
+        target: "safemode"
+
+        function status(): string {
+            return JSON.stringify({
+                safeMode: SafeModeService.safeMode,
+                recentStarts: SafeModeService.recentStarts,
+                failureCount: SafeModeService.failureCount,
+                failures: SafeModeService.failures
+            })
+        }
+
+        function enter(): string {
+            SafeModeService.enterSafeMode()
+            return JSON.stringify({ ok: true, safeMode: SafeModeService.safeMode })
+        }
+
+        function exit(): string {
+            SafeModeService.exitSafeMode()
+            return JSON.stringify({ ok: true, safeMode: SafeModeService.safeMode })
+        }
+
+        function testFault(path: string): string {
+            var p = String(path || "").trim()
+            root._safeTestSource = p
+            if (p === "")
+                SafeModeService.clearFailure("test-broken-widget")
+            return JSON.stringify({ ok: true, source: p, hasError: safeFaultProbe.hasError })
+        }
+    }
+
+    // IPC для керування темами з CLI (`qsua theme list|current|set <name>`) — без вмикання блюру!
+    IpcHandler {
+        target: "theme"
+
+        function _allPresets() {
+            var out = []
+            var groups = [
+                { list: ThemePresets.normalPresets || [], kind: "normal" },
+                { list: ThemePresets.gradientPresets || [], kind: "gradient" },
+                { list: ThemePresets.thematicPresets || [], kind: "thematic" }
+            ]
+            for (var g = 0; g < groups.length; ++g) {
+                var arr = groups[g].list
+                for (var i = 0; i < arr.length; ++i) {
+                    if (arr[i] && arr[i].name)
+                        out.push({ preset: arr[i], kind: groups[g].kind })
+                }
+            }
+            var custom = Config.themeCustomThemes || ({})
+            var cnames = Object.keys(custom)
+            for (var c = 0; c < cnames.length; ++c) {
+                var n = cnames[c]
+                var t = custom[n] || ({})
+                out.push({
+                    kind: "custom",
+                    preset: {
+                        name: n,
+                        bg: t.background || "#11111b",
+                        surf: t.surface || "#313244",
+                        acc: t.accent || "#89b4fa",
+                        acc2: t.secondaryAccent || "#cba6f7",
+                        text: t.text || "#cdd6f4",
+                        textSub: t.secondaryText || "#a6adc8",
+                        border: t.border || "#45475a",
+                        success: t.success || "#a6e3a1",
+                        warning: t.warning || "#f9e2af",
+                        error: t.error || "#f38ba8",
+                        gradEnabled: t.gradientEnabled === true,
+                        gradC1: t.gradientColor1 || "#11111b",
+                        gradC2: t.gradientColor2 || "#1e1e2e",
+                        gradC3: t.gradientColor3 || "",
+                        gradAngle: Number(t.gradientAngle !== undefined ? t.gradientAngle : 135),
+                        gradIntensity: Number(t.gradientIntensity !== undefined ? t.gradientIntensity : 0.72),
+                        gradSurface: t.gradientApplySurface === true
+                    }
+                })
+            }
+            return out
+        }
+
+        function _currentThemeName() {
+            if (Config.settings && Config.settings.Theme && Config.settings.Theme.name)
+                return String(Config.settings.Theme.name)
+            return "Custom"
+        }
+
+        function current(): string {
+            return JSON.stringify({
+                ok: true,
+                name: _currentThemeName(),
+                accent: Config.themeAccent,
+                background: Config.themeBackground,
+                gradientEnabled: Config.themeGradientEnabled,
+                blur: Config.themeBlur
+            })
+        }
+
+        function list(): string {
+            var all = _allPresets()
+            var names = []
+            for (var i = 0; i < all.length; ++i)
+                names.push({ name: all[i].preset.name, kind: all[i].kind, category: all[i].preset.category || "" })
+            return JSON.stringify({ ok: true, current: _currentThemeName(), count: names.length, themes: names })
+        }
+
+        function set(name: string): string {
+            var q = String(name || "").trim()
+            if (!q)
+                return JSON.stringify({ ok: false, error: "empty theme name" })
+            var ql = q.toLowerCase()
+            var all = _allPresets()
+            var hit = null
+            for (var i = 0; i < all.length; ++i) {
+                if (String(all[i].preset.name || "").toLowerCase() === ql) {
+                    hit = all[i].preset
+                    break
+                }
+            }
+            if (!hit)
+                return JSON.stringify({ ok: false, error: "theme not found: " + q })
+
+            Config.setProp("Theme.name", hit.name)
+            if (hit.bg)      Config.setProp("Theme.background", hit.bg)
+            if (hit.surf)    Config.setProp("Theme.surface", hit.surf)
+            if (hit.acc)     Config.setProp("Theme.accent", hit.acc)
+            if (hit.acc2)    Config.setProp("Theme.secondaryAccent", hit.acc2)
+            if (hit.text)    Config.setProp("Theme.text", hit.text)
+            if (hit.textSub) Config.setProp("Theme.secondaryText", hit.textSub)
+            if (hit.border)  Config.setProp("Theme.border", hit.border)
+            if (hit.success) Config.setProp("Theme.success", hit.success)
+            if (hit.warning) Config.setProp("Theme.warning", hit.warning)
+            if (hit.error)   Config.setProp("Theme.error", hit.error)
+            Config.setProp("Theme.gradientEnabled", hit.gradEnabled === true)
+            if (hit.gradEnabled === true) {
+                if (hit.gradC1) Config.setProp("Theme.gradientColor1", hit.gradC1)
+                if (hit.gradC2) Config.setProp("Theme.gradientColor2", hit.gradC2)
+                if (hit.gradC3 !== undefined) Config.setProp("Theme.gradientColor3", hit.gradC3)
+                if (hit.gradAngle !== undefined) Config.setProp("Theme.gradientAngle", Number(hit.gradAngle))
+                if (hit.gradIntensity !== undefined) Config.setProp("Theme.gradientIntensity", Number(hit.gradIntensity))
+                if (hit.gradSurface !== undefined) Config.setProp("Theme.gradientApplySurface", hit.gradSurface === true)
+            }
+            // Never enable blur when switching themes
+            Config.setProp("Theme.blur", false)
+            return JSON.stringify({ ok: true, name: hit.name, blur: false })
+        }
+    }
+
+    IpcHandler {
+        target: "notify"
+
+        function send(title: string, body: string, urgency: string, icon: string): string {
+            var t = String(title || "QuickShellUA")
+            var b = String(body || "")
+            var u = String(urgency || "normal").toLowerCase()
+            if (u !== "low" && u !== "normal" && u !== "critical") u = "normal"
+            var ic = String(icon || "dialog-information")
+            Quickshell.execDetached(["notify-send", "-a", "QuickShellUA", "-u", u, "-i", ic, t, b])
+            return JSON.stringify({ ok: true, title: t, urgency: u })
+        }
+    }
+
+    IpcHandler {
+        target: "config"
+
+        function reload(): string {
+            if (Config.cfgFile)
+                Config.cfgFile.reload()
+            return JSON.stringify({ ok: true })
+        }
+    }
+
+    // Монітор системних оновлень (Smart Capsule + Тихе вікно) та DisplayScaleService
+    property var _updateMonitorBootstrap: UpdateMonitorService
+    property var _displayScaleBootstrap: DisplayScaleService
+
+    Loader {
+        id: updatesPopupLoader
+        active: UpdateMonitorService.popupOpen
+        source: "components/UpdatesPopup.qml"
+    }
+
+    IpcHandler {
+        target: "updates"
+
+        function status(): string {
+            return JSON.stringify({
+                enabled: Config.updatesEnabled,
+                intervalHours: Config.updatesIntervalHours,
+                quietWindowEnabled: Config.updatesQuietWindowEnabled,
+                quietBlocked: UpdateMonitorService.quietWindowBlocked,
+                pendingShow: UpdateMonitorService.pendingShow,
+                checking: UpdateMonitorService.checking,
+                count: UpdateMonitorService.count,
+                popupOpen: UpdateMonitorService.popupOpen
+            })
+        }
+
+        function check(): string {
+            var started = UpdateMonitorService.checkNow()
+            return JSON.stringify({ ok: true, started: started })
+        }
+
+        function simulate(countStr: string): string {
+            var n = Math.max(0, Math.min(20, parseInt(String(countStr || "3"), 10) || 0))
+            var pkgs = []
+            for (var i = 1; i <= n; ++i)
+                pkgs.push({ name: "pkg-demo-" + i, oldVer: "1.0." + i, newVer: "1.1." + i })
+            var res = UpdateMonitorService.simulate(pkgs)
+            return JSON.stringify({ ok: true, count: res.count, quietBlocked: res.quietBlocked, pendingShow: res.pendingShow })
+        }
+
+        function dismiss(): string {
+            UpdateMonitorService.dismissUpdates()
+            return JSON.stringify({ ok: true, count: UpdateMonitorService.count })
+        }
+    }
+
+    IpcHandler {
+        target: "displayscale"
+
+        function status(): string {
+            return JSON.stringify({
+                autoAdaptDpi: Config.displayAutoAdaptDpi,
+                active: DisplayScaleService.diagnosticsFor(DisplayScaleService.activeScreen),
+                screens: DisplayScaleService.diagnosticsAll()
+            })
+        }
+    }
+
+    // IPC для Scratchpad Dock: quickshell ipc call scratchpad <toggle|stash|popup|status>
+    IpcHandler {
+        target: "scratchpad"
+
+        function toggle(slot: string): string {
+            var s = String(slot || "").trim()
+            if (!s) return JSON.stringify({ ok: false, error: "missing slot" })
+            var ok = ScratchpadService.toggleSlot(s)
+            return JSON.stringify({ ok: ok, slot: s, activeSpecial: ScratchpadService.activeSpecial })
+        }
+
+        function stash(): string {
+            var ok = ScratchpadService.stashActiveWindow()
+            return JSON.stringify({ ok: ok, totalWindows: ScratchpadService.totalWindowCount })
+        }
+
+        function popup(): string {
+            topBar.togglePopup("scratchpad")
+            return JSON.stringify({ ok: true, open: topBar.scratchpadOpen })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                activeSpecial: ScratchpadService.activeSpecial,
+                totalWindows: ScratchpadService.totalWindowCount,
+                stashedCount: ScratchpadService.stashedClients.length
+            })
         }
     }
 

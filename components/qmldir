@@ -17,6 +17,15 @@ singleton WeatherForecastService 1.0 WeatherForecastService.qml
 singleton NotesService 1.0 NotesService.qml
 singleton TimerService 1.0 TimerService.qml
 singleton LiveActivityService 1.0 LiveActivityService.qml
+singleton ScratchpadService 1.0 ScratchpadService.qml
+singleton MagnifierService 1.0 MagnifierService.qml
+singleton EcoModeService 1.0 EcoModeService.qml
+singleton VpnService 1.0 VpnService.qml
+singleton SafeModeService 1.0 SafeModeService.qml
+singleton VoiceDictationService 1.0 VoiceDictationService.qml
+singleton UpdateMonitorService 1.0 UpdateMonitorService.qml
+singleton DisplayScaleService 1.0 DisplayScaleService.qml
+SafeModuleHost 1.0 SafeModuleHost.qml
 LockScreen 1.0 LockScreen.qml
 WallpaperLayer 1.0 WallpaperLayer.qml
 GradientBg 1.0 GradientBg.qml
@@ -50,6 +59,9 @@ AudioDeviceRow 1.0 AudioDeviceRow.qml
 AudioStreamRow 1.0 AudioStreamRow.qml
 AudioSlider 1.0 AudioSlider.qml
 WifiMenu 1.0 WifiMenu.qml
+QrCodeView 1.0 QrCodeView.qml
+WifiQrFetcher 1.0 WifiQrFetcher.qml
+WifiShareCard 1.0 WifiShareCard.qml
 WallpaperCard 1.0 WallpaperCard.qml
 WallpaperCarouselCard 1.0 WallpaperCarouselCard.qml
 WallpaperPositionRail 1.0 WallpaperPositionRail.qml
@@ -82,3 +94,5 @@ BluetoothPairDialog 1.0 BluetoothPairDialog.qml
 SwitcherWindow 1.0 SwitcherWindow.qml
 ToolsTab 1.0 dashboard/ToolsTab.qml
 FirstRunOnboarding 1.0 FirstRunOnboarding.qml
+KeystrokeOverlay 1.0 KeystrokeOverlay.qml
+FastMagnifierOverlay 1.0 FastMagnifierOverlay.qml

@@ -9,16 +9,76 @@ import Quickshell.Services.Mpris
 QtObject {
     id: root
 
-    readonly property var player: {
-        var list = Mpris.players.values
-        var paused = null
+    property string pinnedPlayerId: ""
+
+    function playerId(p) {
+        if (!p) return ""
+        return String(p.dbusName || p.identity || p.desktopEntry || "")
+    }
+
+    function playerGlyph(p) {
+        if (!p) return "󰝚"
+        var tag = (String(p.identity || "") + " " + String(p.desktopEntry || "") + " " + String(p.dbusName || "")).toLowerCase()
+        if (tag.indexOf("spotify") >= 0) return "󰓇"
+        if (tag.indexOf("zen") >= 0 || tag.indexOf("firefox") >= 0 || tag.indexOf("librewolf") >= 0) return "󰈹"
+        if (tag.indexOf("chrom") >= 0 || tag.indexOf("brave") >= 0 || tag.indexOf("vivaldi") >= 0 || tag.indexOf("edge") >= 0) return "󰊯"
+        if (tag.indexOf("vlc") >= 0) return "󰕼"
+        if (tag.indexOf("mpv") >= 0 || tag.indexOf("celluloid") >= 0) return "󰐹"
+        if (tag.indexOf("telegram") >= 0) return "󰔁"
+        return "󰝚"
+    }
+
+    readonly property var players: {
+        var list = Mpris.players.values || []
+        var out = []
         for (var i = 0; i < list.length; ++i) {
             var p = list[i]
             if (!p) continue
+            var id = root.playerId(p)
+            if (!id) continue
+            out.push({
+                id: id,
+                identity: String(p.identity || p.desktopEntry || id),
+                icon: root.playerGlyph(p),
+                isPlaying: p.isPlaying === true || p.playbackState === MprisPlaybackState.Playing,
+                title: String(p.trackTitle || "").trim(),
+                playerObj: p
+            })
+        }
+        return out
+    }
+
+    readonly property var player: {
+        var list = Mpris.players.values || []
+        // 1. Honor explicitly pinned player while it is still open
+        if (root.pinnedPlayerId !== "") {
+            for (var k = 0; k < list.length; ++k) {
+                if (list[k] && root.playerId(list[k]) === root.pinnedPlayerId)
+                    return list[k]
+            }
+        }
+        // 2. Fallback: first playing, else first paused, else first available
+        var paused = null
+        var firstAny = null
+        for (var i = 0; i < list.length; ++i) {
+            var p = list[i]
+            if (!p) continue
+            if (firstAny === null) firstAny = p
             if (p.isPlaying || p.playbackState === MprisPlaybackState.Playing) return p
             if (p.playbackState === MprisPlaybackState.Paused && paused === null) paused = p
         }
-        return paused
+        return paused !== null ? paused : firstAny
+    }
+
+    readonly property string activePlayerId: root.player ? root.playerId(root.player) : ""
+
+    function selectPlayer(id) {
+        var target = String(id || "").trim()
+        root.pinnedPlayerId = target
+        root.clearSeekLock()
+        if (MediaAudioService.active && target.indexOf("org.mpris.MediaPlayer2.") === 0)
+            MediaAudioService.selectPlayer(target)
+        return target
     }
     readonly property bool hasPlayer: player !== null && player !== undefined
     readonly property bool playing: hasPlayer

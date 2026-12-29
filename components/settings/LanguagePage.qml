@@ -333,7 +333,19 @@ Item {
                 }
             }
 
-            // --- 3. Single compact footer note ---
+            // --- 3. Авто-адаптація DPI та шрифтів (DisplayScaleService) ---
+            SettingsCard {
+                Layout.fillWidth: true
+
+                SettingsToggleRow {
+                    title: I18n.t("display_scale.auto_adapt_title")
+                    subtitle: DisplayScaleService.activeSummary
+                    checked: Config.displayAutoAdaptDpi
+                    onToggled: Config.setProp("Display.autoAdaptDpi", !Config.displayAutoAdaptDpi)
+                }
+            }
+
+            // --- 4. Single compact footer note ---
             Text {
                 Layout.fillWidth: true
                 Layout.leftMargin: 4

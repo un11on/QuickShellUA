@@ -14,3 +14,6 @@ BarKeyboardLayout 1.0 BarKeyboardLayout.qml
 BarCapsule 1.0 BarCapsule.qml
 BarVisualizer 1.0 BarVisualizer.qml
 CapsulePopup 1.0 CapsulePopup.qml
+ScratchpadModule 1.0 ScratchpadModule.qml
+ScratchpadPopup 1.0 ScratchpadPopup.qml
+BarVpn 1.0 BarVpn.qml

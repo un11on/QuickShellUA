@@ -317,6 +317,7 @@ var dict = {
         "group_panel_space": "Панель і простір",
         "sub_panel_layout": "Макет і стиль",
         "sub_panel_builder": "Конструктор",
+        "sub_workspace_profiles": "Профілі",
         "group_devices": "Пристрої",
         "sub_media_player": "Плеєр",
         "sub_media_lyrics": "Тексти пісень",
@@ -458,6 +459,7 @@ var dict = {
         "no_networks_found": "Мереж не знайдено",
         "click_update_at_the_bottom": "Натисніть «Оновити» внизу",
         "current_connection": "Поточне з'єднання",
+        "share_qr": "Поділитися (QR)",
         "no_active_wi_fi_connection": "Немає активного Wi-Fi-з'єднання",
         "available_networks": "Доступні мережі · ",
         "network_not_found": "Мережу не знайдено",
@@ -493,6 +495,16 @@ var dict = {
         "online": "ОНЛАЙН",
         "standby": "ОЧІКУВАННЯ"
     },
+    "wifi_qr": {
+        "title": "Поділитися Wi-Fi",
+        "show": "Показати",
+        "hide": "Сховати",
+        "loading": "Завантаження…",
+        "open_network": "Відкрита мережа",
+        "unknown_network": "Невідома мережа",
+        "err_no_wifi": "Немає активного Wi-Fi-з'єднання",
+        "err_password_unavailable": "Не вдалося отримати пароль мережі"
+    },
     "workspaceoverview": {
         "window_moved_to_workspace": "Вікно переміщено на стіл ",
         "workspaces": "РОБОЧІ СТОЛИ",
@@ -504,6 +516,10 @@ var dict = {
         "close": "закрити",
         "screen_2": "екран",
         "no_workspaces_found": "Робочі столи не знайдено",
+        "profiles_label": "Профілі",
+        "profile_launched": "Запущено «{name}» ({count})",
+        "profile_empty_hint": "Профіль «{name}» поки порожній.",
+        "profile_open_settings": "Налаштувати",
         "release_over_the_desired_workspace": "Відпустіть над потрібним столом",
         "drag_the_window_to_another_workspace": "Перетягніть вікно на інший стіл",
         "esc_to_close": "Esc закрити",
@@ -847,7 +863,16 @@ var dict = {
             "files_hint_title": "Пошук файлів",
             "files_hint_desc": "Введіть щонайменше 2 символи після f або /",
             "files_no_matches": "Файлів не знайдено",
-            "files_header": "Файли"
+            "files_header": "Файли",
+            "power_proc_title": "Процеси та порти",
+            "power_svc_title": "Служби systemd --user",
+            "power_loading": "Завантаження…",
+            "power_ssh_empty": "Файл ~/.ssh/config не знайдено",
+            "power_docker_missing": "Docker не встановлено або демон недоступний",
+            "power_proc_footer": "Enter: SIGTERM · Shift+Enter: SIGKILL · Alt+R: renice +10",
+            "power_ssh_footer": "Enter: відкрити SSH у терміналі",
+            "power_docker_footer": "Enter: старт/стоп · Shift+Enter: логи · Alt+R: рестарт",
+            "power_svc_footer": "Enter: рестарт · Shift+Enter: journalctl · Alt+R: старт/стоп"
         },
         "palettedata": {
             "applications": "Застосунки",
@@ -1649,6 +1674,14 @@ var dict = {
             "bar_visualizer_desc": "GPU-спектр аудіо на панелі (Стовпчики / Дзеркало / Хвиля)",
             "visualizer_width": "Ширина",
             "visualizer_hide_idle": "Ховати без музики",
+            "scratchpad": "Кишеня",
+            "scratchpad_desc": "Швидкі special-воркспейси та приховані вікна Hyprland",
+            "scratchpad_style": "Стиль:",
+            "scratchpad_style_icons": "Іконки",
+            "scratchpad_style_compact": "Компактний",
+            "scratchpad_show_empty": "Показувати незапущені слоти",
+            "scratchpad_slots": "Слоти та команди",
+            "scratchpad_cmd_placeholder": "Автовибір (або своя команда)",
             "smart_capsule_desc": "Живі активності, прогрес завдань, медіа та швидкий доступ",
             "capsule_idle_mode": "У спокої:",
             "capsule_mode_clock_media": "Годинник + Медіа",
@@ -1728,6 +1761,16 @@ var dict = {
             "density_mode": "Режим щільності",
             "geometry_only_manual_changes_below_are_avail": "лише геометрія; ручні зміни нижче доступні",
             "workspace_indicator_style": "Індикатор робочих столів",
+            "ws_profiles_title": "Профілі робочих столів",
+            "ws_profiles_hint": "Доступні у Super+Tab → Профілі",
+            "ws_profile_icon": "Іконка:",
+            "ws_profile_name": "Назва:",
+            "ws_short": "Стіл",
+            "ws_profile_cmd_placeholder": "Команда запуску (напр. code, kitty, spotify)",
+            "ws_profile_empty": "Ще немає програм у цьому профілі",
+            "ws_profile_add_app": "Додати програму",
+            "ws_profile_silent": "Тихий запуск",
+            "ws_profile_launch": "Запустити профіль",
             "digits_occupied": "Цифри + зайняті",
             "dots": "Точки",
             "segments": "Сегменти",
@@ -1964,6 +2007,7 @@ var dict = {
             "kb_overview": "Огляд робочих столів",
             "kb_power": "Меню живлення (Power Overlay)",
             "kb_ws_icons": "Показати/сховати іконки воркспейсів",
+            "kb_magnifier": "GPU-лупа екрана (zoomIn / zoomOut)",
             "kb_osd": "Екранні індикатори (гучність, яскравість, Caps/NumLock)",
             "keybinds_rmb_title": "Центр керування · швидкі дії ПКМ",
             "kb_rmb_wifi": "Сонячна система Wi-Fi",
@@ -1978,6 +2022,11 @@ var dict = {
             "kb_rmb_dnd_key": "ПКМ · Не турбувати",
             "video_showcase_title": "Режим показу на відео",
             "video_showcase_desc": "Вимикає приховування шарів від OBS (no_screen_share), авто-DND та автоблюр під час запису відео (студія скріншотів, огляд столів, сповіщення).",
+            "shot_redact_title": "Інструмент пікселізації (Redact)",
+            "shot_redact_desc": "Незворотно пікселізує виділені приватні зони (токени, IP, пошту, обличчя) прямо в буфері PNG перед збереженням або копіюванням.",
+            "shot_redact_block_size": "Розмір блока пікселізації",
+            "shot_redact_size_medium": "Середній (14 px)",
+            "shot_redact_size_large": "Великий (24 px)",
             "updates_section": "Оновлення оболонки",
             "update_to_version": "Оновити до {version}",
             "rollback_button": "Відкотитися до попередньої версії",
@@ -3079,7 +3128,8 @@ var dict = {
             "intelligence": "Intelligence",
             "weather": "Погода",
             "notes": "Нотатки",
-            "timer": "Таймер"
+            "timer": "Таймер",
+            "qr": "QR"
         },
         "ai": {
             "select_model": "Обрати модель",
@@ -3169,11 +3219,14 @@ var dict = {
             "copy_md": "Копіювати Markdown",
             "export_md": "Експортувати у ~/Documents/*.md",
             "exported": "Експортовано у ~/Documents",
-            "editor_placeholder": "Почніть писати… Підтримуються Markdown і чек-листи (- [ ])",
+            "editor_placeholder": "Почніть писати…",
             "empty_preview": "Нотатка порожня — перейдіть у «Редактор», щоб додати текст.",
             "words_chars": "{words} сл · {chars} симв",
             "saving": "Збереження…",
             "saved": "Збережено",
+            "clear": "Очистити",
+            "copy": "Копіювати",
+            "copied": "Скопійовано",
             "doc_title_placeholder": "Назва документа…",
             "sheet_placeholder": "Почніть писати документ або натисніть ←, щоб обрати готовий шаблон…",
             "templates_tooltip": "Шаблони та приклади",
@@ -3225,6 +3278,17 @@ var dict = {
             "blk_link_title": "Посилання та розділювач",
             "blk_link_preview": "Клікабельне Markdown-посилання + лінія",
             "blk_link_body": "[Назва посилання](https://example.com)\n\n---"
+        },
+        "qr": {
+            "from_clipboard": "З буфера",
+            "text": "Текст",
+            "current_wifi": "Поточний Wi-Fi",
+            "placeholder": "Введіть текст або посилання…",
+            "wifi_placeholder": "Wi-Fi: {ssid}",
+            "empty": "Введіть текст або оберіть джерело",
+            "clipboard_empty": "Буфер обміну порожній",
+            "wifi_loading": "Отримання даних Wi-Fi…",
+            "wifi_loaded": "Wi-Fi: {ssid}"
         },
         "timer": {
             "subtab_timer": "Таймер",
@@ -3389,5 +3453,102 @@ var dict = {
         "doc_build_btn": "Зібрати",
         "doc_copy_fix": "Копіювати команду",
         "doc_copied": "Скопійовано"
+    },
+    "scratchpad": {
+        "title": "Кишеня",
+        "stash_active": "Сховати вікно",
+        "quick_slots": "Швидкі слоти",
+        "stashed_windows": "Сховані вікна",
+        "status_open": "Відкрито",
+        "status_running": "Запущено",
+        "app_not_found": "Програму для «{name}» не знайдено. Вкажіть команду у Конструкторі панелі."
+    },
+    "keystroke": {
+        "title": "Показувати клавіші",
+        "status_on": "Активний (evdev · click-through)",
+        "status_off": "Вимкнено (0% ресурсів)",
+        "shortcuts_only_short": "Тільки комбінації",
+        "auto_record_short": "Авто під час запису",
+        "perm_hint": "Немає доступу до /dev/input — виконайте: sudo usermod -aG input $USER"
+    },
+    "magnifier": {
+        "title": "GPU-лупа (FastMagnifier)",
+        "zoom_status": "Масштаб: {zoom}",
+        "loupe_button": "Піксельна лупа"
+    },
+    "bluetooth_battery": {
+        "low_title": "Низький заряд Bluetooth",
+        "low_body": "{name}: залишилось {percent}%"
+    },
+    "audio_autopause": {
+        "on_disconnect": "Автопауза при відключенні навушників",
+        "on_disconnect_hint": "Ставить музику на паузу, якщо Bluetooth або дротові навушники перемкнулися на динаміки",
+        "on_lock": "Автопауза при блокуванні екрана",
+        "on_lock_hint": "Ставить активні медіаплеєри на паузу під час блокування сесії",
+        "toast_title": "Музику поставлено на паузу",
+        "toast_headphone_body": "Навушники відключено"
+    },
+    "audio_dsp": {
+        "equalizer": "Еквалайзер",
+        "mic_muted": "Мікрофон вимкнено",
+        "voice_check": "Перевірити голос",
+        "voice_recording": "Запис…",
+        "voice_playing": "Відтворення…",
+        "denoise": "Шумоподавлення"
+    },
+    "eco": {
+        "title": "Eco Mode",
+        "status_on": "Активний · ефекти призупинено, power-saver",
+        "status_off": "Авто-тригер при заряді ≤ {threshold}%",
+        "auto_label": "Авто при низькому заряді",
+        "auto_enabled_title": "Eco Mode увімкнено",
+        "auto_enabled_body": "Заряд батареї {percent}% — декоративні ефекти призупинено, активовано power-saver"
+    },
+    "vpn": {
+        "module_desc": "Індикатор активного VPN (WireGuard / OpenVPN / Tailscale)",
+        "status_off": "VPN вимкнено",
+        "profiles_count": "Профілів: {count}",
+        "no_profiles": "Немає профілів VPN",
+        "empty_hint": "Додайте WireGuard або OpenVPN у NetworkManager чи встановіть Tailscale"
+    },
+    "safemode": {
+        "banner_title": "Безпечний режим (базова панель)",
+        "exit_button": "Вийти з безпечного режиму",
+        "module_failed_title": "Модуль ізольовано",
+        "module_failed_body": "Помилка завантаження «{module}» — натисніть на бейдж, щоб повторити або вимкнути модуль",
+        "widget_error": "Збій віджета «{name}»",
+        "retry": "Повторити",
+        "disable": "Вимкнути"
+    },
+    "voice": {
+        "dictate": "Голос",
+        "transcribing": "Розпізнавання…",
+        "missing_bin": "Для голосового вводу потрібно встановити whisper-cli та модель (~148 МБ)",
+        "missing_model": "Модель розпізнавання ggml-base.bin ще не завантажена (~148 МБ)",
+        "failed": "Помилка розпізнавання голосу",
+        "empty_result": "Мовлення не виявлено",
+        "install_button": "Встановити",
+        "installing_short": "Встановлення whisper-cli…",
+        "installing_progress": "Встановлення… {percent}%",
+        "install_capsule_title": "Встановлення голосового вводу",
+        "install_done": "Голосовий ввод готовий",
+        "install_failed": "Не вдалося встановити whisper-cli"
+    },
+    "updates": {
+        "capsule_title": "Доступно {count} оновлень",
+        "capsule_detail": "Переглянути",
+        "view_action": "Переглянути",
+        "dismiss_action": "Сховати",
+        "popup_title": "Системні оновлення ({count})",
+        "run_terminal": "Оновити в терміналі",
+        "copy_cmd": "Копіювати команду",
+        "settings_title": "Монітор оновлень (Тихе вікно)",
+        "settings_subtitle": "Перевірка без sudo кожні {hours} год",
+        "quiet_window_title": "Тихе вікно",
+        "quiet_window_desc": "Відкладає показ у Smart Capsule під час фуллскрину, DND, запису екрана та Eco Mode",
+        "check_now": "Перевірити зараз"
+    },
+    "display_scale": {
+        "auto_adapt_title": "Авто-адаптація DPI та шрифтів"
     }
 }

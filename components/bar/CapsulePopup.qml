@@ -727,6 +727,70 @@ PopupWindow {
                     anchors.margins: 8
                     spacing: 7
 
+                    // MPRIS Cross-Player Switcher у шапці медіа-картки (тільки якщо >1 плеєра)
+                    RowLayout {
+                        visible: MediaService.players.length > 1
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: MediaService.player ? String(MediaService.player.identity || "") : ""
+                            color: Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 9
+                            elide: Text.ElideRight
+                        }
+
+                        Repeater {
+                            model: MediaService.players
+                            delegate: Rectangle {
+                                id: capSw
+                                required property var modelData
+                                readonly property bool selected: MediaService.activePlayerId === modelData.id
+                                implicitWidth: 20
+                                implicitHeight: 20
+                                radius: 5
+                                color: selected
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                    : (capSwMa.containsMouse ? Theme.glassBgHover : Theme.bgSurface)
+                                border.width: 1
+                                border.color: selected ? Theme.accent : Theme.softBorder
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: capSw.modelData.icon
+                                    color: capSw.selected ? Theme.accent : Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                }
+
+                                Rectangle {
+                                    visible: capSw.modelData.isPlaying
+                                    width: 4; height: 4; radius: 2
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.margins: 2
+                                    color: Theme.accentGreen
+                                }
+
+                                MouseArea {
+                                    id: capSwMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: MediaService.selectPlayer(capSw.modelData.id)
+                                }
+
+                                ToolTip.visible: capSwMa.containsMouse
+                                ToolTip.delay: 350
+                                ToolTip.text: capSw.modelData.title
+                                    ? (capSw.modelData.identity + " · " + capSw.modelData.title)
+                                    : capSw.modelData.identity
+                            }
+                        }
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10

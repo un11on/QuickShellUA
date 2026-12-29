@@ -11,11 +11,17 @@ Item {
 
     readonly property var activeModules: {
         var list = []
+        var safeOnly = SafeModeService.safeMode
+        var safeAllowed = { workspaces: true, clock: true, wifi: true, volume: true, notifications: true }
         if (modules && Array.isArray(modules)) {
             for (var i = 0; i < modules.length; i++) {
                 var m = modules[i]
                 if (m && m.enabled !== false && m.id) {
                     if (m.id === "keyboardlayout" && Config.keyboardIndicatorEnabled === false)
+                        continue
+                    if (safeOnly && !safeAllowed[m.id])
+                        continue
+                    if (SafeModeService.isModuleDisabled(m.id))
                         continue
                     list.push(m)
                 }
@@ -73,17 +79,21 @@ Item {
                 id: zoneRepeater
                 model: root.activeModules
 
-                delegate: Loader {
+                delegate: SafeModuleHost {
                     id: modLoader
                     required property var modelData
                     required property int index
 
-                    readonly property bool isModuleVisible: !(item && item.moduleHidden === true)
+                    moduleId: String(modelData.id || "")
+                    moduleKind: "bar"
+                    compact: true
+
+                    readonly property bool isModuleVisible: !isDisabled && (hasError || !(item && item.moduleHidden === true))
 
                     Layout.alignment: Qt.AlignVCenter
                     visible: isModuleVisible
-                    Layout.preferredWidth: isModuleVisible ? (item ? item.implicitWidth : 0) : 0
-                    Layout.preferredHeight: isModuleVisible ? (item ? item.implicitHeight : 0) : 0
+                    Layout.preferredWidth: isModuleVisible ? implicitWidth : 0
+                    Layout.preferredHeight: isModuleVisible ? implicitHeight : 0
 
                     sourceComponent: {
                         var id = modelData.id
@@ -100,16 +110,18 @@ Item {
                         if (id === "keyboardlayout") return compKeyboardLayout
                         if (id === "capsule")       return compCapsule
                         if (id === "visualizer")    return compVisualizer
+                        if (id === "scratchpad")    return compScratchpad
+                        if (id === "vpn")           return compVpn
                         return null
                     }
 
                     property var modConfig: modelData
                     property var modBarWindow: root.barWindow
 
-                    onLoaded: {
-                        if (item) {
-                            item.config = modConfig
-                            item.barWindow = modBarWindow
+                    onLoaded: function(loadedItem) {
+                        if (loadedItem) {
+                            loadedItem.config = modConfig
+                            loadedItem.barWindow = modBarWindow
                         }
                     }
                 }
@@ -130,4 +142,6 @@ Item {
     Component { id: compKeyboardLayout; BarKeyboardLayout {} }
     Component { id: compCapsule; BarCapsule {} }
     Component { id: compVisualizer; BarVisualizer {} }
+    Component { id: compScratchpad; ScratchpadModule {} }
+    Component { id: compVpn; BarVpn {} }
 }
