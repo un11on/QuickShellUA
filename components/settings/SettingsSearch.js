@@ -240,6 +240,17 @@ var SETTINGS_CATALOG = [
         keywords: ["workspaces", "indicator", "dots", "numbers", "pills", "icons", "робочі столи", "воркспейси", "індикатор"]
     },
     {
+        id: "panel.workspace_profiles",
+        pageId: "profiles",
+        subTab: "",
+        titleEn: "Workspace Profiles",
+        titleUk: "Профілі робочих столів",
+        sectionEn: "Panel & Workspace · Profiles",
+        sectionUk: "Панель і простір · Профілі",
+        icon: "󰀻",
+        keywords: ["profiles", "workspace", "code", "stream", "chill", "профілі", "столи", "код", "стрім", "відпочинок"]
+    },
+    {
         id: "panel.geometry",
         pageId: "panel",
         subTab: "",

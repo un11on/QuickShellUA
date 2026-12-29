@@ -86,9 +86,10 @@ Rectangle {
                 icon: "󰠳",
                 label: I18n.t("settingssidebar.group_panel_space"),
                 children: [
-                    { id: "panel.layout",      pageId: "panel", subTab: "", settingId: "panel.style",       label: I18n.t("settingssidebar.sub_panel_layout") },
-                    { id: "panel.constructor", pageId: "panel", subTab: "", settingId: "panel.constructor", label: I18n.t("settingssidebar.sub_panel_builder") },
-                    { id: "media",             pageId: "media", subTab: "", settingId: "",                  label: I18n.t("settingssidebar.media_player") }
+                    { id: "panel.layout",      pageId: "panel",    subTab: "", settingId: "panel.style",       label: I18n.t("settingssidebar.sub_panel_layout") },
+                    { id: "panel.constructor", pageId: "panel",    subTab: "", settingId: "panel.constructor", label: I18n.t("settingssidebar.sub_panel_builder") },
+                    { id: "media",             pageId: "media",    subTab: "", settingId: "",                  label: I18n.t("settingssidebar.media_player") },
+                    { id: "profiles",          pageId: "profiles", subTab: "", settingId: "",                  label: I18n.t("settingssidebar.sub_workspace_profiles") }
                 ]
             },
             {
@@ -179,7 +180,7 @@ Rectangle {
     function isChildActive(child) {
         if (!child || child.pageId !== sidebar.currentPage)
             return false
-        if (child.pageId === "media")
+        if (child.pageId === "media" || child.pageId === "profiles")
             return true
         var sub = SurfaceRouter.activeSubItem
         if (sub !== "")

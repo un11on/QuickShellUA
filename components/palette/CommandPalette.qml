@@ -86,11 +86,32 @@ ShellOverlayWindow {
     property int _fileReqId: 0
     property var _fileItems: []
     property bool _userMovedSelection: false
+    // On-demand power prefixes: proc/kill, ssh, docker, svc (120ms debounce, 0% idle)
+    readonly property string powerScriptPath: Quickshell.shellDir + "/scripts/palette_power.py"
+    property int _powerReqId: 0
+    property var _powerItems: []
+    property string _powerError: ""
+    property bool _powerLoading: false
+
+    readonly property string powerKind: {
+        var ql = query.toLowerCase()
+        if (ql.indexOf("proc ") === 0 || ql.indexOf("kill ") === 0) return "proc"
+        if (ql.indexOf("ssh ") === 0) return "ssh"
+        if (ql.indexOf("docker ") === 0) return "docker"
+        if (ql.indexOf("svc ") === 0) return "svc"
+        return ""
+    }
+    readonly property bool powerMode: powerKind !== ""
+    readonly property string powerArg: {
+        if (!powerMode) return ""
+        var sp = query.indexOf(" ")
+        return sp >= 0 ? query.slice(sp + 1).trim() : ""
+    }
 
     readonly property bool commandMode: query.length > 0 && query.charAt(0) === ">"
     readonly property bool symbolMode: query.length > 0 && (query.charAt(0) === ":" || query.toLowerCase() === "nf" || query.toLowerCase().indexOf("nf ") === 0)
     readonly property bool calcMode: query.length > 0 && query.charAt(0) === "="
-    readonly property bool fileMode: query.length > 0 && (query.charAt(0) === "/" || query.toLowerCase().indexOf("f ") === 0)
+    readonly property bool fileMode: !powerMode && query.length > 0 && (query.charAt(0) === "/" || query.toLowerCase().indexOf("f ") === 0)
     readonly property string fileQuery: fileMode ? (query.charAt(0) === "/" ? query.slice(1).trim() : query.slice(2).trim()) : ""
     readonly property bool hasConfirm: confirmItem !== null
     readonly property int closeDuration: Math.max(90, Theme.animDurFor("popup", 150))
@@ -133,11 +154,18 @@ ShellOverlayWindow {
     readonly property string footerHint: {
         if (helpVisible)
             return I18n.t("palette.commandpalette.esc_return_to_search")
+        if (powerMode) {
+            if (powerKind === "proc") return I18n.t("palette.commandpalette.power_proc_footer")
+            if (powerKind === "ssh") return I18n.t("palette.commandpalette.power_ssh_footer")
+            if (powerKind === "docker") return I18n.t("palette.commandpalette.power_docker_footer")
+            return I18n.t("palette.commandpalette.power_svc_footer")
+        }
         if (commandMode)
             return I18n.t("palette.commandpalette.enter_execute_selection_esc_close")
         if (hasConfirm)
             return I18n.t("clipboard.clipboardmanager.enter_confirm_esc_cancel")
         return I18n.t("palette.commandpalette.selection_enter_action_tab_categories_comman")
+            + " · proc / kill · ssh · docker · svc"
     }
 
     // ---------------- Window ----------------
@@ -339,10 +367,137 @@ ShellOverlayWindow {
         onTriggered: paletteRoot.runFileQuery()
     }
 
+    Timer {
+        id: powerQueryTimer
+        interval: 120
+        repeat: false
+        onTriggered: paletteRoot.runPowerQuery()
+    }
+
+    Process {
+        id: powerProc
+        property string _outBuf: ""
+        property int _reqId: 0
+        stdout: SplitParser {
+            onRead: function(line) {
+                if (line && line.trim() !== "")
+                    powerProc._outBuf += line.trim()
+            }
+        }
+        onExited: function() {
+            paletteRoot._powerLoading = false
+            if (powerProc._reqId !== paletteRoot._powerReqId) {
+                powerProc._outBuf = ""
+                return
+            }
+            var raw = powerProc._outBuf
+            powerProc._outBuf = ""
+            if (!raw) {
+                paletteRoot._powerItems = []
+                paletteRoot._powerError = "empty"
+                paletteRoot.rebuild(false)
+                return
+            }
+            try {
+                var parsed = JSON.parse(raw)
+                if (parsed && parsed.ok) {
+                    paletteRoot._powerItems = Array.isArray(parsed.items) ? parsed.items : []
+                    paletteRoot._powerError = parsed.notice ? String(parsed.notice) : ""
+                } else {
+                    paletteRoot._powerItems = []
+                    paletteRoot._powerError = parsed && parsed.error ? String(parsed.error) : "error"
+                }
+            } catch (e) {
+                paletteRoot._powerItems = []
+                paletteRoot._powerError = "parse_error"
+            }
+            paletteRoot.rebuild(false)
+        }
+    }
+
+    Process {
+        id: powerActionProc
+        property string _outBuf: ""
+        property string _actionLabel: ""
+        stdout: SplitParser {
+            onRead: function(line) {
+                if (line && line.trim() !== "")
+                    powerActionProc._outBuf = line.trim()
+            }
+        }
+        onExited: function() {
+            var raw = powerActionProc._outBuf
+            var lbl = powerActionProc._actionLabel
+            powerActionProc._outBuf = ""
+            powerActionProc._actionLabel = ""
+            var ok = false
+            var err = ""
+            try {
+                var obj = JSON.parse(raw)
+                ok = obj && obj.ok === true
+                err = obj && obj.error ? String(obj.error) : ""
+            } catch (e) {}
+            if (ok) {
+                paletteRoot.statusRaw = lbl
+                paletteRoot.statusKey = ""
+                paletteRoot.statusIsError = false
+                if (paletteRoot.powerMode)
+                    paletteRoot.runPowerQuery()
+            } else {
+                paletteRoot.statusRaw = err || "Action failed"
+                paletteRoot.statusKey = ""
+                paletteRoot.statusIsError = true
+            }
+        }
+    }
+
+    function _launchInTerminal(shellCmd) {
+        var cmd = "for t in \"${TERMINAL:-}\" kitty foot alacritty wezterm ghostty konsole xterm; do " +
+            "if [ -n \"$t\" ] && command -v \"$t\" >/dev/null 2>&1; then " +
+            "case \"$t\" in " +
+            "  kitty|alacritty|foot|konsole) exec \"$t\" -e sh -c \"$1\" ;; " +
+            "  wezterm) exec wezterm start -- sh -c \"$1\" ;; " +
+            "  *) exec \"$t\" -e sh -c \"$1\" ;; " +
+            "esac; fi; done"
+        Quickshell.execDetached(["sh", "-c", cmd, "--", shellCmd])
+    }
+
+    function runPowerQuery() {
+        if (!paletteRoot.powerMode) {
+            paletteRoot._powerItems = []
+            paletteRoot._powerError = ""
+            paletteRoot._powerLoading = false
+            return
+        }
+        if (powerProc.running)
+            powerProc.running = false
+        paletteRoot._powerReqId++
+        powerProc._reqId = paletteRoot._powerReqId
+        powerProc._outBuf = ""
+        paletteRoot._powerLoading = true
+        paletteRoot._powerError = ""
+        powerProc.command = ["python3", paletteRoot.powerScriptPath, paletteRoot.powerKind, paletteRoot.powerArg]
+        powerProc.running = true
+    }
+
     function scheduleSmartQuery() {
         paletteRoot._smartReqId++
         paletteRoot._userMovedSelection = false
         var q = paletteRoot.query.trim()
+        if (paletteRoot.powerMode) {
+            smartQueryTimer.stop()
+            fileQueryTimer.stop()
+            paletteRoot._smartInstant = null
+            paletteRoot._smartItems = []
+            paletteRoot._smartMode = ""
+            paletteRoot._fileItems = []
+            powerQueryTimer.restart()
+            return
+        }
+        powerQueryTimer.stop()
+        paletteRoot._powerItems = []
+        paletteRoot._powerError = ""
+        paletteRoot._powerLoading = false
         if (paletteRoot.fileMode) {
             smartQueryTimer.stop()
             paletteRoot._smartInstant = null
@@ -1123,6 +1278,108 @@ ShellOverlayWindow {
     function searchRows() {
         var rows = []
 
+        // Power prefixes mode: proc/kill, ssh, docker, svc
+        if (paletteRoot.powerMode) {
+            var pk = paletteRoot.powerKind
+            var pTitle = pk === "proc" ? I18n.t("palette.commandpalette.power_proc_title")
+                : (pk === "ssh" ? "SSH"
+                : (pk === "docker" ? "Docker" : I18n.t("palette.commandpalette.power_svc_title")))
+
+            if (paletteRoot._powerLoading && paletteRoot._powerItems.length === 0) {
+                return [paletteRoot.hintRow("hint:power-load", pTitle, I18n.t("palette.commandpalette.power_loading"), "󰑐")]
+            }
+            if (paletteRoot._powerError !== "" && paletteRoot._powerItems.length === 0) {
+                var errDesc = paletteRoot._powerError === "no_ssh_config"
+                    ? I18n.t("palette.commandpalette.power_ssh_empty")
+                    : (paletteRoot._powerError === "docker_not_installed"
+                        ? I18n.t("palette.commandpalette.power_docker_missing")
+                        : paletteRoot._powerError)
+                return [paletteRoot.hintRow("hint:power-err", pTitle, errDesc, "󰀦")]
+            }
+            if (paletteRoot._powerItems.length === 0) {
+                return [paletteRoot.hintRow("hint:power-empty", pTitle, I18n.t("wallpaperpicker.nothing_found"), "󰍉")]
+            }
+
+            rows.push(paletteRoot.headerRow(pTitle, paletteRoot._powerItems.length))
+            for (var pi = 0; pi < paletteRoot._powerItems.length; ++pi) {
+                var pItem = paletteRoot._powerItems[pi]
+                if (!pItem) continue
+                if (pk === "proc") {
+                    var portStr = (Array.isArray(pItem.ports) && pItem.ports.length > 0)
+                        ? ("  :" + pItem.ports.join(" :"))
+                        : ""
+                    rows.push({
+                        kind: "item",
+                        category: "power",
+                        id: "proc:" + pItem.pid,
+                        title: String(pItem.name) + " (PID " + pItem.pid + ")" + portStr,
+                        subtitle: Number(pItem.rssMiB || 0).toFixed(1) + " MiB · " + String(pItem.cmd || ""),
+                        glyph: "󰒋",
+                        iconSource: "",
+                        hint: "SIGTERM / Shift:KILL",
+                        handler: "powerProcKill",
+                        payload: { pid: Number(pItem.pid), name: String(pItem.name || "") },
+                        favoriteId: "",
+                        recordable: false,
+                        danger: false
+                    })
+                } else if (pk === "ssh") {
+                    var userPart = pItem.user ? (String(pItem.user) + "@") : ""
+                    var portPart = pItem.port ? (":" + String(pItem.port)) : ""
+                    rows.push({
+                        kind: "item",
+                        category: "power",
+                        id: "ssh:" + pItem.host,
+                        title: String(pItem.host),
+                        subtitle: userPart + String(pItem.hostName || pItem.host) + portPart,
+                        glyph: "󰣀",
+                        iconSource: "",
+                        hint: "ssh",
+                        handler: "powerSshConnect",
+                        payload: { host: String(pItem.host) },
+                        favoriteId: "",
+                        recordable: false,
+                        danger: false
+                    })
+                } else if (pk === "docker") {
+                    var isUp = pItem.running === true
+                    rows.push({
+                        kind: "item",
+                        category: "power",
+                        id: "docker:" + pItem.id,
+                        title: String(pItem.name) + "  ·  " + String(pItem.state || ""),
+                        subtitle: String(pItem.image || "") + (pItem.status ? (" · " + pItem.status) : ""),
+                        glyph: isUp ? "󰡨" : "󰏤",
+                        iconSource: "",
+                        hint: isUp ? "Stop / Shift:Logs" : "Start / Shift:Logs",
+                        handler: "powerDockerToggle",
+                        payload: { id: String(pItem.id), name: String(pItem.name), running: isUp },
+                        favoriteId: "",
+                        recordable: false,
+                        danger: false
+                    })
+                } else if (pk === "svc") {
+                    var sUp = pItem.running === true
+                    rows.push({
+                        kind: "item",
+                        category: "power",
+                        id: "svc:" + pItem.unit,
+                        title: String(pItem.unit) + "  ·  " + String(pItem.active || "") + "/" + String(pItem.sub || ""),
+                        subtitle: String(pItem.description || ""),
+                        glyph: sUp ? "󰒓" : "󰏤",
+                        iconSource: "",
+                        hint: "Restart / Shift:Logs",
+                        handler: "powerSvcRestart",
+                        payload: { unit: String(pItem.unit), running: sUp },
+                        favoriteId: "",
+                        recordable: false,
+                        danger: false
+                    })
+                }
+            }
+            return rows
+        }
+
         // Symbol / Emoji / Nerd Fonts picker mode (`:...` or `nf ...`)
         if (paletteRoot.symbolMode) {
             var syms = paletteRoot._smartItems || []
@@ -1587,6 +1844,52 @@ ShellOverlayWindow {
         if (!item)
             return
 
+        if (item.handler === "powerProcKill") {
+            var pd = item.payload || ({})
+            var sig = (paletteRoot._lastShiftEnter === true) ? "9" : "15"
+            paletteRoot._lastShiftEnter = false
+            powerActionProc._outBuf = ""
+            powerActionProc._actionLabel = (sig === "9" ? "SIGKILL " : "SIGTERM ") + pd.name + " (" + pd.pid + ")"
+            powerActionProc.command = ["python3", paletteRoot.powerScriptPath, "kill", String(pd.pid), sig]
+            powerActionProc.running = true
+            return
+        }
+
+        if (item.handler === "powerDockerToggle") {
+            var dk = item.payload || ({})
+            if (paletteRoot._lastShiftEnter === true) {
+                paletteRoot._lastShiftEnter = false
+                paletteRoot._closeThen(function() {
+                    paletteRoot._launchInTerminal("docker logs -f --tail 100 " + dk.id)
+                })
+                return
+            }
+            var dCmd = dk.running ? "stop" : "start"
+            Quickshell.execDetached(["docker", dCmd, String(dk.id)])
+            paletteRoot.statusRaw = "docker " + dCmd + " " + dk.name
+            paletteRoot.statusKey = ""
+            paletteRoot.statusIsError = false
+            powerQueryTimer.restart()
+            return
+        }
+
+        if (item.handler === "powerSvcRestart") {
+            var sv = item.payload || ({})
+            if (paletteRoot._lastShiftEnter === true) {
+                paletteRoot._lastShiftEnter = false
+                paletteRoot._closeThen(function() {
+                    paletteRoot._launchInTerminal("journalctl --user -u " + sv.unit + " -f -n 80")
+                })
+                return
+            }
+            Quickshell.execDetached(["systemctl", "--user", "restart", String(sv.unit)])
+            paletteRoot.statusRaw = "restarted " + sv.unit
+            paletteRoot.statusKey = ""
+            paletteRoot.statusIsError = false
+            powerQueryTimer.restart()
+            return
+        }
+
         if (item.handler === "insertCommand") {
             if (searchField) {
                 searchField.text = String(item.payload || "")
@@ -1762,6 +2065,11 @@ ShellOverlayWindow {
                 NotesService.selectNote(noteId)
             if (paletteRoot.sidePanel && typeof paletteRoot.sidePanel.open === "function")
                 paletteRoot.sidePanel.open("notes")
+        } else if (handler === "powerSshConnect") {
+            var sh = item.payload || ({})
+            var host = String(sh.host || "").trim()
+            if (host !== "")
+                paletteRoot._launchInTerminal("ssh " + host + "; exec ${SHELL:-sh}")
         } else if (handler === "launchApp") {
             paletteRoot.launchApp(String(item.payload || ""))
         } else if (handler === "openControlCenter") {
@@ -1913,6 +2221,8 @@ ShellOverlayWindow {
     // ========================================================================
     // Keyboard
     // ========================================================================
+    property bool _lastShiftEnter: false
+
     function onSearchKey(event) {
         if (event.key === Qt.Key_Escape) {
             paletteRoot.handleEscape()
@@ -1920,9 +2230,41 @@ ShellOverlayWindow {
             return
         }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            paletteRoot._lastShiftEnter = !!(event.modifiers & Qt.ShiftModifier)
             paletteRoot.handleEnter()
+            paletteRoot._lastShiftEnter = false
             event.accepted = true
             return
+        }
+        if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_R && paletteRoot.powerMode) {
+            var sel = paletteRoot.selectedItem()
+            if (sel && sel.handler === "powerProcKill" && sel.payload) {
+                powerActionProc._outBuf = ""
+                powerActionProc._actionLabel = "renice +10 PID " + sel.payload.pid
+                powerActionProc.command = ["python3", paletteRoot.powerScriptPath, "renice", String(sel.payload.pid)]
+                powerActionProc.running = true
+                event.accepted = true
+                return
+            }
+            if (sel && sel.handler === "powerDockerToggle" && sel.payload) {
+                Quickshell.execDetached(["docker", "restart", String(sel.payload.id)])
+                paletteRoot.statusRaw = "docker restart " + sel.payload.name
+                paletteRoot.statusKey = ""
+                paletteRoot.statusIsError = false
+                powerQueryTimer.restart()
+                event.accepted = true
+                return
+            }
+            if (sel && sel.handler === "powerSvcRestart" && sel.payload) {
+                var act = sel.payload.running ? "stop" : "start"
+                Quickshell.execDetached(["systemctl", "--user", act, String(sel.payload.unit)])
+                paletteRoot.statusRaw = act + " " + sel.payload.unit
+                paletteRoot.statusKey = ""
+                paletteRoot.statusIsError = false
+                powerQueryTimer.restart()
+                event.accepted = true
+                return
+            }
         }
         if (event.key === Qt.Key_Up) {
             paletteRoot.moveSelection(-1)
@@ -2163,7 +2505,7 @@ ShellOverlayWindow {
                     anchors.right: parent.right
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: paletteRoot.commandMode || paletteRoot.helpVisible || paletteRoot.symbolMode || paletteRoot.calcMode
+                    visible: paletteRoot.powerMode || paletteRoot.commandMode || paletteRoot.helpVisible || paletteRoot.symbolMode || paletteRoot.calcMode
                     width: modeLabel.implicitWidth + 14
                     height: 20
                     radius: 10
@@ -2172,9 +2514,10 @@ ShellOverlayWindow {
                     Text {
                         id: modeLabel
                         anchors.centerIn: parent
-                        text: paletteRoot.commandMode ? "CMD"
+                        text: paletteRoot.powerMode ? paletteRoot.powerKind.toUpperCase()
+                            : (paletteRoot.commandMode ? "CMD"
                             : (paletteRoot.helpVisible ? "?"
-                            : (paletteRoot.symbolMode ? "SYM" : "CALC"))
+                            : (paletteRoot.symbolMode ? "SYM" : "CALC")))
                         color: Theme.accent
                         font.family: Theme.fontFamily
                         font.pixelSize: 9

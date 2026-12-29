@@ -22,6 +22,7 @@ PanelWindow {
     // Динамічні якоря модулів
     property var clockAnchorItem: null
     property var capsuleAnchorItem: null
+    property var scratchpadAnchorItem: null
     property var notifAnchorItem: null
     property var wifiAnchorItem: null
     property var btAnchorItem: null
@@ -57,7 +58,8 @@ PanelWindow {
         wifi: wifiMenu,
         bluetooth: bluetoothMenu,
         audio: audioMenu,
-        capsule: capsuleMenu
+        capsule: capsuleMenu,
+        scratchpad: scratchpadMenu
     })
 
     // Перемикання положення панелі (top ↔ bottom): відкриті popup закриваються.
@@ -228,6 +230,7 @@ PanelWindow {
     property bool bluetoothOpen: false
     property bool audioOpen: false
     property bool capsuleOpen: false
+    property bool scratchpadOpen: false
     property bool _mediaLoadedOnce: false
     property bool _testNoGrab: false
 
@@ -238,6 +241,7 @@ PanelWindow {
     property var bluetoothMenu: null
     property var audioMenu: null
     property var capsuleMenu: null
+    property var scratchpadMenu: null
 
     onDashboardOpenChanged: dashboardOpen ? _createDashboard() : _destroyPopup(systemMenu, "dashboard")
     onNotificationHistoryOpenChanged: notificationHistoryOpen ? _createHistory() : _destroyPopup(notificationHistory, "notifications")
@@ -246,6 +250,7 @@ PanelWindow {
     onBluetoothOpenChanged: bluetoothOpen ? _createBluetooth() : _destroyPopup(bluetoothMenu, "bluetooth")
     onAudioOpenChanged: audioOpen ? _createAudio() : _destroyPopup(audioMenu, "audio")
     onCapsuleOpenChanged: capsuleOpen ? _createCapsule() : _destroyPopup(capsuleMenu, "capsule")
+    onScratchpadOpenChanged: scratchpadOpen ? _createScratchpad() : _destroyPopup(scratchpadMenu, "scratchpad")
 
     // Delayed popup disposal: keep the instance alive ~280 ms so a quick reopen
     // reuses it (no flicker), then destroy it and run gc() to release textures.
@@ -285,6 +290,12 @@ PanelWindow {
         repeat: false
         onTriggered: barWindow._unloadPopup("capsule")
     }
+    Timer {
+        id: scratchpadUnloadTimer
+        interval: 280
+        repeat: false
+        onTriggered: barWindow._unloadPopup("scratchpad")
+    }
 
     function _popupByName(name) {
         if (name === "dashboard") return systemMenu
@@ -293,6 +304,7 @@ PanelWindow {
         if (name === "bluetooth") return bluetoothMenu
         if (name === "audio") return audioMenu
         if (name === "capsule") return capsuleMenu
+        if (name === "scratchpad") return scratchpadMenu
         return null
     }
     function _popupUnloadTimer(name) {
@@ -302,6 +314,7 @@ PanelWindow {
         if (name === "bluetooth") return bluetoothUnloadTimer
         if (name === "audio") return audioUnloadTimer
         if (name === "capsule") return capsuleUnloadTimer
+        if (name === "scratchpad") return scratchpadUnloadTimer
         return null
     }
     function _popupOpenFlag(name) {
@@ -311,6 +324,7 @@ PanelWindow {
         if (name === "bluetooth") return bluetoothOpen
         if (name === "audio") return audioOpen
         if (name === "capsule") return capsuleOpen
+        if (name === "scratchpad") return scratchpadOpen
         return false
     }
     function _stopPopupUnload(name) {
@@ -334,6 +348,7 @@ PanelWindow {
         if (name === "bluetooth" && bluetoothMenu === obj) bluetoothMenu = null
         if (name === "audio" && audioMenu === obj) audioMenu = null
         if (name === "capsule" && capsuleMenu === obj) capsuleMenu = null
+        if (name === "scratchpad" && scratchpadMenu === obj) scratchpadMenu = null
         try { obj.grabFocus = false; obj.visible = false } catch (e) {}
         obj.destroy()
         Qt.callLater(gc)
@@ -445,6 +460,7 @@ PanelWindow {
         else if (moduleId === "audio") item = barWindow.soundAnchorItem
         else if (moduleId === "clock") item = barWindow.clockAnchorItem
         else if (moduleId === "capsule") item = barWindow.capsuleAnchorItem
+        else if (moduleId === "scratchpad") item = barWindow.scratchpadAnchorItem
         else if (moduleId === "media") item = barWindow.mediaAnchorItem
         return (item && item.visible && item.width > 0 && item.height > 0) ? item : null
     }
@@ -523,6 +539,22 @@ PanelWindow {
         })
         obj.visible = true
     }
+    function _createScratchpad() {
+        scratchpadUnloadTimer.stop()
+        if (scratchpadMenu) {
+            _configurePopup(scratchpadMenu, anchorForModule("scratchpad"), false)
+            scratchpadMenu.visible = true
+            return
+        }
+        var obj = scratchpadComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
+        if (!obj) return
+        scratchpadMenu = obj
+        _configurePopup(obj, anchorForModule("scratchpad"), false)
+        obj.visibleChanged.connect(function() {
+            if (!obj.visible && barWindow.scratchpadOpen) barWindow.scratchpadOpen = false
+        })
+        obj.visible = true
+    }
 
     readonly property string activePopup:
         dashboardOpen ? "dashboard"
@@ -531,7 +563,8 @@ PanelWindow {
         : (wifiOpen ? "wifi"
         : (bluetoothOpen ? "bluetooth"
         : (audioOpen ? "audio"
-        : (capsuleOpen ? "capsule" : "none"))))))
+        : (capsuleOpen ? "capsule"
+        : (scratchpadOpen ? "scratchpad" : "none")))))))
 
     function closeAllPopups() {
         if (dashboardOpen) dashboardOpen = false
@@ -541,6 +574,7 @@ PanelWindow {
         if (bluetoothOpen) bluetoothOpen = false
         if (audioOpen) audioOpen = false
         if (capsuleOpen) capsuleOpen = false
+        if (scratchpadOpen) scratchpadOpen = false
     }
 
     function _openPopupFlag(name) {
@@ -551,6 +585,7 @@ PanelWindow {
         else if (name === "bluetooth") bluetoothOpen = true
         else if (name === "audio") audioOpen = true
         else if (name === "capsule") capsuleOpen = true
+        else if (name === "scratchpad") scratchpadOpen = true
     }
 
     function openPopup(name) {
@@ -568,6 +603,8 @@ PanelWindow {
             if (mediaOpen) closeAllPopups(); else openPopup("media")
         } else if (name === "capsule") {
             if (capsuleOpen) closeAllPopups(); else openPopup("capsule")
+        } else if (name === "scratchpad") {
+            if (scratchpadOpen) closeAllPopups(); else openPopup("scratchpad")
         }
     }
 
@@ -893,6 +930,12 @@ PanelWindow {
                 onOpenDashboardRequested: barWindow.openPopup("dashboard")
                 onOpenControlCenterRequested: barWindow.openControlCenterRequested()
                 onOpenPowerRequested: barWindow.openPowerOverlayRequested()
+            }
+        }
+
+        Component {
+            id: scratchpadComponent
+            ScratchpadPopup {
             }
         }
 

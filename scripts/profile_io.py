@@ -275,6 +275,83 @@ def sanitize_panel_layout(layout: Any) -> dict[str, list[dict[str, Any]]]:
     return clean_layout
 
 
+def sanitize_scratchpad(raw_sp: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if not isinstance(raw_sp, dict):
+        return out
+    style = raw_sp.get("style")
+    if isinstance(style, str) and style in {"icons", "compact"}:
+        out["style"] = style
+    if isinstance(raw_sp.get("showEmptySlots"), bool):
+        out["showEmptySlots"] = raw_sp["showEmptySlots"]
+    raw_slots = raw_sp.get("slots")
+    if isinstance(raw_slots, list):
+        clean_slots: list[dict[str, Any]] = []
+        for s in raw_slots[:12]:
+            if not isinstance(s, dict):
+                continue
+            sid = s.get("id")
+            if not isinstance(sid, str) or not re.match(r"^[a-zA-Z0-9_-]{1,24}$", sid):
+                continue
+            label = str(s.get("label") or sid).strip()[:40]
+            icon = str(s.get("icon") or "󰏤").strip()[:12]
+            cmd = str(s.get("command") or "").strip()[:160]
+            if contains_personal_path_or_secret(label):
+                label = sid
+            if contains_personal_path_or_secret(cmd):
+                cmd = ""
+            clean_slots.append(
+                {
+                    "id": sid,
+                    "label": label,
+                    "icon": icon,
+                    "command": cmd,
+                    "enabled": bool(s.get("enabled", True)),
+                }
+            )
+        if clean_slots:
+            out["slots"] = clean_slots
+    return out
+
+
+def sanitize_workspace_profiles(raw_profiles: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw_profiles, list):
+        return out
+    for p in raw_profiles[:3]:
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get("id") or "").strip()
+        if not re.match(r"^[a-zA-Z0-9_-]{1,24}$", pid):
+            continue
+        name = str(p.get("name") or pid).strip()[:32]
+        icon = str(p.get("icon") or "󰍹").strip()[:12]
+        if contains_personal_path_or_secret(name):
+            name = pid
+        apps_out: list[dict[str, Any]] = []
+        raw_apps = p.get("apps")
+        if isinstance(raw_apps, list):
+            for a in raw_apps[:12]:
+                if not isinstance(a, dict):
+                    continue
+                ws = a.get("workspace", 1)
+                if isinstance(ws, bool) or not isinstance(ws, (int, float)):
+                    ws = 1
+                ws_int = max(1, min(10, int(round(ws))))
+                cmd = str(a.get("cmd") or "").strip()[:200]
+                if contains_personal_path_or_secret(cmd):
+                    cmd = ""
+                apps_out.append(
+                    {
+                        "workspace": ws_int,
+                        "cmd": cmd,
+                        "silent": bool(a.get("silent", True)),
+                    }
+                )
+        out.append({"id": pid, "name": name, "icon": icon, "apps": apps_out})
+    return out
+
+
 def sanitize_custom_themes(custom_themes: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     if not isinstance(custom_themes, dict):
@@ -398,6 +475,14 @@ def build_export_document() -> dict[str, Any]:
                 panel_out[k] = sv
     if "layout" in raw_panel:
         panel_out["layout"] = sanitize_panel_layout(raw_panel["layout"])
+    raw_sp = settings_data.get("Scratchpad") if isinstance(settings_data.get("Scratchpad"), dict) else {}
+    sp_out = sanitize_scratchpad(raw_sp)
+    if sp_out:
+        panel_out["scratchpad"] = sp_out
+    raw_wp = settings_data.get("workspaceProfiles")
+    wp_out = sanitize_workspace_profiles(raw_wp)
+    if wp_out:
+        panel_out["workspaceProfiles"] = wp_out
 
     # 2. Theme + customThemes + winterAtmosphere
     raw_theme = settings_data.get("Theme") if isinstance(settings_data.get("Theme"), dict) else {}
@@ -519,11 +604,21 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
     # Validate & normalize each section
     raw_panel = raw.get("panel") or {}
     clean_panel: dict[str, Any] = {}
+    clean_scratchpad: dict[str, Any] = {}
+    clean_workspace_profiles: list[dict[str, Any]] = []
     for k, v in raw_panel.items():
         if k == "layout":
             if not isinstance(v, dict):
                 raise ValueError("panel.layout має бути об'єктом")
             clean_panel["layout"] = sanitize_panel_layout(v)
+        elif k == "scratchpad":
+            if not isinstance(v, dict):
+                raise ValueError("panel.scratchpad має бути об'єктом")
+            clean_scratchpad = sanitize_scratchpad(v)
+        elif k == "workspaceProfiles":
+            if not isinstance(v, list):
+                raise ValueError("panel.workspaceProfiles має бути списком")
+            clean_workspace_profiles = sanitize_workspace_profiles(v)
         elif k in PANEL_SCALAR_SPECS:
             sv = sanitize_scalar_by_spec(v, PANEL_SCALAR_SPECS[k])
             if sv is None:
@@ -592,6 +687,8 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
 
     return {
         "panel": clean_panel,
+        "scratchpad": clean_scratchpad,
+        "workspaceProfiles": clean_workspace_profiles,
         "theme": clean_theme,
         "winterAtmosphere": clean_winter,
         "typography": clean_typo,
@@ -729,6 +826,7 @@ def cmd_import(in_path_str: str) -> None:
     # Merge strictly into allowed visual sections only; ai_secrets.json is NEVER touched
     for sec_key, extracted_key in (
         ("Panel", "panel"),
+        ("Scratchpad", "scratchpad"),
         ("Typography", "typography"),
         ("Animations", "animations"),
         ("winterAtmosphere", "winterAtmosphere"),
@@ -740,6 +838,10 @@ def cmd_import(in_path_str: str) -> None:
                 dst = {}
             dst.update(patch)
             current_settings[sec_key] = dst
+
+    wp_patch = extracted.get("workspaceProfiles")
+    if isinstance(wp_patch, list) and len(wp_patch) > 0:
+        current_settings["workspaceProfiles"] = wp_patch
 
     theme_patch = extracted.get("theme") or {}
     if theme_patch:

@@ -86,6 +86,8 @@ Rectangle {
         "clock":          { name: I18n.t("settings.panelconstructor.clock_date"),      icon: "󰥔", desc: I18n.t("settings.panelconstructor.time_calendar_and_menu_button") },
         "capsule":        { name: I18n.t("settings.panelconstructor.smart_capsule"),   icon: "󱓻", desc: I18n.t("settings.panelconstructor.smart_capsule_desc") },
         "visualizer":     { name: I18n.t("settings.panelconstructor.bar_visualizer"),  icon: "󰺢", desc: I18n.t("settings.panelconstructor.bar_visualizer_desc") },
+        "scratchpad":     { name: I18n.t("settings.panelconstructor.scratchpad"),      icon: "󰀻", desc: I18n.t("settings.panelconstructor.scratchpad_desc") },
+        "vpn":            { name: "VPN",                                               icon: "󰒃", desc: I18n.t("vpn.module_desc") },
         "wifi":           { name: "Wi-Fi",                                             icon: "󰤨", desc: I18n.t("settings.panelconstructor.network_status_and_list_of_access_points") },
         "bluetooth":      { name: "Bluetooth",                                         icon: "󰂯", desc: I18n.t("settings.panelconstructor.bluetooth_status_and_devices") },
         "volume":         { name: I18n.t("audiocontrolpopup.volume"),                  icon: "󰕾", desc: I18n.t("settings.panelconstructor.volume_level_and_switch") },
@@ -1734,6 +1736,186 @@ Rectangle {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: Config.setProp(vzTog.modelData.prop, !vzTog.modelData.on)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Рядок F: специфічні опції Scratchpad Dock (лише коли обраний scratchpad)
+                ColumnLayout {
+                    visible: constructorRoot.selectedModuleId === "scratchpad"
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 1
+                        color: Theme.softBorder
+                        opacity: 0.45
+                    }
+
+                    // Стиль відображення: Іконки / Компактний + тумблер незапущених слотів
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: I18n.t("settings.panelconstructor.scratchpad_style")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.weight: Theme.fontWeightRegular
+                            font.pixelSize: 11
+                            Layout.preferredWidth: 56
+                        }
+
+                        Repeater {
+                            model: [
+                                { id: "icons",   key: "settings.panelconstructor.scratchpad_style_icons" },
+                                { id: "compact", key: "settings.panelconstructor.scratchpad_style_compact" }
+                            ]
+                            delegate: Rectangle {
+                                id: spStyleChip
+                                required property var modelData
+                                readonly property bool active: Config.scratchpadStyle === modelData.id
+                                height: 22
+                                width: spStyleTxt.implicitWidth + 16
+                                radius: 11
+                                color: active ? Theme.accent : Theme.bgSurface
+                                border.width: 1
+                                border.color: active ? Theme.accent : Theme.softBorder
+                                Text {
+                                    id: spStyleTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.t(spStyleChip.modelData.key)
+                                    color: spStyleChip.active ? Theme.contrastText(Theme.accent) : Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 10
+                                    font.bold: spStyleChip.active
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setProp("Scratchpad.style", spStyleChip.modelData.id)
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Rectangle {
+                            id: spEmptyToggle
+                            visible: Config.scratchpadStyle !== "compact"
+                            height: 22
+                            width: spEmptyTxt.implicitWidth + 16
+                            radius: 11
+                            color: Config.scratchpadShowEmptySlots
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                : Theme.bgSurface
+                            border.width: 1
+                            border.color: Config.scratchpadShowEmptySlots ? Theme.accent : Theme.softBorder
+                            Text {
+                                id: spEmptyTxt
+                                anchors.centerIn: parent
+                                text: I18n.t("settings.panelconstructor.scratchpad_show_empty")
+                                color: Config.scratchpadShowEmptySlots ? Theme.accent : Theme.textSub
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 10
+                                font.bold: Config.scratchpadShowEmptySlots
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Config.setProp("Scratchpad.showEmptySlots", !Config.scratchpadShowEmptySlots)
+                            }
+                        }
+                    }
+
+                    // Компактний список слотів (вкл/викл + команда запуску)
+                    Text {
+                        text: I18n.t("settings.panelconstructor.scratchpad_slots")
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        Repeater {
+                            model: Config.scratchpadSlots
+
+                            delegate: RowLayout {
+                                id: slotEditRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                // Кнопка вкл/викл слота
+                                Rectangle {
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    radius: 6
+                                    color: slotEditRow.modelData.enabled
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                        : Theme.bgSurface
+                                    border.width: 1
+                                    border.color: slotEditRow.modelData.enabled ? Theme.accent : Theme.softBorder
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: String(slotEditRow.modelData.icon || "󰏤")
+                                        color: slotEditRow.modelData.enabled ? Theme.accent : Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 12
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Config.setScratchpadSlotProp(
+                                            slotEditRow.modelData.id,
+                                            "enabled",
+                                            !slotEditRow.modelData.enabled
+                                        )
+                                    }
+                                }
+
+                                Text {
+                                    Layout.preferredWidth: 82
+                                    text: String(slotEditRow.modelData.label || slotEditRow.modelData.id)
+                                    color: slotEditRow.modelData.enabled ? Theme.text : Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+
+                                TextField {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 26
+                                    text: String(slotEditRow.modelData.command || "")
+                                    placeholderText: I18n.t("settings.panelconstructor.scratchpad_cmd_placeholder")
+                                    placeholderTextColor: Theme.textMuted
+                                    color: Theme.text
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    topPadding: 3
+                                    bottomPadding: 3
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: Theme.bgSurface
+                                        border.width: 1
+                                        border.color: parent.activeFocus ? Theme.accent : Theme.softBorder
+                                    }
+                                    onEditingFinished: {
+                                        if (text.trim() !== String(slotEditRow.modelData.command || "")) {
+                                            Config.setScratchpadSlotProp(slotEditRow.modelData.id, "command", text.trim())
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -324,6 +324,7 @@ PanelWindow {
                                 case "appearance": return "settings/AppearancePage.qml"
                                 case "panel":      return "settings/PanelPage.qml"
                                 case "media":      return "settings/MediaPlayerPage.qml"
+                                case "profiles":   return "settings/WorkspaceProfilesPage.qml"
                                 case "notifications": return "settings/NotificationsPage.qml"
                                 case "keyboard":   return "settings/KeyboardPage.qml"
                                 case "monitors":   return "settings/MonitorsPage.qml"

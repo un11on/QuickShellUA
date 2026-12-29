@@ -151,6 +151,67 @@ ShellOverlayWindow {
     // HyprlandMonitor.id, а не за назвою виходу.
     property string scopeMode: "monitor"
     property int scopeMonitorId: -1
+    // Стан висувної панелі «Профілі» (0% idle, скидається при закритті)
+    property bool profilesExpanded: false
+    property string profileToast: ""
+    property bool profileToastNeedsSettings: false
+    property Timer _profileToastTimer: Timer {
+        interval: 3200
+        repeat: false
+        onTriggered: {
+            root.profileToast = ""
+            root.profileToastNeedsSettings = false
+        }
+    }
+
+    function launchWorkspaceProfile(profile) {
+        if (!profile) return
+        var apps = Array.isArray(profile.apps) ? profile.apps : []
+        var validApps = []
+        for (var i = 0; i < apps.length; ++i) {
+            if (apps[i] && String(apps[i].cmd || "").trim() !== "")
+                validApps.push(apps[i])
+        }
+        if (validApps.length === 0) {
+            root.profileToastNeedsSettings = true
+            root.profileToast = I18n.t("workspaceoverview.profile_empty_hint", { name: String(profile.name || "") })
+            _profileToastTimer.restart()
+            return
+        }
+        var cmds = []
+        for (var j = 0; j < validApps.length; ++j) {
+            var a = validApps[j]
+            var ws = Math.max(1, Math.min(10, Math.round(Number(a.workspace) || 1)))
+            var cmd = String(a.cmd).trim()
+            var silentSuffix = (j === 0 && a.silent === false) ? "" : (j === 0 ? "" : " silent")
+            cmds.push("dispatch exec [workspace " + ws + silentSuffix + "] " + cmd)
+        }
+        if (HyprService.active && cmds.length > 0) {
+            HyprService.batch(cmds)
+        } else {
+            for (var k = 0; k < validApps.length; ++k) {
+                var ak = validApps[k]
+                var wsk = Math.max(1, Math.min(10, Math.round(Number(ak.workspace) || 1)))
+                var sfx = k === 0 ? "" : " silent"
+                Hyprland.dispatch("exec [workspace " + wsk + sfx + "] " + String(ak.cmd).trim())
+            }
+        }
+        root.profileToastNeedsSettings = false
+        root.profileToast = I18n.t("workspaceoverview.profile_launched", {
+            name: String(profile.name || ""),
+            count: validApps.length
+        })
+        _profileToastTimer.restart()
+        LiveActivityService.start({
+            id: "ws-profile",
+            title: String(profile.name || ""),
+            detail: root.profileToast,
+            glyph: String(profile.icon || "󰍹"),
+            ttlMs: 3000,
+            source: "overview"
+        })
+        root.close()
+    }
     // Монітор, на якому фактично відкрито поверхню Overview. Якщо його
     // від'єднано під час перегляду, коректно закриваємо сесію, щоб наступний
     // toggle одразу відкрив Overview на іншому екрані.
@@ -1214,6 +1275,64 @@ ShellOverlayWindow {
                             }
                         }
 
+                        // Компактний ярлик «Профілі» (розкриває 3 кнопки по кліку або наведенню)
+                        Rectangle {
+                            id: profilesToggleChip
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: profToggleRow.implicitWidth + 16
+                            implicitHeight: 26
+                            radius: Theme.radiusSm
+                            color: (root.profilesExpanded || profToggleMa.containsMouse)
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                : Theme.glassCard
+                            border.width: 1
+                            border.color: (root.profilesExpanded || profToggleMa.containsMouse)
+                                ? Theme.accent : Theme.glassBorder
+
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                            Row {
+                                id: profToggleRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰀻"
+                                    color: root.profilesExpanded ? Theme.accent : Theme.textSub
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: I18n.t("workspaceoverview.profiles_label")
+                                    color: root.profilesExpanded ? Theme.accent : Theme.textSub
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.profilesExpanded ? "▴" : "▾"
+                                    color: root.profilesExpanded ? Theme.accent : Theme.textMuted
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
+                                }
+                            }
+
+                            MouseArea {
+                                id: profToggleMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: root.profilesExpanded = true
+                                onClicked: root.profilesExpanded = !root.profilesExpanded
+                            }
+                        }
+
                         Item { Layout.fillWidth: true }
 
                         // Підказки клавіш у заголовку — лише коли панель широка.
@@ -1293,6 +1412,148 @@ ShellOverlayWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.close()
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Висувна плашка «Профілі» (3 налаштовувані профілі) ----------
+                Rectangle {
+                    id: profilesDrawer
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: header.bottom
+                    height: root.profilesExpanded ? (profilesDrawerCol.implicitHeight + 14) : 0
+                    z: 25
+                    clip: true
+                    radius: Theme.radiusMd
+                    color: Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b,
+                        Config.themeOpacity >= 0.999 ? 1.0 : Math.max(0.92, Config.themeOpacity))
+                    border.width: root.profilesExpanded ? 1 : 0
+                    border.color: Theme.softBorder
+                    opacity: root.profilesExpanded ? 1.0 : 0.0
+
+                    Behavior on height {
+                        enabled: Theme.animEnabled
+                        NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
+                    }
+                    Behavior on opacity {
+                        enabled: Theme.animEnabled
+                        NumberAnimation { duration: Theme.animFast }
+                    }
+
+                    HoverHandler { id: drawerHover }
+
+                    ColumnLayout {
+                        id: profilesDrawerCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 7
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Repeater {
+                                model: Config.workspaceProfiles
+
+                                delegate: Rectangle {
+                                    id: profBtn
+                                    required property var modelData
+                                    readonly property int appCount: {
+                                        var arr = modelData && Array.isArray(modelData.apps) ? modelData.apps : []
+                                        var cnt = 0
+                                        for (var i = 0; i < arr.length; ++i) {
+                                            if (arr[i] && String(arr[i].cmd || "").trim() !== "") cnt++
+                                        }
+                                        return cnt
+                                    }
+
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 34
+                                    radius: Theme.radiusSm
+                                    color: profBtnMa.containsMouse
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                        : Theme.glassCard
+                                    border.width: 1
+                                    border.color: profBtnMa.containsMouse ? Theme.accent : Theme.softBorder
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 7
+
+                                        Text {
+                                            text: String(profBtn.modelData.icon || "󰍹")
+                                            color: profBtnMa.containsMouse ? Theme.accent : Theme.textSub
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 13
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: String(profBtn.modelData.name || profBtn.modelData.id)
+                                            color: Theme.text
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: 12
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            visible: profBtn.appCount > 0
+                                            text: String(profBtn.appCount)
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 10
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: profBtnMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.launchWorkspaceProfile(profBtn.modelData)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Статус-повідомлення або м'яка пропозиція відкрити налаштування
+                        RowLayout {
+                            visible: root.profileToast !== ""
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.profileToast
+                                color: root.profileToastNeedsSettings ? Theme.accentYellow : Theme.accentGreen
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: root.profileToastNeedsSettings
+                                text: I18n.t("workspaceoverview.profile_open_settings")
+                                color: Theme.accent
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.close()
+                                        SurfaceRouter.open("controlCenter", "profiles")
+                                    }
+                                }
                             }
                         }
                     }
@@ -1871,6 +2132,7 @@ ShellOverlayWindow {
     onVisibleChanged: {
         if (!root.visible) {
             root.keyboardActive = false
+            root.profilesExpanded = false
             root._resetDrag()
         } else if (root.shown) {
             Qt.callLater(function() {
