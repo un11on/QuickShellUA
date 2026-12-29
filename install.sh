@@ -291,8 +291,9 @@ if [ "$ROLLBACK" -eq 1 ]; then
         say "Dry run: would restore $TARGET from $TARGET/.previous (preserving user settings)."
         exit 0
     }
-    [ -d "$TARGET/.previous" ] && [ -f "$TARGET/.previous/shell.qml" ] \
-        || die "No rollback snapshot found at $TARGET/.previous."
+    if [ ! -d "$TARGET/.previous" ] || [ ! -f "$TARGET/.previous/shell.qml" ]; then
+        die "No rollback snapshot found at $TARGET/.previous."
+    fi
     acquire_lock
     restore_previous_snapshot "$TARGET/.previous" "$TARGET" \
         || die "Rollback from $TARGET/.previous failed."
