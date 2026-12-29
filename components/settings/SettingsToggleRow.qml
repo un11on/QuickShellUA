@@ -19,6 +19,7 @@ RowLayout {
     readonly property int animMs: Theme.animEnabled ? 140 : 0
 
     Layout.fillWidth: true
+    Layout.minimumHeight: tr.subtitle.length > 0 ? 48 : 38
     spacing: 10
     opacity: tr.rowEnabled ? 1.0 : 0.45
 
@@ -28,14 +29,15 @@ RowLayout {
         text: tr.icon
         color: tr.checked ? Theme.accent : Theme.textMuted
         font.family: Theme.fontMono
-        font.pixelSize: 15
+        font.pixelSize: 14
         horizontalAlignment: Text.AlignHCenter
         Layout.alignment: Qt.AlignVCenter
     }
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 1
+        Layout.alignment: Qt.AlignVCenter
+        spacing: 2
 
         Text {
             Layout.fillWidth: true
@@ -43,7 +45,7 @@ RowLayout {
             color: Theme.text
             font.family: Theme.fontUi
             font.pixelSize: 12
-            font.weight: Font.Medium
+            font.weight: Theme.fontWeightMedium
             elide: Text.ElideRight
         }
 
@@ -54,39 +56,15 @@ RowLayout {
             color: Theme.textMuted
             font.family: Theme.fontUi
             font.weight: Theme.fontWeightRegular
-            font.pixelSize: 10
+            font.pixelSize: 11
             wrapMode: Text.WordWrap
         }
     }
 
-    Rectangle {
+    SettingsSwitch {
         Layout.alignment: Qt.AlignVCenter
-        width: 38
-        height: 22
-        radius: 11
-        color: tr.checked
-            ? Theme.accent
-            : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.9)
-        border.width: 1
-        border.color: tr.checked ? Theme.accent : Theme.softBorder
-
-        Behavior on color { ColorAnimation { duration: tr.animMs } }
-
-        Rectangle {
-            x: tr.checked ? parent.width - width - 3 : 3
-            anchors.verticalCenter: parent.verticalCenter
-            width: 16
-            height: 16
-            radius: 8
-            color: tr.checked ? Theme.textDark : Theme.textSub
-            Behavior on x { NumberAnimation { duration: tr.animMs; easing.type: Easing.OutCubic } }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: tr.rowEnabled
-            cursorShape: Qt.PointingHandCursor
-            onClicked: tr.toggled(!tr.checked)
-        }
+        checked: tr.checked
+        switchEnabled: tr.rowEnabled
+        onToggled: function(v) { tr.toggled(v) }
     }
 }

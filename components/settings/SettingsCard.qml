@@ -3,35 +3,38 @@ import QtQuick.Layouts
 import ".."
 
 // ============================================================================
-// SettingsCard — плоска легка секція налаштувань (без «картки в картці»).
-// Опційний спокійний eyebrow-заголовок зверху та єдина тонка 1px рамка.
+// SettingsCard — контейнер однієї глибини (Libadwaita-стиль).
+// Заголовок групи: 13px SemiBold над карткою (bottomMargin: 8).
+// Зовнішній контейнер: radius 12, 1px softBorder, без вкладених рамок.
+// У режимі listMode: true всередині розміщуються SettingsRow з 1px делителями.
 // ============================================================================
 ColumnLayout {
     id: cardWrap
 
     property string title: ""
     property string hint: ""
-    property int cardPadding: 12
-    property int contentSpacing: 10
+    property bool listMode: false
+    property int cardPadding: listMode ? 0 : Theme.spaceLg
+    property int contentSpacing: listMode ? 0 : Theme.spaceMd
     default property alias content: bodyCol.data
 
     Layout.fillWidth: true
-    spacing: 6
+    spacing: Theme.spaceSm
 
     RowLayout {
         visible: cardWrap.title.length > 0 || cardWrap.hint.length > 0
         Layout.fillWidth: true
         Layout.leftMargin: 2
         Layout.rightMargin: 2
-        spacing: 8
+        spacing: Theme.spaceSm
 
         Text {
             visible: cardWrap.title.length > 0
             text: cardWrap.title
-            color: Theme.textMuted
+            color: Theme.textSub
             font.family: Theme.fontUi
-            font.pixelSize: 11
-            font.weight: Font.Medium
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
         }
 
         Item { Layout.fillWidth: true }
@@ -42,7 +45,7 @@ ColumnLayout {
             color: Theme.textMuted
             font.family: Theme.fontUi
             font.weight: Theme.fontWeightRegular
-            font.pixelSize: 10
+            font.pixelSize: 11
             elide: Text.ElideRight
         }
     }
@@ -56,6 +59,7 @@ ColumnLayout {
         color: Theme.glassCard
         border.width: 1
         border.color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.85)
+        clip: true
 
         ColumnLayout {
             id: bodyCol

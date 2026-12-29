@@ -64,10 +64,10 @@ Item {
 
         ColumnLayout {
             id: content
-            x: 20
-            y: 20
-            width: Math.max(200, page.width - 40)
-            spacing: 14
+            width: Math.max(200, Math.min(page.width - 48, 680))
+            x: Math.round((page.width - width) * 0.5)
+            y: 12
+            spacing: Theme.spaceLg
 
             // Header + controls split cleanly so RowLayout implicitWidth never exceeds page.width
             ColumnLayout {

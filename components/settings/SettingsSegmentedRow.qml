@@ -72,10 +72,10 @@ RowLayout {
                     width: optInner.implicitWidth + 14
                     radius: 5
                     color: active
-                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                         : (optMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06) : "transparent")
                     border.width: active ? 1 : 0
-                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                    border.color: Theme.accent
 
                     Behavior on color { ColorAnimation { duration: segRow.animMs } }
 
@@ -98,7 +98,7 @@ RowLayout {
                             color: optBtn.active ? Theme.text : Theme.textSub
                             font.family: Theme.fontUi
                             font.pixelSize: 11
-                            font.weight: optBtn.active ? Font.DemiBold : Font.Normal
+                            font.weight: Theme.fontWeightMedium
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }

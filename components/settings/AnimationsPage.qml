@@ -19,7 +19,7 @@ Item {
         Config.applyAnimationPreset("snappy")
     }
 
-    // ============ Slider row (auto-switches preset to "custom" & debounces Hyprland sync) ============
+    // ============ Slider row (calm compact slider right-aligned, auto-switches preset to "custom") ============
     component AnimSlider: RowLayout {
         id: asRoot
 
@@ -32,70 +32,33 @@ Item {
         property var format: null
         property bool enabled: true
 
-        spacing: 10
+        Layout.fillWidth: true
+        Layout.minimumHeight: 36
+        spacing: Theme.spaceMd
         opacity: enabled ? 1.0 : 0.45
-
-        onValueChanged: Qt.callLater(function() { asCtrl.value = asRoot.value })
 
         Text {
             font.family: Theme.fontUi
             text: asRoot.label
-            color: Theme.textSub
-            font.weight: Theme.fontWeightRegular
+            color: asRoot.enabled ? Theme.text : Theme.textMuted
+            font.weight: Theme.fontWeightMedium
             font.pixelSize: 12
-            Layout.preferredWidth: 150
+            Layout.fillWidth: true
             elide: Text.ElideRight
         }
 
-        Slider {
-            id: asCtrl
-            Layout.fillWidth: true
+        SettingsSlider {
+            trackWidth: 172
+            valueWidth: 72
             from: asRoot.from
             to: asRoot.to
             stepSize: asRoot.step
             value: asRoot.value
-            enabled: asRoot.enabled
-            onMoved: {
-                Config.setAnimationProp(asRoot.subKey, Math.round(asCtrl.value * 100) / 100)
-            }
-
-            background: Rectangle {
-                x: asCtrl.leftPadding
-                y: asCtrl.topPadding + asCtrl.availableHeight / 2 - height / 2
-                width: asCtrl.availableWidth
-                height: 6
-                radius: 3
-                color: asCtrl.enabled ? Theme.bgSurface : Theme.textMuted
-                Rectangle {
-                    width: asCtrl.visualPosition * parent.width
-                    height: parent.height
-                    radius: 3
-                    color: asCtrl.enabled ? Theme.accent : Theme.textMuted
-                }
-            }
-            handle: Rectangle {
-                x: asCtrl.leftPadding + asCtrl.visualPosition * (asCtrl.availableWidth - width)
-                y: asCtrl.topPadding + asCtrl.availableHeight / 2 - height / 2
-                implicitWidth: 16
-                implicitHeight: 16
-                radius: 8
-                color: asCtrl.pressed ? Theme.accentHover : Theme.text
-                border.color: Theme.accent
-                border.width: 2
-                enabled: asCtrl.enabled
-            }
-        }
-
-        Text {
-            text: asRoot.format
+            sliderEnabled: asRoot.enabled
+            valueText: asRoot.format
                 ? String(asRoot.format(asRoot.value))
                 : String(Math.round(asRoot.value * 10) / 10)
-            color: Theme.textSub
-            font.pixelSize: 11
-            font.family: Theme.fontMono
-            horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 54
-            elide: Text.ElideRight
+            onMoved: function(v) { Config.setAnimationProp(asRoot.subKey, Math.round(v * 100) / 100) }
         }
     }
 
@@ -103,7 +66,8 @@ Item {
     Flickable {
         id: pageScroll
         anchors.fill: parent
-        contentHeight: contentCol.implicitHeight + 48
+        contentWidth: width
+        contentHeight: contentCol.implicitHeight + 56
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
@@ -119,10 +83,10 @@ Item {
 
         ColumnLayout {
             id: contentCol
-            x: 20
-            y: 22
-            width: pageScroll.width - 40
-            spacing: 12
+            width: Math.min(pageScroll.width - 48, 680)
+            x: Math.round((pageScroll.width - width) * 0.5)
+            y: 12
+            spacing: Theme.spaceLg
 
             SettingsPageHeader {
                 title: I18n.t("settingssidebar.animations")
@@ -307,10 +271,10 @@ Item {
 
                         Text {
                             text: I18n.t("settings.animationspage.presets_title")
-                            color: Theme.textMuted
-                            font.pixelSize: 11
-                            font.bold: true
-                            font.family: Theme.fontMono
+                            color: Theme.textSub
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            font.family: Theme.fontUi
                         }
 
                         Rectangle {
@@ -438,10 +402,10 @@ Item {
 
                     Text {
                         text: I18n.t("settings.animationspage.general")
-                        color: Theme.textMuted
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.family: Theme.fontMono
+                        color: Theme.textSub
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        font.family: Theme.fontUi
                     }
 
                     AnimSlider {
@@ -454,7 +418,7 @@ Item {
                         format: function(v) { return Math.round(v) + " ms" }
                     }
 
-                    // Standard / Spring mode selector
+                    // Standard / Spring mode selector (calm muted active pill)
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10
@@ -462,15 +426,15 @@ Item {
                         Text {
                             font.family: Theme.fontUi
                             text: I18n.t("settings.animationspage.behavior")
-                            color: Theme.textSub
-                            font.weight: Theme.fontWeightRegular
+                            color: Theme.text
+                            font.weight: Theme.fontWeightMedium
                             font.pixelSize: 12
-                            Layout.preferredWidth: 150
+                            Layout.fillWidth: true
                             elide: Text.ElideRight
                         }
 
                         Rectangle {
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: 252
                             height: 30
                             radius: Theme.radiusSm
                             color: Theme.bgSurface
@@ -484,41 +448,55 @@ Item {
 
                                 Rectangle {
                                     Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
                                     Layout.fillHeight: true
                                     radius: Theme.radiusSm - 2
-                                    color: !Config.animationsSpringEnabled ? Theme.accent : "transparent"
+                                    color: !Config.animationsSpringEnabled
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                        : (stdMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05) : "transparent")
+                                    border.width: !Config.animationsSpringEnabled ? 1 : 0
+                                    border.color: Theme.accent
                                     MouseArea {
+                                        id: stdMa
                                         anchors.fill: parent
+                                        hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: Config.setAnimationProp("springEnabled", false)
                                     }
                                     Text {
                                         anchors.centerIn: parent
                                         text: I18n.t("settings.animationspage.standard")
-                                        color: !Config.animationsSpringEnabled ? Theme.textDark : Theme.textSub
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                        font.family: Theme.fontMono
+                                        color: !Config.animationsSpringEnabled ? Theme.text : Theme.textSub
+                                        font.pixelSize: 11
+                                        font.weight: Theme.fontWeightMedium
+                                        font.family: Theme.fontUi
                                     }
                                 }
 
                                 Rectangle {
                                     Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
                                     Layout.fillHeight: true
                                     radius: Theme.radiusSm - 2
-                                    color: Config.animationsSpringEnabled ? Theme.accent : "transparent"
+                                    color: Config.animationsSpringEnabled
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                        : (sprMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05) : "transparent")
+                                    border.width: Config.animationsSpringEnabled ? 1 : 0
+                                    border.color: Theme.accent
                                     MouseArea {
+                                        id: sprMa
                                         anchors.fill: parent
+                                        hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: Config.setAnimationProp("springEnabled", true)
                                     }
                                     Text {
                                         anchors.centerIn: parent
                                         text: I18n.t("settings.animationspage.spring")
-                                        color: Config.animationsSpringEnabled ? Theme.textDark : Theme.textSub
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                        font.family: Theme.fontMono
+                                        color: Config.animationsSpringEnabled ? Theme.text : Theme.textSub
+                                        font.pixelSize: 11
+                                        font.weight: Theme.fontWeightMedium
+                                        font.family: Theme.fontUi
                                     }
                                 }
                             }
@@ -573,16 +551,17 @@ Item {
                     id: catsCol
                     anchors.fill: parent
                     anchors.margins: 14
-                    spacing: 12
+                    spacing: 4
 
                     SettingsSearchAnchor { settingId: "animations.categories" }
 
                     Text {
                         text: I18n.t("settings.animationspage.category")
-                        color: Theme.textMuted
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.family: Theme.fontMono
+                        color: Theme.textSub
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        font.family: Theme.fontUi
+                        Layout.bottomMargin: 4
                     }
 
                     AnimSlider {
@@ -630,28 +609,31 @@ Item {
                 }
             }
 
-            // --- 5. Reset ---
+            // --- 5. Reset (neutral tonal button) ---
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
 
                 Rectangle {
-                    Layout.fillWidth: true
-                    height: 36
+                    implicitWidth: resetAnimLbl.implicitWidth + 24
+                    height: 32
                     radius: Theme.radiusSm
-                    color: Theme.bgSurface
+                    color: resetAnimMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08) : "transparent"
                     border.color: Theme.softBorder; border.width: 1
                     MouseArea {
+                        id: resetAnimMa
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: animRoot.resetAnimations()
                     }
                     Text {
+                        id: resetAnimLbl
                         anchors.centerIn: parent
                         text: I18n.t("settings.animationspage.reset_to_defaults")
                         color: Theme.textSub
-                        font.pixelSize: 11
-                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                        font.family: Theme.fontUi
                     }
                 }
 

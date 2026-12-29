@@ -6,6 +6,9 @@ DisplaySettingsPanel 1.0 DisplaySettingsPanel.qml
 SettingsSearchAnchor 1.0 SettingsSearchAnchor.qml
 SettingsPageHeader 1.0 SettingsPageHeader.qml
 SettingsCard 1.0 SettingsCard.qml
+SettingsRow 1.0 SettingsRow.qml
+SettingsSwitch 1.0 SettingsSwitch.qml
+SettingsSlider 1.0 SettingsSlider.qml
 SettingsToggleRow 1.0 SettingsToggleRow.qml
 SettingsSliderRow 1.0 SettingsSliderRow.qml
 SettingsSegmentedRow 1.0 SettingsSegmentedRow.qml

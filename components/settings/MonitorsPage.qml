@@ -74,10 +74,10 @@ Item {
 
         ColumnLayout {
             id: pageColumn
-            x: 20
-            y: 18
-            width: pageFlick.width - 40
-            spacing: 12
+            width: Math.min(pageFlick.width - 48, 680)
+            x: Math.round((pageFlick.width - width) * 0.5)
+            y: 12
+            spacing: Theme.spaceLg
 
             // Header
             RowLayout {

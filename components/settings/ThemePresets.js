@@ -16,7 +16,7 @@ var _semantic = {
     "Violet / Amethyst":  ["#62d6a8", "#f4ca64", "#ff7894"],
     "Crimson / Ruby":     ["#64d68b", "#f5bf58", "#ff5d6c"],
     "Emerald / Forest":   ["#48d597", "#e8c45b", "#f16d7a"],
-    "Amber / Gold":       ["#73cf8d", "#ffc857", "#ee6677"],
+    "Amber / Gold":       ["#73cf8d", "#ffc857", "#f3808e"],
     "Graphite / Industrial": ["#55d6b3", "#e6bf67", "#f06f7d"],
     "Synthwave / Future": ["#4fe0b6", "#ffd166", "#ff668c"]
 }
@@ -32,17 +32,51 @@ function _normal(name, category, bg, surf, acc, acc2, text, textSub, border, opa
     }
 }
 
-function _gradient(name, category, bg, surf, acc, acc2, text, textSub, border,
-                   c1, c2, c3, intensity, applySurface) {
-    var sem = _semantic[category]
+function _hexIsLight(hex) {
+    var s = String(hex || "")
+    if (!/^#[0-9A-Fa-f]{6}$/.test(s)) return false
+    var r = parseInt(s.substr(1, 2), 16) / 255
+    var g = parseInt(s.substr(3, 2), 16) / 255
+    var b = parseInt(s.substr(5, 2), 16) / 255
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.5
+}
+
+function _mixHex(hexA, hexB, t) {
+    var a = String(hexA || ""), b = String(hexB || "")
+    if (!/^#[0-9A-Fa-f]{6}$/.test(a) || !/^#[0-9A-Fa-f]{6}$/.test(b)) return a || "#45475a"
+    var ar = parseInt(a.substr(1, 2), 16), ag = parseInt(a.substr(3, 2), 16), ab = parseInt(a.substr(5, 2), 16)
+    var br = parseInt(b.substr(1, 2), 16), bg = parseInt(b.substr(3, 2), 16), bb = parseInt(b.substr(5, 2), 16)
+    function h(n) { var s = Math.round(Math.max(0, Math.min(255, n))).toString(16); return s.length < 2 ? "0" + s : s }
+    return "#" + h(ar + (br - ar) * t) + h(ag + (bg - ag) * t) + h(ab + (bb - ab) * t)
+}
+
+function _gradient(name, category, bg, surf, acc, acc2, a7, a8, a9, a10, a11, a12, a13, a14) {
+    var light = _hexIsLight(bg)
+    var sem = light ? ["#277c57", "#956018", "#ad283e"] : (_semantic[category] || ["#7ed8ae", "#edc678", "#eb7a88"])
+    var text, textSub, border, c1, c2, c3, intensity, applySurface
+    // Підтримка 11-аргументного формату (name..acc2, c1, c2, c3, intensity, applySurface)
+    // та повного 14-аргументного формату з явними text/textSub/border.
+    if (typeof a10 === "number" || a12 === undefined) {
+        c1 = a7; c2 = a8; c3 = a9 || ""
+        intensity = typeof a10 === "number" ? a10 : 1.0
+        applySurface = a11 === true
+        text = light ? "#18202c" : "#eaf2fb"
+        textSub = light ? "#526075" : "#9db1c7"
+        border = light ? _mixHex(surf, "#000000", 0.14) : _mixHex(surf, "#ffffff", 0.16)
+    } else {
+        text = a7; textSub = a8; border = a9
+        c1 = a10; c2 = a11; c3 = a12 || ""
+        intensity = typeof a13 === "number" ? a13 : 1.0
+        applySurface = a14 === true
+    }
     return {
         name: name, category: category, presetType: "gradient",
         bg: bg, surf: surf, acc: acc, acc2: acc2,
         text: text, textSub: textSub, border: border,
-        success: sem[0], warning: sem[1], error: sem[2], op: 0.90,
-        gradEnabled: true, gradC1: c1, gradC2: c2, gradC3: c3 || "",
-        gradInt: intensity || 1.0, gradDir: "horizontal",
-        gradApplyBg: true, gradApplySurf: applySurface === true
+        success: sem[0], warning: sem[1], error: sem[2], op: 1.0,
+        gradEnabled: true, gradC1: c1, gradC2: c2, gradC3: c3,
+        gradInt: intensity, gradDir: "horizontal",
+        gradApplyBg: true, gradApplySurf: applySurface
     }
 }
 
@@ -212,72 +246,72 @@ var thematicPresets = [
 
 var gradientPresets = [
     // Cyber / Neon
-    _gradient("Neon Fluxline", "Cyber / Neon", "#070a12", "#121a2b", "#00e5ff", "#ff4fc8", "#07111c", "#26102d", "#073540", 1.10, true),
-    _gradient("Cyan Magenta Drive", "Cyber / Neon", "#090713", "#1c1430", "#55e6ff", "#ff5bbd", "#071624", "#2b102f", "#16254d", 1.08, true),
-    _gradient("Acid Laser", "Cyber / Neon", "#071007", "#172715", "#b8ff36", "#00dfaa", "#071407", "#20320c", "#073533", 1.06, false),
-    _gradient("Electric Sakura", "Cyber / Neon", "#110814", "#2a142c", "#ff64bd", "#55ccff", "#18091b", "#35143a", "#092d40", 1.05, true),
-    _gradient("Prism Circuit", "Cyber / Neon", "#090a15", "#191d35", "#8b6cff", "#42e8dc", "#0b0e24", "#2a1540", "#07373b", 1.12, true),
+    _gradient("Neon Fluxline", "Cyber / Neon", "#0c1117", "#202435", "#65ccec", "#e488e7", "#eaebf0", "#afb2c3", "#353b54", "#0d121a", "#171530", "#111524", 1.0, false),
+    _gradient("Cyan Magenta Drive", "Cyber / Neon", "#0c0f16", "#222034", "#68d3e8", "#e77eb9", "#ebeaf0", "#b1afc2", "#383653", "#0c1018", "#21162e", "#131123", 1.0, false),
+    _gradient("Acid Laser", "Cyber / Neon", "#0d150f", "#21312a", "#a7e265", "#62daba", "#ebefee", "#b1c1ba", "#384f45", "#0d1610", "#172a27", "#12201a", 1.0, false),
+    _gradient("Electric Sakura", "Cyber / Neon", "#170e16", "#34222d", "#ec83b1", "#7bbaea", "#f0ebee", "#c2b0bb", "#533849", "#190e18", "#2f1720", "#24131e", 1.0, false),
+    _gradient("Prism Circuit", "Cyber / Neon", "#0c0e17", "#242136", "#9b8aef", "#60dcd4", "#ebeaf0", "#b2afc3", "#3b3655", "#0d0e1a", "#231631", "#151225", 1.0, false),
 
     // Ice / Arctic
-    _gradient("Aurora Iceflow", "Ice / Arctic", "#07131b", "#102a33", "#8eefff", "#5ce0bd", "#071824", "#10344a", "#15402f", 1.02, true),
-    _gradient("Polar Horizon", "Ice / Arctic", "#08121d", "#162637", "#9bdcff", "#8fa7ff", "#0b1826", "#173552", "#242b53", 0.98, false),
-    _gradient("Frozen Aurora", "Ice / Arctic", "#071519", "#102e31", "#73f1d0", "#71bfff", "#071a1a", "#10423a", "#16345c", 1.05, true),
-    _gradient("Glacier Prism", "Ice / Arctic", "#0b111c", "#1e2638", "#c2c8ff", "#79dcff", "#11162a", "#2b2448", "#123d55", 0.96, true),
-    _gradient("Cryo Dawn", "Ice / Arctic", "#0b171d", "#1c3138", "#b9efff", "#72d7c6", "#0c1d27", "#254257", "#1c4b43", 0.94, false),
+    _gradient("Aurora Iceflow", "Ice / Arctic", "#0c1317", "#203134", "#71deea", "#74dcb3", "#eaeff0", "#afc0c3", "#364f53", "#0c1419", "#162e2c", "#112124", 1.0, false),
+    _gradient("Polar Horizon", "Ice / Arctic", "#edf0f4", "#f6f7f9", "#235da9", "#413dae", "#1f242e", "#3c4a5c", "#bdc4d1", "#edf0f4", "#dadeea", "#e4e8ef", 1.0, false),
+    _gradient("Frozen Aurora", "Ice / Arctic", "#0c1615", "#203133", "#6fe2c3", "#7bbeea", "#eaeff0", "#afc0c2", "#364e52", "#0c1817", "#16232e", "#112023", 1.0, false),
+    _gradient("Glacier Prism", "Ice / Arctic", "#edeff4", "#f7f8f9", "#2f43a7", "#237695", "#1f252d", "#3e495e", "#bdc5d1", "#edeff4", "#dce5eb", "#e5e9ef", 1.0, false),
+    _gradient("Cryo Dawn", "Ice / Arctic", "#eef3f5", "#f8fafa", "#1c7482", "#2b66a1", "#1f2c2d", "#3c525c", "#bdcfd1", "#eef3f5", "#deebea", "#e6eff0", 1.0, false),
 
     // Ocean / Abyss
-    _gradient("Abyss Current", "Ocean / Abyss", "#020b12", "#061e2b", "#16bce1", "#36e0bd", "#020d17", "#06304a", "#064035", 1.08, true),
-    _gradient("Blue Trench", "Ocean / Abyss", "#020817", "#07152f", "#3d70ff", "#48cbff", "#020a1c", "#112a5a", "#07435c", 1.06, true),
-    _gradient("Biolume Tide", "Ocean / Abyss", "#03110f", "#0b2924", "#37efb2", "#1ba6d1", "#041711", "#0b4537", "#073551", 1.04, true),
-    _gradient("Atlantic Storm", "Ocean / Abyss", "#071018", "#172935", "#6da9c7", "#8be1e8", "#0a1720", "#253a4b", "#164451", 0.98, false),
-    _gradient("Deep Reef", "Ocean / Abyss", "#071013", "#18272a", "#48d6c5", "#ff758f", "#06191b", "#123c3d", "#43222e", 1.02, true),
+    _gradient("Abyss Current", "Ocean / Abyss", "#0a1116", "#1e2e33", "#58c8e4", "#6adcc5", "#eaeff0", "#aebfc4", "#334b53", "#0b1218", "#132c2d", "#0f1e22", 1.0, false),
+    _gradient("Blue Trench", "Ocean / Abyss", "#0a0e17", "#1e2835", "#6ea5ed", "#7dcfe8", "#eaedf0", "#adb8c4", "#324255", "#0a0e19", "#14252e", "#0f1824", 1.0, false),
+    _gradient("Biolume Tide", "Ocean / Abyss", "#0b1514", "#1f3133", "#67e0b7", "#6dc8e3", "#eaf0f0", "#afc2c3", "#345052", "#0b1716", "#14262d", "#102122", 1.0, false),
+    _gradient("Atlantic Storm", "Ocean / Abyss", "#0f1418", "#252f34", "#83bed8", "#95d5da", "#ebeeef", "#b2bbc0", "#3c4a52", "#10151a", "#1b2a2e", "#151f24", 1.0, false),
+    _gradient("Deep Reef", "Ocean / Abyss", "#0d1516", "#212d33", "#6ed8ca", "#e78895", "#ebeef0", "#b0bbc2", "#374851", "#0d1719", "#17202c", "#121d22", 1.0, false),
 
     // Midnight / Space
-    _gradient("Nebula Passage", "Midnight / Space", "#050511", "#121027", "#9b6dff", "#f05cc6", "#070719", "#26153c", "#3d1538", 1.08, true),
-    _gradient("Eventide Orbit", "Midnight / Space", "#040711", "#111a2b", "#5e99ff", "#c278ff", "#050b18", "#17365b", "#342052", 1.04, true),
-    _gradient("Cosmic Ribbon", "Midnight / Space", "#070814", "#191a31", "#78dfff", "#ff9b64", "#091021", "#1b3c55", "#4b2630", 1.02, false),
-    _gradient("Blackstar Halo", "Midnight / Space", "#020204", "#0c0c12", "#beb5ff", "#6688aa", "#020204", "#161424", "#102634", 1.12, true),
-    _gradient("Lunar Plasma", "Midnight / Space", "#08060e", "#1c1524", "#df8dff", "#ff7460", "#0b0713", "#342041", "#4a1f27", 1.05, true),
+    _gradient("Nebula Passage", "Midnight / Space", "#0d0c16", "#272034", "#b08dec", "#e48bc0", "#eceaf0", "#b6afc2", "#403653", "#0e0c18", "#25162e", "#181123", 1.0, false),
+    _gradient("Eventide Orbit", "Midnight / Space", "#0b0f16", "#202133", "#7aa7eb", "#b794e6", "#eaebf0", "#afb1c3", "#353853", "#0c1018", "#1a162e", "#111223", 1.0, false),
+    _gradient("Cosmic Ribbon", "Midnight / Space", "#0d1017", "#232233", "#76c7e5", "#eaa171", "#ebebef", "#b1b1c1", "#3a3952", "#0e1019", "#1f182d", "#141323", 1.0, false),
+    _gradient("Blackstar Halo", "Midnight / Space", "#0d0d11", "#23252c", "#a4acd6", "#89acc8", "#ececef", "#b3b6be", "#3a3e48", "#0e0e13", "#191d24", "#13151b", 1.0, false),
+    _gradient("Lunar Plasma", "Midnight / Space", "#130d16", "#322232", "#d491e8", "#e8927d", "#efebef", "#c0b1c1", "#4f3951", "#150e18", "#2c1828", "#211322", 1.0, false),
 
     // Violet / Amethyst
-    _gradient("Amethyst Veil", "Violet / Amethyst", "#100918", "#241537", "#ba76ff", "#e59aff", "#130b20", "#34204e", "#401d47", 1.00, true),
-    _gradient("Violet Mirage", "Violet / Amethyst", "#0c0a18", "#211b34", "#9c7be8", "#65d0dc", "#101026", "#342c55", "#16434b", 0.98, false),
-    _gradient("Royal Nebula", "Violet / Amethyst", "#0b0715", "#221038", "#934ce8", "#ff5fb5", "#100820", "#35155a", "#4a153c", 1.06, true),
-    _gradient("Plum Aurora", "Violet / Amethyst", "#130b14", "#2b192d", "#d47dc0", "#68c8b4", "#1b0e1d", "#422443", "#173d37", 0.96, true),
-    _gradient("Orchid Nightfall", "Violet / Amethyst", "#0f0917", "#261537", "#c85fff", "#6d9cff", "#140b22", "#3c1e55", "#1a2f5d", 1.04, true),
+    _gradient("Amethyst Veil", "Violet / Amethyst", "#130e18", "#2f2335", "#c090ea", "#e4a0db", "#eeebf0", "#bcb0c2", "#4b3954", "#140e1b", "#2d182f", "#1f1325", 1.0, false),
+    _gradient("Violet Mirage", "Violet / Amethyst", "#110f18", "#242535", "#a794e6", "#79ced7", "#ebebef", "#b1b2c0", "#3b3c52", "#110f1a", "#1a1f2e", "#151624", 1.0, false),
+    _gradient("Royal Nebula", "Violet / Amethyst", "#120c17", "#312035", "#c584eb", "#e788b4", "#efeaf0", "#bfafc3", "#4f3654", "#140c19", "#2f162d", "#211124", 1.0, false),
+    _gradient("Plum Aurora", "Violet / Amethyst", "#180f17", "#34252f", "#e090c5", "#7fd2bc", "#efebee", "#c0b2bb", "#523c4a", "#1a1019", "#2e1b23", "#24151f", 1.0, false),
+    _gradient("Orchid Nightfall", "Violet / Amethyst", "#110d18", "#2d2235", "#cb87e8", "#87a7e8", "#eeebf0", "#bbb0c2", "#483853", "#120e1a", "#2b172f", "#1d1324", 1.0, false),
 
     // Crimson / Ruby
-    _gradient("Ruby Horizon", "Crimson / Ruby", "#14070a", "#2e1017", "#f04a65", "#ff9b62", "#1b080b", "#49151d", "#4a2418", 1.03, true),
-    _gradient("Blood Aurora", "Crimson / Ruby", "#100608", "#251015", "#d53150", "#825fff", "#17070a", "#3e111c", "#241b4c", 1.05, true),
-    _gradient("Scarlet Ember", "Crimson / Ruby", "#150806", "#30150f", "#ff5038", "#ffb14f", "#1d0907", "#4c1d12", "#4a3310", 1.06, false),
-    _gradient("Carmine Plasma", "Crimson / Ruby", "#13070d", "#2e1122", "#e33f78", "#4dc8e8", "#1b0812", "#48152e", "#123b4a", 1.04, true),
-    _gradient("Rose Inferno", "Crimson / Ruby", "#16080d", "#341425", "#ff6685", "#e79b4d", "#200a12", "#502034", "#4a2b14", 1.02, true),
+    _gradient("Ruby Horizon", "Crimson / Ruby", "#180d0f", "#352221", "#ea7b8e", "#eaa77b", "#f0ebea", "#c2b0b0", "#543837", "#1a0e10", "#2e1c17", "#241312", 1.0, false),
+    _gradient("Blood Aurora", "Crimson / Ruby", "#170c0f", "#33212a", "#e7748b", "#b492e7", "#f0ebed", "#c2b0b9", "#513745", "#190d10", "#2c1827", "#22121b", 1.0, false),
+    _gradient("Scarlet Ember", "Crimson / Ruby", "#180e0d", "#352721", "#eb846f", "#ebba6f", "#f0ecea", "#c2b5af", "#544037", "#1b0f0d", "#2e2217", "#251812", 1.0, false),
+    _gradient("Carmine Plasma", "Crimson / Ruby", "#170d11", "#34222e", "#e77ea1", "#79c6e2", "#f0ebee", "#c2b0bc", "#53374a", "#1a0d13", "#2e182c", "#24121e", 1.0, false),
+    _gradient("Rose Inferno", "Crimson / Ruby", "#190f12", "#352324", "#e7889b", "#e3b178", "#efebeb", "#c1b1b1", "#533a3a", "#1b0f13", "#2e1f19", "#251414", 1.0, false),
 
     // Emerald / Forest
-    _gradient("Emerald Aurora", "Emerald / Forest", "#05110d", "#0e2920", "#35dc9a", "#75d85a", "#061711", "#124333", "#2e4315", 1.02, true),
-    _gradient("Forest Mist", "Emerald / Forest", "#09110a", "#1a291b", "#80c77d", "#6bbeb5", "#0d180e", "#2a412c", "#17423f", 0.94, false),
-    _gradient("Jade Current", "Emerald / Forest", "#04120f", "#0b2b25", "#29c8a3", "#58d27c", "#061916", "#10483d", "#1c4527", 1.04, true),
-    _gradient("Malachite Night", "Emerald / Forest", "#06110c", "#11271a", "#20c66f", "#49bccc", "#07180f", "#16422a", "#103947", 1.06, true),
-    _gradient("Viridian Glow", "Emerald / Forest", "#06120e", "#102c24", "#00bd91", "#b1d64c", "#071a15", "#124a3b", "#354817", 1.03, true),
+    _gradient("Emerald Aurora", "Emerald / Forest", "#0c1512", "#203228", "#60dcab", "#84d770", "#ebf0ed", "#b0c2b8", "#365042", "#0c1813", "#172a1c", "#112118", 1.0, false),
+    _gradient("Forest Mist", "Emerald / Forest", "#edf3ef", "#f6f8f7", "#25764b", "#2a847b", "#202c26", "#3e5447", "#bfcfc7", "#edf3ef", "#ddeae5", "#e5eeea", 1.0, false),
+    _gradient("Jade Current", "Emerald / Forest", "#0b1614", "#203332", "#5ad8bb", "#72d58f", "#eaf0f0", "#afc2c2", "#355251", "#0c1815", "#16292c", "#112221", 1.0, false),
+    _gradient("Malachite Night", "Emerald / Forest", "#0c1510", "#20322c", "#5cd699", "#6ecad8", "#ebf0ee", "#b0c2bc", "#365048", "#0c1811", "#162a28", "#11211c", 1.0, false),
+    _gradient("Viridian Glow", "Emerald / Forest", "#0c1613", "#213228", "#58dab7", "#add770", "#ebf0ed", "#b0c2b8", "#375142", "#0c1915", "#182a1b", "#122118", 1.0, false),
 
     // Amber / Gold
-    _gradient("Golden Dusk", "Amber / Gold", "#140f06", "#2d210d", "#f3c34f", "#df7442", "#1c1408", "#4b3613", "#4d2016", 1.00, true),
-    _gradient("Amber Horizon", "Amber / Gold", "#150e05", "#30200a", "#ffb72e", "#69c5ab", "#1d1206", "#50330d", "#174239", 1.02, true),
-    _gradient("Brass Ember", "Amber / Gold", "#110f0a", "#282419", "#c6a65c", "#b36a43", "#18160e", "#413b25", "#3f2218", 0.96, false),
-    _gradient("Topaz Night", "Amber / Gold", "#130c04", "#2c1c08", "#f2a72a", "#7e8fff", "#1b1005", "#4a2b0b", "#212858", 1.04, true),
-    _gradient("Solar Furnace", "Amber / Gold", "#170c04", "#32170a", "#ff8b24", "#ffd05c", "#200e04", "#50230b", "#4a3a11", 1.07, true),
+    _gradient("Golden Dusk", "Amber / Gold", "#17130d", "#342a22", "#eac366", "#e59776", "#f0edeb", "#c2b8b0", "#524438", "#19150e", "#2d1f17", "#231a12", 1.0, false),
+    _gradient("Amber Horizon", "Amber / Gold", "#17120d", "#342e22", "#ebb65c", "#75d1bf", "#f0eeeb", "#c2bcb0", "#524938", "#1a140d", "#2c2818", "#231e12", 1.0, false),
+    _gradient("Brass Ember", "Amber / Gold", "#17140f", "#322c25", "#d5ba7b", "#d79979", "#efedeb", "#bfb9b2", "#50473c", "#191610", "#2c221b", "#221c15", 1.0, false),
+    _gradient("Topaz Night", "Amber / Gold", "#17120c", "#332821", "#e9b15d", "#91a2e8", "#f0eceb", "#c2b7b0", "#514137", "#19130d", "#2c1c18", "#221812", 1.0, false),
+    _gradient("Solar Furnace", "Amber / Gold", "#18100c", "#352a21", "#ec9f65", "#edcb6e", "#f0edea", "#c2b8af", "#544437", "#1a110d", "#2e2617", "#241a12", 1.0, false),
 
     // Graphite / Industrial
-    _gradient("Titanium Sheen", "Graphite / Industrial", "#0b1013", "#1c272d", "#b8cbd5", "#62a9c5", "#0e1519", "#2d3c44", "#173c4b", 0.96, true),
-    _gradient("Carbon Aurora", "Graphite / Industrial", "#080a0b", "#191d1f", "#8bd4ca", "#8f7fd4", "#0b0d0f", "#283236", "#292348", 1.00, true),
-    _gradient("Gunmetal Ice", "Graphite / Industrial", "#0b1015", "#1d2931", "#8fcce3", "#8c9fb2", "#0d161d", "#2c404d", "#27313d", 0.98, false),
-    _gradient("Chrome Night", "Graphite / Industrial", "#080c0f", "#172126", "#d9edf5", "#4db6d0", "#0a1014", "#293840", "#123843", 1.02, true),
-    _gradient("Steel Ember", "Graphite / Industrial", "#100d0d", "#251f1f", "#ba8a7a", "#849dad", "#171111", "#3c2d2b", "#263944", 0.97, true),
+    _gradient("Titanium Sheen", "Graphite / Industrial", "#eef0f2", "#f6f7f8", "#326186", "#485d99", "#22272b", "#434c54", "#c1c8cd", "#eef0f2", "#dee4e7", "#e6eaec", 1.0, false),
+    _gradient("Carbon Aurora", "Graphite / Industrial", "#0f1314", "#252a2e", "#80d0c6", "#9e95da", "#ecedef", "#b3b9be", "#3d444b", "#101416", "#1b1e27", "#161a1e", 1.0, false),
+    _gradient("Gunmetal Ice", "Graphite / Industrial", "#101416", "#262b31", "#8bc2da", "#98b1cd", "#ecedef", "#b3b8be", "#3e444e", "#111518", "#1c202a", "#171b21", 1.0, false),
+    _gradient("Chrome Night", "Graphite / Industrial", "#0f1214", "#242c2e", "#a4cedf", "#70c5d7", "#eceeef", "#b3bcbe", "#3c484b", "#0f1315", "#1a2627", "#151c1e", 1.0, false),
+    _gradient("Steel Ember", "Graphite / Industrial", "#161211", "#302b27", "#d7a18e", "#8eb4cc", "#efedec", "#beb8b3", "#4d453f", "#181312", "#29241e", "#201b18", 1.0, false),
 
     // Synthwave / Future
-    _gradient("Synth Sunset", "Synthwave / Future", "#100918", "#29163c", "#ff55bd", "#ff9851", "#160b20", "#431b50", "#4f2614", 1.06, true),
-    _gradient("Retro Wavefront", "Synthwave / Future", "#090a19", "#181f3a", "#4f8cff", "#ff53cd", "#0d1025", "#253c64", "#471846", 1.08, true),
-    _gradient("VHS Aurora", "Synthwave / Future", "#120b14", "#2b1b2e", "#ed78ad", "#5fd7cb", "#1a0e1c", "#442744", "#17463f", 0.99, false),
-    _gradient("Arcade Horizon", "Synthwave / Future", "#070918", "#111c3b", "#3979ff", "#ab5cff", "#0a0d22", "#183661", "#341d54", 1.09, true),
-    _gradient("Future Pulse", "Synthwave / Future", "#050d10", "#0e2529", "#00dfb8", "#557fff", "#071519", "#104044", "#172d5a", 1.05, true)
+    _gradient("Synth Sunset", "Synthwave / Future", "#150d18", "#352234", "#ea7bba", "#eba16f", "#f0ebf0", "#c2b0c1", "#533853", "#160e1a", "#2f1726", "#241324", 1.0, false),
+    _gradient("Retro Wavefront", "Synthwave / Future", "#0d0e17", "#242135", "#78a7ed", "#ea86cc", "#ebeaf0", "#b2afc2", "#3b3754", "#0d0f1a", "#21162f", "#151224", 1.0, false),
+    _gradient("VHS Aurora", "Synthwave / Future", "#181016", "#312533", "#e28daf", "#79d7cb", "#efebef", "#beb2bf", "#4e3c50", "#1a1018", "#251b2c", "#211623", 1.0, false),
+    _gradient("Arcade Horizon", "Synthwave / Future", "#0c0e17", "#212035", "#779fee", "#c38eeb", "#eaeaf0", "#afaec3", "#363555", "#0c0f1a", "#1d1630", "#121125", 1.0, false),
+    _gradient("Future Pulse", "Synthwave / Future", "#0b1516", "#1f2d33", "#5ce0ca", "#7aa3eb", "#eaeef0", "#afbcc3", "#354852", "#0c1718", "#15202d", "#111c22", 1.0, false)
 ]

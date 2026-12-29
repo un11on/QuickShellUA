@@ -45,10 +45,10 @@ Item {
 
         ColumnLayout {
             id: contentCol
-            x: 18
-            y: 16
-            width: pageScroll.width - 36
-            spacing: 10
+            width: Math.min(pageScroll.width - 48, 680)
+            x: Math.round((pageScroll.width - width) * 0.5)
+            y: 12
+            spacing: Theme.spaceMd
 
             SettingsPageHeader {
                 title: I18n.t("settingssidebar.language_fonts")

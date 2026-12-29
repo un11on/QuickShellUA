@@ -53,8 +53,8 @@ Item {
         Config.setPanelLayout(Config.defaults.Panel.layout)
     }
 
-    // ============ Компактний 2-рядковий слайдер для 2-колонкової сітки ============
-    component CompactSlider: ColumnLayout {
+    // ============ Спокійний горизонтальний слайдер (компактний трек справа) ============
+    component CompactSlider: RowLayout {
         id: csRoot
 
         property string label: ""
@@ -67,79 +67,30 @@ Item {
         property var format: null
 
         Layout.fillWidth: true
-        spacing: 5
+        Layout.minimumHeight: 36
+        spacing: Theme.spaceSm
 
-        onValueChanged: Qt.callLater(function() { csCtrl.value = csRoot.value })
-
-        RowLayout {
+        Text {
             Layout.fillWidth: true
-            spacing: 8
-
-            Text {
-                Layout.fillWidth: true
-                text: csRoot.label
-                color: Theme.textSub
-                font.family: Theme.fontUi
-                font.weight: Theme.fontWeightRegular
-                font.pixelSize: 11
-                elide: Text.ElideRight
-            }
-
-            Rectangle {
-                height: 20
-                width: Math.max(44, valTxt.implicitWidth + 14)
-                radius: 10
-                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
-
-                Text {
-                    id: valTxt
-                    anchors.centerIn: parent
-                    text: csRoot.format
-                        ? String(csRoot.format(csRoot.value))
-                        : (String(Math.round(csRoot.value)) + (csRoot.unit ? (" " + csRoot.unit) : ""))
-                    color: Theme.accent
-                    font.family: Theme.fontMono
-                    font.pixelSize: 10
-                    font.bold: true
-                }
-            }
+            text: csRoot.label
+            color: Theme.text
+            font.family: Theme.fontUi
+            font.weight: Theme.fontWeightMedium
+            font.pixelSize: 12
+            elide: Text.ElideRight
         }
 
-        Slider {
-            id: csCtrl
-            Layout.fillWidth: true
-            Layout.preferredHeight: 20
+        SettingsSlider {
+            trackWidth: 148
+            valueWidth: 56
             from: csRoot.from
             to: csRoot.to
             stepSize: csRoot.step
             value: csRoot.value
-            onMoved: Config.setProp(csRoot.prop, csCtrl.value)
-
-            background: Rectangle {
-                x: csCtrl.leftPadding
-                y: csCtrl.topPadding + csCtrl.availableHeight / 2 - height / 2
-                width: csCtrl.availableWidth
-                height: 5
-                radius: 3
-                color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.9)
-
-                Rectangle {
-                    width: csCtrl.visualPosition * parent.width
-                    height: parent.height
-                    radius: 3
-                    color: Theme.accent
-                }
-            }
-            handle: Rectangle {
-                x: csCtrl.leftPadding + csCtrl.visualPosition * (csCtrl.availableWidth - width)
-                y: csCtrl.topPadding + csCtrl.availableHeight / 2 - height / 2
-                implicitWidth: 14
-                implicitHeight: 14
-                radius: 7
-                color: csCtrl.pressed ? Theme.accentHover : Theme.text
-                border.color: Theme.accent
-                border.width: 2
-            }
+            valueText: csRoot.format
+                ? String(csRoot.format(csRoot.value))
+                : (String(Math.round(csRoot.value)) + (csRoot.unit ? (" " + csRoot.unit) : ""))
+            onMoved: function(v) { Config.setProp(csRoot.prop, v) }
         }
     }
 
@@ -253,10 +204,10 @@ Item {
 
         ColumnLayout {
             id: contentCol
-            x: 20
-            y: 16
-            width: pageScroll.width - 40
-            spacing: 12
+            width: Math.min(pageScroll.width - 48, 720)
+            x: Math.round((pageScroll.width - width) * 0.5)
+            y: 12
+            spacing: Theme.spaceLg
 
             // --- 1. Єдина легка шапка сторінки + ghost-кнопка скидання справа ---
             SettingsPageHeader {

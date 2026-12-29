@@ -563,10 +563,10 @@ Item {
 
         ColumnLayout {
             id: content
-            x: 20
+            width: Math.min(page.width - 48, 680)
+            x: Math.round((page.width - width) * 0.5)
             y: 12
-            width: page.width - 40
-            spacing: 12
+            spacing: Theme.spaceLg
 
             SettingsPageHeader {
                 title: I18n.t("palette.palettedata.keyboard_layouts")

@@ -288,10 +288,10 @@ Item {
 
         ColumnLayout {
             id: contentCol
-            x: 20
+            width: Math.min(pageScroll.width - 48, 680)
+            x: Math.round((pageScroll.width - width) * 0.5)
             y: 12
-            width: pageScroll.width - 40
-            spacing: 12
+            spacing: Theme.spaceLg
 
             SettingsPageHeader {
                 title: I18n.t("settingssidebar.about")

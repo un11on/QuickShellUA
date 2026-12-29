@@ -21,9 +21,9 @@ PopupWindow {
     signal openAudioRequested(string tab)
     signal openNotificationHistoryRequested()
 
-    // --- Компактне вікно: ширина фіксована, висота — за вмістом ---
+    // --- Компактне вікно: ширина фіксована, висота точно враховує top+bottom margins ---
     implicitWidth: 472
-    implicitHeight: contentCol.implicitHeight + 24
+    implicitHeight: contentCol.implicitHeight + contentCol.anchors.topMargin + contentCol.anchors.bottomMargin
 
     grabFocus: !Config.screenshotMode
     color: "transparent"
@@ -201,10 +201,14 @@ PopupWindow {
         }
 
         ThemeEffectOverlay {
-            radius: Theme.radiusXl
-            maxParticles: 24
+            anchors.fill: parent
+            anchors.margins: 1
+            z: 0
+            radius: Math.max(0, Theme.radiusXl - 1)
+            maxParticles: 20
             showWinterCap: true
             showAurora: true
+            showSnowmen: false
             visible: root.visible
             suspended: root.panelAnimating
         }
@@ -247,11 +251,10 @@ PopupWindow {
 
                 Text {
                     text: I18n.t("dashboardmenu.control_center")
-                    color: Theme.textMuted
+                    color: Theme.textSub
                     font.family: Theme.fontFamily
-                    font.pixelSize: 9
-                    font.bold: true
-                    font.letterSpacing: 1.2
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
                     Layout.fillWidth: true
                 }
 
@@ -604,15 +607,16 @@ PopupWindow {
                 }
             }
 
-            // ---------- Нижня навігація ----------
+            // ---------- Нижня навігація (рівні 5 колонок, суворо вписані пілюлі) ----------
             Rectangle {
                 id: navBar
                 Layout.fillWidth: true
-                Layout.preferredHeight: 44
-                radius: Theme.radiusLg
+                Layout.preferredHeight: 46
+                radius: 14
                 color: Theme.glassCard
-                border.color: Theme.glassBorder
+                border.color: Theme.softBorder
                 border.width: 1
+                clip: true
 
                 RowLayout {
                     anchors.fill: parent
@@ -635,38 +639,46 @@ PopupWindow {
                             readonly property bool current: root.currentPage === navBtn.modelData.key
 
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            Layout.minimumWidth: 0
                             Layout.fillHeight: true
-                            radius: Theme.radiusMd
+                            radius: 10
                             color: navBtn.current
-                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16 * Theme.glassOpacity)
-                                : (navMa.containsMouse ? Theme.glassCardHover : "transparent")
-                            border.color: navBtn.current ? Theme.glassBorderFocus : "transparent"
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                : (navMa.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06) : "transparent")
+                            border.color: navBtn.current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : "transparent"
                             border.width: 1
 
                             Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
                             Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard } }
 
                             ColumnLayout {
-                                anchors.centerIn: parent
-                                spacing: 0
+                                anchors.fill: parent
+                                anchors.leftMargin: 3
+                                anchors.rightMargin: 3
+                                anchors.topMargin: 3
+                                anchors.bottomMargin: 3
+                                spacing: 1
 
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: navBtn.modelData.icon
                                     color: navBtn.current ? Theme.accent : Theme.textSub
                                     font.family: Theme.fontMono
-                                    font.pixelSize: 15
+                                    font.pixelSize: 14
 
                                     Behavior on color { ColorAnimation { duration: Theme.animFast } }
                                 }
 
                                 Text {
-                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
                                     text: navBtn.modelData.label
                                     color: navBtn.current ? Theme.text : Theme.textMuted
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 8
-                                    font.bold: navBtn.current
+                                    font.pixelSize: 9
+                                    font.weight: Theme.fontWeightMedium
+                                    elide: Text.ElideRight
 
                                     Behavior on color { ColorAnimation { duration: Theme.animFast } }
                                 }

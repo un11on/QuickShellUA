@@ -119,10 +119,10 @@ Item {
     // Перевикористовувані контроли (у стилі AnimationsPage/MediaPlayerPage)
     // ------------------------------------------------------------------
     component CardTitle: Text {
-        color: Theme.textMuted
-        font.pixelSize: 11
-        font.bold: true
-        font.family: Theme.fontMono
+        color: Theme.textSub
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+        font.family: Theme.fontUi
     }
 
     component ParamSlider: RowLayout {
@@ -137,70 +137,35 @@ Item {
         property var format: null
         property bool enabled: true
 
-        spacing: 10
-
-        onValueChanged: Qt.callLater(function() { psCtrl.value = psRoot.value })
+        Layout.fillWidth: true
+        Layout.minimumHeight: 38
+        spacing: Theme.spaceMd
 
         Text {
             font.family: Theme.fontUi
             text: psRoot.label
-            color: psRoot.enabled ? Theme.textSub : Theme.textMuted
-            font.weight: Theme.fontWeightRegular
+            color: psRoot.enabled ? Theme.text : Theme.textMuted
+            font.weight: Theme.fontWeightMedium
             font.pixelSize: 12
-            Layout.preferredWidth: 180
+            Layout.fillWidth: true
             elide: Text.ElideRight
         }
 
-        Slider {
-            id: psCtrl
-            Layout.fillWidth: true
+        SettingsSlider {
+            trackWidth: 172
+            valueWidth: 76
             from: psRoot.from
             to: psRoot.to
             stepSize: psRoot.step
             value: psRoot.value
-            enabled: psRoot.enabled
-            onMoved: {
-                if (psRoot.prop.length > 0)
-                    Config.setProp(psRoot.prop, Math.round(psCtrl.value))
-            }
-
-            background: Rectangle {
-                x: psCtrl.leftPadding
-                y: psCtrl.topPadding + psCtrl.availableHeight / 2 - height / 2
-                width: psCtrl.availableWidth
-                height: 6
-                radius: 3
-                color: psCtrl.enabled ? Theme.bgSurface : Theme.textMuted
-
-                Rectangle {
-                    width: psCtrl.visualPosition * parent.width
-                    height: parent.height
-                    radius: 3
-                    color: psCtrl.enabled ? Theme.accent : Theme.textMuted
-                }
-            }
-            handle: Rectangle {
-                x: psCtrl.leftPadding + psCtrl.visualPosition * (psCtrl.availableWidth - width)
-                y: psCtrl.topPadding + psCtrl.availableHeight / 2 - height / 2
-                implicitWidth: 16
-                implicitHeight: 16
-                radius: 8
-                color: psCtrl.pressed ? Theme.accentHover : Theme.text
-                border.color: psCtrl.enabled ? Theme.accent : Theme.textMuted
-                border.width: 2
-            }
-        }
-
-        Text {
-            text: psRoot.format
+            sliderEnabled: psRoot.enabled
+            valueText: psRoot.format
                 ? String(psRoot.format(psRoot.value))
                 : String(Math.round(psRoot.value))
-            color: psRoot.enabled ? Theme.textSub : Theme.textMuted
-            font.pixelSize: 11
-            font.family: Theme.fontMono
-            horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 66
-            elide: Text.ElideRight
+            onMoved: function(v) {
+                if (psRoot.prop.length > 0)
+                    Config.setProp(psRoot.prop, Math.round(v))
+            }
         }
     }
 
@@ -214,28 +179,28 @@ Item {
         signal toggled()
 
         Layout.fillWidth: true
-        implicitHeight: sw.hint.length > 0 ? 52 : 42
+        implicitHeight: sw.hint.length > 0 ? 50 : 40
         radius: Theme.radiusSm
-        color: swMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
-        border.color: swMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
-        border.width: 1
+        color: swMa.containsMouse
+            ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.045) : "transparent"
+        border.width: 0
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 10
+            anchors.leftMargin: 4
+            anchors.rightMargin: 4
             spacing: 10
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 1
+                spacing: 2
 
                 Text {
                     font.family: Theme.fontUi
                     Layout.fillWidth: true
                     text: sw.label
                     color: Theme.text
-                    font.weight: Theme.fontWeightRegular
+                    font.weight: Theme.fontWeightMedium
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
@@ -246,33 +211,26 @@ Item {
                     text: sw.hint
                     color: Theme.textMuted
                     font.weight: Theme.fontWeightRegular
-                    font.pixelSize: 9
+                    font.pixelSize: 11
                     elide: Text.ElideRight
                 }
             }
 
-            Rectangle {
+            SettingsSwitch {
                 Layout.alignment: Qt.AlignVCenter
-                implicitWidth: 40
-                implicitHeight: 22
-                radius: 11
-                color: sw.value ? Theme.accent : Theme.bgSurface
-                border.color: sw.value ? Theme.accent : Theme.softBorder
-                border.width: 1
-
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
-
-                Rectangle {
-                    width: 16
-                    height: 16
-                    radius: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: sw.value ? parent.width - width - 3 : 3
-                    color: sw.value ? Theme.textDark : Theme.textSub
-
-                    Behavior on x { NumberAnimation { duration: Theme.animFast } }
-                }
+                checked: sw.value
+                onToggled: sw.toggled()
             }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 4
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Theme.softBorder
+            opacity: 0.55
         }
 
         MouseArea {
@@ -288,7 +246,8 @@ Item {
     Flickable {
         id: pageScroll
         anchors.fill: parent
-        contentHeight: contentCol.implicitHeight + 40
+        contentWidth: width
+        contentHeight: contentCol.implicitHeight + 56
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
@@ -304,10 +263,10 @@ Item {
 
         ColumnLayout {
             id: contentCol
-            x: 20
+            width: Math.min(pageScroll.width - 48, 680)
+            x: Math.round((pageScroll.width - width) * 0.5)
             y: 12
-            width: pageScroll.width - 40
-            spacing: 12
+            spacing: Theme.spaceLg
 
             SettingsPageHeader {
                 title: I18n.t("notificationtoastcard.notifications")
@@ -918,8 +877,7 @@ Item {
                         value: NotificationAppearance.clampMaxVisible(Config.notificationsMaxVisible)
                         prop: "Notifications.maxVisible"
                         format: function(v) {
-                            return I18n.plural("settings.notificationspage.toast_count",
-                                               Math.round(v))
+                            return String(Math.round(v)) + " max"
                         }
                     }
 
@@ -972,7 +930,11 @@ Item {
                             implicitWidth: osdTestRow.implicitWidth + 18
                             implicitHeight: 28
                             radius: Theme.radiusSm
-                            color: osdTestMa.containsMouse ? Theme.accentHover : Theme.accent
+                            color: osdTestMa.containsMouse
+                                ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+                                : "transparent"
+                            border.width: 1
+                            border.color: osdTestMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
 
                             RowLayout {
                                 id: osdTestRow
@@ -981,16 +943,16 @@ Item {
 
                                 Text {
                                     text: "󰐊"
-                                    color: Theme.textDark
+                                    color: Theme.accent
                                     font.family: Theme.fontMono
                                     font.pixelSize: 12
                                 }
                                 Text {
                                     font.family: Theme.fontUi
                                     text: I18n.t("settings.notificationspage.osd_test")
-                                    color: Theme.textDark
+                                    color: Theme.textSub
                                     font.pixelSize: 11
-                                    font.bold: true
+                                    font.weight: Theme.fontWeightMedium
                                 }
                             }
 

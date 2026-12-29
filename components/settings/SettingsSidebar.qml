@@ -17,6 +17,7 @@ Rectangle {
     signal navItemActivated(string pageId, string subItemId, string settingId, string subTab)
 
     property string currentPage: "monitors"
+    property int windowRadius: Theme.radiusXl - 1
 
     // Пошуковий режим у шапці (за замовчуванням згорнутий у іконку 🔍)
     property bool searchMode: false
@@ -33,14 +34,16 @@ Rectangle {
         "devices_group": true
     })
 
-    readonly property int animMs: Theme.animEnabled ? 160 : 0
+    readonly property int animMs: Theme.animEnabled ? 140 : 0
 
-    Layout.preferredWidth: 232
+    Layout.preferredWidth: 220
     Layout.fillHeight: true
-    radius: Theme.radiusLg
-    color: Theme.glassCard
-    border.color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.85)
-    border.width: 1
+    topLeftRadius: sidebar.windowRadius
+    bottomLeftRadius: sidebar.windowRadius
+    topRightRadius: 0
+    bottomRightRadius: 0
+    color: Theme.glassSidebar
+    border.width: 0
 
     // Дерево навігації (кожен підпункт веде на реальну сторінку/вкладку/якір)
     readonly property var navModel: {
@@ -283,155 +286,115 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 11
-        spacing: 8
+        anchors.leftMargin: Theme.spaceMd
+        anchors.rightMargin: Theme.spaceMd
+        anchors.topMargin: Theme.spaceLg
+        anchors.bottomMargin: Theme.spaceMd
+        spacing: Theme.spaceSm
 
-        // --- Трансформована шапка: «Налаштування» + кнопка 🔍 <-> поле пошуку ---
-        Item {
+        // --- Тихе тональне поле пошуку (Ctrl+F, без зайвої рамки у спокої) ---
+        Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 34
+            Layout.preferredHeight: 30
+            radius: Theme.radiusSm
+            color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, searchInput.activeFocus ? 0.80 : 0.46)
+            border.width: 1
+            border.color: searchInput.activeFocus
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                : "transparent"
 
-            // Звичайний стан: заголовок + компактна кнопка 🔍
+            Behavior on color { ColorAnimation { duration: sidebar.animMs } }
+            Behavior on border.color { ColorAnimation { duration: sidebar.animMs } }
+
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 6
-                anchors.rightMargin: 2
-                spacing: 8
-                visible: !sidebar.searchMode
+                anchors.leftMargin: 9
+                anchors.rightMargin: 6
+                spacing: 6
 
                 Text {
+                    text: "󰍉"
+                    color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 13
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                TextInput {
+                    id: searchInput
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    text: I18n.t("dashboardmenu.settings")
                     color: Theme.text
+                    selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                    selectedTextColor: Theme.text
                     font.family: Theme.fontUi
-                    font.pixelSize: 15
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                    clip: true
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            sidebar.searchMode = true
+                        else if (text.length === 0)
+                            sidebar.searchMode = false
+                    }
+                    onTextChanged: {
+                        sidebar.searchQuery = text
+                        if (text.length > 0)
+                            sidebar.searchMode = true
+                        sidebar._runSearch()
+                    }
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Down) {
+                            if (sidebar.searchResults.length > 0)
+                                sidebar.selectedResultIndex = (sidebar.selectedResultIndex + 1) % sidebar.searchResults.length
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Up) {
+                            if (sidebar.searchResults.length > 0)
+                                sidebar.selectedResultIndex = (sidebar.selectedResultIndex - 1 + sidebar.searchResults.length) % sidebar.searchResults.length
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            if (sidebar.searchResults.length > 0)
+                                sidebar._activateResult(Math.max(0, sidebar.selectedResultIndex))
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                            sidebar.clearSearch()
+                            event.accepted = true
+                        }
+                    }
+
+                    Text {
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        text: I18n.t("settingsSearch.placeholder")
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.weight: Theme.fontWeightRegular
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                        visible: searchInput.text.length === 0
+                    }
                 }
 
                 Rectangle {
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
-                    radius: 8
-                    color: searchBtnMa.containsMouse
-                        ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.09)
-                        : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.55)
-                    border.width: 1
-                    border.color: searchBtnMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
-
-                    Behavior on color { ColorAnimation { duration: sidebar.animMs } }
+                    visible: searchInput.text.length > 0
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    radius: 9
+                    color: clearMa.containsMouse
+                        ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+                        : "transparent"
 
                     Text {
                         anchors.centerIn: parent
-                        text: "󰍉"
-                        color: searchBtnMa.containsMouse ? Theme.accent : Theme.textSub
-                        font.family: Theme.fontMono
-                        font.pixelSize: 14
+                        text: "✕"
+                        color: Theme.textMuted
+                        font.pixelSize: 10
                     }
-
                     MouseArea {
-                        id: searchBtnMa
+                        id: clearMa
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: sidebar.focusSearch()
-                    }
-                }
-            }
-
-            // Пошуковий стан: розкрите поле fuzzy-пошуку
-            Rectangle {
-                anchors.fill: parent
-                visible: sidebar.searchMode
-                radius: Theme.radiusSm
-                color: Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.72)
-                border.width: 1
-                border.color: searchInput.activeFocus
-                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.65)
-                    : Theme.glassBorder
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 9
-                    anchors.rightMargin: 6
-                    spacing: 6
-
-                    Text {
-                        text: "󰍉"
-                        color: Theme.accent
-                        font.family: Theme.fontMono
-                        font.pixelSize: 13
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-
-                    TextInput {
-                        id: searchInput
-                        Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignVCenter
-                        color: Theme.text
-                        selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
-                        selectedTextColor: Theme.text
-                        font.family: Theme.fontUi
-                        font.pixelSize: 12
-                        clip: true
-                        onTextChanged: {
-                            sidebar.searchQuery = text
-                            sidebar._runSearch()
-                        }
-                        Keys.onPressed: function(event) {
-                            if (event.key === Qt.Key_Down) {
-                                if (sidebar.searchResults.length > 0)
-                                    sidebar.selectedResultIndex = (sidebar.selectedResultIndex + 1) % sidebar.searchResults.length
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_Up) {
-                                if (sidebar.searchResults.length > 0)
-                                    sidebar.selectedResultIndex = (sidebar.selectedResultIndex - 1 + sidebar.searchResults.length) % sidebar.searchResults.length
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                if (sidebar.searchResults.length > 0)
-                                    sidebar._activateResult(Math.max(0, sidebar.selectedResultIndex))
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_Escape) {
-                                sidebar.clearSearch()
-                                event.accepted = true
-                            }
-                        }
-
-                        Text {
-                            anchors.fill: parent
-                            verticalAlignment: Text.AlignVCenter
-                            text: I18n.t("settingsSearch.placeholder")
-                            color: Theme.textMuted
-                            font.family: Theme.fontUi
-                            font.weight: Theme.fontWeightRegular
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                            visible: searchInput.text.length === 0
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.preferredWidth: 20
-                        Layout.preferredHeight: 20
-                        radius: 10
-                        color: clearMa.containsMouse
-                            ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
-                            : "transparent"
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "✕"
-                            color: Theme.textMuted
-                            font.pixelSize: 10
-                        }
-                        MouseArea {
-                            id: clearMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: sidebar.clearSearch()
-                        }
+                        onClicked: sidebar.clearSearch()
                     }
                 }
             }
@@ -632,9 +595,9 @@ Rectangle {
                             height: 32
                             radius: Theme.radiusSm
                             color: treeNode.isActiveBranch
-                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
                                 : (leafMa.containsMouse
-                                    ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.055)
+                                    ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
                                     : "transparent")
 
                             Behavior on color { ColorAnimation { duration: sidebar.animMs } }
@@ -662,7 +625,7 @@ Rectangle {
                                     text: treeNode.modelData.icon || ""
                                     color: treeNode.isActiveBranch ? Theme.accent : Theme.textMuted
                                     font.family: Theme.fontMono
-                                    font.pixelSize: 15
+                                    font.pixelSize: 14
                                     horizontalAlignment: Text.AlignHCenter
                                 }
 
@@ -672,17 +635,8 @@ Rectangle {
                                     color: treeNode.isActiveBranch ? Theme.text : Theme.textSub
                                     font.family: Theme.fontUi
                                     font.pixelSize: 12
-                                    font.weight: treeNode.isActiveBranch ? Theme.fontWeightMedium : Theme.fontWeightRegular
+                                    font.weight: Theme.fontWeightMedium
                                     elide: Text.ElideRight
-                                }
-
-                                // Тихий індикатор DND на «Сповіщення»
-                                Text {
-                                    visible: !!treeNode.modelData.dndBadge && NotificationService.dnd
-                                    text: "󰂛"
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 12
                                 }
                             }
 
@@ -732,17 +686,8 @@ Rectangle {
                                     color: treeNode.isActiveBranch ? Theme.text : Theme.textSub
                                     font.family: Theme.fontUi
                                     font.pixelSize: 12
-                                    font.weight: treeNode.isActiveBranch ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                    font.weight: Theme.fontWeightMedium
                                     elide: Text.ElideRight
-                                }
-
-                                // Крихітна кольорова точка поточного Theme.accent на «Оформлення»
-                                Rectangle {
-                                    visible: !!treeNode.modelData.accentDot
-                                    Layout.preferredWidth: 7
-                                    Layout.preferredHeight: 7
-                                    radius: 4
-                                    color: Theme.accent
                                 }
 
                                 // Плавний поворот шеврона
@@ -767,7 +712,7 @@ Rectangle {
                             }
                         }
 
-                        // --- Плавний акордеон підпунктів із tree-rail ---
+                        // --- Спокійний акордеон підпунктів (без декоративних гілок) ---
                         Item {
                             id: childrenClip
                             visible: treeNode.nodeType === "group" && height > 0
@@ -780,23 +725,13 @@ Rectangle {
                                 NumberAnimation { duration: sidebar.animMs; easing.type: Easing.OutCubic }
                             }
 
-                            // Вертикальна направляюча лінія (tree-rail)
-                            Rectangle {
-                                x: 17
-                                y: 3
-                                width: 2
-                                height: Math.max(0, childrenCol.implicitHeight - 6)
-                                radius: 1
-                                color: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.22)
-                            }
-
                             Column {
                                 id: childrenCol
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.topMargin: 2
-                                spacing: 1
+                                spacing: 2
 
                                 Repeater {
                                     model: treeNode.nodeType === "group" ? (treeNode.modelData.children || []) : []
@@ -809,46 +744,45 @@ Rectangle {
                                         width: childrenCol.width
                                         height: 28
 
-                                        // Акцентний штрих прямо поверх tree-rail напроти активного підпункту
-                                        Rectangle {
-                                            x: 17
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 2
-                                            height: subRow.active ? 16 : 0
-                                            radius: 1
-                                            color: Theme.accent
-                                            opacity: subRow.active ? 1 : 0
-                                            Behavior on height { NumberAnimation { duration: sidebar.animMs; easing.type: Easing.OutCubic } }
-                                        }
-
-                                        // М'яка напівпрозора капсула фону
+                                        // М'яка плашка фону + 3px ліва риска
                                         Rectangle {
                                             anchors.left: parent.left
-                                            anchors.leftMargin: 26
+                                            anchors.leftMargin: 12
                                             anchors.right: parent.right
-                                            anchors.rightMargin: 2
                                             anchors.verticalCenter: parent.verticalCenter
-                                            height: 26
-                                            radius: 6
+                                            height: 28
+                                            radius: Theme.radiusSm
                                             color: subRow.active
-                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
                                                 : (subMa.containsMouse
-                                                    ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.055)
+                                                    ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
                                                     : "transparent")
 
                                             Behavior on color { ColorAnimation { duration: sidebar.animMs } }
 
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: 2
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 3
+                                                height: subRow.active ? 14 : 0
+                                                radius: 2
+                                                color: Theme.accent
+                                                opacity: subRow.active ? 1 : 0
+                                                Behavior on height { NumberAnimation { duration: sidebar.animMs; easing.type: Easing.OutCubic } }
+                                            }
+
                                             Text {
                                                 anchors.left: parent.left
-                                                anchors.leftMargin: 9
+                                                anchors.leftMargin: 12
                                                 anchors.right: parent.right
-                                                anchors.rightMargin: 6
+                                                anchors.rightMargin: 8
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: subRow.modelData.label || ""
                                                 color: subRow.active ? Theme.text : Theme.textSub
                                                 font.family: Theme.fontUi
-                                                font.pixelSize: 11
-                                                font.weight: subRow.active ? Theme.fontWeightMedium : Theme.fontWeightRegular
+                                                font.pixelSize: 12
+                                                font.weight: Theme.fontWeightRegular
                                                 elide: Text.ElideRight
                                             }
                                         }

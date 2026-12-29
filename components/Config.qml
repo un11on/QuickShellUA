@@ -13,7 +13,7 @@ QtObject {
         "Interface": {
             // Мова інтерфейсу QuickShellUA ("uk" | "en").
             // Не впливає на розкладки клавіатури (секція Keyboard).
-            "language": "en",
+            "language": "uk",
             // Режим скріншотів: не закривати вікна та popup-меню при втраті фокусу.
             "screenshotMode": false,
             // Режим показу на відео (OBS): вимикає no_screen_share, авто-DND та автоблюр.
@@ -53,7 +53,7 @@ QtObject {
             "workspaceStyle": "smart",
             // Визуальные дополнения пресетов
             "shadow": true,
-            "blur": true,
+            "blur": false,
             // Раскладка конструктора панели: левая, центральная, правая зоны и отключённые
             "layout": {
                 "left": [
@@ -91,7 +91,7 @@ QtObject {
             "success": "#a6e3a1",
             "warning": "#f9e2af",
             "error": "#f38ba8",
-            "opacity": 0.92,
+            "opacity": 1.0,
             "gradientEnabled": false,
             "gradientColor1": "#11111b",
             "gradientColor2": "#313244",
@@ -115,6 +115,7 @@ QtObject {
             "enabled": false,
             "preset": "festive",
             "intensity": "festive",
+            "particleMode": "snow",
             "snowfall": true,
             "snowDensity": 0.75,
             "snowSpeed": 1.0,
@@ -152,7 +153,7 @@ QtObject {
         "Animations": {
             "enabled": true,
             "preset": "snappy",
-            "syncHyprland": false,
+            "syncHyprland": true,
             "duration": 125,
             "springEnabled": false,
             "springStiffness": 150,
@@ -969,6 +970,11 @@ QtObject {
             ? String(settings.winterAtmosphere.intensity) : defaults.winterAtmosphere.intensity
         return (v === "gentle" || v === "festive" || v === "max") ? v : "festive"
     }
+    property string winterAtmosphereParticleMode: {
+        var m = (settings && settings.winterAtmosphere && settings.winterAtmosphere.particleMode !== undefined)
+            ? String(settings.winterAtmosphere.particleMode).toLowerCase() : defaults.winterAtmosphere.particleMode
+        return (m === "snow" || m === "rain" || m === "sakura" || m === "fireflies") ? m : "snow"
+    }
     property bool   winterAtmosphereSnowfall: (settings && settings.winterAtmosphere && settings.winterAtmosphere.snowfall !== undefined)
         ? settings.winterAtmosphere.snowfall !== false : defaults.winterAtmosphere.snowfall
     property real   winterAtmosphereSnowDensity: {
@@ -1101,7 +1107,7 @@ QtObject {
     property string animationsPreset: (settings && settings.Animations && settings.Animations.preset !== undefined)
         ? String(settings.Animations.preset) : defaults.Animations.preset
     property bool   animationsSyncHyprland: (settings && settings.Animations && settings.Animations.syncHyprland !== undefined)
-        ? settings.Animations.syncHyprland === true : defaults.Animations.syncHyprland
+        ? settings.Animations.syncHyprland !== false : defaults.Animations.syncHyprland
     property int    animationsDuration: settings.Animations.duration
     property bool   animationsSpringEnabled: settings.Animations.springEnabled
     property int    animationsSpringStiffness: settings.Animations.springStiffness

@@ -490,8 +490,11 @@ PopupWindow {
         }
 
         ThemeEffectOverlay {
-            radius: Theme.radiusXl
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: Math.max(0, Theme.radiusXl - 1)
             maxParticles: 16
+            showSnowmen: false
             visible: history.visible
             suspended: !history.visible
         }

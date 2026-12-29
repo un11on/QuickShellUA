@@ -121,14 +121,28 @@ PanelWindow {
         width: Math.min(1060, parent.width - 96)
         height: Math.min(660, parent.height - 96)
         radius: Theme.radiusXl
-        color: Theme.glassPopupSolid
+        color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassPopupSolid
         border.color: Theme.glassBorder
         border.width: 1
+        clip: true
+
+        GradientBg {
+            anchors.fill: parent
+            enabled: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
+            intensity: Theme.cfgGradientIntensity
+            target: "bg"
+            solidColor: Theme.glassPopupSolid
+            radius: ccPanel.radius
+        }
 
         ThemeEffectOverlay {
-            radius: ccPanel.radius
-            maxParticles: 25
+            anchors.fill: parent
+            anchors.margins: 1
+            z: 0
+            radius: Math.max(0, ccPanel.radius - 1)
+            maxParticles: 20
             showAurora: true
+            showSnowmen: false
             visible: ccWindow.visible
             suspended: !ccWindow.visible || ccPanel.opacity < 0.99
         }
@@ -155,12 +169,14 @@ PanelWindow {
 
         RowLayout {
             anchors.fill: parent
-            anchors.margins: 18
-            spacing: 18
+            anchors.margins: 1
+            z: 1
+            spacing: 0
 
-            // --- Sidebar (дерево категорій із підпунктами) ---
+            // --- Плоский лівий сайдбар зі скругленням суворо по лівих кутах вікна ---
             SettingsSidebar {
                 id: navSidebar
+                windowRadius: Math.max(0, ccPanel.radius - 1)
                 currentPage: ccWindow.currentPage
                 onPageRequested: function(pageName) {
                     ccWindow.currentPage = pageName
@@ -175,49 +191,77 @@ PanelWindow {
                 }
             }
 
-            // --- Контент ---
-            ColumnLayout {
+            // Єдиний вертикальний 1px hairline-розділювач
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                color: Theme.softBorder
+            }
+
+            // --- Контент (праві кути повторюють радіус вікна) ---
+            Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 4
+                color: "transparent"
+                topLeftRadius: 0
+                bottomLeftRadius: 0
+                topRightRadius: Math.max(0, ccPanel.radius - 1)
+                bottomRightRadius: Math.max(0, ccPanel.radius - 1)
+                clip: true
 
-                // Тонка строка хлібних крихт + кнопка закриття ✕
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 28
-                    Layout.leftMargin: 20
-                    Layout.rightMargin: 4
-                    spacing: 6
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
 
-                    Row {
-                        visible: navSidebar.breadcrumb.group.length > 0
+                    // Тонка строка хлібних крихт + кнопка закриття ✕ (контрастна підложка при зимовому декорі)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 40
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 14
+                        Layout.topMargin: Theme.winterGarlandActive ? 14 : 4
                         spacing: 6
+
+                    Rectangle {
+                        visible: navSidebar.breadcrumb.group.length > 0
                         Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: crumbRow.implicitWidth + (Theme.winterGarlandActive || Theme.winterAuroraActive ? 16 : 0)
+                        implicitHeight: 24
+                        radius: 8
+                        color: (Theme.winterGarlandActive || Theme.winterAuroraActive)
+                            ? Qt.rgba(Theme.bgBase.r, Theme.bgBase.g, Theme.bgBase.b, 0.78)
+                            : "transparent"
 
-                        Text {
-                            text: navSidebar.breadcrumb.group
-                            color: Theme.textMuted
-                            font.family: Theme.fontUi
-                            font.weight: Theme.fontWeightRegular
-                            font.pixelSize: 11
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
+                        Row {
+                            id: crumbRow
+                            anchors.centerIn: parent
+                            spacing: 6
 
-                        Text {
-                            text: "›"
-                            color: Theme.textMuted
-                            font.family: Theme.fontUi
-                            font.pixelSize: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
+                            Text {
+                                text: navSidebar.breadcrumb.group
+                                color: Theme.textSub
+                                font.family: Theme.fontUi
+                                font.weight: Theme.fontWeightRegular
+                                font.pixelSize: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
 
-                        Text {
-                            text: navSidebar.breadcrumb.leaf
-                            color: Theme.textSub
-                            font.family: Theme.fontUi
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                            anchors.verticalCenter: parent.verticalCenter
+                            Text {
+                                text: "›"
+                                color: Theme.textMuted
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+
+                            Text {
+                                text: navSidebar.breadcrumb.leaf
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
                     }
 
@@ -300,6 +344,7 @@ PanelWindow {
                         }
                     }
                 }
+            }
             }
         }
     }

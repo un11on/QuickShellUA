@@ -62,11 +62,10 @@ QtObject {
     }
     readonly property bool  cfgGradientApplyBg: Config.themeGradientApplyBg === true
     readonly property bool  cfgGradientApplySurf: Config.themeGradientApplySurf === true
-    readonly property var cfgGradientDirection: {
-    var v = Config.themeGradientDirection
-    if (v === undefined || v === null) return Qt.Horizontal
-    return v
-}
+    readonly property int cfgGradientDirection: {
+        var v = String(Config.themeGradientDirection || "horizontal").toLowerCase()
+        return v === "vertical" ? Gradient.Vertical : Gradient.Horizontal
+    }
 
     // Збірка gradient stops (уplier intensity до колірів)
     // intensity: 0 = оригінальні кольори, 1 = оригінальні кольори,
@@ -141,6 +140,7 @@ QtObject {
 
     readonly property color glassPopup:      Qt.rgba(mixBgSurfDark.r, mixBgSurfDark.g, mixBgSurfDark.b, glassOpacity >= 0.995 ? 1.0 : Math.min(1, Math.pow(glassOpacity, 1.35)))
     readonly property color glassPopupSolid: Qt.rgba(mixBgSurfMid.r, mixBgSurfMid.g, mixBgSurfMid.b, glassOpacity >= 0.995 ? 1.0 : Math.min(1, glassOpacity))
+    readonly property color glassSidebar:    Qt.rgba(bgMantle.r, bgMantle.g, bgMantle.b, glassOpacity >= 0.995 ? 1.0 : Math.min(1, glassOpacity))
 
     readonly property color glassCard:       Qt.rgba(cfgSurface.r, cfgSurface.g, cfgSurface.b, 0.60 * glassOpacity)
     readonly property color glassCardHover:  Qt.rgba(surfaceLiftM.r, surfaceLiftM.g, surfaceLiftM.b, 0.75 * glassOpacity)
@@ -180,17 +180,24 @@ QtObject {
     }
     readonly property bool isLightTheme: bgLuminance > 0.5
 
-    // Контрастный текст на цветном фоне (белый на тёмном, тёмный на светлом)
-    function _contrastText(color) {
+    // Контрастный текст на цветном фоне (WCAG relative luminance: #11111b или #ffffff)
+    function _relLum(color) {
         var c = Qt.color(color)
-        var lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
-        return lum > 0.5 ? "#11111b" : "#cdd6f4"
+        function ch(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+    }
+
+    function _contrastText(color) {
+        var lum = _relLum(color)
+        var cDark = (lum + 0.05) / 0.057
+        var cLight = 1.05 / (lum + 0.05)
+        return cDark >= cLight ? "#11111b" : "#ffffff"
     }
 
     readonly property color text: cfgText
     readonly property color textDark: _contrastText(cfgAccent)
     readonly property color textSub: cfgTextSub
-    readonly property color textMuted: isLightTheme ? "#6c6f85" : "#6c7086"
+    readonly property color textMuted: _mix(cfgTextSub, cfgBg, isLightTheme ? 0.10 : 0.16)
 
     readonly property string fontMono: "JetBrainsMono Nerd Font"
     readonly property string iconFont: fontMono
@@ -286,6 +293,13 @@ QtObject {
     readonly property int fontWeightRegular: _activeFontSpec.weightReg
     readonly property int fontWeightMedium: _activeFontSpec.weightMed
     readonly property int fontWeightBold: _activeFontSpec.weightBold
+
+    // === SPACING (4px / 8px scale) ===
+    readonly property int spaceXs: 4
+    readonly property int spaceSm: 8
+    readonly property int spaceMd: 12
+    readonly property int spaceLg: 16
+    readonly property int spaceXl: 24
 
     // === RADII ===
     readonly property int radiusSm: 8
@@ -595,6 +609,66 @@ QtObject {
         ? Config.winterAtmosphereGarland
         : (winterVariant === "garland" || Config.themeWinterGarland))
     readonly property string winterGarlandPalette: Config.winterAtmosphereGarlandPalette
+
+    function _rgbTriplet(c) {
+        var cc = Qt.color(c)
+        return [
+            Math.max(0, Math.min(255, Math.round(cc.r * 255))),
+            Math.max(0, Math.min(255, Math.round(cc.g * 255))),
+            Math.max(0, Math.min(255, Math.round(cc.b * 255)))
+        ]
+    }
+
+    // Єдина палітра гірлянди для TopBar, вікон/попапів і LockScreen:
+    //   "theme"   — строго з живих токенів Theme (accent, accentHover, accentSecondary, змішані відтінки)
+    //   "icy"     — крижана біло-блакитна гама
+    //   "classic" — класична святкова (золото, рубін, смарагд, блакить, теплий білий)
+    function garlandPaletteRgb() {
+        var pal = String(root.winterGarlandPalette || "classic").toLowerCase()
+        if (pal === "theme") {
+            var c1 = root.accent
+            var c2 = root.accentSecondary
+            var c3 = root._mix(root.accent, root.accentSecondary, 0.50)
+            var c4 = root.accentHover
+            var c5 = root._mix(root.accentSecondary, root.text, 0.42)
+            return [
+                root._rgbTriplet(c1),
+                root._rgbTriplet(c4),
+                root._rgbTriplet(c2),
+                root._rgbTriplet(c3),
+                root._rgbTriplet(c5)
+            ]
+        }
+        if (pal === "icy") {
+            return [
+                [230, 248, 255],
+                [86,  204, 242],
+                [186, 230, 253],
+                [147, 197, 253],
+                [245, 251, 255]
+            ]
+        }
+        return [
+            [255, 209, 102], // warm gold #FFD166
+            [255, 77,  109], // festive ruby #FF4D6D
+            [46,  229, 157], // bright emerald #2EE59D
+            [86,  204, 242], // ice blue #56CCF2
+            [255, 243, 196]  // warm white #FFF3C4
+        ]
+    }
+
+    function garlandWireStroke() {
+        var pal = String(root.winterGarlandPalette || "classic").toLowerCase()
+        if (pal === "theme") {
+            var w = root.isLightTheme ? root._mix(root.border, root.accent, 0.35) : root._mix(root.accent, root.text, 0.35)
+            var rgb = root._rgbTriplet(w)
+            return "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + (root.isLightTheme ? "0.68" : "0.46") + ")"
+        }
+        if (pal === "icy") {
+            return root.isLightTheme ? "rgba(62, 118, 168, 0.68)" : "rgba(175, 224, 255, 0.48)"
+        }
+        return root.isLightTheme ? "rgba(38, 62, 52, 0.78)" : "rgba(180, 215, 200, 0.45)"
+    }
     readonly property bool   winterSnowmenActive: winterActive && (winterAtmosphereEnabled
         ? Config.winterAtmosphereSnowmen
         : (winterVariant === "garland"))

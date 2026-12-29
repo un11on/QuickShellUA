@@ -2,36 +2,37 @@ import QtQuick
 import QtQuick.Controls
 import ".."
 
+// Спокійний компактний слайдер (трек 4px, бігунок 12px без тяжкого ореолу)
 Slider {
     id: ctrl
 
-    implicitHeight: 24
+    implicitHeight: 22
 
     background: Rectangle {
         x: ctrl.leftPadding
         y: ctrl.topPadding + ctrl.availableHeight / 2 - height / 2
         width: ctrl.availableWidth
-        height: 6
-        radius: 3
-        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
+        height: 4
+        radius: 2
+        color: Theme.bgSurface
 
         Rectangle {
             width: ctrl.visualPosition * parent.width
             height: parent.height
-            radius: 3
-            color: Theme.accent
+            radius: 2
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.85)
         }
     }
 
     handle: Rectangle {
         x: ctrl.leftPadding + ctrl.visualPosition * (ctrl.availableWidth - width)
         y: ctrl.topPadding + ctrl.availableHeight / 2 - height / 2
-        implicitWidth: 16
-        implicitHeight: 16
-        radius: 8
+        implicitWidth: 12
+        implicitHeight: 12
+        radius: 6
         color: ctrl.pressed ? Theme.accentHover : Theme.text
         border.color: Theme.accent
-        border.width: 2
+        border.width: 1.5
 
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
     }

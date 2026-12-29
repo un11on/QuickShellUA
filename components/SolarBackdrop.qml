@@ -84,9 +84,12 @@ Item {
     }
 
     ThemeEffectOverlay {
-        radius: Theme.radiusXl
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: Math.max(0, root.radius - 1)
         maxParticles: 15
         showBorder: false
+        showSnowmen: false
         visible: root.visible
         suspended: !root.visible
     }
