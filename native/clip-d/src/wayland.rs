@@ -89,7 +89,7 @@ pub struct IpcRequest {
     pub all: Option<bool>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcResponse {
     pub ok: bool,
@@ -107,6 +107,8 @@ pub struct IpcResponse {
     pub entry: Option<ClipEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<ClipEntry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl IpcResponse {
@@ -114,12 +116,7 @@ impl IpcResponse {
         Self {
             ok: false,
             error: Some(msg.into()),
-            protocol: None,
-            socket: None,
-            total: None,
-            pinned: None,
-            entry: None,
-            items: None,
+            ..Self::default()
         }
     }
 }
@@ -691,6 +688,7 @@ fn handle_ipc_request(
                 pinned: None,
                 entry: None,
                 items: None,
+                ..IpcResponse::default()
             },
             false,
         ),
@@ -721,6 +719,7 @@ fn handle_ipc_request(
                     pinned: None,
                     entry: None,
                     items: Some(items),
+                    ..IpcResponse::default()
                 },
                 false,
             )
@@ -748,6 +747,7 @@ fn handle_ipc_request(
                             pinned: None,
                             entry: Some(entry),
                             items: None,
+                            ..IpcResponse::default()
                         },
                         true,
                     )
@@ -785,6 +785,7 @@ fn handle_ipc_request(
                             pinned: None,
                             entry: Some(entry),
                             items: None,
+                            ..IpcResponse::default()
                         },
                         true,
                     )
@@ -811,6 +812,7 @@ fn handle_ipc_request(
                     pinned: None,
                     entry: Some(bumped),
                     items: None,
+                    ..IpcResponse::default()
                 },
                 true,
             )
@@ -827,6 +829,7 @@ fn handle_ipc_request(
                         pinned: None,
                         entry: None,
                         items: None,
+                        ..IpcResponse::default()
                     },
                     true,
                 )
@@ -845,10 +848,22 @@ fn handle_ipc_request(
                     pinned: Some(pinned),
                     entry: None,
                     items: None,
+                    ..IpcResponse::default()
                 },
                 true,
             ),
             None => (IpcResponse::err("entry not found"), false),
+        },
+        "prepare_drag" => match store.materialize_drag_file(&req.id) {
+            Ok(p) => (
+                IpcResponse {
+                    ok: true,
+                    path: Some(p.to_string_lossy().into_owned()),
+                    ..IpcResponse::default()
+                },
+                false,
+            ),
+            Err(e) => (IpcResponse::err(e), false),
         },
         "clear" => {
             let _ = store.clear(req.all.unwrap_or(false));
@@ -862,6 +877,7 @@ fn handle_ipc_request(
                     pinned: None,
                     entry: None,
                     items: None,
+                    ..IpcResponse::default()
                 },
                 true,
             )

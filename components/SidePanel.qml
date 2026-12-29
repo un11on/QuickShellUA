@@ -5,19 +5,18 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import Quickshell.Io
 import "."
 
 // ============================================================================
-// SidePanel — висувна бічна панель QuickShellUA:
+// SidePanel — compact slide-out panel (Super+S):
 //   1. intelligence (Intelligence)
 //   2. weather      (Погода)
-//   3. notes        (Нотатки — міні-Word)
+//   3. notes        (Прості нотатки — plain text)
 //   4. timer        (Таймер і секундомір)
+//   5. qr           (Генератор QR)
 //
 // Відкривається поверх вікон (`WlrLayer.Overlay`, `ExclusionMode.Ignore`),
-// НЕ зсуває тайлінг Hyprland. Підтримує кнопку «Закріпити» (pin), закриття
-// по Esc або кліку поза панеллю. Усі токени суворо з `Theme.*`.
+// НЕ зсуває тайлінг Hyprland. Закриття по Esc або кліку поза панеллю.
 // ============================================================================
 ShellOverlayWindow {
     id: root
@@ -30,14 +29,10 @@ ShellOverlayWindow {
     property bool shown: false
     property bool closing: false
     property bool pinned: false
-    property bool templatesOpen: false
     readonly property bool opened: shown && !closing
     readonly property int animDur: Math.max(1, Theme.animDurFor("window", 200))
 
-    readonly property int mainWidth: 454
-    readonly property int drawerWidth: 292
-    readonly property int drawerGap: 10
-    readonly property bool showTemplatesDrawer: root.opened && root.activeTab === "notes" && root.templatesOpen
+    readonly property int mainWidth: 360
 
     property string activeTab: (Config.settings && Config.settings.SidePanel && Config.settings.SidePanel.lastTab)
         ? String(Config.settings.SidePanel.lastTab) : "intelligence"
@@ -46,13 +41,12 @@ ShellOverlayWindow {
         { id: "intelligence", icon: "✦",  label: I18n.t("sidepanel.tabs.intelligence") },
         { id: "weather",      icon: "󰖕",  label: I18n.t("sidepanel.tabs.weather") },
         { id: "notes",        icon: "󰈙",  label: I18n.t("sidepanel.tabs.notes") },
-        { id: "timer",        icon: "󰔛",  label: I18n.t("sidepanel.tabs.timer") }
+        { id: "timer",        icon: "󰔛",  label: I18n.t("sidepanel.tabs.timer") },
+        { id: "qr",           icon: "󰐲",  label: I18n.t("sidepanel.tabs.qr") }
     ]
 
     visible: shown
-    implicitWidth: root.showTemplatesDrawer
-        ? (root.mainWidth + root.drawerWidth + root.drawerGap + 14)
-        : (root.mainWidth + 14)
+    implicitWidth: root.mainWidth + 14
     color: "transparent"
 
     screen: PanelController.panelScreen
@@ -84,9 +78,9 @@ ShellOverlayWindow {
     }
 
     function selectTab(tabId) {
-        var id = String(tabId || "").trim().toLowerCase()
-        var valid = false
-        for (var i = 0; i < root.tabsModel.length; ++i) {
+        const id = String(tabId || "").trim().toLowerCase()
+        let valid = false
+        for (let i = 0; i < root.tabsModel.length; ++i) {
             if (root.tabsModel[i].id === id) {
                 valid = true
                 break
@@ -94,8 +88,6 @@ ShellOverlayWindow {
         }
         if (!valid)
             return
-        if (id !== "notes")
-            root.templatesOpen = false
         root.activeTab = id
         Config.setProp("SidePanel.lastTab", id)
     }
@@ -115,7 +107,6 @@ ShellOverlayWindow {
     function close() {
         if (!root.shown || root.closing)
             return
-        root.templatesOpen = false
         NotesService.flushSave()
         root.closing = true
         closeTimer.restart()
@@ -166,53 +157,6 @@ ShellOverlayWindow {
                 NumberAnimation { duration: root.animDur; easing.type: Easing.OutCubic }
             }
 
-            // Left-docked Markdown Templates Drawer (slides out left of panelCard without resizing editor)
-            Item {
-                id: drawerHost
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.right: panelCard.left
-                anchors.rightMargin: root.drawerGap
-                width: root.showTemplatesDrawer ? root.drawerWidth : 0
-                visible: width > 1
-                opacity: root.showTemplatesDrawer ? 1.0 : 0.0
-                clip: true
-
-                Behavior on width {
-                    enabled: Theme.animEnabled
-                    NumberAnimation { duration: Theme.animDurFor("panel", 180); easing.type: Theme.easingStandard }
-                }
-                Behavior on opacity {
-                    enabled: Theme.animEnabled
-                    NumberAnimation { duration: Theme.animDurFor("panel", 160); easing.type: Theme.easingStandard }
-                }
-
-                Loader {
-                    id: templatesDrawerLoader
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    width: root.drawerWidth
-                    active: root.shown && root.activeTab === "notes" && (root.templatesOpen || drawerHost.width > 1)
-                    source: Qt.resolvedUrl("sidebar/MarkdownTemplatesDrawer.qml")
-
-                    onLoaded: {
-                        if (!item) return
-                        item.closeRequested.connect(function() {
-                            root.templatesOpen = false
-                        })
-                        item.insertBlock.connect(function(snippet) {
-                            if (notesLoader.item && notesLoader.item.insertSnippetAtCursor)
-                                notesLoader.item.insertSnippetAtCursor(snippet)
-                        })
-                        item.applyDocument.connect(function(title, body, asNewNote) {
-                            if (notesLoader.item && notesLoader.item.applyDocumentTemplate)
-                                notesLoader.item.applyDocumentTemplate(title, body, asNewNote)
-                        })
-                    }
-                }
-            }
-
             // Soft ambient drop shadow behind the floating panel
             MultiEffect {
                 anchors.fill: panelCard
@@ -250,23 +194,22 @@ ShellOverlayWindow {
                     radius: Theme.radiusLg
                     showParticles: false
                     showBorder: false
-                    suspended: !root.isOpen
+                    suspended: !root.opened
                 }
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
+                    anchors.margins: 10
+                    spacing: 8
 
-                    // ---------------- Top Segmented Tab Bar + Pin + Close ----------------
+                    // ---------------- Compact tab bar + pin + close ----------------
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 4
 
-                        // Segmented pill strip (4 tabs)
                         Rectangle {
                             Layout.fillWidth: true
-                            implicitHeight: 40
+                            implicitHeight: 34
                             radius: Theme.radiusRound
                             color: Theme.glassCard
                             border.color: Theme.softBorder
@@ -274,8 +217,8 @@ ShellOverlayWindow {
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 4
-                                spacing: 4
+                                anchors.margins: 3
+                                spacing: 3
 
                                 Repeater {
                                     model: root.tabsModel
@@ -285,7 +228,7 @@ ShellOverlayWindow {
                                         readonly property bool active: root.activeTab === modelData.id
 
                                         Layout.fillWidth: active
-                                        Layout.preferredWidth: active ? -1 : 36
+                                        Layout.preferredWidth: active ? -1 : 30
                                         Layout.fillHeight: true
                                         radius: Theme.radiusRound
                                         color: active
@@ -298,13 +241,13 @@ ShellOverlayWindow {
 
                                         RowLayout {
                                             anchors.centerIn: parent
-                                            spacing: 5
+                                            spacing: 4
 
                                             Text {
                                                 text: tabPill.modelData.icon
                                                 color: tabPill.active ? Theme.accent : Theme.textSub
                                                 font.family: Theme.fontMono
-                                                font.pixelSize: 14
+                                                font.pixelSize: 13
                                             }
 
                                             Text {
@@ -312,7 +255,7 @@ ShellOverlayWindow {
                                                 text: tabPill.modelData.label
                                                 color: Theme.text
                                                 font.family: Theme.fontUi
-                                                font.pixelSize: 12
+                                                font.pixelSize: 11
                                                 font.bold: true
                                                 elide: Text.ElideRight
                                             }
@@ -336,9 +279,9 @@ ShellOverlayWindow {
 
                         // Pin button (keep open while clicking other windows)
                         Rectangle {
-                            implicitWidth: 34
-                            implicitHeight: 34
-                            radius: 17
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            radius: 14
                             color: root.pinned
                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
                                 : (pinMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
@@ -350,7 +293,7 @@ ShellOverlayWindow {
                                 text: "󰐃"
                                 color: root.pinned ? Theme.accent : Theme.textSub
                                 font.family: Theme.fontMono
-                                font.pixelSize: 13
+                                font.pixelSize: 12
                             }
 
                             MouseArea {
@@ -368,9 +311,9 @@ ShellOverlayWindow {
 
                         // Close button
                         Rectangle {
-                            implicitWidth: 34
-                            implicitHeight: 34
-                            radius: 17
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            radius: 14
                             color: closeMa.containsMouse ? Theme.glassCardHover : Theme.glassCard
                             border.color: closeMa.containsMouse ? Theme.glassBorderHover : Theme.softBorder
                             border.width: 1
@@ -380,7 +323,7 @@ ShellOverlayWindow {
                                 text: "󰅖"
                                 color: closeMa.containsMouse ? Theme.text : Theme.textSub
                                 font.family: Theme.fontMono
-                                font.pixelSize: 13
+                                font.pixelSize: 12
                             }
 
                             MouseArea {
@@ -413,18 +356,10 @@ ShellOverlayWindow {
                         }
 
                         Loader {
-                            id: notesLoader
                             anchors.fill: parent
                             active: root.shown && root.activeTab === "notes"
                             visible: active
                             source: Qt.resolvedUrl("sidebar/NotesTab.qml")
-                            onLoaded: {
-                                if (!item) return
-                                item.templatesOpen = Qt.binding(function() { return root.templatesOpen })
-                                item.toggleTemplatesRequested.connect(function() {
-                                    root.templatesOpen = !root.templatesOpen
-                                })
-                            }
                         }
 
                         Loader {
@@ -432,6 +367,13 @@ ShellOverlayWindow {
                             active: root.shown && root.activeTab === "timer"
                             visible: active
                             source: Qt.resolvedUrl("sidebar/TimerTab.qml")
+                        }
+
+                        Loader {
+                            anchors.fill: parent
+                            active: root.shown && root.activeTab === "qr"
+                            visible: active
+                            source: Qt.resolvedUrl("sidebar/QrTab.qml")
                         }
                     }
                 }

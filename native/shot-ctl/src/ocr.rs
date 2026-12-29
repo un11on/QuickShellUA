@@ -87,17 +87,18 @@ pub fn clean_ocr_text(raw: &str) -> String {
     out.trim().to_string()
 }
 
-pub fn detect_tesseract_lang() -> Result<String, Box<OcrResult>> {
+#[allow(clippy::result_large_err)]
+pub fn detect_tesseract_lang() -> Result<String, OcrResult> {
     let output = match Command::new("tesseract").arg("--list-langs").output() {
         Ok(o) => o,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(Box::new(OcrResult::err_missing(
+            return Err(OcrResult::err_missing(
                 "tesseract",
                 "tesseract is not installed",
-            )));
+            ));
         }
         Err(e) => {
-            return Err(Box::new(OcrResult::err(format!("failed to run tesseract: {e}"))));
+            return Err(OcrResult::err(format!("failed to run tesseract: {e}")));
         }
     };
 
@@ -108,17 +109,17 @@ pub fn detect_tesseract_lang() -> Result<String, Box<OcrResult>> {
     );
     match select_ocr_lang(&combined) {
         Some(lang) => Ok(lang),
-        None => Err(Box::new(OcrResult::err_missing(
+        None => Err(OcrResult::err_missing(
             "lang",
             "tesseract language data (ukr/eng) not installed",
-        ))),
+        )),
     }
 }
 
 pub fn ocr_png_bytes(png_bytes: &[u8]) -> OcrResult {
     let lang = match detect_tesseract_lang() {
         Ok(l) => l,
-        Err(res) => return *res,
+        Err(res) => return res,
     };
 
     let mut child = match Command::new("tesseract")

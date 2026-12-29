@@ -443,6 +443,78 @@ impl ClipStore {
         let _ = self.gc_orphans();
         removed
     }
+
+    /// Materialize an image entry into a clean extension-bearing file under
+    /// `$XDG_RUNTIME_DIR/qsua/drag/` so external Wayland apps accept `text/uri-list`
+    /// drag-and-drop cleanly, while pruning stale drag files older than 15 minutes.
+    pub fn materialize_drag_file(&self, id: &str) -> Result<PathBuf, String> {
+        let Some((entry, bytes)) = self.read_blob(id) else {
+            return Err("entry not found".to_string());
+        };
+        if entry.kind != "image" {
+            return Err("entry is not an image".to_string());
+        }
+
+        let drag_dir = drag_cache_dir();
+        fs::create_dir_all(&drag_dir).map_err(|e| format!("create drag dir: {e}"))?;
+        let _ = fs::set_permissions(&drag_dir, fs::Permissions::from_mode(0o700));
+        prune_stale_drag_files(&drag_dir);
+
+        let ext = match entry.ext.to_ascii_lowercase().as_str() {
+            "png" | "jpg" | "jpeg" | "webp" => entry.ext.to_ascii_lowercase(),
+            _ => "png".to_string(),
+        };
+        let safe_id: String = entry
+            .id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .take(32)
+            .collect();
+        let file_name = format!(
+            "clip-{}.{}",
+            if safe_id.is_empty() { "img" } else { &safe_id },
+            ext
+        );
+        let dest = drag_dir.join(file_name);
+
+        if !dest.is_file() {
+            let tmp = drag_dir.join(format!(".tmp-{}-{}", std::process::id(), now_ms()));
+            let mut f = fs::File::create(&tmp).map_err(|e| format!("create drag file: {e}"))?;
+            f.write_all(&bytes)
+                .map_err(|e| format!("write drag file: {e}"))?;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+            fs::rename(&tmp, &dest).map_err(|e| format!("rename drag file: {e}"))?;
+        }
+        Ok(dest)
+    }
+}
+
+pub fn drag_cache_dir() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR") {
+        if !xdg.trim().is_empty() {
+            return PathBuf::from(xdg).join("qsua/drag");
+        }
+    }
+    PathBuf::from(format!("/tmp/qsua-drag-{}", unsafe { libc::geteuid() }))
+}
+
+fn prune_stale_drag_files(dir: &Path) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let now = SystemTime::now();
+    let max_age = std::time::Duration::from_secs(15 * 60);
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if let Ok(mtime) = meta.modified() {
+                if now.duration_since(mtime).unwrap_or_default() > max_age {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

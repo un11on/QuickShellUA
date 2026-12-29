@@ -15,6 +15,8 @@ QtObject {
     property int totalCount: 0
     property var items: []
     property int revision: 0
+    property int _reqSeq: 1
+    property var _replyCallbacks: ({})
 
     signal historyChanged()
 
@@ -83,9 +85,35 @@ QtObject {
         return _sendCmd({ cmd: "clear", all: includePinned === true })
     }
 
+    function prepareDrag(id, callback) {
+        var s = String(id || "").trim()
+        if (s.length === 0) {
+            if (typeof callback === "function") callback(false, "")
+            return false
+        }
+        var reqId = "drag-" + (root._reqSeq++)
+        if (typeof callback === "function")
+            root._replyCallbacks[reqId] = callback
+        var sent = _sendCmd({ cmd: "prepare_drag", id: s, reqId: reqId })
+        if (!sent && typeof callback === "function") {
+            delete root._replyCallbacks[reqId]
+            callback(false, "")
+        }
+        return sent
+    }
+
     function _handleMessage(ev) {
         if (!ev || typeof ev !== "object")
             return
+        if (ev.type === "reply" && ev.id) {
+            var key = String(ev.id)
+            var cb = root._replyCallbacks[key]
+            if (cb) {
+                delete root._replyCallbacks[key]
+                try { cb(ev.ok === true, String(ev.path || "")) } catch (e) {}
+            }
+            return
+        }
         if (ev.type === "ready" || ev.type === "changed") {
             if (ev.protocol) root.protocol = String(ev.protocol)
             if (ev.socket) root.socketPath = String(ev.socket)

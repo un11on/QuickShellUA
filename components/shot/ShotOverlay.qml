@@ -676,13 +676,36 @@ PanelWindow {
                 } else if (a.kind === "highlight") {
                     ctx.globalAlpha = 0.36
                     ctx.fillRect(a.x, a.y, a.w, a.h)
-                } else if (a.kind === "blur" || a.kind === "pixelate") {
-                    ctx.fillStyle = a.kind === "blur" ? "rgba(137,180,250,0.22)" : "rgba(249,226,175,0.22)"
+                } else if (a.kind === "blur") {
+                    ctx.fillStyle = "rgba(137,180,250,0.22)"
                     ctx.fillRect(a.x, a.y, a.w, a.h)
                     ctx.setLineDash([5, 4])
                     ctx.lineWidth = 1.5
-                    ctx.strokeStyle = a.kind === "blur" ? "#89B4FA" : "#F9E2AF"
+                    ctx.strokeStyle = "#89B4FA"
                     ctx.strokeRect(a.x, a.y, a.w, a.h)
+                } else if (a.kind === "pixelate") {
+                    // Живий прев'ю-прямокутник мозаїки з кроком blockSize
+                    var bs = Math.max(8, Number(a.blockSize || Config.shotRedactBlockSize || 14))
+                    var x0 = a.x
+                    var y0 = a.y
+                    var x1 = a.x + a.w
+                    var y1 = a.y + a.h
+                    ctx.save()
+                    ctx.beginPath()
+                    ctx.rect(x0, y0, a.w, a.h)
+                    ctx.clip()
+                    for (var py = y0, rowIdx = 0; py < y1; py += bs, rowIdx++) {
+                        for (var px = x0, colIdx = 0; px < x1; px += bs, colIdx++) {
+                            var darkCell = ((rowIdx + colIdx) % 2) === 0
+                            ctx.fillStyle = darkCell ? "rgba(24,24,37,0.62)" : "rgba(249,226,175,0.34)"
+                            ctx.fillRect(px, py, Math.min(bs, x1 - px), Math.min(bs, y1 - py))
+                        }
+                    }
+                    ctx.restore()
+                    ctx.setLineDash([5, 4])
+                    ctx.lineWidth = 1.5
+                    ctx.strokeStyle = "#F9E2AF"
+                    ctx.strokeRect(x0, y0, a.w, a.h)
                 } else if (a.kind === "freehand") {
                     var pts = a.points
                     if (pts && pts.length === 1) {
@@ -961,7 +984,8 @@ PanelWindow {
                         x: mouse.x, y: mouse.y, w: 0, h: 0,
                         x1: mouse.x, y1: mouse.y, x2: mouse.x, y2: mouse.y,
                         color: shotWin.activeColor,
-                        strokeWidth: shotWin.strokeWidth
+                        strokeWidth: shotWin.strokeWidth,
+                        blockSize: shotWin.activeTool === "pixelate" ? Config.shotRedactBlockSize : 0
                     }
                     annotCanvas.requestPaint()
                     return
@@ -1465,15 +1489,20 @@ PanelWindow {
 
                 // Інструменти малювання
                 Repeater {
-                    model: [
-                        { key: "arrow",     icon: "󰁜", tipKey: "shot.tool_arrow",     hotkey: "" },
-                        { key: "rect",      icon: "󰆤", tipKey: "shot.tool_rect",      hotkey: "" },
-                        { key: "freehand",  icon: "󰃣", tipKey: "shot.tool_brush",     hotkey: "B" },
-                        { key: "highlight", icon: "󰸱", tipKey: "shot.tool_highlight", hotkey: "" },
-                        { key: "text",      icon: "󰊄", tipKey: "shot.tool_text",      hotkey: "" },
-                        { key: "blur",      icon: "󰂵", tipKey: "shot.tool_blur",      hotkey: "" },
-                        { key: "pixelate",  icon: "󰕰", tipKey: "shot.tool_pixelate",  hotkey: "" }
-                    ]
+                    model: {
+                        var list = [
+                            { key: "arrow",     icon: "󰁜", tipKey: "shot.tool_arrow",     hotkey: "" },
+                            { key: "rect",      icon: "󰆤", tipKey: "shot.tool_rect",      hotkey: "" },
+                            { key: "freehand",  icon: "󰃣", tipKey: "shot.tool_brush",     hotkey: "B" },
+                            { key: "highlight", icon: "󰸱", tipKey: "shot.tool_highlight", hotkey: "" },
+                            { key: "text",      icon: "󰊄", tipKey: "shot.tool_text",      hotkey: "" },
+                            { key: "blur",      icon: "󰂵", tipKey: "shot.tool_blur",      hotkey: "" }
+                        ]
+                        if (Config.shotEnableRedactTool) {
+                            list.push({ key: "pixelate", icon: "󰕰", tipKey: "shot.tool_pixelate", hotkey: "" })
+                        }
+                        return list
+                    }
 
                     delegate: Rectangle {
                         id: tBtn

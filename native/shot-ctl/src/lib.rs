@@ -393,6 +393,7 @@ mod tests {
             points: vec![[120.0, 70.0]],
             color: "#FF3366".to_string(),
             stroke_width: 6.0,
+            block_size: 0,
         };
         render_annotations(&mut buf_dot, cw, ch, crop_x, crop_y, sx, sy, &[dot_ann]);
         let center_idx = ((32 * cw + 32) * 4) as usize;
@@ -422,6 +423,7 @@ mod tests {
             points: poly_pts.clone(),
             color: "#00FF88".to_string(),
             stroke_width: sw,
+            block_size: 0,
         };
         let mut buf_thin = vec![0u8; (cw * ch * 4) as usize];
         let mut buf_thick = vec![0u8; (cw * ch * 4) as usize];
@@ -458,9 +460,76 @@ mod tests {
             ],
             color: "#FFFFFF".to_string(),
             stroke_width: 4.0,
+            block_size: 0,
         };
         render_annotations(&mut buf_oob, cw, ch, crop_x, crop_y, sx, sy, &[oob_ann]);
         assert!(buf_oob.chunks_exact(4).any(|p| p[0] > 0));
+    }
+
+    #[test]
+    fn pixelate_overwrites_target_region_and_preserves_outside_and_clamps_bounds() {
+        let w = 32u32;
+        let h = 32u32;
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        // Fill checkerboard inside [8..24, 8..24] and distinct gradient outside
+        for y in 0..h {
+            for x in 0..w {
+                let idx = ((y * w + x) * 4) as usize;
+                if (8..24).contains(&x) && (8..24).contains(&y) {
+                    let bright = (x + y) % 2 == 0;
+                    buf[idx] = if bright { 200 } else { 40 };
+                    buf[idx + 1] = if bright { 100 } else { 20 };
+                    buf[idx + 2] = if bright { 60 } else { 180 };
+                    buf[idx + 3] = 255;
+                } else {
+                    buf[idx] = (x * 7) as u8;
+                    buf[idx + 1] = (y * 7) as u8;
+                    buf[idx + 2] = ((x + y) * 3) as u8;
+                    buf[idx + 3] = 255;
+                }
+            }
+        }
+        let orig = buf.clone();
+
+        let ann = Annotation {
+            kind: "pixelate".to_string(),
+            x: 8.0,
+            y: 8.0,
+            w: 16.0,
+            h: 16.0,
+            x1: 0.0,
+            y1: 0.0,
+            x2: 0.0,
+            y2: 0.0,
+            points: Vec::new(),
+            color: String::new(),
+            stroke_width: 3.0,
+            block_size: 8,
+        };
+        render_annotations(&mut buf, w, h, 0, 0, 1.0, 1.0, &[ann]);
+
+        // Inside block [8..16, 8..16]: all pixels must be overwritten with the exact average (120, 60, 120, 255)
+        for y in 8..16 {
+            for x in 8..16 {
+                let idx = ((y * w + x) * 4) as usize;
+                assert_eq!(&buf[idx..idx + 4], &[120, 60, 120, 255]);
+            }
+        }
+        // Outside [8..24, 8..24]: pixels must remain 100% untouched
+        for y in 0..h {
+            for x in 0..w {
+                if (8..24).contains(&x) && (8..24).contains(&y) {
+                    continue;
+                }
+                let idx = ((y * w + x) * 4) as usize;
+                assert_eq!(&buf[idx..idx + 4], &orig[idx..idx + 4]);
+            }
+        }
+
+        // Out-of-bounds / negative / zero dimensions must clamp cleanly without panic
+        apply_pixelate(&mut buf, w, h, -10, -10, 16, 16, 8);
+        apply_pixelate(&mut buf, w, h, 26, 26, 50, 50, 16);
+        apply_pixelate(&mut buf, w, h, 10, 10, 0, 0, 8);
     }
 
     #[test]

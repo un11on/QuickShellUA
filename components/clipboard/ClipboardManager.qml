@@ -19,15 +19,72 @@ ShellOverlayWindow {
     id: root
 
     overlayOpen: root.shown && !root.closing
-    exclusiveFocus: true
+    exclusiveFocus: !root.isDraggingImage
     focusTarget: searchField
     onRequestClose: {
+        if (root.isDraggingImage)
+            return
         if (root.previewOpen)
             root.closePreview()
         else if (root.confirmAction !== "")
             root.confirmCancel()
         else
             root.dismissOverlay()
+    }
+
+    // Active Wayland Drag-and-Drop guard (keeps LayerShell overlay alive until drop completes)
+    property bool isDraggingImage: false
+    property var _dragPaths: ({})
+
+    function ensureDragPath(item) {
+        if (!item || !item.isImage || !item.id)
+            return
+        var id = String(item.id)
+        if (root._dragPaths[id])
+            return
+        ClipboardService.prepareDrag(id, function(ok, path) {
+            if (ok && path) {
+                var next = Object.assign({}, root._dragPaths)
+                next[id] = path
+                root._dragPaths = next
+            }
+        })
+    }
+
+    Item {
+        id: dragProxy
+        visible: false
+        width: 48
+        height: 48
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+        Drag.hotSpot.x: 24
+        Drag.hotSpot.y: 24
+    }
+
+    function startImageDrag(item) {
+        if (!item || !item.isImage)
+            return
+        var id = String(item.id || "")
+        var dragPath = (id && root._dragPaths[id])
+            ? String(root._dragPaths[id])
+            : String(item.thumbPath || item.blobPath || "")
+        if (!dragPath)
+            return
+        var thumbSrc = item.thumbPath ? ("file://" + item.thumbPath) : ("file://" + dragPath)
+        var fileUri = "file://" + dragPath
+        root.isDraggingImage = true
+        dragProxy.Drag.mimeData = {
+            "text/uri-list": fileUri + "\r\n",
+            "text/plain": fileUri
+        }
+        dragProxy.Drag.imageSource = thumbSrc
+        try {
+            dragProxy.Drag.start()
+        } catch (e) {
+            console.warn("ClipboardManager: Drag.start failed:", e)
+        }
+        root.isDraggingImage = false
     }
 
     // Optional host references, wired by shell.qml. Both are null-safe.
@@ -1125,10 +1182,39 @@ ShellOverlayWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.activateItem(row.modelData, row.index)
+                            property real _pressX: 0
+                            property real _pressY: 0
+                            property bool _didDrag: false
+
+                            onPressed: function(mouse) {
+                                _pressX = mouse.x
+                                _pressY = mouse.y
+                                _didDrag = false
+                                if (row.isImage)
+                                    root.ensureDragPath(row.modelData)
+                            }
+                            onPositionChanged: function(mouse) {
+                                if (!pressed || !row.isImage || _didDrag)
+                                    return
+                                var dx = mouse.x - _pressX
+                                var dy = mouse.y - _pressY
+                                if (dx * dx + dy * dy > 64) {
+                                    _didDrag = true
+                                    root.startImageDrag(row.modelData)
+                                }
+                            }
+                            onClicked: {
+                                if (_didDrag) {
+                                    _didDrag = false
+                                    return
+                                }
+                                root.activateItem(row.modelData, row.index)
+                            }
                             onEntered: {
                                 if (root.confirmAction === "")
                                     root.selectedIndex = row.index
+                                if (row.isImage)
+                                    root.ensureDragPath(row.modelData)
                             }
                         }
 

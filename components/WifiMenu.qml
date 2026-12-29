@@ -61,6 +61,8 @@ PopupWindow {
     property string pendingSsid: ""
     property bool passwordMode: false
     property string password: ""
+    property bool shareOpen: false
+    property bool shareRevealed: false
 
     readonly property var selectedNetwork: root.networkBySsid(root.selectedSsid)
     readonly property var pendingNetwork: root.networkBySsid(root.pendingSsid)
@@ -811,6 +813,29 @@ PopupWindow {
         root.clearError()
     }
 
+    function openWifiShare(ssid) {
+        if (!root.connected)
+            return
+        root.clearError()
+        root.shareOpen = true
+        root.shareRevealed = false
+        shareFetcher.fetch()
+    }
+
+    function closeWifiShare() {
+        root.shareOpen = false
+        root.shareRevealed = false
+        shareFetcher.reset()
+    }
+
+    WifiQrFetcher {
+        id: shareFetcher
+        onFinished: {
+            if (!root.shareOpen)
+                shareFetcher.reset()
+        }
+    }
+
     // =========================================================================
     // Lifecycle
     // =========================================================================
@@ -821,6 +846,7 @@ PopupWindow {
             root.pendingSsid = ""
             root.password = ""
             root.selectedSsid = ""
+            root.closeWifiShare()
             root.refreshAll(true)
             return
         }
@@ -828,6 +854,7 @@ PopupWindow {
         root.pendingSsid = ""
         root.password = ""
         root.selectedSsid = ""
+        root.closeWifiShare()
     }
 
     onPasswordModeChanged: {
@@ -842,7 +869,9 @@ PopupWindow {
         sequence: "Escape"
         enabled: root.visible
         onActivated: {
-            if (root.passwordMode)
+            if (root.shareOpen)
+                root.closeWifiShare()
+            else if (root.passwordMode)
                 root.cancelPassword()
             else
                 root.visible = false
@@ -1453,6 +1482,35 @@ PopupWindow {
                                         }
 
                                         Rectangle {
+                                            implicitWidth: 30
+                                            implicitHeight: 30
+                                            radius: 15
+                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                                           Theme.accent.b,
+                                                           shareConnectedMa.containsMouse ? 0.34 : 0.18)
+                                            border.color: Theme.accent
+                                            border.width: 1
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "󰐲"
+                                                color: Theme.solarText
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 14
+                                            }
+                                            MouseArea {
+                                                id: shareConnectedMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.openWifiShare(connectedRow.modelData.ssid)
+                                            }
+                                            ToolTip.visible: shareConnectedMa.containsMouse
+                                            ToolTip.delay: 320
+                                            ToolTip.text: I18n.t("wifimenu.share_qr")
+                                        }
+
+                                        Rectangle {
                                             implicitWidth: 98
                                             implicitHeight: 30
                                             radius: Theme.radiusSm
@@ -1760,6 +1818,35 @@ PopupWindow {
                     }
 
                     Rectangle {
+                        visible: root.selectedNetwork !== null && root.selectedNetwork.inUse === true
+                        implicitWidth: 30
+                        implicitHeight: 30
+                        radius: 15
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                                       dockShareMa.containsMouse ? 0.34 : 0.18)
+                        border.color: Theme.accent
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰐲"
+                            color: Theme.solarText
+                            font.family: Theme.fontMono
+                            font.pixelSize: 14
+                        }
+                        MouseArea {
+                            id: dockShareMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.openWifiShare(root.selectedNetwork.ssid)
+                        }
+                        ToolTip.visible: dockShareMa.containsMouse
+                        ToolTip.delay: 320
+                        ToolTip.text: I18n.t("wifimenu.share_qr")
+                    }
+
+                    Rectangle {
                         visible: root.selectedNetwork !== null
                         implicitWidth: 104
                         implicitHeight: 34
@@ -1902,6 +1989,36 @@ PopupWindow {
                         font.pixelSize: 10
                     }
                 }
+            }
+        }
+
+        // ================= Wi-Fi QR share dialog =================
+        Item {
+            anchors.fill: parent
+            visible: root.shareOpen
+            z: 110
+
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b, 0.62)
+                radius: Theme.radiusXl
+            }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.closeWifiShare()
+            }
+
+            WifiShareCard {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 48, 320)
+                ssid: root.connectedSsid.length > 0 ? root.connectedSsid : shareFetcher.ssid
+                password: shareFetcher.password
+                openNetwork: shareFetcher.openNetwork
+                revealed: root.shareRevealed
+                busy: shareFetcher.busy
+                errorKey: shareFetcher.errorKey
+                onToggleReveal: root.shareRevealed = !root.shareRevealed
+                onCloseRequested: root.closeWifiShare()
             }
         }
 

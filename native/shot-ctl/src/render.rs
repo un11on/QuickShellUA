@@ -42,6 +42,8 @@ pub struct Annotation {
     pub color: String,
     #[serde(default = "default_stroke")]
     pub stroke_width: f64,
+    #[serde(default)]
+    pub block_size: u32,
 }
 
 fn default_stroke() -> f64 {
@@ -508,7 +510,12 @@ pub fn render_annotations(
                 let ry = (ann.y * sy - oy).round() as i32;
                 let rw = (ann.w * sx).round() as i32;
                 let rh = (ann.h * sy).round() as i32;
-                let block = (12.0 * scale).round().clamp(10.0, 28.0) as u32;
+                let base_block = if ann.block_size > 0 {
+                    f64::from(ann.block_size)
+                } else {
+                    14.0
+                };
+                let block = (base_block * scale).round().clamp(6.0, 48.0) as u32;
                 apply_pixelate(buf, cw, ch, rx, ry, rw, rh, block);
             }
             "blur" => {

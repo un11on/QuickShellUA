@@ -24,6 +24,10 @@ qt_add_qml_module(QsuaFast
         FastSparkline.cpp
         FastWallpaperReveal.h
         FastWallpaperReveal.cpp
+        FastQrCode.h
+        FastQrCode.cpp
+        third_party/qrcodegen.hpp
+        third_party/qrcodegen.cpp
 )
 
 target_link_libraries(QsuaFast PRIVATE
