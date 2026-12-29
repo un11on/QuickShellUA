@@ -15,7 +15,7 @@ PanelWindow {
     signal saveRequested(string sourcePath)
 
     property bool shown: false
-    property string mode: "shot" // "shot" | "color" | "message"
+    property string mode: "shot" // "shot" | "color" | "message" | "ocr"
     property string titleText: ""
     property string subtitleText: ""
     property string thumbPath: ""
@@ -25,6 +25,8 @@ PanelWindow {
     property int logicalH: 0
     property string colorHex: ""
     property string iconGlyph: "󰄀"
+    property string ocrText: ""
+    property string ocrInstallHint: ""
 
     visible: toastWin.shown
     color: "transparent"
@@ -117,6 +119,44 @@ PanelWindow {
         toastWin.savedPath = ""
         toastWin.pinPath = ""
         toastWin.colorHex = ""
+        toastWin.ocrText = ""
+        toastWin.ocrInstallHint = ""
+        toastWin.shown = true
+        hideTimer.restart()
+    }
+
+    function showOcr(info) {
+        if (!info) return
+        toastWin.mode = "ocr"
+        toastWin.thumbPath = ""
+        toastWin.savedPath = ""
+        toastWin.pinPath = ""
+        toastWin.colorHex = ""
+        toastWin.ocrText = String(info.text || "")
+        toastWin.ocrInstallHint = String(info.installHint || "")
+
+        if (info.ok && toastWin.ocrText.length > 0) {
+            toastWin.iconGlyph = "󰊄"
+            toastWin.titleText = I18n.t("shot.ocr_copied_title", { count: toastWin.ocrText.length })
+            var preview = toastWin.ocrText.replace(/\s+/g, " ").trim()
+            if (preview.length > 110)
+                preview = preview.substring(0, 107) + "…"
+            toastWin.subtitleText = preview
+        } else if (info.missing === "tesseract" || info.missing === "lang") {
+            toastWin.iconGlyph = "󰅚"
+            toastWin.titleText = info.missing === "tesseract"
+                ? I18n.t("shot.ocr_missing_tesseract")
+                : I18n.t("shot.ocr_missing_lang")
+            toastWin.subtitleText = toastWin.ocrInstallHint
+        } else if (info.ok && toastWin.ocrText.length === 0) {
+            toastWin.iconGlyph = "󰊄"
+            toastWin.titleText = I18n.t("shot.ocr_empty_title")
+            toastWin.subtitleText = I18n.t("shot.ocr_empty_desc")
+        } else {
+            toastWin.iconGlyph = "󰅚"
+            toastWin.titleText = I18n.t("shot.ocr_failed")
+            toastWin.subtitleText = String(info.error || "")
+        }
         toastWin.shown = true
         hideTimer.restart()
     }
@@ -204,11 +244,11 @@ PanelWindow {
                     border.color: Theme.glassBorder
                 }
 
-                // Іконка повідомлення
+                // Іконка повідомлення / OCR
                 Text {
-                    visible: toastWin.mode === "message"
+                    visible: toastWin.mode === "message" || toastWin.mode === "ocr"
                     text: toastWin.iconGlyph
-                    color: Theme.accent
+                    color: toastWin.ocrInstallHint.length > 0 ? Theme.accentRed : Theme.accent
                     font.family: Theme.fontMono
                     font.pixelSize: 18
                     Layout.alignment: Qt.AlignVCenter
@@ -357,6 +397,81 @@ PanelWindow {
                             var p = toastWin.savedPath || toastWin.thumbPath
                             if (p.length > 0)
                                 toastWin.pinRequested(p, toastWin.logicalW, toastWin.logicalH)
+                            toastWin.hide()
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+            }
+
+            // Кнопки дій для OCR (відкрити буфер обміну або скопіювати команду встановлення)
+            RowLayout {
+                visible: toastWin.mode === "ocr" && (toastWin.ocrText.length > 0 || toastWin.ocrInstallHint.length > 0)
+                Layout.fillWidth: true
+                spacing: 6
+
+                Rectangle {
+                    visible: toastWin.ocrText.length > 0
+                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: ocrShowTxt.implicitWidth + 14
+                    radius: 6
+                    color: ocrShowMa.containsMouse
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
+                        : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.75)
+                    border.width: 1
+                    border.color: ocrShowMa.containsMouse ? Theme.accent : Theme.softBorder
+
+                    Text {
+                        id: ocrShowTxt
+                        anchors.centerIn: parent
+                        text: "󰅌 " + I18n.t("shot.ocr_open_clipboard")
+                        color: Theme.text
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+
+                    MouseArea {
+                        id: ocrShowMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            SurfaceRouter.open("clipboard")
+                            toastWin.hide()
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: toastWin.ocrInstallHint.length > 0
+                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: ocrHintBtnTxt.implicitWidth + 14
+                    radius: 6
+                    color: ocrHintMa.containsMouse
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
+                        : Qt.rgba(Theme.bgSurface.r, Theme.bgSurface.g, Theme.bgSurface.b, 0.75)
+                    border.width: 1
+                    border.color: ocrHintMa.containsMouse ? Theme.accent : Theme.softBorder
+
+                    Text {
+                        id: ocrHintBtnTxt
+                        anchors.centerIn: parent
+                        text: "󰆏 " + I18n.t("shot.ocr_copy_cmd")
+                        color: Theme.text
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+
+                    MouseArea {
+                        id: ocrHintMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            ClipboardService.setText(toastWin.ocrInstallHint)
                             toastWin.hide()
                         }
                     }

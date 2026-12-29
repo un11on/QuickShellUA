@@ -440,6 +440,7 @@ enum PulseTask {
         id: JsonValue,
         index: u32,
         sink: String,
+        sink_id: Option<u32>,
     },
 }
 
@@ -546,9 +547,21 @@ fn spawn_pulse_cmd_worker(
                         }
                         reply(&emitter, id, res);
                     }
-                    PulseTask::MoveStream { id, index, sink } => {
-                        let res = ensure_pulse_client(&mut client)
-                            .and_then(|c| c.move_stream(index, &sink));
+                    PulseTask::MoveStream {
+                        id,
+                        index,
+                        sink,
+                        sink_id,
+                    } => {
+                        let res = ensure_pulse_client(&mut client).and_then(|c| {
+                            if !sink.is_empty() {
+                                c.move_stream(index, &sink)
+                            } else if let Some(sid) = sink_id {
+                                c.move_stream_by_id(index, sid)
+                            } else {
+                                Err("missing sink or sinkId".to_string())
+                            }
+                        });
                         if res.is_ok() {
                             audio_mutated = true;
                         } else {
@@ -752,7 +765,11 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 }
             }
             "audio.set_stream_volume" => {
-                let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                let idx = args
+                    .get("index")
+                    .or_else(|| args.get("id"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
                 let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(1.0);
                 if pulse_tx
                     .send(PulseTask::SetStreamVolume {
@@ -766,7 +783,11 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 }
             }
             "audio.toggle_stream_mute" => {
-                let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                let idx = args
+                    .get("index")
+                    .or_else(|| args.get("id"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
                 let muted = args.get("muted").and_then(|v| v.as_bool());
                 if pulse_tx
                     .send(PulseTask::ToggleStreamMute {
@@ -780,13 +801,19 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 }
             }
             "audio.move_stream" => {
-                let idx = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                let idx = args
+                    .get("index")
+                    .or_else(|| args.get("id"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
                 let sink = args.get("sink").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let sink_id = args.get("sinkId").and_then(|v| v.as_u64()).map(|v| v as u32);
                 if pulse_tx
                     .send(PulseTask::MoveStream {
                         id: cmd.id.clone(),
                         index: idx,
                         sink,
+                        sink_id,
                     })
                     .is_err()
                 {

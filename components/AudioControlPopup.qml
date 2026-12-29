@@ -30,8 +30,10 @@ PopupWindow {
     // ---------- View state ----------
     property string currentTab: "output" // "output" | "input" | "streams"
     property string errorKey: ""
-    readonly property string errorText: root.errorKey !== ""
-        ? I18n.t(root.errorKey) : ""
+    property string errorRaw: ""
+    readonly property string errorText: root.errorRaw.length > 0
+        ? root.errorRaw
+        : (root.errorKey !== "" ? I18n.t(root.errorKey) : "")
     property bool animating: false
     property bool routingServiceAvailable: MediaAudioService.active && MediaAudioService.audioAvailable
     property bool wpctlAvailable: false
@@ -64,7 +66,7 @@ PopupWindow {
     readonly property var streamList: root.buildStreamList()
     readonly property int streamCount: streamList.length
 
-    PwObjectTracker { objects: root.trackedNodes }
+    PwObjectTracker { objects: root.visible ? root.trackedNodes : [] }
 
     PwNodePeakMonitor {
         id: peakMonitor
@@ -97,6 +99,8 @@ PopupWindow {
         } else {
             animating = false
             animTimer.stop()
+            errorTimer.stop()
+            root.clearError()
         }
         updatePeakMonitor()
     }
@@ -389,11 +393,61 @@ PopupWindow {
 
     function clearError() {
         root.errorKey = ""
+        root.errorRaw = ""
     }
 
     function reportError(key) {
+        root.errorRaw = ""
         root.errorKey = String(key || "")
         errorTimer.restart()
+    }
+
+    function reportErrorRaw(msg) {
+        var raw = String(msg || "").trim()
+        if (raw.length === 0)
+            return
+        var lower = raw.toLowerCase()
+        if (lower.indexOf("pulse error code 5") >= 0) {
+            root.reportError("audiocontrolpopup.this_flow_does_not_support_rerouting")
+            return
+        }
+        if (lower.indexOf("pulse error code 7") >= 0
+                || lower.indexOf("pulse error code 2") >= 0
+                || lower.indexOf("pulse worker stopped") >= 0
+                || lower.indexOf("media-d unavailable") >= 0) {
+            root.reportError("audiocontrolpopup.routing_not_available")
+            return
+        }
+        root.errorKey = ""
+        root.errorRaw = raw
+        errorTimer.restart()
+    }
+
+    function resolveStreamIndex(node) {
+        if (!node)
+            return 0
+        var serial = root.streamSerial(node)
+        var list = MediaAudioService.streams || []
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] && Number(list[i].index) === serial && serial > 0)
+                return serial
+        }
+        var titleLower = root.streamTitle(node).toLowerCase()
+        var subLower = root.streamSubtitle(node).toLowerCase()
+        for (var j = 0; j < list.length; ++j) {
+            var s = list[j]
+            if (!s) continue
+            var appL = String(s.appName || "").toLowerCase()
+            var nameL = String(s.name || "").toLowerCase()
+            if (appL.length > 0 && appL === titleLower && (subLower.length === 0 || nameL === subLower))
+                return Number(s.index || 0)
+        }
+        for (var k = 0; k < list.length; ++k) {
+            var s2 = list[k]
+            if (s2 && String(s2.appName || "").toLowerCase() === titleLower)
+                return Number(s2.index || 0)
+        }
+        return serial
     }
 
     // =========================================================================
@@ -427,11 +481,14 @@ PopupWindow {
         node.audio.volume = v
         if (v > 0.001 && node.audio.muted)
             node.audio.muted = false
+        root.clearError()
     }
 
     function toggleMute(node) {
-        if (node && node.audio)
+        if (node && node.audio) {
             node.audio.muted = !node.audio.muted
+            root.clearError()
+        }
     }
 
     // Публічні facade-методи для Command Palette: та сама модель PipeWire,
@@ -460,8 +517,8 @@ PopupWindow {
         }
         if (target === streamSink(node))
             return
-        var serial = streamSerial(node)
-        if (serial <= 0) {
+        var idx = root.resolveStreamIndex(node)
+        if (idx <= 0) {
             reportError("audiocontrolpopup.this_flow_does_not_support_rerouting")
             return
         }
@@ -471,8 +528,10 @@ PopupWindow {
             return
         }
         root.clearError()
-        MediaAudioService.moveStream(serial, sinkName, function(ok, err) {
-            if (!ok && err && err.length > 0)
+        MediaAudioService.moveStream(idx, sinkName, function(ok, err) {
+            if (ok)
+                root.clearError()
+            else if (err && err.length > 0)
                 reportErrorRaw(err)
         })
     }
@@ -653,7 +712,7 @@ PopupWindow {
                         model: [
                             { key: "output", label: I18n.t("audiocontrolpopup.output"), icon: "󰕾" },
                             { key: "input", label: I18n.t("audiocontrolpopup.input"), icon: "󰍬" },
-                            { key: "streams", label: I18n.t("audiocontrolpopup.threads"), icon: "󰝚" }
+                            { key: "streams", label: I18n.t("audiocontrolpopup.apps"), icon: "󰝚" }
                         ]
 
                         delegate: Rectangle {
@@ -938,6 +997,105 @@ PopupWindow {
                             muted: modelData.audio ? modelData.audio.muted : false
                             volume: modelData.audio ? modelData.audio.volume : 0
                             onActivated: root.switchSink(modelData)
+                        }
+                    }
+
+                    // 1px делікатний розділювач + компактна секція «Програми» прямо на головній вкладці
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 1
+                        color: Theme.softBorder
+                        opacity: 0.65
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: I18n.t("audiocontrolpopup.apps")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                        }
+
+                        Text {
+                            visible: root.streamCount > 0
+                            text: String(root.streamCount)
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            visible: root.streamCount > 2
+                            text: I18n.t("audiocontrolpopup.all_apps")
+                            color: allAppsMa.containsMouse ? Theme.accent : Theme.textMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 10
+
+                            MouseArea {
+                                id: allAppsMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.currentTab = "streams"
+                            }
+                        }
+                    }
+
+                    // Тихий рядок-заглушка при порожньому списку
+                    Text {
+                        visible: root.streamCount === 0
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: 2
+                        text: I18n.t("audiocontrolpopup.no_active_apps")
+                        color: Theme.textMuted
+                        font.family: Theme.fontUi
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                    }
+
+                    ListView {
+                        id: inlineAppsList
+                        visible: root.streamCount > 0
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(136, contentHeight)
+                        model: root.streamList
+                        spacing: 2
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        delegate: AudioStreamRow {
+                            required property var modelData
+                            required property int index
+
+                            width: inlineAppsList.width
+                            compact: true
+                            showDivider: index < root.streamCount - 1
+                            title: root.streamTitle(modelData)
+                            subtitle: root.streamSubtitle(modelData)
+                            icon: root.streamIcon(modelData)
+                            volume: modelData.audio ? modelData.audio.volume : 0
+                            muted: modelData.audio ? modelData.audio.muted : false
+                            sinks: root.sinkList
+                            sinkTitle: function(node) {
+                                return root.deviceTitle(node, true)
+                            }
+                            currentSink: root.streamSink(modelData)
+                            routingAvailable: MediaAudioService.active && MediaAudioService.audioAvailable
+                                && root.sinkList.length > 1
+                                && root.resolveStreamIndex(modelData) > 0
+                            onVolumeMoved: function(value) {
+                                root.setVolume(modelData, value)
+                            }
+                            onToggleMute: root.toggleMute(modelData)
+                            onRouteRequested: function(target) {
+                                root.routeStream(modelData, target)
+                            }
                         }
                     }
                 }
@@ -1285,8 +1443,10 @@ PopupWindow {
 
                             delegate: AudioStreamRow {
                                 required property var modelData
+                                required property int index
 
                                 width: streamListView.width
+                                showDivider: index < root.streamCount - 1
                                 title: root.streamTitle(modelData)
                                 subtitle: root.streamSubtitle(modelData)
                                 icon: root.streamIcon(modelData)
@@ -1299,7 +1459,7 @@ PopupWindow {
                                 currentSink: root.streamSink(modelData)
                                 routingAvailable: MediaAudioService.active && MediaAudioService.audioAvailable
                                     && root.sinkList.length > 1
-                                    && root.streamSerial(modelData) > 0
+                                    && root.resolveStreamIndex(modelData) > 0
                                 onVolumeMoved: function(value) {
                                     root.setVolume(modelData, value)
                                 }
@@ -1350,8 +1510,9 @@ PopupWindow {
                 }
             }
 
-            // ---------- Footer ----------
+            // ---------- Footer (схований, якщо зовнішній мікшер недоступний) ----------
             Rectangle {
+                visible: root.settingsCommand.length > 0
                 Layout.fillWidth: true
                 implicitHeight: 32
                 radius: Theme.radiusMd
@@ -1360,7 +1521,6 @@ PopupWindow {
                 border.color: settingsHover.hovered
                     ? Theme.glassBorderHover : Theme.glassBorder
                 border.width: 1
-                opacity: root.settingsCommand.length > 0 ? 1.0 : 0.55
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
                 Behavior on border.color { ColorAnimation { duration: Theme.animFast } }

@@ -2,6 +2,7 @@
 
 pub mod capture;
 pub mod color;
+pub mod ocr;
 pub mod qr;
 pub mod render;
 
@@ -26,6 +27,9 @@ pub fn run(args: &[String]) -> i32 {
         "session" => cmd_session(&args[1..]),
         "capture" => cmd_capture(&args[1..]),
         "qr-file" => cmd_qr_file(&args[1..]),
+        "ocr-file" => cmd_ocr_file(&args[1..]),
+        "ocr" | "--ocr" => cmd_open_mode("ocr"),
+        "ruler" | "--ruler" => cmd_open_mode("ruler"),
         "prelock" => {
             match capture::capture_prelock(400) {
                 Ok(res) => {
@@ -57,10 +61,13 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn print_usage() {
-    println!("qsua shot — native Wayland screenshot studio, color picker & QR scanner");
+    println!("qsua shot — native Wayland screenshot studio, color picker, QR, OCR & pixel ruler");
     println!("  qsua shot session [--output <name>]          Interactive NDJSON session over stdio");
     println!("  qsua shot capture [--output <name>] --out <path>  One-shot capture to PNG");
     println!("  qsua shot qr-file <image_path>               Decode QR codes from image file");
+    println!("  qsua shot ocr-file <image_path>              Run local tesseract OCR on image file");
+    println!("  qsua shot --ocr                              Open interactive Text (OCR) overlay");
+    println!("  qsua shot --ruler                            Open interactive Pixel Ruler overlay");
 }
 
 #[derive(Debug, Deserialize)]
@@ -190,6 +197,23 @@ fn cmd_session(args: &[String]) -> i32 {
                     "matches": matches,
                 }));
             }
+            "ocr" => {
+                let (cx, cy, cw, ch) = match req.rect {
+                    Some(r) => logical_to_phys_rect(r, &frame.monitor, frame.width, frame.height),
+                    None => (0, 0, frame.width, frame.height),
+                };
+                let res = ocr::ocr_rgba_region(&frame.rgba, frame.width, frame.height, cx, cy, cw, ch);
+                emit_line(&json!({
+                    "type": "ocr",
+                    "ok": res.ok,
+                    "text": res.text,
+                    "lang": res.lang,
+                    "chars": res.chars,
+                    "missing": res.missing,
+                    "error": res.error,
+                    "installHint": res.install_hint,
+                }));
+            }
             "export" => {
                 let rect = req.rect.unwrap_or(LogicalRect {
                     x: 0.0,
@@ -298,6 +322,39 @@ fn cmd_qr_file(args: &[String]) -> i32 {
     let matches = scan_qr_rgba(img.as_raw(), w, h, 0, 0, w, h, 1.0, 1.0);
     println!("{}", json!({ "ok": true, "matches": matches }));
     0
+}
+
+fn cmd_ocr_file(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        eprintln!("shot-ctl: ocr-file requires <image_path>");
+        return 2;
+    };
+    let img = match image::open(path) {
+        Ok(i) => i.to_rgba8(),
+        Err(e) => {
+            println!("{}", json!({ "ok": false, "error": format!("open image: {e}") }));
+            return 1;
+        }
+    };
+    let w = img.width();
+    let h = img.height();
+    let res = ocr::ocr_rgba_region(img.as_raw(), w, h, 0, 0, w, h);
+    println!("{}", serde_json::to_string(&res).unwrap_or_default());
+    if res.ok { 0 } else { 1 }
+}
+
+fn cmd_open_mode(mode: &str) -> i32 {
+    let status = std::process::Command::new("quickshell")
+        .args(["ipc", "call", "shot", "open", mode])
+        .status();
+    match status {
+        Ok(s) if s.success() => 0,
+        Ok(s) => s.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("shot-ctl: failed to invoke quickshell ipc ({mode}): {e}");
+            1
+        }
+    }
 }
 
 #[cfg(test)]

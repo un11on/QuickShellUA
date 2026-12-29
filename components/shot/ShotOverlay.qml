@@ -17,11 +17,13 @@ PanelWindow {
     signal exported(var info)
     signal colorPicked(string hex, string formatted)
     signal qrCopied(string payload)
+    signal ocrResult(var info)
+    signal rulerCopied(string formatted, string detail)
 
     property bool shown: false
     property bool closing: false
     property bool capturing: false
-    property string mode: "region" // "region" | "window" | "screen" | "picker" | "qr"
+    property string mode: "region" // "region" | "window" | "screen" | "picker" | "qr" | "ocr" | "ruler"
 
     // Дані сесії від `qsua shot session`
     property bool sessionReady: false
@@ -55,6 +57,7 @@ PanelWindow {
     property real cursorX: 0
     property real cursorY: 0
     property bool shiftHeld: false
+    property bool altHeld: false
     property string pixelHex: "#000000"
     property string pixelRgb: "rgb(0, 0, 0)"
     property string pixelOklch: "oklch(0.00 0.00 0)"
@@ -63,9 +66,15 @@ PanelWindow {
     property int colorFormatIndex: 0 // 0=HEX, 1=RGB, 2=OKLCH
     property double _lastPixelReqMs: 0
 
-    // QR-сканер
+    // QR-сканер, OCR та Піксельна лінійка
     property var qrMatches: []
     property bool qrSearched: false
+    property bool ocrRunning: false
+    property bool rulerActive: false
+    property real rulerStartX: 0
+    property real rulerStartY: 0
+    property real rulerEndX: 0
+    property real rulerEndY: 0
     property bool exporting: false
 
     readonly property var paletteColors: [
@@ -120,7 +129,8 @@ PanelWindow {
     // ================= Публічне API =================
     function open(initialMode) {
         var m = String(initialMode || "region").trim().toLowerCase()
-        if (m !== "region" && m !== "window" && m !== "screen" && m !== "picker" && m !== "qr")
+        if (m !== "region" && m !== "window" && m !== "screen"
+                && m !== "picker" && m !== "qr" && m !== "ocr" && m !== "ruler")
             m = "region"
         shotWin.mode = m
         shotWin.resetState()
@@ -165,15 +175,62 @@ PanelWindow {
         shotWin.pixelGrid = []
         shotWin.qrMatches = []
         shotWin.qrSearched = false
+        shotWin.ocrRunning = false
+        shotWin.rulerActive = false
+        shotWin.rulerStartX = 0
+        shotWin.rulerStartY = 0
+        shotWin.rulerEndX = 0
+        shotWin.rulerEndY = 0
+        shotWin.shiftHeld = false
+        shotWin.altHeld = false
         shotWin.exporting = false
         if (annotCanvas)
             annotCanvas.requestPaint()
+    }
+
+    function _rulerScale() {
+        var s = Number(shotWin.monitorInfo && shotWin.monitorInfo.scale ? shotWin.monitorInfo.scale : 1.0)
+        return (isNaN(s) || s <= 0) ? 1.0 : s
+    }
+
+    function _rulerMetrics() {
+        var sc = shotWin._rulerScale()
+        var dx = Math.abs(shotWin.rulerEndX - shotWin.rulerStartX)
+        var dy = Math.abs(shotWin.rulerEndY - shotWin.rulerStartY)
+        var pw = Math.round(dx * sc)
+        var ph = Math.round(dy * sc)
+        var diag = Math.round(Math.sqrt(dx * dx + dy * dy) * sc)
+        var x1 = Math.round(shotWin.rulerStartX * sc)
+        var y1 = Math.round(shotWin.rulerStartY * sc)
+        var x2 = Math.round(shotWin.rulerEndX * sc)
+        var y2 = Math.round(shotWin.rulerEndY * sc)
+        var label = (pw === 0 || ph === 0)
+            ? (Math.max(pw, ph) + " px")
+            : (pw + "×" + ph + " px")
+        var copyStr = (pw === 0 || ph === 0)
+            ? (Math.max(pw, ph) + " px")
+            : (pw + "x" + ph + " px")
+        return { pw: pw, ph: ph, diag: diag, x1: x1, y1: y1, x2: x2, y2: y2, label: label, copyStr: copyStr }
+    }
+
+    function copyRulerMeasurement() {
+        if (!shotWin.rulerActive)
+            return
+        var m = shotWin._rulerMetrics()
+        if (m.pw < 1 && m.ph < 1)
+            return
+        ClipboardService.setText(m.copyStr)
+        var detail = I18n.t("shot.ruler_copied_detail", { diag: m.diag, x1: m.x1, y1: m.y1, x2: m.x2, y2: m.y2 })
+        shotWin.close()
+        shotWin.rulerCopied(m.label, detail)
     }
 
     function setMode(m) {
         shotWin.mode = m
         shotWin.activeTool = ""
         shotWin.editingText = false
+        shotWin.ocrRunning = false
+        shotWin.rulerActive = false
         if (m === "screen") {
             shotWin.selX = 0
             shotWin.selY = 0
@@ -377,6 +434,21 @@ PanelWindow {
                 } else if (msg.type === "qr") {
                     shotWin.qrMatches = Array.isArray(msg.matches) ? msg.matches : []
                     shotWin.qrSearched = true
+                } else if (msg.type === "ocr") {
+                    shotWin.ocrRunning = false
+                    var ocrText = String(msg.text || "")
+                    if (msg.ok && ocrText.length > 0)
+                        ClipboardService.setText(ocrText)
+                    shotWin.close()
+                    shotWin.ocrResult({
+                        ok: msg.ok === true,
+                        text: ocrText,
+                        lang: String(msg.lang || ""),
+                        chars: Number(msg.chars || ocrText.length),
+                        missing: String(msg.missing || ""),
+                        error: String(msg.error || ""),
+                        installHint: String(msg.installHint || "")
+                    })
                 } else if (msg.type === "exported") {
                     shotWin.exporting = false
                     if (msg.ok) {
@@ -417,12 +489,16 @@ PanelWindow {
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Shift)
                 shotWin.shiftHeld = true
+            if (event.key === Qt.Key_Alt)
+                shotWin.altHeld = true
 
             if (shotWin.editingText)
                 return
 
             if (event.key === Qt.Key_Escape) {
-                if (shotWin.activeTool !== "") {
+                if (shotWin.mode === "ruler" && shotWin.rulerActive) {
+                    shotWin.rulerActive = false
+                } else if (shotWin.activeTool !== "") {
                     shotWin.activeTool = ""
                 } else if (shotWin.hasSelection && shotWin.mode !== "screen") {
                     shotWin.hasSelection = false
@@ -439,6 +515,14 @@ PanelWindow {
             if (event.key === Qt.Key_3) { shotWin.setMode("screen"); event.accepted = true; return }
             if (event.key === Qt.Key_4 || event.key === Qt.Key_C) { shotWin.setMode("picker"); event.accepted = true; return }
             if (event.key === Qt.Key_5 || event.key === Qt.Key_Q) { shotWin.setMode("qr"); event.accepted = true; return }
+            if (event.key === Qt.Key_6 || event.key === Qt.Key_O) { shotWin.setMode("ocr"); event.accepted = true; return }
+            if (event.key === Qt.Key_7 || event.key === Qt.Key_R) { shotWin.setMode("ruler"); event.accepted = true; return }
+
+            if (shotWin.mode === "ruler" && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && shotWin.rulerActive) {
+                shotWin.copyRulerMeasurement()
+                event.accepted = true
+                return
+            }
 
             if (shotWin.mode === "picker" && event.key === Qt.Key_Tab) {
                 shotWin.colorFormatIndex = (shotWin.colorFormatIndex + 1) % 3
@@ -481,6 +565,8 @@ PanelWindow {
         Keys.onReleased: function(event) {
             if (event.key === Qt.Key_Shift)
                 shotWin.shiftHeld = false
+            if (event.key === Qt.Key_Alt)
+                shotWin.altHeld = false
         }
 
         // ================= 1. Freeze-кадр екрана =================
@@ -499,7 +585,7 @@ PanelWindow {
 
         // ================= 2. 4-прямокутникова вуаль навколо виділення (без FBO!) =================
         readonly property color scrimColor: Qt.rgba(0.03, 0.04, 0.06, 0.48)
-        readonly property bool showScrim: shotWin.mode === "region" || shotWin.mode === "window" || shotWin.mode === "screen"
+        readonly property bool showScrim: shotWin.mode === "region" || shotWin.mode === "window" || shotWin.mode === "screen" || shotWin.mode === "ocr"
 
         Rectangle {
             visible: parent.showScrim && !shotWin.hasSelection
@@ -894,7 +980,7 @@ PanelWindow {
                     return
                 }
 
-                if (shotWin.mode === "region") {
+                if (shotWin.mode === "region" || shotWin.mode === "ocr") {
                     draggingSel = true
                     startX = mouse.x
                     startY = mouse.y
@@ -903,6 +989,19 @@ PanelWindow {
                     shotWin.selW = 0
                     shotWin.selH = 0
                     shotWin.hasSelection = false
+                    return
+                }
+
+                if (shotWin.mode === "ruler") {
+                    draggingSel = true
+                    startX = mouse.x
+                    startY = mouse.y
+                    shotWin.rulerStartX = mouse.x
+                    shotWin.rulerStartY = mouse.y
+                    shotWin.rulerEndX = mouse.x
+                    shotWin.rulerEndY = mouse.y
+                    shotWin.rulerActive = true
+                    return
                 }
             }
 
@@ -946,6 +1045,19 @@ PanelWindow {
                 }
 
                 if (draggingSel) {
+                    if (shotWin.mode === "ruler") {
+                        var ex = mouse.x
+                        var ey = mouse.y
+                        if (shotWin.shiftHeld || (mouse.modifiers & Qt.ShiftModifier)) {
+                            if (Math.abs(ex - startX) >= Math.abs(ey - startY))
+                                ey = startY
+                            else
+                                ex = startX
+                        }
+                        shotWin.rulerEndX = ex
+                        shotWin.rulerEndY = ey
+                        return
+                    }
                     var rx = Math.min(startX, mouse.x)
                     var ry = Math.min(startY, mouse.y)
                     var rw = Math.abs(mouse.x - startX)
@@ -996,6 +1108,24 @@ PanelWindow {
 
                 if (draggingSel) {
                     draggingSel = false
+                    if (shotWin.mode === "ruler") {
+                        var rm = shotWin._rulerMetrics()
+                        if (rm.pw >= 4 || rm.ph >= 4)
+                            shotWin.copyRulerMeasurement()
+                        else
+                            shotWin.rulerActive = false
+                        return
+                    }
+                    if (shotWin.mode === "ocr") {
+                        if (shotWin.selW >= 6 && shotWin.selH >= 6 && shotWin.sessionReady && !shotWin.ocrRunning) {
+                            shotWin.ocrRunning = true
+                            shotWin._send({
+                                cmd: "ocr",
+                                rect: { x: shotWin.selX, y: shotWin.selY, w: shotWin.selW, h: shotWin.selH }
+                            })
+                        }
+                        return
+                    }
                     if (shotWin.selW < 6 && shotWin.selH < 6) {
                         // Клік без перетягування — фіксуємо вікно під курсором
                         var w = shotWin._findWindowAt(mouse.x, mouse.y)
@@ -1049,6 +1179,154 @@ PanelWindow {
             }
         }
 
+        // ================= 7b. Оверлей піксельної лінійки (0 таймерів, 240 Гц) =================
+        Item {
+            id: rulerOverlay
+            visible: shotWin.mode === "ruler"
+            anchors.fill: parent
+            z: 22
+
+            // Тонкі напрямні (crosshair) за курсором
+            Rectangle {
+                x: Math.round(shotWin.cursorX)
+                y: 0
+                width: 1
+                height: parent.height
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+            }
+            Rectangle {
+                x: 0
+                y: Math.round(shotWin.cursorY)
+                width: parent.width
+                height: 1
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+            }
+
+            // Вимірювальна рамка / лінія
+            Rectangle {
+                visible: shotWin.rulerActive
+                x: Math.min(shotWin.rulerStartX, shotWin.rulerEndX)
+                y: Math.min(shotWin.rulerStartY, shotWin.rulerEndY)
+                width: Math.max(1, Math.abs(shotWin.rulerEndX - shotWin.rulerStartX))
+                height: Math.max(1, Math.abs(shotWin.rulerEndY - shotWin.rulerStartY))
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+                border.width: 1
+                border.color: Theme.accent
+            }
+
+            // Початкова і кінцева мітки
+            Rectangle {
+                visible: shotWin.rulerActive
+                x: shotWin.rulerStartX - 3
+                y: shotWin.rulerStartY - 3
+                width: 6; height: 6; radius: 3
+                color: Theme.accent
+            }
+            Rectangle {
+                visible: shotWin.rulerActive
+                x: shotWin.rulerEndX - 3
+                y: shotWin.rulerEndY - 3
+                width: 6; height: 6; radius: 3
+                color: Theme.accent
+            }
+
+            // Живий бейдж виміру (W × H px + діагональ і координати при Alt)
+            Rectangle {
+                id: rulerBadge
+                visible: shotWin.rulerActive
+                readonly property var metrics: shotWin._rulerMetrics()
+                x: Math.max(12, Math.min(parent.width - width - 12,
+                    Math.min(shotWin.rulerStartX, shotWin.rulerEndX) + Math.abs(shotWin.rulerEndX - shotWin.rulerStartX) * 0.5 - width * 0.5))
+                y: {
+                    var topY = Math.min(shotWin.rulerStartY, shotWin.rulerEndY)
+                    var botY = Math.max(shotWin.rulerStartY, shotWin.rulerEndY)
+                    return (botY + height + 16 < parent.height) ? (botY + 10) : Math.max(66, topY - height - 10)
+                }
+                width: rulerBadgeCol.implicitWidth + 18
+                height: rulerBadgeCol.implicitHeight + 12
+                radius: 8
+                color: Qt.rgba(Theme.glassPopupSolid.r, Theme.glassPopupSolid.g, Theme.glassPopupSolid.b, 0.94)
+                border.width: 1
+                border.color: Theme.accent
+
+                Column {
+                    id: rulerBadgeCol
+                    anchors.centerIn: parent
+                    spacing: 2
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: rulerBadge.metrics.label
+                        color: Theme.text
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                    }
+
+                    Text {
+                        visible: shotWin.altHeld
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "↗ " + rulerBadge.metrics.diag + " px  ·  (" + rulerBadge.metrics.x1 + ", " + rulerBadge.metrics.y1 + ") → (" + rulerBadge.metrics.x2 + ", " + rulerBadge.metrics.y2 + ")"
+                        color: Theme.textSub
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: shotWin.copyRulerMeasurement()
+                }
+            }
+
+            // Компактна підказка внизу екрана для лінійки
+            Rectangle {
+                visible: !shotWin.rulerActive
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 22
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: rulerHintTxt.implicitWidth + 24
+                height: 30
+                radius: 15
+                color: Qt.rgba(Theme.glassPopupSolid.r, Theme.glassPopupSolid.g, Theme.glassPopupSolid.b, 0.9)
+                border.width: 1
+                border.color: Theme.glassBorder
+
+                Text {
+                    id: rulerHintTxt
+                    anchors.centerIn: parent
+                    text: I18n.t("shot.ruler_hint")
+                    color: Theme.textSub
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                }
+            }
+        }
+
+        // Індикатор виконання OCR
+        Rectangle {
+            visible: shotWin.mode === "ocr" && shotWin.ocrRunning
+            anchors.centerIn: parent
+            width: ocrBusyTxt.implicitWidth + 28
+            height: 36
+            radius: 10
+            z: 30
+            color: Qt.rgba(Theme.glassPopupSolid.r, Theme.glassPopupSolid.g, Theme.glassPopupSolid.b, 0.95)
+            border.width: 1
+            border.color: Theme.accent
+
+            Text {
+                id: ocrBusyTxt
+                anchors.centerIn: parent
+                text: "󰊄  " + I18n.t("shot.ocr_running")
+                color: Theme.text
+                font.family: Theme.fontUi
+                font.pixelSize: 12
+                font.weight: Font.Medium
+            }
+        }
+
         // ================= 8. Верхня плаваюча капсула режимів =================
         Rectangle {
             id: topModeBar
@@ -1075,7 +1353,9 @@ PanelWindow {
                         { key: "screen", icon: "󰍹", label: I18n.t("shot.mode_screen") },
                         { key: "sep",    icon: "",   label: "" },
                         { key: "picker", icon: "󰈊", label: I18n.t("shot.mode_picker") },
-                        { key: "qr",     icon: "󰐲", label: I18n.t("shot.mode_qr") }
+                        { key: "qr",     icon: "󰐲", label: I18n.t("shot.mode_qr") },
+                        { key: "ocr",    icon: "󰊄", label: I18n.t("shot.mode_ocr") },
+                        { key: "ruler",  icon: "󰑭", label: I18n.t("shot.mode_ruler") }
                     ]
 
                     delegate: Item {

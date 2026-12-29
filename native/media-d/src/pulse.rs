@@ -10,6 +10,7 @@ use std::time::Duration;
 // PulseAudio native protocol constants (supported by pipewire-pulse & PulseAudio)
 const PA_PROTOCOL_VERSION: u32 = 35;
 const PA_VOLUME_NORM: u32 = 0x10000;
+const PA_VOLUME_MAX: u32 = 0x7FFF_FFFF / 2;
 const PA_INVALID_INDEX: u32 = 0xFFFF_FFFF;
 
 const PA_COMMAND_ERROR: u32 = 0;
@@ -19,18 +20,18 @@ const PA_COMMAND_SET_CLIENT_NAME: u32 = 9;
 const PA_COMMAND_GET_SERVER_INFO: u32 = 20;
 const PA_COMMAND_GET_SINK_INFO_LIST: u32 = 22;
 const PA_COMMAND_GET_SOURCE_INFO_LIST: u32 = 24;
-const PA_COMMAND_GET_SINK_INPUT_INFO_LIST: u32 = 32;
+const PA_COMMAND_GET_SINK_INPUT_INFO_LIST: u32 = 30;
+const PA_COMMAND_SUBSCRIBE: u32 = 35;
 const PA_COMMAND_SET_SINK_VOLUME: u32 = 36;
 const PA_COMMAND_SET_SINK_INPUT_VOLUME: u32 = 37;
 const PA_COMMAND_SET_SOURCE_VOLUME: u32 = 38;
 const PA_COMMAND_SET_SINK_MUTE: u32 = 39;
 const PA_COMMAND_SET_SOURCE_MUTE: u32 = 40;
-const PA_COMMAND_SUBSCRIBE: u32 = 35;
-const PA_COMMAND_SUBSCRIBE_EVENT: u32 = 66;
-const PA_COMMAND_SET_DEFAULT_SINK: u32 = 64;
-const PA_COMMAND_SET_DEFAULT_SOURCE: u32 = 65;
-const PA_COMMAND_SET_SINK_INPUT_MUTE: u32 = 67;
-const PA_COMMAND_MOVE_SINK_INPUT: u32 = 71;
+const PA_COMMAND_SET_DEFAULT_SINK: u32 = 44;
+const PA_COMMAND_SET_DEFAULT_SOURCE: u32 = 45;
+const PA_COMMAND_SUBSCRIBE_EVENT: u32 = 61;
+const PA_COMMAND_MOVE_SINK_INPUT: u32 = 67;
+const PA_COMMAND_SET_SINK_INPUT_MUTE: u32 = 69;
 
 const PA_SUBSCRIPTION_MASK_SINK: u32 = 0x0001;
 const PA_SUBSCRIPTION_MASK_SOURCE: u32 = 0x0002;
@@ -710,11 +711,11 @@ impl PulseClient {
             .iter()
             .find(|s| s.index == index)
             .map(|s| s.channels)
-            .unwrap_or(2);
-        let raw = (volume.clamp(0.0, 1.5) * PA_VOLUME_NORM as f64).round() as u32;
+            .unwrap_or(2)
+            .clamp(1, 32);
+        let raw = ((volume.clamp(0.0, 1.5) * PA_VOLUME_NORM as f64).round() as u32).min(PA_VOLUME_MAX);
         self.call(PA_COMMAND_SET_SINK_INPUT_VOLUME, |w| {
-            w.put_u32(index);
-            w.put_cvolume(ch, raw);
+            encode_set_stream_volume_args(w, index, ch, raw);
         })?;
         Ok(())
     }
@@ -729,18 +730,103 @@ impl PulseClient {
             .unwrap_or(false);
         let next = muted.unwrap_or(!cur);
         self.call(PA_COMMAND_SET_SINK_INPUT_MUTE, |w| {
-            w.put_u32(index);
-            w.put_bool(next);
+            encode_set_stream_mute_args(w, index, next);
         })?;
         Ok(())
     }
 
     pub fn move_stream(&mut self, index: u32, sink_name: &str) -> Result<(), String> {
         self.call(PA_COMMAND_MOVE_SINK_INPUT, |w| {
-            w.put_u32(index);
-            w.put_u32(PA_INVALID_INDEX);
-            w.put_string(Some(sink_name));
+            encode_move_stream_by_name_args(w, index, sink_name);
         })?;
         Ok(())
+    }
+
+    pub fn move_stream_by_id(&mut self, index: u32, sink_id: u32) -> Result<(), String> {
+        self.call(PA_COMMAND_MOVE_SINK_INPUT, |w| {
+            encode_move_stream_by_index_args(w, index, sink_id);
+        })?;
+        Ok(())
+    }
+}
+
+fn encode_set_stream_volume_args(w: &mut TagWriter, index: u32, channels: u8, raw_vol: u32) {
+    w.put_u32(index);
+    w.put_cvolume(channels.clamp(1, 32), raw_vol.min(PA_VOLUME_MAX));
+}
+
+fn encode_set_stream_mute_args(w: &mut TagWriter, index: u32, muted: bool) {
+    w.put_u32(index);
+    w.put_bool(muted);
+}
+
+fn encode_move_stream_by_name_args(w: &mut TagWriter, index: u32, sink_name: &str) {
+    w.put_u32(index);
+    w.put_u32(PA_INVALID_INDEX);
+    w.put_string(Some(sink_name));
+}
+
+fn encode_move_stream_by_index_args(w: &mut TagWriter, index: u32, sink_id: u32) {
+    w.put_u32(index);
+    w.put_u32(sink_id);
+    w.put_string(None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_opcodes_match_pulse_native_protocol() {
+        assert_eq!(PA_COMMAND_GET_SINK_INPUT_INFO_LIST, 30);
+        assert_eq!(PA_COMMAND_SET_SINK_INPUT_VOLUME, 37);
+        assert_eq!(PA_COMMAND_SET_DEFAULT_SINK, 44);
+        assert_eq!(PA_COMMAND_SET_DEFAULT_SOURCE, 45);
+        assert_eq!(PA_COMMAND_SUBSCRIBE_EVENT, 61);
+        assert_eq!(PA_COMMAND_MOVE_SINK_INPUT, 67);
+        assert_eq!(PA_COMMAND_SET_SINK_INPUT_MUTE, 69);
+    }
+
+    #[test]
+    fn encodes_set_sink_input_volume_without_string_tag() {
+        let mut w = TagWriter::new();
+        encode_set_stream_volume_args(&mut w, 219, 2, PA_VOLUME_NORM);
+        // u32(219): 'L' + 4 bytes; cvolume(2, 0x10000): 'v' + 2 + 8 bytes = 15 bytes total
+        assert_eq!(w.buf.len(), 5 + 2 + 8);
+        assert_eq!(w.buf[0], b'L');
+        assert_eq!(&w.buf[1..5], &219u32.to_be_bytes());
+        assert_eq!(w.buf[5], b'v');
+        assert_eq!(w.buf[6], 2);
+        assert_eq!(&w.buf[7..11], &PA_VOLUME_NORM.to_be_bytes());
+        assert_eq!(&w.buf[11..15], &PA_VOLUME_NORM.to_be_bytes());
+    }
+
+    #[test]
+    fn encodes_set_sink_input_mute_without_string_tag() {
+        let mut w = TagWriter::new();
+        encode_set_stream_mute_args(&mut w, 396, true);
+        assert_eq!(w.buf.len(), 6);
+        assert_eq!(w.buf[0], b'L');
+        assert_eq!(&w.buf[1..5], &396u32.to_be_bytes());
+        assert_eq!(w.buf[5], b'1');
+    }
+
+    #[test]
+    fn encodes_move_sink_input_by_name_and_by_index() {
+        let mut w_name = TagWriter::new();
+        encode_move_stream_by_name_args(&mut w_name, 219, "alsa_output.test");
+        let mut r = TagReader::new(&w_name.buf);
+        assert_eq!(r.get_u32(), Some(219));
+        assert_eq!(r.get_u32(), Some(PA_INVALID_INDEX));
+        assert_eq!(r.get_string(), Some(Some("alsa_output.test".to_string())));
+        assert_eq!(r.remaining(), 0);
+
+        let mut w_idx = TagWriter::new();
+        encode_move_stream_by_index_args(&mut w_idx, 219, 195);
+        let mut r2 = TagReader::new(&w_idx.buf);
+        assert_eq!(r2.get_u32(), Some(219));
+        assert_eq!(r2.get_u32(), Some(195));
+        assert_eq!(r2.get_string(), Some(None));
+        assert_eq!(r2.remaining(), 0);
     }
 }
