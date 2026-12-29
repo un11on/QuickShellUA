@@ -46,3 +46,4 @@ native/*/target/
 plugins/
 native/qsua-fast/build/
 *.so
+.qt-version

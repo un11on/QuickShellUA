@@ -1,8 +1,9 @@
 import QtQuick
 import ".."
 
-// Compact 60-point history chart. Paints only when data/geometry changes; no
-// timers and no continuous animations inside.
+// Compact 60-point history chart. Uses native QsuaFast.FastSparkline (1 draw call,
+// Catmull-Rom smoothing, interactive hover readout) when available, with automatic
+// fallback to Canvas. Zero timers and 0% idle CPU/GPU between data updates.
 Item {
     id: root
 
@@ -13,28 +14,122 @@ Item {
     property color lineColor: Theme.accent
     property color fillColor: Qt.rgba(lineColor.r, lineColor.g, lineColor.b, 0.14)
     property bool available: true
+    property bool interactive: true
+    property string unit: ""
     property string emptyText: I18n.t("audiocontrolpopup.unavailable")
+
+    property Item _fastItem: null
+    readonly property bool usingFastBackend: _fastItem !== null
+    readonly property bool hovered: _fastItem ? (_fastItem.hovered === true) : false
+    readonly property real hoverValue: _fastItem ? Number(_fastItem.hoverValue || 0) : 0
+    readonly property real hoverX: _fastItem ? Number(_fastItem.hoverX || 0) : 0
 
     implicitHeight: 64
 
+    function _tryLoadFastSparkline() {
+        if (root._fastItem !== null)
+            return
+        try {
+            var obj = Qt.createQmlObject(
+                'import QtQuick\nimport QsuaFast 1.0\nFastSparkline { anchors.fill: parent }',
+                fastHost,
+                "FastSparklineDynamic"
+            )
+            if (obj)
+                root._fastItem = obj
+        } catch (e) {
+            root._fastItem = null
+        }
+    }
+
+    function _formatHoverValue(v) {
+        if (!isFinite(v))
+            return "—"
+        if (root.unit !== "") {
+            if (root.unit === "%" && !root.autoScale && root.maxValue <= 1.01)
+                return Math.round(v * 100) + "%"
+            return (v >= 100 ? Math.round(v) : v.toFixed(1)) + " " + root.unit
+        }
+        if (!root.autoScale && root.maxValue <= 1.01)
+            return Math.round(v * 100) + "%"
+        if (v >= 1000)
+            return Math.round(v).toString()
+        if (v >= 10)
+            return v.toFixed(1)
+        return v.toFixed(2)
+    }
+
     function _schedulePaint() {
-        if (root.visible && canvas.visible)
+        if (!root.usingFastBackend && root.visible && canvas.visible)
             canvas.requestPaint()
     }
 
-    onVisibleChanged: if (visible) canvas.requestPaint()
+    Component.onCompleted: _tryLoadFastSparkline()
+    Component.onDestruction: {
+        if (root._fastItem !== null) {
+            root._fastItem.destroy()
+            root._fastItem = null
+        }
+    }
+
+    onVisibleChanged: if (!root.usingFastBackend && visible) canvas.requestPaint()
     onValuesChanged: _schedulePaint()
     onMaxValueChanged: _schedulePaint()
     onLineColorChanged: _schedulePaint()
     onFillColorChanged: _schedulePaint()
     onAvailableChanged: _schedulePaint()
 
+    // Native C++ Scene Graph sparkline
+    Item {
+        id: fastHost
+        anchors.fill: parent
+        visible: root.usingFastBackend && root.available
+    }
+
+    Binding { target: root._fastItem; property: "values"; value: Array.isArray(root.values) ? root.values : []; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "capacity"; value: Math.max(2, Array.isArray(root.values) ? root.values.length : 60); when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "minValue"; value: 0.0; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "maxValue"; value: root.autoScale ? root.minMax : root.maxValue; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "autoScale"; value: root.autoScale; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "lineColor"; value: root.lineColor; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "fillTopColor"; value: Qt.rgba(root.lineColor.r, root.lineColor.g, root.lineColor.b, 0.30); when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "fillBottomColor"; value: Qt.rgba(root.lineColor.r, root.lineColor.g, root.lineColor.b, 0.02); when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "lineWidth"; value: 1.8; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "smooth"; value: true; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "interactive"; value: root.interactive; when: root.usingFastBackend }
+
+    // Floating hover readout pill (shown only while hovering)
+    Rectangle {
+        id: hoverPill
+        visible: root.usingFastBackend && root.available && root.interactive && root.hovered
+        z: 10
+        y: 2
+        x: Math.max(2, Math.min(root.width - width - 2, root.hoverX - width * 0.5))
+        width: hoverLabel.implicitWidth + 10
+        height: 18
+        radius: 6
+        color: Theme.glassPopupSolid
+        border.width: 1
+        border.color: Qt.rgba(root.lineColor.r, root.lineColor.g, root.lineColor.b, 0.6)
+
+        Text {
+            id: hoverLabel
+            anchors.centerIn: parent
+            text: root._formatHoverValue(root.hoverValue)
+            color: Theme.text
+            font.family: Theme.fontMono
+            font.pixelSize: 10
+            font.weight: Font.DemiBold
+        }
+    }
+
     Canvas {
         id: canvas
         anchors.fill: parent
+        visible: !root.usingFastBackend && root.available
         antialiasing: true
-        onWidthChanged: if (root.visible) requestPaint()
-        onHeightChanged: if (root.visible) requestPaint()
+        onWidthChanged: if (!root.usingFastBackend && root.visible) requestPaint()
+        onHeightChanged: if (!root.usingFastBackend && root.visible) requestPaint()
 
         onPaint: {
             var ctx = getContext("2d")

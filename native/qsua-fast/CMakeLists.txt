@@ -18,6 +18,12 @@ qt_add_qml_module(QsuaFast
     SOURCES
         FastSpectrum.h
         FastSpectrum.cpp
+        FastParticles.h
+        FastParticles.cpp
+        FastSparkline.h
+        FastSparkline.cpp
+        FastWallpaperReveal.h
+        FastWallpaperReveal.cpp
 )
 
 target_link_libraries(QsuaFast PRIVATE

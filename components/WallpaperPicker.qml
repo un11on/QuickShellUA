@@ -60,23 +60,7 @@ PanelWindow {
     readonly property int openCloseDur: Math.max(1, Theme.animDurFor("window", 280))
     readonly property int slideBaseDur: Theme.animDurFor("element", 360)
 
-    readonly property var modeValues: ["fill", "fit", "stretch", "center"]
-    readonly property var modeLabels: [
-        I18n.t("settings.wallpaperpage.mode_fill"),
-        I18n.t("settings.wallpaperpage.mode_fit"),
-        I18n.t("settings.wallpaperpage.mode_stretch"),
-        I18n.t("settings.wallpaperpage.mode_center")
-    ]
-
-    readonly property string activeModeKey: {
-        var m = String(Config.wallpaperFillMode || "fill").toLowerCase()
-        return picker.modeValues.indexOf(m) >= 0 ? m : "fill"
-    }
-    readonly property string modeLabel: {
-        var idx = picker.modeValues.indexOf(picker.activeModeKey)
-        return idx >= 0 ? picker.modeLabels[idx] : I18n.t("settings.wallpaperpage.mode_fill")
-    }
-    readonly property int modeIndexValue: Math.max(0, picker.modeValues.indexOf(picker.activeModeKey))
+    readonly property string modeLabel: I18n.t("settings.wallpaperpage.mode_fill")
 
     readonly property var monitorOptionsModel: {
         var _lang = I18n.language
@@ -560,7 +544,7 @@ PanelWindow {
             return
         WallpaperService.applyWallpaper(picker.selectedPath,
                                         Config.wallpaperMonitor,
-                                        Config.wallpaperFillMode)
+                                        "fill")
     }
 
     // ================= POINTER (drag / wheel) =================
@@ -880,7 +864,7 @@ PanelWindow {
             resolvedFolder: WallpaperService.resolvedFolder,
             search: picker.searchText,
             monitor: Config.wallpaperMonitor,
-            mode: Config.wallpaperFillMode,
+            mode: "fill",
             previewMonitor: picker.previewMonitor,
             previewAspect: picker.previewAspect,
             applying: WallpaperService.applying,
@@ -1446,7 +1430,7 @@ PanelWindow {
                                 centerness: Math.max(0, 1 - Math.abs(cardDelegate.offset))
                                 isCurrent: cardDelegate.entry !== null
                                         && WallpaperService.isCurrent(cardDelegate.entry.path)
-                                fillMode: picker.activeModeKey
+                                fillMode: "fill"
                                 imageWidth: cardDelegate.entry !== null
                                         ? Number(cardDelegate.entry.width || 0) : 0
                                 imageHeight: cardDelegate.entry !== null
@@ -1841,28 +1825,6 @@ PanelWindow {
                             currentIndex: picker.monitorIndexValue
                             onActivated: function(index) {
                                 WallpaperService.setMonitor(WallpaperService.monitorValueAt(index))
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        spacing: 6
-
-                        Text {
-                            text: I18n.t("wallpaperpicker.mode")
-                            color: Theme.textMuted
-                            font.family: Theme.fontMono
-                            font.pixelSize: 9
-                            font.bold: true
-                        }
-                        StudioCombo {
-                            id: modeCombo
-                            Layout.preferredWidth: Math.min(118, Math.max(92, panel.width * 0.10))
-                            Layout.preferredHeight: 32
-                            model: picker.modeLabels
-                            currentIndex: picker.modeIndexValue
-                            onActivated: function(index) {
-                                WallpaperService.setFillMode(picker.modeValues[index])
                             }
                         }
                     }

@@ -75,21 +75,8 @@ Scope {
             }
             readonly property string targetUrl: targetPath !== "" ? WallpaperService.toImageUrl(targetPath) : ""
 
-            readonly property int imgFillMode: {
-                var m = String(Config.wallpaperFillMode || "fill").toLowerCase()
-                if (m === "fit") return Image.PreserveAspectFit
-                if (m === "stretch") return Image.Stretch
-                if (m === "center") return Image.Pad
-                return Image.PreserveAspectCrop
-            }
-
-            readonly property real styleIndex: {
-                var s = String(Config.wallpaperTransitionStyle || "circle").toLowerCase()
-                if (s === "wipe") return 1.0
-                if (s === "fade") return 2.0
-                if (s === "none") return 3.0
-                return 0.0
-            }
+            // Always fill the screen cleanly (PreserveAspectCrop)
+            readonly property int imgFillMode: Image.PreserveAspectCrop
 
             // Use screen geometry as fallback so initial decode before Wayland configure is never 1x1
             readonly property real effW: wallWin.width > 1 ? wallWin.width : (modelData && modelData.width > 0 ? modelData.width : 1920)
@@ -102,11 +89,32 @@ Scope {
             property bool waitingForNew: false
             property bool transitioning: false
             property real progress: 1.0
+            property real revealOriginX: 0.5
+            property real revealOriginY: 0.5
+
+            property Item _fastReveal: null
+            readonly property bool usingFastReveal: _fastReveal !== null
 
             readonly property int newImgStatus: newImg.status
             readonly property int oldImgStatus: oldImg.status
             readonly property int shaderStatus: transitionShader.status
             readonly property bool shaderOk: transitionShader.status !== ShaderEffect.Error
+
+            function _tryLoadFastReveal() {
+                if (wallWin._fastReveal !== null)
+                    return
+                try {
+                    var obj = Qt.createQmlObject(
+                        'import QtQuick\nimport QsuaFast 1.0\nFastWallpaperReveal { anchors.fill: parent }',
+                        fastRevealHost,
+                        "FastWallpaperRevealDynamic"
+                    )
+                    if (obj)
+                        wallWin._fastReveal = obj
+                } catch (e) {
+                    wallWin._fastReveal = null
+                }
+            }
 
             function _finishTransition() {
                 transitionWatchdog.stop()
@@ -131,7 +139,7 @@ Scope {
                 if (oldImg.source != "" && oldImg.status === Image.Loading)
                     return
                 wallWin.waitingForNew = false
-                if (wallWin.styleIndex >= 3.0 || Config.wallpaperTransitionDuration <= 0 || oldImg.source == "") {
+                if (Config.wallpaperTransitionDuration <= 0 || oldImg.source == "") {
                     wallWin._finishTransition()
                     return
                 }
@@ -167,7 +175,6 @@ Scope {
                 var noAnim = !allowTransition
                     || !Theme.animEnabled
                     || wallWin.displayedUrl === ""
-                    || wallWin.styleIndex >= 3.0
                     || Config.wallpaperTransitionDuration <= 0
 
                 if (noAnim) {
@@ -190,8 +197,16 @@ Scope {
             onTargetUrlChanged: _applyTargetUrl(targetUrl, true)
 
             Component.onCompleted: {
+                wallWin._tryLoadFastReveal()
                 if (wallWin.targetUrl !== "")
                     _applyTargetUrl(wallWin.targetUrl, false)
+            }
+
+            Component.onDestruction: {
+                if (wallWin._fastReveal !== null) {
+                    wallWin._fastReveal.destroy()
+                    wallWin._fastReveal = null
+                }
             }
 
             // Safety watchdog: never allow waitingForNew or transitioning to deadlock
@@ -245,38 +260,24 @@ Scope {
                     NumberAnimation { duration: Theme.animDurFor("panel", 320); easing.type: Theme.easingStandard }
                 }
 
-                // Old wallpaper buffer (populated ONLY during transition, then cleared to free VRAM)
-                Image {
-                    id: oldImg
-                    anchors.fill: parent
-                    asynchronous: true
-                    cache: false
-                    smooth: true
-                    fillMode: wallWin.imgFillMode
-                    sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                    visible: source != "" && (wallWin.waitingForNew || (wallWin.transitioning && !wallWin.shaderOk))
-                    layer.enabled: wallWin.transitioning && wallWin.shaderOk
-                    layer.smooth: true
-                    onStatusChanged: {
-                        if (status === Image.Ready || status === Image.Error)
-                            wallWin._maybeStartTransition()
-                    }
-                }
-
-                // Active / incoming static wallpaper (stays visible with opacity 0 while decoding so Qt never stalls upload)
+                // Active / incoming static wallpaper (stays visible beneath oldImg during FastWallpaperReveal
+                // so its native QSGTextureProvider stays warm without any extra FBO / layer.enabled!)
                 Image {
                     id: newImg
+                    z: 0
                     anchors.fill: parent
                     asynchronous: true
                     cache: false
                     smooth: true
                     fillMode: wallWin.imgFillMode
                     sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                    visible: source != "" && !(wallWin.transitioning && wallWin.shaderOk)
-                    opacity: wallWin.waitingForNew
-                        ? 0.0
-                        : ((wallWin.transitioning && !wallWin.shaderOk) ? wallWin.progress : 1.0)
-                    layer.enabled: wallWin.transitioning && wallWin.shaderOk
+                    visible: source != "" && !(wallWin.transitioning && !wallWin.usingFastReveal && wallWin.shaderOk)
+                    opacity: wallWin.usingFastReveal
+                        ? 1.0
+                        : (wallWin.waitingForNew
+                            ? 0.0
+                            : ((wallWin.transitioning && !wallWin.shaderOk) ? wallWin.progress : 1.0))
+                    layer.enabled: wallWin.transitioning && !wallWin.usingFastReveal && wallWin.shaderOk
                     layer.smooth: true
                     onStatusChanged: {
                         if (status === Image.Ready) {
@@ -291,16 +292,55 @@ Scope {
                     }
                 }
 
-                // GPU Transition ShaderEffect (active ONLY while transitioning === true and shader compiled)
+                // Old wallpaper buffer (populated ONLY during transition, then cleared to free VRAM)
+                Image {
+                    id: oldImg
+                    z: 1
+                    anchors.fill: parent
+                    asynchronous: true
+                    cache: false
+                    smooth: true
+                    fillMode: wallWin.imgFillMode
+                    sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
+                    visible: source != "" && (wallWin.waitingForNew
+                        || (wallWin.transitioning && (wallWin.usingFastReveal || !wallWin.shaderOk)))
+                    layer.enabled: wallWin.transitioning && !wallWin.usingFastReveal && wallWin.shaderOk
+                    layer.smooth: true
+                    onStatusChanged: {
+                        if (status === Image.Ready || status === Image.Error)
+                            wallWin._maybeStartTransition()
+                    }
+                }
+
+                // Native C++ GPU Reveal (QSGClipNode + glowing wave ring, 0 FBO, 0% idle)
+                Item {
+                    id: fastRevealHost
+                    z: 2
+                    anchors.fill: parent
+                    visible: wallWin.transitioning && wallWin.usingFastReveal
+                }
+
+                Binding { target: wallWin._fastReveal; property: "sourceItem"; value: newImg; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "fillMode"; value: Image.PreserveAspectCrop; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "active"; value: wallWin.transitioning && wallWin.usingFastReveal; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "progress"; value: wallWin.progress; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "mode"; value: "circle"; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "originX"; value: wallWin.revealOriginX; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "originY"; value: wallWin.revealOriginY; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "ringColor"; value: Theme.accent; when: wallWin._fastReveal !== null }
+                Binding { target: wallWin._fastReveal; property: "ringWidth"; value: 3.0; when: wallWin._fastReveal !== null }
+
+                // Fallback circular GPU Transition ShaderEffect (used only when QsuaFast is absent)
                 ShaderEffect {
                     id: transitionShader
+                    z: 3
                     anchors.fill: parent
-                    visible: wallWin.transitioning && wallWin.shaderOk
+                    visible: wallWin.transitioning && !wallWin.usingFastReveal && wallWin.shaderOk
 
-                    property variant oldTex: wallWin.transitioning ? oldImg : null
-                    property variant newTex: wallWin.transitioning ? newImg : null
+                    property variant oldTex: (wallWin.transitioning && !wallWin.usingFastReveal) ? oldImg : null
+                    property variant newTex: (wallWin.transitioning && !wallWin.usingFastReveal) ? newImg : null
                     property real uProgress: wallWin.progress
-                    property real uStyle: wallWin.styleIndex
+                    property real uStyle: 0.0
                     property real uAspect: wallWin.height > 0 ? (wallWin.width / wallWin.height) : 1.7778
 
                     fragmentShader: Qt.resolvedUrl("../shaders/wallpaper_transition.frag.qsb")

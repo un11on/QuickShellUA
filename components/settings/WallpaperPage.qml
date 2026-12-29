@@ -30,13 +30,7 @@ Item {
         return Math.max(1, Math.round(b / 1024)) + " KB"
     }
 
-    readonly property var modeValues: ["fill", "fit", "stretch", "center"]
-    readonly property var modeLabels: [
-        I18n.t("settings.wallpaperpage.mode_fill"),
-        I18n.t("settings.wallpaperpage.mode_fit"),
-        I18n.t("settings.wallpaperpage.mode_stretch"),
-        I18n.t("settings.wallpaperpage.mode_center")
-    ]
+    // Fill mode is locked to screen-fill (PreserveAspectCrop)
 
     function clearBindingDetail() {
         page.bindingDetailKey = ""
@@ -101,7 +95,7 @@ Item {
         page.selectedPath = path
         WallpaperService.applyWallpaper(path,
                                         Config.wallpaperMonitor,
-                                        Config.wallpaperFillMode)
+                                        "fill")
     }
 
     function applySelected() {
@@ -109,11 +103,6 @@ Item {
                                          : Config.wallpaperCurrentPath
         if (p !== "")
             page.applyPath(p)
-    }
-
-    function modeIndex(value) {
-        var idx = page.modeValues.indexOf(String(value || "fill").toLowerCase())
-        return idx >= 0 ? idx : 0
     }
 
     function checkBinding() {
@@ -184,10 +173,10 @@ Item {
 
         ColumnLayout {
             id: pageColumn
-            x: 20
-            y: 20
-            width: Math.max(0, pageFlick.width - 40)
-            spacing: 14
+            width: Math.max(0, Math.min(pageFlick.width - 48, 760))
+            x: Math.round((pageFlick.width - width) * 0.5)
+            y: 12
+            spacing: Theme.spaceLg
 
             // ================= HEADER =================
             ColumnLayout {
@@ -711,16 +700,6 @@ Item {
                                     onActivated: function(index) {
                                         WallpaperService.setMonitor(
                                                     WallpaperService.monitorValueAt(index))
-                                    }
-                                }
-
-                                WidgetComboBox {
-                                    id: pageModeCombo
-                                    Layout.preferredWidth: 140
-                                    model: page.modeLabels
-                                    currentIndex: page.modeIndex(Config.wallpaperFillMode)
-                                    onActivated: function(index) {
-                                        WallpaperService.setFillMode(page.modeValues[index])
                                     }
                                 }
 
@@ -1403,68 +1382,6 @@ Item {
                         font.weight: Theme.fontWeightRegular
                         font.pixelSize: 10
                         wrapMode: Text.WordWrap
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        opacity: Config.nativeWallpaperEnabled ? 1.0 : 0.45
-                        enabled: Config.nativeWallpaperEnabled
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: I18n.t("settings.wallpaperpage.transition_style_label")
-                            SettingsSearchAnchor { settingId: "wallpaper.transition" }
-                            color: Theme.text
-                            font.family: Theme.fontUi
-                            font.pixelSize: 11
-                            font.bold: true
-                        }
-
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            Repeater {
-                                model: [
-                                    { id: "circle", label: I18n.t("settings.wallpaperpage.transition_circle") },
-                                    { id: "wipe",   label: I18n.t("settings.wallpaperpage.transition_wipe") },
-                                    { id: "fade",   label: I18n.t("settings.wallpaperpage.transition_fade") },
-                                    { id: "none",   label: I18n.t("settings.wallpaperpage.transition_none") }
-                                ]
-                                delegate: Rectangle {
-                                    id: transPill
-                                    required property var modelData
-                                    readonly property bool active: Config.wallpaperTransitionStyle === modelData.id
-                                    height: 28
-                                    width: transLabel.implicitWidth + 18
-                                    radius: Theme.radiusSm
-                                    color: active
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
-                                        : (transMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                                    border.color: active ? Theme.accent : Theme.softBorder
-                                    border.width: 1
-
-                                    Text {
-                                        id: transLabel
-                                        anchors.centerIn: parent
-                                        text: transPill.modelData.label
-                                        color: transPill.active ? Theme.text : Theme.textSub
-                                        font.family: Theme.fontUi
-                                        font.pixelSize: 10
-                                        font.bold: transPill.active
-                                    }
-
-                                    MouseArea {
-                                        id: transMa
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: Config.setProp("Wallpaper.transitionStyle", transPill.modelData.id)
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     Rectangle {

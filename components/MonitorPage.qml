@@ -234,25 +234,19 @@ Item {
                         }
                     }
 
-                    // Clean full-width CPU load bar
-                    Rectangle {
+                    // Live CPU history sparkline (native QsuaFast.FastSparkline, hover readout)
+                    Sparkline {
                         Layout.fillWidth: true
-                        height: 6
-                        radius: 3
-                        color: Theme.bgSurface
-                        clip: true
-
-                        Rectangle {
-                            height: parent.height
-                            radius: 3
-                            width: parent.width * root.clamp01(root.cpuUsage)
-                            color: root.cpuUsage >= 0.85 ? Theme.accentRed
+                        Layout.preferredHeight: 20
+                        implicitHeight: 20
+                        values: SystemMonitor.cpuHistory
+                        maxValue: 1.0
+                        autoScale: false
+                        unit: "%"
+                        lineColor: root.cpuUsage >= 0.85 ? Theme.accentRed
                                  : (root.cpuUsage >= 0.65 ? Theme.accentYellow : Theme.accent)
-                            Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                        }
+                        available: root.monReady
                     }
-
-                    Item { Layout.fillHeight: true }
 
                     Text {
                         Layout.fillWidth: true
@@ -315,21 +309,18 @@ Item {
                         }
                     }
 
-                    // VRAM progress bar
-                    Rectangle {
+                    // Live GPU history sparkline (native QsuaFast.FastSparkline, hover readout)
+                    Sparkline {
                         Layout.fillWidth: true
-                        height: 5
-                        radius: 2.5
-                        color: Theme.bgSurface
-                        clip: true
-
-                        Rectangle {
-                            height: parent.height
-                            radius: 2.5
-                            width: parent.width * root.clamp01(SystemMonitor.gpuHasVram ? SystemMonitor.gpuVramUsage : SystemMonitor.gpuUsage)
-                            color: Theme.accentTeal
-                            Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                        }
+                        Layout.preferredHeight: 18
+                        implicitHeight: 18
+                        values: SystemMonitor.gpuHistory
+                        maxValue: 1.0
+                        autoScale: false
+                        unit: "%"
+                        lineColor: Theme.accentTeal
+                        available: root.monReady && SystemMonitor.gpuAvailable
+                        emptyText: ""
                     }
 
                     RowLayout {

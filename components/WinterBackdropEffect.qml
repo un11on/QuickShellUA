@@ -31,7 +31,61 @@ Item {
     readonly property bool showSnowmen: root.allowSnowmen && Theme.winterSnowmenActive
     readonly property bool isLight: Theme.isLightTheme
 
-    readonly property bool needsShader: root.active && (root.showSnow || (root.isAurora && !root.isLight) || (root.isStarry && !root.isLight))
+    property Item _fastParticles: null
+    readonly property bool usingFastParticles: _fastParticles !== null
+    readonly property string particleMode: Config.winterAtmosphereParticleMode
+
+    readonly property int fastParticleCount: {
+        var lvl = Config.winterAtmosphereIntensity
+        var base = lvl === "gentle" ? 75 : (lvl === "max" ? 200 : 125)
+        if (root.particleMode === "rain")
+            base = Math.round(base * 1.15)
+        else if (root.particleMode === "fireflies")
+            base = Math.round(base * 0.55)
+        else if (root.particleMode === "sakura")
+            base = Math.round(base * 0.65)
+        var scaled = Math.round(base * Math.max(0.35, Math.min(1.5, Config.winterAtmosphereSnowDensity)))
+        return EffectGovernor.lowPower ? Math.min(scaled, 65) : Math.max(20, Math.min(260, scaled))
+    }
+
+    readonly property color fastPrimaryColor: {
+        if (root.particleMode === "rain")
+            return root.isLight ? Qt.color("#3b82f6") : Qt.color("#a8d4ff")
+        if (root.particleMode === "sakura")
+            return Qt.color("#ffb7c5")
+        if (root.particleMode === "fireflies")
+            return Qt.color("#ffe885")
+        return root.isLight ? Qt.color("#4c8ec4") : Qt.color("#eef7ff")
+    }
+
+    readonly property color fastSecondaryColor: {
+        if (root.particleMode === "rain")
+            return root.isLight ? Qt.color("#60a5fa") : Qt.color("#7bb8f5")
+        if (root.particleMode === "sakura")
+            return Qt.color("#ffdbe4")
+        if (root.particleMode === "fireflies")
+            return Qt.color("#80ffb4")
+        return root.isLight ? Qt.color("#8cc0ea") : Qt.color("#b4d8ff")
+    }
+
+    function _tryLoadFastParticles() {
+        if (root._fastParticles !== null)
+            return
+        try {
+            var obj = Qt.createQmlObject(
+                'import QtQuick\nimport QsuaFast 1.0\nFastParticles { anchors.fill: parent }',
+                fastParticlesHost,
+                "FastParticlesDynamic"
+            )
+            if (obj)
+                root._fastParticles = obj
+        } catch (e) {
+            root._fastParticles = null
+        }
+    }
+
+    readonly property bool needsShader: root.active && ((!root.usingFastParticles && root.showSnow)
+        || (root.isAurora && !root.isLight) || (root.isStarry && !root.isLight))
     readonly property bool needsClock: root.active && root.visible && root.width > 0 && root.height > 0
         && Theme.animEnabled && !EffectGovernor.paused && (root.needsShader || root.showTopGarland)
     property bool _clockAcquired: false
@@ -47,6 +101,7 @@ Item {
     }
 
     Component.onCompleted: {
+        _tryLoadFastParticles()
         if (needsClock && !_clockAcquired) {
             _clockAcquired = true
             EffectGovernor.acquire()
@@ -58,42 +113,36 @@ Item {
             _clockAcquired = false
             EffectGovernor.release()
         }
+        if (root._fastParticles !== null) {
+            root._fastParticles.destroy()
+            root._fastParticles = null
+        }
     }
 
     function _garlandBulbs() {
-        var pal = Theme.winterGarlandPalette
-        if (pal === "theme") {
-            var a = Theme.accent
-            var s = Theme.cfgSecondaryAccent
-            var ok = Theme.cfgSuccess
-            var w = Theme.cfgWarning
-            return [
-                [Math.round(a.r * 255),  Math.round(a.g * 255),  Math.round(a.b * 255)],
-                [Math.round(s.r * 255),  Math.round(s.g * 255),  Math.round(s.b * 255)],
-                [Math.round(ok.r * 255), Math.round(ok.g * 255), Math.round(ok.b * 255)],
-                [Math.round(w.r * 255),  Math.round(w.g * 255),  Math.round(w.b * 255)],
-                [245, 248, 255]
-            ]
-        }
-        if (pal === "icy") {
-            return [
-                [224, 246, 255],
-                [125, 211, 252],
-                [186, 230, 253],
-                [165, 180, 252],
-                [240, 249, 255]
-            ]
-        }
-        return [
-            [255, 209, 102], // warm gold
-            [255, 77,  109], // festive ruby
-            [46,  229, 157], // bright emerald
-            [86,  204, 242], // ice blue
-            [255, 243, 196]  // warm white
-        ]
+        return Theme.garlandPaletteRgb()
     }
 
-    // ================= 1. SINGLE-PASS GLSL SNOWFALL / AURORA (0 MiB CPU BACKING STORE) =================
+    // ================= 1A. NATIVE C++ FASTPARTICLES (1 DRAW CALL, 0% IDLE) =================
+    Item {
+        id: fastParticlesHost
+        anchors.fill: parent
+        visible: root.usingFastParticles && root.active && root.showSnow
+        z: 1
+    }
+
+    Binding { target: root._fastParticles; property: "mode"; value: root.particleMode; when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "count"; value: root.fastParticleCount; when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "speed"; value: Math.max(0.3, Theme.winterSnowSpeed); when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "wind"; value: root.particleMode === "rain" ? 0.45 : (root.particleMode === "sakura" ? 0.35 : 0.22); when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "turbulence"; value: root.particleMode === "rain" ? 0.1 : 0.45; when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "color"; value: root.fastPrimaryColor; when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "secondaryColor"; value: root.fastSecondaryColor; when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "running"; value: root.active && root.showSnow; when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "paused"; value: !root.active || EffectGovernor.paused || !Theme.animEnabled; when: root.usingFastParticles }
+    Binding { target: root._fastParticles; property: "targetFps"; value: EffectGovernor.lowPower ? 30 : 60; when: root.usingFastParticles }
+
+    // ================= 1B. FALLBACK GLSL SNOWFALL / AURORA (WHEN QSUAFAST UNAVAILABLE OR AURORA) =================
     ShaderEffect {
         id: snowShader
         anchors.fill: parent
@@ -103,9 +152,9 @@ Item {
         property vector2d uSize: Qt.vector2d(Math.max(1, width), Math.max(1, height))
         property real uTime: EffectGovernor.time
         property real uIntensity: Math.max(0.65, Math.min(1.65, Theme.winterIntensityScale))
-        property real uParticleType: root.showSnow ? 1.0 : ((root.isStarry && !root.isLight) ? 2.0 : 0.0)
+        property real uParticleType: (!root.usingFastParticles && root.showSnow) ? 1.0 : ((root.isStarry && !root.isLight) ? 2.0 : 0.0)
         property real uDensity: {
-            if (!root.showSnow && !(root.isStarry && !root.isLight)) return 0.0
+            if (!(!root.usingFastParticles && root.showSnow) && !(root.isStarry && !root.isLight)) return 0.0
             var lvl = Config.winterAtmosphereIntensity
             var baseD = lvl === "gentle" ? 0.36 : (lvl === "max" ? 0.65 : 0.52)
             return EffectGovernor.lowPower ? Math.min(baseD, 0.36) : baseD
@@ -318,6 +367,15 @@ Item {
                     }
                 }
 
+                Connections {
+                    target: Theme
+                    function onWinterGarlandPaletteChanged() { if (lockGarlandCanvas.visible) lockGarlandCanvas.requestPaint() }
+                    function onWinterIntensityScaleChanged() { if (lockGarlandCanvas.visible) lockGarlandCanvas.requestPaint() }
+                    function onAccentChanged() { if (lockGarlandCanvas.visible) lockGarlandCanvas.requestPaint() }
+                    function onAccentSecondaryChanged() { if (lockGarlandCanvas.visible) lockGarlandCanvas.requestPaint() }
+                    function onIsLightThemeChanged() { if (lockGarlandCanvas.visible) lockGarlandCanvas.requestPaint() }
+                }
+
                 onWidthChanged: if (visible) requestPaint()
                 onVisibleChanged: if (visible) requestPaint()
                 Component.onCompleted: if (visible) requestPaint()
@@ -328,9 +386,10 @@ Item {
                     if (!visible || width < 60) return
 
                     var t = EffectGovernor.time * Math.max(0.4, Theme.winterSnowSpeed)
+                    var scale = Theme.winterIntensityScale
                     var bulbCount = Math.max(10, Math.min(18, Math.round(width / 115)))
                     var segW = width / bulbCount
-                    ctx.strokeStyle = "rgba(180, 215, 200, 0.48)"
+                    ctx.strokeStyle = Theme.garlandWireStroke()
                     ctx.lineWidth = 1.6
                     ctx.beginPath()
                     ctx.moveTo(0, 6)
@@ -347,10 +406,10 @@ Item {
                         var by = 16
                         var col = bulbs[bi % bulbs.length]
                         var pulse = 0.62 + 0.38 * Math.sin(t * 1.25 + bi * 0.9)
-                        var glowR = 14 + pulse * 10
+                        var glowR = (14 + pulse * 10) * Math.min(1.25, 0.8 + scale * 0.25)
                         var bg = ctx.createRadialGradient(bx, by, 1, bx, by, glowR)
-                        bg.addColorStop(0.0, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + (0.72 * pulse).toFixed(3) + ")")
-                        bg.addColorStop(0.5, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + (0.24 * pulse).toFixed(3) + ")")
+                        bg.addColorStop(0.0, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + Math.min(1.0, 0.72 * pulse * scale).toFixed(3) + ")")
+                        bg.addColorStop(0.5, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + Math.min(1.0, 0.24 * pulse * scale).toFixed(3) + ")")
                         bg.addColorStop(1.0, "rgba(" + col[0] + "," + col[1] + "," + col[2] + ",0)")
                         ctx.fillStyle = bg
                         ctx.beginPath(); ctx.arc(bx, by, glowR, 0, Math.PI * 2); ctx.fill()
