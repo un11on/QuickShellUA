@@ -133,13 +133,14 @@ QtObject {
     readonly property color bgSurfaceActive: _mix(cfgSurface, "#ffffff", 0.2)
 
     // === FROSTED GLASS & ACRYLIC (Alpha для Hyprland blur) ===
-    // Альфи масштабуються glassOpacity; opacity=1 дає точні "мучні" (Mocha) значення
-    readonly property color glassBg:        Qt.rgba(mixBgSurfLight.r, mixBgSurfLight.g, mixBgSurfLight.b, Math.min(1, 0.92 * glassOpacity))
+    // При glassOpacity === 1.00 основні поверхні строго непрозорі (alpha = 1.0),
+    // при значеннях < 1.00 прозорість плавно масштабується за повзунком.
+    readonly property color glassBg:        Qt.rgba(mixBgSurfLight.r, mixBgSurfLight.g, mixBgSurfLight.b, glassOpacity >= 0.995 ? 1.0 : Math.min(1, glassOpacity))
     readonly property color glassBgHover:   Qt.rgba(mixBgSurfFull.r, mixBgSurfFull.g, mixBgSurfFull.b, 0.82 * glassOpacity)
     readonly property color glassBgActive:  Qt.rgba(surfaceLiftS.r, surfaceLiftS.g, surfaceLiftS.b, 0.90 * glassOpacity)
 
-    readonly property color glassPopup:      Qt.rgba(mixBgSurfDark.r, mixBgSurfDark.g, mixBgSurfDark.b, Math.min(1, 0.82 * glassOpacity))
-    readonly property color glassPopupSolid: Qt.rgba(mixBgSurfMid.r, mixBgSurfMid.g, mixBgSurfMid.b, Math.min(1, 0.94 * glassOpacity))
+    readonly property color glassPopup:      Qt.rgba(mixBgSurfDark.r, mixBgSurfDark.g, mixBgSurfDark.b, glassOpacity >= 0.995 ? 1.0 : Math.min(1, Math.pow(glassOpacity, 1.35)))
+    readonly property color glassPopupSolid: Qt.rgba(mixBgSurfMid.r, mixBgSurfMid.g, mixBgSurfMid.b, glassOpacity >= 0.995 ? 1.0 : Math.min(1, glassOpacity))
 
     readonly property color glassCard:       Qt.rgba(cfgSurface.r, cfgSurface.g, cfgSurface.b, 0.60 * glassOpacity)
     readonly property color glassCardHover:  Qt.rgba(surfaceLiftM.r, surfaceLiftM.g, surfaceLiftM.b, 0.75 * glassOpacity)

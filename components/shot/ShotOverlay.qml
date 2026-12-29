@@ -488,6 +488,10 @@ PanelWindow {
             id: freezeImage
             anchors.fill: parent
             source: shotWin.shown && shotWin.freezePath.length > 0 ? ("file://" + shotWin.freezePath) : ""
+            sourceSize: Qt.size(
+                Math.max(1, Math.round(shotWin.width * Screen.devicePixelRatio)),
+                Math.max(1, Math.round(shotWin.height * Screen.devicePixelRatio))
+            )
             fillMode: Image.Stretch
             smooth: false
             cache: false

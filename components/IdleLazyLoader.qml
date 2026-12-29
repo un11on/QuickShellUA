@@ -27,7 +27,7 @@ Item {
     // Зовнішній намір: чи має компонент бути відкритим зараз
     property bool wanted: false
     // Затримка перед реальним вивантаженням після закриття (мс)
-    property int unloadDelay: 40000
+    property int unloadDelay: 1500
     // true, поки компонент завантажений або утримується у теплому кеші
     property bool keepAlive: false
 
@@ -99,7 +99,7 @@ Item {
             }
         }
         innerLoader.active = false
-        innerLoader.setSource("")
+        innerLoader.source = ""
         lazyRoot.keepAlive = false
         Qt.callLater(gc)
         gcTimer.restart()

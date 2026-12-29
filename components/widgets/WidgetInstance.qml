@@ -33,9 +33,10 @@ Item {
     readonly property alias inputRegion: inputRegion
     readonly property bool frameless: definition !== null && definition !== undefined
                                       && definition.frameless === true
-    // Frameless-віджети самі малюють фон/рамку; у режимі редагування
-    // повертаємо стандартну підкладку, щоб було видно межі та ручки.
-    readonly property bool frameHidden: root.frameless && !root.editMode
+    readonly property bool transparentBg: !!(root.instanceSettings && root.instanceSettings.transparent === true)
+    // Frameless та прозорі віджети не малюють зовнішню рамку поза режимом редагування;
+    // у режимі редагування повертаємо межі та ручки, щоб віджет не губився.
+    readonly property bool frameHidden: (root.frameless || root.transparentBg) && !root.editMode
 
     // Subtle secondary parallax (~0.25x of wallpaper parallax, zero timers)
     readonly property bool _parallaxOn: !root.editMode && !root.moving

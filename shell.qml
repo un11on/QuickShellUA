@@ -720,7 +720,7 @@ ShellRoot {
     IdleLazyLoader {
         id: sidePanelLoader
         sourceUrl: "components/SidePanel.qml"
-        unloadDelay: 20000
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: sidePanel._apply()
     }
@@ -843,7 +843,7 @@ ShellRoot {
     IdleLazyLoader {
         id: ccLoader
         sourceUrl: "components/ControlCenter.qml"
-        unloadDelay: 5000
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.visible }
         beforeUnload: function(it) {
             if (it && typeof it.unloadPage === "function")
@@ -910,7 +910,7 @@ ShellRoot {
     IdleLazyLoader {
         id: wallpaperPickerLoader
         sourceUrl: "components/WallpaperPicker.qml"
-        unloadDelay: 5000
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: wallpaperPicker._apply()
     }
@@ -963,7 +963,7 @@ ShellRoot {
     IdleLazyLoader {
         id: workspaceOverviewLoader
         sourceUrl: "components/WorkspaceOverview.qml"
-        unloadDelay: 20000
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: workspaceOverview._apply()
     }
@@ -1012,7 +1012,7 @@ ShellRoot {
     IdleLazyLoader {
         id: commandPaletteLoader
         sourceUrl: "components/palette/CommandPalette.qml"
-        unloadDelay: 5000
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it._pending }
         onItemLoaded: function(item) {
             item.topBar = topBar
@@ -1070,7 +1070,7 @@ ShellRoot {
     IdleLazyLoader {
         id: powerOverlayLoader
         sourceUrl: "components/PowerOverlay.qml"
-        unloadDelay: 20000
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: powerOverlay._apply()
     }
@@ -1192,7 +1192,7 @@ ShellRoot {
     IdleLazyLoader {
         id: clipboardLoader
         sourceUrl: "components/clipboard/ClipboardManager.qml"
-        unloadDelay: 20000
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: function(item) {
             item.topBar = topBar
@@ -1451,7 +1451,7 @@ ShellRoot {
     IdleLazyLoader {
         id: shotLoader
         sourceUrl: "components/shot/ShotOverlay.qml"
-        unloadDelay: 2500
+        unloadDelay: 1500
         isItemIdle: function(it) { return !it.shown && !it.closing && !it.capturing }
         onItemLoaded: shotStudio._apply()
     }
@@ -1611,7 +1611,7 @@ ShellRoot {
         id: switcherLoader
         sourceUrl: "components/SwitcherWindow.qml"
         wanted: switcherController.wanted
-        unloadDelay: 5000
+        unloadDelay: 1500
     }
 
     QtObject {

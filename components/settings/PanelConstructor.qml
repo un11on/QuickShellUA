@@ -1926,7 +1926,7 @@ Rectangle {
         height: 30
         radius: 15
         scale: 1.04
-        color: Qt.rgba(Theme.glassPopupSolid.r, Theme.glassPopupSolid.g, Theme.glassPopupSolid.b, 0.92)
+        color: Theme.glassPopupSolid
         border.width: 1.5
         border.color: constructorRoot.dragTargetZone === "disabled" ? Theme.accentRed : Theme.accent
 
