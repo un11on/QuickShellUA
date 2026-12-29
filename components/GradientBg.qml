@@ -3,18 +3,21 @@ import "."
 
 // ============================================================================
 // GradientBg — спокійний статичний градієнт для основної площини вікна (0% idle).
-// Без подвійного бордера, без зайвої перемальовки при enabled=false,
-// сувора непрозорість (alpha = 1.0) при Theme.glassOpacity >= 0.995.
+// Кореневий Rectangle (color: transparent, border.width: 0) зберігає сумісність
+// із компонентами, які задають radius / border.width: 0, без подвійної рамки
+// й без овердро при enabled=false. Сувора непрозорість (alpha = 1.0) при 1.00.
 // ============================================================================
-Item {
+Rectangle {
     id: root
     clip: true
+    color: "transparent"
+    border.width: 0
+    border.color: "transparent"
 
     property bool enabled: false
     property real intensity: 1.0
     property string target: "bg"
     property color solidColor: Theme.glassCard
-    property real radius: 0
 
     readonly property bool hasColor3: String(Config.themeGradientColor3 || "").trim() !== ""
     readonly property real gradAlpha: Theme.glassOpacity >= 0.995 ? 1.0 : Math.min(1.0, Theme.glassOpacity)
