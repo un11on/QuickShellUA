@@ -26,6 +26,17 @@ QtObject {
     property var sources: []
     property var streams: []
 
+    // ---------------- Audio DSP (EQ, Denoise, MicMeter, VoiceCheck) ----------------
+    property string eqPreset: "flat"
+    property string eqTargetSink: ""
+    property bool denoiseEnabled: false
+    property string denoiseBackend: "builtin"
+    property real micPeak: 0.0
+    property real micRms: 0.0
+    property bool micMeterActive: false
+    property string voiceCheckState: "idle" // "idle" | "recording" | "playing"
+    property real voiceCheckProgress: 0.0
+
     // ---------------- Media (MPRIS) state ----------------
     property bool mediaAvailable: false
     property string activeBus: ""
@@ -80,6 +91,35 @@ QtObject {
     signal mediaUpdated()
     signal lyricsReceived(var result)
     signal spectrumUpdated()
+    signal autoPaused(string reason, int count)
+
+    function _syncAutoPauseFromConfig() {
+        if (!root.active)
+            return
+        root.setAutoPause(
+            Config.audioAutoPauseOnHeadphoneDisconnect,
+            Config.audioAutoPauseOnLock
+        )
+    }
+
+    function _syncDspFromConfig() {
+        if (!root.active)
+            return
+        if (Config.audioEqPreset && Config.audioEqPreset !== "flat")
+            root.setEqPreset(Config.audioEqPreset)
+        if (Config.audioMicDenoise)
+            root.setDenoise(true)
+    }
+
+    property Connections _autoPauseConfigConn: Connections {
+        target: Config
+        function onAudioAutoPauseOnHeadphoneDisconnectChanged() {
+            root._syncAutoPauseFromConfig()
+        }
+        function onAudioAutoPauseOnLockChanged() {
+            root._syncAutoPauseFromConfig()
+        }
+    }
 
     function _applyAudio(a) {
         if (!a || typeof a !== "object")
@@ -123,11 +163,36 @@ QtObject {
                 root._needsVizResubscribe = false
                 root._syncVizSubscription()
             }
+            root._syncAutoPauseFromConfig()
+            root._syncDspFromConfig()
             root.snapshotReceived()
         } else if (msg.type === "audio") {
             root._applyAudio(msg.data)
         } else if (msg.type === "media") {
             root._applyMedia(msg.data)
+        } else if (msg.type === "dspState") {
+            root.eqPreset = String(msg.eqPreset || "flat")
+            root.eqTargetSink = String(msg.eqTargetSink || "")
+            root.denoiseEnabled = msg.denoiseEnabled === true
+            root.denoiseBackend = String(msg.denoiseBackend || "builtin")
+        } else if (msg.type === "micLevel") {
+            root.micPeak = Math.max(0.0, Math.min(1.0, Number(msg.peak || 0)))
+            root.micRms = Math.max(0.0, Math.min(1.0, Number(msg.rms || 0)))
+        } else if (msg.type === "voiceCheck") {
+            root.voiceCheckState = String(msg.state || "idle")
+            root.voiceCheckProgress = Math.max(0.0, Math.min(1.0, Number(msg.progress || 0)))
+        } else if (msg.type === "autoPaused") {
+            var reason = String(msg.reason || "headphone_disconnect")
+            var cnt = Number(msg.count || 0)
+            root.autoPaused(reason, cnt)
+            if (reason === "headphone_disconnect" && cnt > 0) {
+                Quickshell.execDetached([
+                    "notify-send", "-a", "QuickShellUA", "-u", "low", "-t", "2600",
+                    "-i", "audio-headphones",
+                    I18n.t("audio_autopause.toast_title"),
+                    I18n.t("audio_autopause.toast_headphone_body")
+                ])
+            }
         } else if (msg.type === "spectrum") {
             if (msg.backend)
                 root.vizBackend = String(msg.backend)
@@ -203,6 +268,49 @@ QtObject {
     }
     function setDefaultSink(name, cb) {
         return root.sendCommand("audio.set_default_sink", { name: String(name || "") }, cb)
+    }
+    function markManualSwitch(windowMs, cb) {
+        return root.sendCommand("audio.mark_manual_switch", { windowMs: Number(windowMs || 1500) }, cb)
+    }
+    function setAutoPause(onDisconnect, onLock, cb) {
+        return root.sendCommand("audio.set_auto_pause", {
+            onHeadphoneDisconnect: onDisconnect !== false,
+            onLock: onLock !== false
+        }, cb)
+    }
+    function pauseAll(reason, cb) {
+        return root.sendCommand("media.pause_all", { reason: String(reason || "screen_lock") }, cb)
+    }
+    function setEqPreset(preset, cb) {
+        var p = String(preset || "flat")
+        root.eqPreset = p
+        if (p === "flat")
+            root.eqTargetSink = ""
+        return root.sendCommand("audio.eq.set", { preset: p }, cb)
+    }
+    function setDenoise(enabled, cb) {
+        var en = enabled === true
+        return root.sendCommand("audio.denoise.set", { enabled: en }, cb)
+    }
+    function startMicMeter(cb) {
+        if (root.micMeterActive)
+            return true
+        root.micMeterActive = true
+        return root.sendCommand("audio.mic_meter", { action: "start" }, cb)
+    }
+    function stopMicMeter(cb) {
+        root.micMeterActive = false
+        root.micPeak = 0.0
+        root.micRms = 0.0
+        if (!root.active)
+            return false
+        return root.sendCommand("audio.mic_meter", { action: "stop" }, cb)
+    }
+    function startVoiceCheck(cb) {
+        return root.sendCommand("audio.voice_check", { action: "start" }, cb)
+    }
+    function cancelVoiceCheck(cb) {
+        return root.sendCommand("audio.voice_check", { action: "cancel" }, cb)
     }
     function setDefaultSource(name, cb) {
         return root.sendCommand("audio.set_default_source", { name: String(name || "") }, cb)

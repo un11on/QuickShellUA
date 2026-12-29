@@ -238,6 +238,30 @@ pub fn call_simple(conn: &Connection, bus: Option<&str>, preferred: Option<&str>
     Ok(())
 }
 
+/// Pauses every currently playing MPRIS player. Returns the number of players paused.
+pub fn pause_all_playing(conn: &Connection) -> usize {
+    let st = read_state(conn, None);
+    let mut paused = 0usize;
+    for p in st.players {
+        if !p.playing {
+            continue;
+        }
+        if conn
+            .call_method(
+                Some(p.bus_name.as_str()),
+                MPRIS_PATH,
+                Some(MPRIS_PLAYER_IFACE),
+                "Pause",
+                &(),
+            )
+            .is_ok()
+        {
+            paused += 1;
+        }
+    }
+    paused
+}
+
 pub fn clamp_seek_sec(position_sec: f64, length_sec: f64) -> f64 {
     if !position_sec.is_finite() || position_sec <= 0.0 {
         return 0.0;

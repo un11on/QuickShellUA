@@ -37,6 +37,78 @@ QtObject {
     property bool btDiscovering: false
     property bool btDiscoverable: false
     property var btDevices: []
+    property var _btLowBatteryNotified: ({})
+
+    function _normBtMac(raw) {
+        return String(raw || "").replace(/[^0-9a-fA-F]/g, "").toLowerCase()
+    }
+
+    // Returns 0..100 integer if battery is known (BlueZ Battery1 + UPower), or -1 otherwise.
+    function btBatteryPercentFor(dev) {
+        if (!dev)
+            return -1
+        var targetMac = root._normBtMac(dev.address || dev.mac || "")
+        var targetName = String(dev.name || dev.alias || dev.deviceName || "").trim().toLowerCase()
+        var list = root.btDevices || []
+        for (var i = 0; i < list.length; ++i) {
+            var c = list[i]
+            if (!c)
+                continue
+            var cMac = root._normBtMac(c.address || c.mac || "")
+            var cName = String(c.name || c.alias || "").trim().toLowerCase()
+            var matched = (targetMac.length === 12 && cMac === targetMac)
+                || (targetMac.length === 0 && targetName.length > 0 && cName === targetName)
+            if (matched) {
+                if (c.batteryPercent !== undefined && c.batteryPercent !== null)
+                    return Math.max(0, Math.min(100, Math.round(Number(c.batteryPercent))))
+                if (c.batteryAvailable && c.battery !== undefined && c.battery !== null)
+                    return Math.max(0, Math.min(100, Math.round(Number(c.battery) * 100)))
+                break
+            }
+        }
+        if (dev.batteryPercent !== undefined && dev.batteryPercent !== null)
+            return Math.max(0, Math.min(100, Math.round(Number(dev.batteryPercent))))
+        if (dev.batteryAvailable && dev.battery !== undefined && dev.battery !== null)
+            return Math.max(0, Math.min(100, Math.round(Number(dev.battery) * 100)))
+        return -1
+    }
+
+    function _checkBtLowBattery(devices) {
+        var map = root._btLowBatteryNotified || ({})
+        var present = ({})
+        for (var i = 0; i < devices.length; ++i) {
+            var d = devices[i]
+            if (!d)
+                continue
+            var key = root._normBtMac(d.address || d.mac || "") || String(d.path || d.name || "")
+            if (!key)
+                continue
+            present[key] = true
+            if (!d.connected) {
+                delete map[key]
+                continue
+            }
+            if (d.batteryPercent === undefined || d.batteryPercent === null)
+                continue
+            var pct = Math.round(Number(d.batteryPercent))
+            if (pct > 20) {
+                delete map[key]
+            } else if (pct < 15 && !map[key]) {
+                map[key] = true
+                var devName = String(d.name || d.alias || d.mac || "Bluetooth")
+                Quickshell.execDetached([
+                    "notify-send", "-a", "QuickShellUA", "-u", "normal", "-i", "battery-low",
+                    I18n.t("bluetooth_battery.low_title"),
+                    I18n.t("bluetooth_battery.low_body", { name: devName, percent: pct })
+                ])
+            }
+        }
+        for (var k in map) {
+            if (!present[k])
+                delete map[k]
+        }
+        root._btLowBatteryNotified = map
+    }
 
     // ---------------- Power Profiles state ----------------
     property bool powerAvailable: false
@@ -52,7 +124,29 @@ QtObject {
     property real brightnessValue: 0.0
     property int brightnessPercent: 0
     property var externalDisplays: []
+    property string ddcStatus: "no_displays"
     property string ddcPermissionHint: ""
+    property int _lastMonitorCount: -1
+
+    property Timer _ddcMonitorDebounce: Timer {
+        interval: 450
+        repeat: false
+        onTriggered: {
+            if (root.active)
+                root.refreshDdc()
+        }
+    }
+
+    property Connections _hyprMonConn: Connections {
+        target: HyprService
+        function onMonitorsUpdated() {
+            var cnt = Array.isArray(HyprService.monitors) ? HyprService.monitors.length : 0
+            if (root._lastMonitorCount >= 0 && cnt !== root._lastMonitorCount) {
+                root._ddcMonitorDebounce.restart()
+            }
+            root._lastMonitorCount = cnt
+        }
+    }
 
     // ---------------- Night Light (CTM) state ----------------
     property bool nightLightAvailable: false
@@ -102,6 +196,7 @@ QtObject {
         root.btDiscovering = b.discovering === true
         root.btDiscoverable = b.discoverable === true
         root.btDevices = Array.isArray(b.devices) ? b.devices : []
+        root._checkBtLowBattery(root.btDevices)
         root.bluetoothUpdated()
     }
 
@@ -181,6 +276,11 @@ QtObject {
             root._applyPower(msg.data)
         } else if (msg.type === "brightness") {
             root._applyBrightness(msg.data)
+        } else if (msg.type === "externalDisplays") {
+            root.externalDisplays = Array.isArray(msg.displays) ? msg.displays : []
+            root.ddcStatus = String(msg.status || (root.externalDisplays.length > 0 ? "ok" : "no_displays"))
+            root.ddcPermissionHint = String(msg.permissionHint || "")
+            root.brightnessUpdated()
         } else if (msg.type === "nightLight") {
             root._applyNightLight(msg.data)
         } else if (msg.type === "bt.pair_request") {
@@ -277,6 +377,9 @@ QtObject {
             bus: Number(bus),
             percent: Math.round(Math.max(0, Math.min(100, Number(percent))))
         }, cb)
+    }
+    function refreshDdc(cb) {
+        return root.sendCommand("brightness.refresh_ddc", {}, cb)
     }
     function nightLightGet(cb) { return root.sendCommand("nightlight.get", {}, cb) }
     function nightLightSet(patch, cb) { return root.sendCommand("nightlight.set", patch || ({}), cb) }

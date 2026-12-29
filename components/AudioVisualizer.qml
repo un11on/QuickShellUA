@@ -40,6 +40,7 @@ Item {
         && root.running
         && !EffectGovernor.fullscreenActive
         && !HyprService.trueFullscreen
+        && !EcoModeService.ecoActive
         && MediaAudioService.active
         && root.externalBars === null
 

@@ -49,6 +49,7 @@ pub struct AudioDevice {
     pub muted: bool,
     pub channels: u8,
     pub is_default: bool,
+    pub active_port: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -284,7 +285,7 @@ impl<'a> TagReader<'a> {
         let _pl = self.get_proplist()?;
         Some(())
     }
-    fn skip_ports(&mut self) -> Option<()> {
+    fn read_ports(&mut self) -> Option<String> {
         let n = self.get_u32()?;
         for _ in 0..n {
             let _name = self.get_string()?;
@@ -295,8 +296,8 @@ impl<'a> TagReader<'a> {
             let _avail_group = self.get_string()?;
             let _port_type = self.get_u32()?;
         }
-        let _active = self.get_string()?;
-        Some(())
+        let active = self.get_string()?.unwrap_or_default();
+        Some(active)
     }
     fn skip_formats(&mut self) -> Option<()> {
         let n = self.get_u8()?;
@@ -509,7 +510,7 @@ impl PulseClient {
         let _state = r.get_u32()?;
         let _n_vol_steps = r.get_u32()?;
         let _card = r.get_u32()?;
-        r.skip_ports()?;
+        let active_port = r.read_ports()?;
         r.skip_formats()?;
         let _ = is_source;
         Some(AudioDevice {
@@ -520,6 +521,7 @@ impl PulseClient {
             volume,
             muted,
             channels,
+            active_port,
         })
     }
 

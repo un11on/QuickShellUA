@@ -39,6 +39,13 @@ enum OutEvent {
     Brightness {
         data: brightness::BrightnessState,
     },
+    #[serde(rename = "externalDisplays")]
+    ExternalDisplays {
+        displays: Vec<ddc::DdcDisplay>,
+        status: &'static str,
+        #[serde(rename = "permissionHint", skip_serializing_if = "Option::is_none")]
+        permission_hint: Option<String>,
+    },
     NightLight {
         data: ctm::NightLightState,
     },
@@ -126,6 +133,9 @@ fn spawn_dbus_watcher(tx: mpsc::Sender<Subsystem>, emitter: Emitter) {
             "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
             "type='signal',sender='org.bluez',interface='org.bluez.ObjectManager'",
             "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager'",
+            "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+            "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.UPower',member='DeviceAdded'",
+            "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.UPower',member='DeviceRemoved'",
             "type='signal',interface='org.freedesktop.DBus.Properties',path='/org/freedesktop/UPower/PowerProfiles',member='PropertiesChanged'",
             "type='signal',interface='org.freedesktop.DBus.Properties',path='/net/hadess/PowerProfiles',member='PropertiesChanged'",
             "type='signal',interface='org.freedesktop.login1.Manager',path='/org/freedesktop/login1',member='PrepareForSleep'",
@@ -167,6 +177,16 @@ fn spawn_dbus_watcher(tx: mpsc::Sender<Subsystem>, emitter: Emitter) {
                 let _ = tx.send(Subsystem::Wifi);
             } else if path.starts_with("/org/bluez") || iface.starts_with("org.bluez") {
                 let _ = tx.send(Subsystem::Bluetooth);
+            } else if path.starts_with("/org/freedesktop/UPower/devices/")
+                || (iface == "org.freedesktop.UPower"
+                    && (member == "DeviceAdded" || member == "DeviceRemoved"))
+            {
+                if !path.contains("/battery_BAT")
+                    && !path.contains("/line_power_")
+                    && !path.ends_with("/DisplayDevice")
+                {
+                    let _ = tx.send(Subsystem::Bluetooth);
+                }
             } else if path.contains("PowerProfiles") || iface.contains("PowerProfiles") {
                 let _ = tx.send(Subsystem::Power);
             }
@@ -296,12 +316,18 @@ fn handle_command(
             let output = args.get("output").and_then(|v| v.as_str());
             dpms::set_dpms(on, output).map(|st| serde_json::to_value(st).ok())
         }
-        "brightness.list" => {
+        "brightness.list" | "brightness.refresh_ddc" => {
             let internal = brightness::read_state(None);
             let external = ddc::list_displays();
+            emitter.emit(&OutEvent::ExternalDisplays {
+                displays: external.displays.clone(),
+                status: external.status,
+                permission_hint: external.permission_hint.clone(),
+            });
             Ok(Some(serde_json::json!({
                 "internal": internal,
                 "external": external.displays,
+                "status": external.status,
                 "permissionHint": external.permission_hint,
             })))
         }
@@ -501,14 +527,40 @@ fn handle_command(
                         .unwrap_or(50.0)
                         .round()
                         .clamp(0.0, 100.0) as u32;
-                    ddc::set_brightness_percent(b, pct)
-                        .map(|p| Some(serde_json::json!({ "bus": b, "percent": p })))
+                    let applied = ddc::enqueue_brightness_percent(b, pct);
+                    let cached = ddc::cached_displays();
+                    emitter.emit(&OutEvent::ExternalDisplays {
+                        displays: cached.displays,
+                        status: cached.status,
+                        permission_hint: cached.permission_hint,
+                    });
+                    Ok(Some(serde_json::json!({ "bus": b, "percent": applied })))
                 }
             } else {
                 let percent = args.get("percent").and_then(|v| v.as_f64());
                 let value = args.get("value").and_then(|v| v.as_f64());
                 let delta = args.get("delta").and_then(|v| v.as_f64());
-                match brightness::set_brightness(conn, dev, percent, value, delta) {
+                let apply_all = args.get("all").and_then(|v| v.as_bool()).unwrap_or(false);
+                let res = brightness::set_brightness(conn, dev, percent, value, delta);
+                if apply_all {
+                    let target_pct = res
+                        .as_ref()
+                        .ok()
+                        .map(|s| s.percent)
+                        .or_else(|| percent.map(|p| p.round().clamp(0.0, 100.0) as u32))
+                        .or_else(|| value.map(|v| (v * 100.0).round().clamp(0.0, 100.0) as u32));
+                    if let Some(p) = target_pct {
+                        if ddc::enqueue_brightness_all(p) > 0 {
+                            let cached = ddc::cached_displays();
+                            emitter.emit(&OutEvent::ExternalDisplays {
+                                displays: cached.displays,
+                                status: cached.status,
+                                permission_hint: cached.permission_hint,
+                            });
+                        }
+                    }
+                }
+                match res {
                     Ok(st) => {
                         emitter.emit(&OutEvent::Brightness { data: st });
                         Ok(None)
@@ -639,6 +691,19 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
         night_light: nl.get(),
     };
     emitter.emit(&snap);
+
+    // 1b. One-shot background DDC/CI scan at startup (never blocks Snapshot, 0% idle polling)
+    {
+        let ddc_em = emitter.clone();
+        thread::spawn(move || {
+            let ext = ddc::list_displays();
+            ddc_em.emit(&OutEvent::ExternalDisplays {
+                displays: ext.displays,
+                status: ext.status,
+                permission_hint: ext.permission_hint,
+            });
+        });
+    }
 
     // 2. Start D-Bus signal watcher + debouncer
     let (tx, sub_rx) = mpsc::channel();

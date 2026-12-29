@@ -245,6 +245,20 @@ PopupWindow {
         return I18n.t("audiocontrolpopup.available")
     }
 
+    function deviceBatteryPercent(dev) {
+        // Touch CtrlService.btDevices so bindings re-evaluate when UPower/Battery1 updates arrive
+        var _track = CtrlService.btDevices
+        return CtrlService.btBatteryPercentFor(dev)
+    }
+
+    function batteryGlyph(pct) {
+        if (pct <= 15) return "󰁺"
+        if (pct <= 35) return "󰁼"
+        if (pct <= 60) return "󰁾"
+        if (pct <= 85) return "󰂀"
+        return "󰁹"
+    }
+
     function deviceSubtitle(dev) {
         if (!dev)
             return ""
@@ -252,8 +266,9 @@ PopupWindow {
         var cat = root.getDeviceCategory(dev)
         if (cat.length > 0)
             text += " · " + cat
-        if (dev.batteryAvailable)
-            text += " · 󰂂 " + Math.round(dev.battery * 100) + "%"
+        var pct = root.deviceBatteryPercent(dev)
+        if (pct >= 0)
+            text += " · " + root.batteryGlyph(pct) + " " + pct + "%"
         return text
     }
 
@@ -1252,6 +1267,39 @@ PopupWindow {
                                         }
 
                                         Rectangle {
+                                            property int batPct: root.deviceBatteryPercent(connectedRow.modelData)
+                                            readonly property bool lowBat: batPct >= 0 && batPct <= 15
+                                            visible: batPct >= 0
+                                            implicitWidth: batBadgeRow.implicitWidth + 12
+                                            implicitHeight: 24
+                                            radius: Theme.radiusSm
+                                            color: lowBat
+                                                ? Qt.rgba(Theme.solarError.r, Theme.solarError.g, Theme.solarError.b, 0.18)
+                                                : Theme.glassCard
+                                            border.width: 1
+                                            border.color: lowBat ? Theme.solarError : Theme.softBorder
+
+                                            RowLayout {
+                                                id: batBadgeRow
+                                                anchors.centerIn: parent
+                                                spacing: 4
+                                                Text {
+                                                    text: root.batteryGlyph(parent.parent.batPct)
+                                                    color: parent.parent.lowBat ? Theme.solarError : Theme.solarConnected
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 11
+                                                }
+                                                Text {
+                                                    text: parent.parent.batPct + "%"
+                                                    color: parent.parent.lowBat ? Theme.solarError : Theme.solarText
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 10
+                                                    font.bold: true
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
                                             implicitWidth: 98
                                             implicitHeight: 30
                                             radius: Theme.radiusSm
@@ -1549,6 +1597,40 @@ PopupWindow {
                             font.weight: Theme.fontWeightRegular
                             font.pixelSize: 10
                             elide: Text.ElideRight
+                        }
+                    }
+
+                    Rectangle {
+                        property int batPct: root.selectedAvailable && root.selectedDevice && root.selectedDevice.connected
+                            ? root.deviceBatteryPercent(root.selectedDevice) : -1
+                        readonly property bool lowBat: batPct >= 0 && batPct <= 15
+                        visible: batPct >= 0
+                        implicitWidth: selBatRow.implicitWidth + 12
+                        implicitHeight: 26
+                        radius: Theme.radiusSm
+                        color: lowBat
+                            ? Qt.rgba(Theme.solarError.r, Theme.solarError.g, Theme.solarError.b, 0.18)
+                            : Theme.glassCard
+                        border.width: 1
+                        border.color: lowBat ? Theme.solarError : Theme.softBorder
+
+                        RowLayout {
+                            id: selBatRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            Text {
+                                text: root.batteryGlyph(parent.parent.batPct)
+                                color: parent.parent.lowBat ? Theme.solarError : Theme.solarConnected
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: parent.parent.batPct + "%"
+                                color: parent.parent.lowBat ? Theme.solarError : Theme.solarText
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                font.bold: true
+                            }
                         }
                     }
 

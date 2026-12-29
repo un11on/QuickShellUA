@@ -1220,6 +1220,22 @@ Item {
                                                   !Config.mediaPlayerCloseOnEscape)
                     }
 
+                    SwitchRow {
+                        label: I18n.t("audio_autopause.on_disconnect")
+                        hint: I18n.t("audio_autopause.on_disconnect_hint")
+                        value: Config.audioAutoPauseOnHeadphoneDisconnect
+                        onToggled: Config.setProp("Audio.autoPauseOnHeadphoneDisconnect",
+                                                  !Config.audioAutoPauseOnHeadphoneDisconnect)
+                    }
+
+                    SwitchRow {
+                        label: I18n.t("audio_autopause.on_lock")
+                        hint: I18n.t("audio_autopause.on_lock_hint")
+                        value: Config.audioAutoPauseOnLock
+                        onToggled: Config.setProp("Audio.autoPauseOnLock",
+                                                  !Config.audioAutoPauseOnLock)
+                    }
+
                     Text {
                         font.family: Theme.fontUi
                         Layout.fillWidth: true

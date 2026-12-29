@@ -120,12 +120,13 @@ PopupWindow {
     readonly property bool sinkMuted: AudioService.sinkMuted
     readonly property bool micMuted: AudioService.sourceMuted
 
-    // ---------- Яскравість (BrightnessService) ----------
+    // ---------- Яскравість (BrightnessService + DDC/CI) ----------
     readonly property string briDev: BrightnessService.device
-    readonly property bool briAvailable: BrightnessService.available
+    readonly property bool briAvailable: BrightnessService.available || CtrlService.externalDisplays.length > 0
     readonly property real briVal: BrightnessService.value
     readonly property real briMax: BrightnessService.maxValue
     readonly property real briPending: BrightnessService.pending
+    property bool briExpanded: false
 
     function applyBrightness() { BrightnessService.applyBrightness() }
     function refreshBrightness() { BrightnessService.refresh() }
@@ -486,11 +487,13 @@ PopupWindow {
                             }
                         }
 
-                        // Яскравість: sysfs eDP-панель; запис через brightnessctl
+                        // Яскравість: sysfs eDP-панель + зовнішні монітори DDC/CI
                         Card {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            Layout.preferredHeight: 74
+                            Layout.preferredHeight: root.briExpanded && CtrlService.externalDisplays.length > 0
+                                ? (74 + 26 * (1 + CtrlService.externalDisplays.length))
+                                : 74
                             radius: Theme.radiusLg
                             clip: true
 
@@ -502,7 +505,7 @@ PopupWindow {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Layout.alignment: Qt.AlignVCenter
-                                    spacing: 8
+                                    spacing: 6
 
                                     Rectangle {
                                         implicitWidth: 30
@@ -538,6 +541,33 @@ PopupWindow {
                                         elide: Text.ElideRight
                                     }
 
+                                    // Кнопка-стрілка для індивідуальних повзунків (>1 дисплея)
+                                    Rectangle {
+                                        visible: CtrlService.externalDisplays.length > 0
+                                        implicitWidth: 20
+                                        implicitHeight: 20
+                                        radius: 6
+                                        color: briExpMa.containsMouse ? Theme.glassBgHover : "transparent"
+                                        border.width: root.briExpanded ? 1 : 0
+                                        border.color: Theme.accent
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: root.briExpanded ? "󰅀" : "󰅂"
+                                            color: root.briExpanded ? Theme.accent : Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                        }
+
+                                        MouseArea {
+                                            id: briExpMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.briExpanded = !root.briExpanded
+                                        }
+                                    }
+
                                     Text {
                                         text: root.briAvailable ? Math.round((root.briPending >= 0 ? root.briPending : root.briVal) * 100) + "%" : "N/A"
                                         color: root.briAvailable ? Theme.text : Theme.textMuted
@@ -545,9 +575,9 @@ PopupWindow {
                                         font.pixelSize: 12
                                         font.bold: true
                                         horizontalAlignment: Text.AlignRight
-                                        Layout.preferredWidth: 48
-                                        Layout.minimumWidth: 48
-                                        Layout.maximumWidth: 48
+                                        Layout.preferredWidth: 42
+                                        Layout.minimumWidth: 42
+                                        Layout.maximumWidth: 42
 
                                         Behavior on color { ColorAnimation { duration: Theme.animFast } }
                                     }
@@ -563,6 +593,61 @@ PopupWindow {
 
                                     onMoved: {
                                         BrightnessService.setPending(value)
+                                    }
+                                }
+
+                                // Індивідуальні повзунки для кожного монітора (eDP + зовнішні DDC/CI)
+                                ColumnLayout {
+                                    visible: root.briExpanded && CtrlService.externalDisplays.length > 0
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 2
+                                    spacing: 4
+
+                                    RowLayout {
+                                        visible: BrightnessService.available
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            text: "eDP"
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 9
+                                            Layout.preferredWidth: 42
+                                            elide: Text.ElideRight
+                                        }
+                                        MiniSlider {
+                                            Layout.fillWidth: true
+                                            external: root.briVal
+                                            hold: true
+                                            fill: Theme.accent
+                                            onMoved: BrightnessService.setInternalPercent(Math.round(value * 100))
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: CtrlService.externalDisplays
+                                        delegate: RowLayout {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            spacing: 6
+
+                                            Text {
+                                                text: String(modelData.connector || modelData.name || ("i2c-" + modelData.bus))
+                                                color: Theme.textMuted
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 9
+                                                Layout.preferredWidth: 42
+                                                elide: Text.ElideRight
+                                            }
+                                            MiniSlider {
+                                                Layout.fillWidth: true
+                                                external: Number(modelData.percent || 50) / 100.0
+                                                hold: true
+                                                fill: Theme.accent
+                                                onMoved: BrightnessService.setExternalPercent(modelData.bus, Math.round(value * 100))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -599,6 +684,7 @@ PopupWindow {
                 ToolsTab {
                     id: toolsPage
                     active: root.visible && root.currentPage === "tools"
+                    onRequestClosePanel: root.closePanel()
                 }
 
                 PowerPanel {

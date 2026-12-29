@@ -85,6 +85,155 @@ fn get_i16(map: &HashMap<String, OwnedValue>, key: &str) -> Option<i16> {
     map.get(key).and_then(|v| i16::try_from(v.clone()).ok())
 }
 
+fn get_u32(map: &HashMap<String, OwnedValue>, key: &str) -> Option<u32> {
+    map.get(key).and_then(|v| u32::try_from(v.clone()).ok())
+}
+
+fn get_f64(map: &HashMap<String, OwnedValue>, key: &str) -> Option<f64> {
+    map.get(key).and_then(|v| f64::try_from(v.clone()).ok())
+}
+
+#[derive(Debug, Clone)]
+pub struct UpowerPeripheral {
+    pub native_path: String,
+    pub serial: String,
+    pub model: String,
+    pub percentage: u8,
+}
+
+fn is_peripheral_upower_type(dev_type: u32) -> bool {
+    // UPower DeviceType enum:
+    // 5 = Mouse, 6 = Keyboard, 12 = GamingInput, 16 = Speakers,
+    // 17 = Headphones, 18 = Headset, 19 = OtherAudio
+    matches!(dev_type, 5 | 6 | 12 | 16 | 17 | 18 | 19)
+}
+
+fn normalize_id(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn read_upower_peripherals(conn: &Connection) -> Vec<UpowerPeripheral> {
+    let Ok(reply) = conn.call_method(
+        Some("org.freedesktop.UPower"),
+        "/org/freedesktop/UPower",
+        Some("org.freedesktop.UPower"),
+        "EnumerateDevices",
+        &(),
+    ) else {
+        return Vec::new();
+    };
+    let Ok(paths) = reply.body().deserialize::<Vec<OwnedObjectPath>>() else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for path in paths {
+        let p = path.as_str();
+        if p.contains("/battery_BAT") || p.contains("/line_power_") || p.ends_with("/DisplayDevice") {
+            continue;
+        }
+        let Ok(props_reply) = conn.call_method(
+            Some("org.freedesktop.UPower"),
+            p,
+            Some("org.freedesktop.DBus.Properties"),
+            "GetAll",
+            &("org.freedesktop.UPower.Device",),
+        ) else {
+            continue;
+        };
+        let Ok(props) = props_reply
+            .body()
+            .deserialize::<HashMap<String, OwnedValue>>()
+        else {
+            continue;
+        };
+        if get_bool(&props, "PowerSupply") {
+            continue;
+        }
+        let dev_type = get_u32(&props, "Type").unwrap_or(0);
+        if !is_peripheral_upower_type(dev_type) {
+            continue;
+        }
+        let Some(pct_f) = get_f64(&props, "Percentage") else {
+            continue;
+        };
+        if !pct_f.is_finite() || pct_f < 0.0 {
+            continue;
+        }
+        // UPower may report 0% for absent/unreadable devices when State == 0 (Unknown) and !IsPresent
+        let is_present = props
+            .get("IsPresent")
+            .and_then(|v| bool::try_from(v.clone()).ok())
+            .unwrap_or(true);
+        if !is_present && pct_f <= 0.0 {
+            continue;
+        }
+        let percentage = pct_f.round().clamp(0.0, 100.0) as u8;
+        out.push(UpowerPeripheral {
+            native_path: get_str(&props, "NativePath"),
+            serial: get_str(&props, "Serial"),
+            model: get_str(&props, "Model"),
+            percentage,
+        });
+    }
+    out
+}
+
+pub fn merge_upower_batteries(devices: &mut [BtDevice], upower: &[UpowerPeripheral]) {
+    if upower.is_empty() {
+        return;
+    }
+    let mut used = vec![false; upower.len()];
+    for dev in devices.iter_mut() {
+        if dev.battery_percent.is_some() {
+            continue;
+        }
+        let dev_mac_norm = normalize_id(&dev.mac);
+        let dev_name_l = dev.name.trim().to_lowercase();
+        let dev_alias_l = dev.alias.trim().to_lowercase();
+
+        let matched_idx = upower.iter().enumerate().find_map(|(idx, u)| {
+            if used[idx] {
+                return None;
+            }
+            // 1. Exact BlueZ object path or MAC inside NativePath
+            if !u.native_path.is_empty() {
+                if !dev.path.is_empty() && u.native_path.contains(&dev.path) {
+                    return Some(idx);
+                }
+                if dev_mac_norm.len() == 12 && normalize_id(&u.native_path).contains(&dev_mac_norm) {
+                    return Some(idx);
+                }
+            }
+            // 2. Serial == MAC address
+            if dev_mac_norm.len() == 12 && !u.serial.is_empty() && normalize_id(&u.serial) == dev_mac_norm {
+                return Some(idx);
+            }
+            // 3. Model == Name or Alias (only for connected devices to avoid stale name collisions)
+            if dev.connected && !u.model.is_empty() {
+                let model_l = u.model.trim().to_lowercase();
+                if (!dev_name_l.is_empty() && model_l == dev_name_l)
+                    || (!dev_alias_l.is_empty() && model_l == dev_alias_l)
+                {
+                    return Some(idx);
+                }
+            }
+            None
+        });
+
+        if let Some(idx) = matched_idx {
+            used[idx] = true;
+            let pct = upower[idx].percentage;
+            dev.battery_percent = Some(pct);
+            dev.battery_available = true;
+            dev.battery = pct as f64 / 100.0;
+        }
+    }
+}
+
 fn fetch_objects(conn: &Connection) -> Result<ManagedObjects, String> {
     let reply = conn
         .call_method(
@@ -186,6 +335,9 @@ pub fn read_state(conn: &Connection) -> BluetoothState {
             rssi: get_i16(dev, "RSSI"),
         });
     }
+
+    let upower = read_upower_peripherals(conn);
+    merge_upower_batteries(&mut devices, &upower);
 
     devices.sort_by(|a, b| {
         b.connected
@@ -310,4 +462,66 @@ pub fn remove(conn: &Connection, mac_or_path: &str) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_dev(path: &str, mac: &str, name: &str, connected: bool, bat: Option<u8>) -> BtDevice {
+        BtDevice {
+            path: path.to_string(),
+            dbus_path: path.to_string(),
+            mac: mac.to_string(),
+            address: mac.to_string(),
+            name: name.to_string(),
+            alias: name.to_string(),
+            icon: "audio-headset".to_string(),
+            paired: true,
+            bonded: true,
+            connected,
+            trusted: true,
+            blocked: false,
+            battery_available: bat.is_some(),
+            battery: bat.map(|v| v as f64 / 100.0).unwrap_or(0.0),
+            battery_percent: bat,
+            rssi: None,
+        }
+    }
+
+    #[test]
+    fn merges_upower_by_native_path_serial_and_model_without_duplicates() {
+        let mut devs = vec![
+            mk_dev("/org/bluez/hci0/dev_00_11_22_33_44_55", "00:11:22:33:44:55", "Studio BT Headset", true, None),
+            mk_dev("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", "AA:BB:CC:DD:EE:FF", "MX Master 3S", true, Some(88)),
+            mk_dev("/org/bluez/hci0/dev_11_22_33_44_55_66", "11:22:33:44:55:66", "DualSense Wireless Controller", true, None),
+        ];
+        let upower = vec![
+            UpowerPeripheral {
+                native_path: "/org/bluez/hci0/dev_00_11_22_33_44_55".to_string(),
+                serial: "00:11:22:33:44:55".to_string(),
+                model: "Studio BT Headset".to_string(),
+                percentage: 50,
+            },
+            UpowerPeripheral {
+                native_path: "/sys/devices/hid0".to_string(),
+                serial: "aa-bb-cc-dd-ee-ff".to_string(),
+                model: "MX Master 3S".to_string(),
+                percentage: 12, // Should NOT override BlueZ Battery1 (88%)
+            },
+            UpowerPeripheral {
+                native_path: "/sys/devices/hid1".to_string(),
+                serial: "".to_string(),
+                model: "DualSense Wireless Controller".to_string(),
+                percentage: 14,
+            },
+        ];
+
+        merge_upower_batteries(&mut devs, &upower);
+        assert_eq!(devs[0].battery_percent, Some(50));
+        assert!(devs[0].battery_available);
+        assert_eq!(devs[1].battery_percent, Some(88));
+        assert_eq!(devs[2].battery_percent, Some(14));
+        assert!(devs[2].battery_available);
+    }
 }

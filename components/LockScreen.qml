@@ -107,6 +107,8 @@ Scope {
             if (LockService.locked) {
                 lockRoot._resetAuthState()
                 lockRoot._refreshClock()
+                if (Config.audioAutoPauseOnLock && MediaAudioService.active)
+                    MediaAudioService.pauseAll("screen_lock")
             } else {
                 lockRoot._resetAuthState()
                 Qt.callLater(gc)

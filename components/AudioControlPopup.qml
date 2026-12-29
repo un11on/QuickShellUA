@@ -46,7 +46,9 @@ PopupWindow {
     readonly property bool sinkMuted: sink && sink.audio ? sink.audio.muted : false
     readonly property real sourceVolume: source && source.audio ? source.audio.volume : 0.0
     readonly property bool sourceMuted: source && source.audio ? source.audio.muted : false
-    readonly property real sourcePeak: Math.max(0, Math.min(1, peakMonitor.peak * 1.2))
+    readonly property real sourcePeak: root.sourceMuted
+        ? 0.0
+        : Math.max(0, Math.min(1, Math.max(MediaAudioService.micPeak, peakMonitor.peak * 1.2)))
     readonly property bool peakSupported: {
         if (!source || !source.audio)
             return false
@@ -75,8 +77,19 @@ PopupWindow {
     }
 
     function updatePeakMonitor() {
-        peakMonitor.enabled = root.peakSupported && root.visible
-            && root.currentTab === "input"
+        var onInput = root.visible && root.currentTab === "input"
+        peakMonitor.enabled = root.peakSupported && onInput
+        if (onInput && MediaAudioService.active) {
+            MediaAudioService.startMicMeter()
+        } else {
+            MediaAudioService.stopMicMeter()
+            if (!root.visible && MediaAudioService.voiceCheckState !== "idle")
+                MediaAudioService.cancelVoiceCheck()
+        }
+    }
+
+    Component.onDestruction: {
+        MediaAudioService.stopMicMeter()
     }
 
     Component.onCompleted: {
@@ -151,6 +164,36 @@ PopupWindow {
         return out
     }
 
+    readonly property bool eqActive: MediaAudioService.eqPreset !== "flat" && Config.audioEqPreset !== "flat"
+    readonly property var displaySink: {
+        if (root.eqActive && MediaAudioService.eqTargetSink !== "") {
+            var values = Pipewire.nodes.values || []
+            for (var i = 0; i < values.length; ++i) {
+                var n = values[i]
+                if (n && String(n.name || "") === MediaAudioService.eqTargetSink)
+                    return n
+            }
+        }
+        return root.sink
+    }
+
+    function eqPresetDisplayName(p) {
+        if (p === "bass") return "Bass Boost"
+        if (p === "voice") return "Voice"
+        if (p === "night") return "Night"
+        return "Flat"
+    }
+
+    function isInternalEqNode(node) {
+        if (!node) return false
+        var name = String(node.name || "").toLowerCase()
+        var desc = String(node.description || "").toLowerCase()
+        var nick = String(node.nickname || "").toLowerCase()
+        return name === "qsua_eq_sink" || name === "qsua_eq_playback"
+            || name.indexOf("qsua_eq") === 0 || name.indexOf("quickshellua_eq") === 0
+            || desc.indexOf("quickshellua eq") >= 0 || nick.indexOf("quickshellua eq") >= 0
+    }
+
     function buildDeviceList(isSink) {
         var values = Pipewire.nodes.values || []
         var fallback = isSink ? Pipewire.defaultAudioSink : Pipewire.defaultAudioSource
@@ -163,6 +206,8 @@ PopupWindow {
             if (isSink) {
                 if ((type & PwNodeType.AudioSink) !== PwNodeType.AudioSink)
                     continue
+                if (root.isInternalEqNode(node))
+                    continue
             } else {
                 if ((type & PwNodeType.AudioSource) !== PwNodeType.AudioSource)
                     continue
@@ -172,8 +217,9 @@ PopupWindow {
             out.push(node)
         }
         out.sort(function(a, b) {
-            var ad = a === fallback
-            var bd = b === fallback
+            var activeNode = isSink ? root.displaySink : fallback
+            var ad = a === activeNode
+            var bd = b === activeNode
             if (ad !== bd)
                 return ad ? -1 : 1
             return root.nodeTitle(a).toLowerCase().localeCompare(
@@ -190,6 +236,8 @@ PopupWindow {
             if (!node || !node.isStream || !node.audio)
                 continue
             if ((node.type & PwNodeType.AudioOutStream) !== PwNodeType.AudioOutStream)
+                continue
+            if (root.isInternalEqNode(node))
                 continue
             out.push(node)
         }
@@ -454,9 +502,22 @@ PopupWindow {
     // Actions
     // =========================================================================
     function switchSink(node) {
-        if (!node || node === Pipewire.defaultAudioSink)
+        if (!node)
+            return
+        if (root.eqActive) {
+            if (MediaAudioService.eqTargetSink === String(node.name || ""))
+                return
+            root.clearError()
+            MediaAudioService.markManualSwitch(2000)
+            if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name)
+                MediaAudioService.setDefaultSink(String(node.name))
+            return
+        }
+        if (node === Pipewire.defaultAudioSink)
             return
         root.clearError()
+        if (MediaAudioService.active)
+            MediaAudioService.markManualSwitch(1500)
         Pipewire.preferredDefaultAudioSink = node
         if (MediaAudioService.active && MediaAudioService.audioAvailable && node.name)
             MediaAudioService.setDefaultSink(String(node.name))
@@ -827,7 +888,7 @@ PopupWindow {
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: root.deviceIcon(root.sink, false)
+                                        text: root.deviceIcon(root.displaySink, false)
                                         color: root.sinkMuted ? Theme.accentRed : Theme.accent
                                         font.family: Theme.fontMono
                                         font.pixelSize: 17
@@ -841,9 +902,14 @@ PopupWindow {
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: root.sink
-                                            ? root.nodeTitle(root.sink)
-                                            : I18n.t("audiocontrolpopup.no_output_device")
+                                        text: {
+                                            if (!root.displaySink)
+                                                return I18n.t("audiocontrolpopup.no_output_device")
+                                            var base = root.nodeTitle(root.displaySink)
+                                            if (root.eqActive)
+                                                return base + " · EQ: " + root.eqPresetDisplayName(MediaAudioService.eqPreset)
+                                            return base
+                                        }
                                         color: Theme.text
                                         font.family: Theme.fontFamily
                                         font.pixelSize: 11
@@ -853,9 +919,9 @@ PopupWindow {
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: root.sink
+                                        text: root.displaySink
                                             ? I18n.t("audiocontrolpopup.connection_active", {
-                                                connection: root.connectionLabel(root.sink)
+                                                connection: root.connectionLabel(root.displaySink)
                                             })
                                             : I18n.t("audiocontrolpopup.check_pipewire")
                                         color: Theme.textMuted
@@ -937,6 +1003,92 @@ PopupWindow {
                         }
                     }
 
+                    // Компактний швидкий еквалайзер PipeWire (Flat / Bass / Voice / Night)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        radius: Theme.radiusMd
+                        color: Theme.glassCard
+                        border.color: Theme.softBorder
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 8
+                            spacing: 8
+
+                            Text {
+                                text: I18n.t("audio_dsp.equalizer")
+                                color: Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 10
+                                font.weight: Font.Medium
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Rectangle {
+                                Layout.preferredWidth: eqRow.implicitWidth + 4
+                                Layout.preferredHeight: 26
+                                radius: 7
+                                color: Theme.bgSurface
+                                border.color: Theme.softBorder
+                                border.width: 1
+
+                                Row {
+                                    id: eqRow
+                                    anchors.centerIn: parent
+                                    spacing: 2
+
+                                    Repeater {
+                                        model: [
+                                            { id: "flat",  label: "Flat"  },
+                                            { id: "bass",  label: "Bass"  },
+                                            { id: "voice", label: "Voice" },
+                                            { id: "night", label: "Night" }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            id: eqPill
+                                            required property var modelData
+                                            readonly property bool selected: Config.audioEqPreset === modelData.id
+                                            width: eqTxt.implicitWidth + 14
+                                            height: 22
+                                            radius: 5
+                                            color: selected
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                                : (eqMa.containsMouse ? Theme.glassBgHover : "transparent")
+                                            border.width: selected ? 1 : 0
+                                            border.color: Theme.accent
+
+                                            Text {
+                                                id: eqTxt
+                                                anchors.centerIn: parent
+                                                text: eqPill.modelData.label
+                                                color: eqPill.selected ? Theme.accent : Theme.textSub
+                                                font.family: Theme.fontUi
+                                                font.pixelSize: 10
+                                                font.weight: eqPill.selected ? Font.DemiBold : Font.Normal
+                                            }
+
+                                            MouseArea {
+                                                id: eqMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    Config.setProp("Audio.eqPreset", eqPill.modelData.id)
+                                                    MediaAudioService.setEqPreset(eqPill.modelData.id)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
@@ -993,7 +1145,7 @@ PopupWindow {
                             title: root.deviceTitle(modelData, false)
                             subtitle: root.deviceSubtitle(modelData, false)
                             icon: root.deviceIcon(modelData, false)
-                            active: modelData === Pipewire.defaultAudioSink
+                            active: modelData === root.displaySink
                             muted: modelData.audio ? modelData.audio.muted : false
                             volume: modelData.audio ? modelData.audio.volume : 0
                             onActivated: root.switchSink(modelData)
@@ -1264,7 +1416,7 @@ PopupWindow {
                                 }
 
                                 Rectangle {
-                                    visible: root.peakSupported
+                                    visible: !root.sourceMuted && (root.peakSupported || MediaAudioService.active)
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 6
                                     radius: 3
@@ -1295,7 +1447,7 @@ PopupWindow {
                                 }
 
                                 Text {
-                                    visible: root.peakSupported
+                                    visible: !root.sourceMuted && (root.peakSupported || MediaAudioService.active)
                                     text: root.sourcePeak > 0.01
                                         ? Math.round(root.sourcePeak * 100) + "%" : "—"
                                     color: Theme.textMuted
@@ -1306,7 +1458,17 @@ PopupWindow {
                                 }
 
                                 Text {
-                                    visible: !root.peakSupported
+                                    visible: root.sourceMuted
+                                    Layout.fillWidth: true
+                                    text: I18n.t("audio_dsp.mic_muted")
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 9
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    visible: !root.sourceMuted && !root.peakSupported && !MediaAudioService.active
                                     Layout.fillWidth: true
                                     text: I18n.t("audiocontrolpopup.indicator_is_not_available_for_this_device")
                                     color: Theme.textMuted
@@ -1314,6 +1476,130 @@ PopupWindow {
                                     font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 8
                                     elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
+                    // Voice Check (тест голосу + шумоподавлення PipeWire/RNNoise)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 40
+                        radius: Theme.radiusMd
+                        color: Theme.glassCard
+                        border.color: Theme.softBorder
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
+
+                            // Кнопка «Перевірити голос» з прогресом Запис… → Відтворення…
+                            Rectangle {
+                                id: voiceTestBtn
+                                readonly property string st: MediaAudioService.voiceCheckState
+                                readonly property bool busy: st !== "idle"
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 26
+                                radius: 7
+                                clip: true
+                                color: busy
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                    : (voiceTestMa.containsMouse ? Theme.glassBgHover : Theme.bgSurface)
+                                border.width: 1
+                                border.color: busy ? Theme.accent : Theme.softBorder
+
+                                // Тонка смужка прогресу знизу кнопки
+                                Rectangle {
+                                    visible: voiceTestBtn.busy
+                                    anchors.left: parent.left
+                                    anchors.bottom: parent.bottom
+                                    height: 2
+                                    width: parent.width * MediaAudioService.voiceCheckProgress
+                                    color: voiceTestBtn.st === "recording" ? Theme.accentRed : Theme.accent
+                                }
+
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 5
+                                    Text {
+                                        text: voiceTestBtn.st === "recording" ? "󰍬"
+                                            : (voiceTestBtn.st === "playing" ? "󰕾" : "󰍬")
+                                        color: voiceTestBtn.st === "recording" ? Theme.accentRed : Theme.accent
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                    }
+                                    Text {
+                                        text: voiceTestBtn.st === "recording"
+                                            ? I18n.t("audio_dsp.voice_recording")
+                                            : (voiceTestBtn.st === "playing"
+                                                ? I18n.t("audio_dsp.voice_playing")
+                                                : I18n.t("audio_dsp.voice_check"))
+                                        color: voiceTestBtn.busy ? Theme.text : Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                        font.weight: Font.Medium
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: voiceTestMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (voiceTestBtn.busy)
+                                            MediaAudioService.cancelVoiceCheck()
+                                        else
+                                            MediaAudioService.startVoiceCheck()
+                                    }
+                                }
+                            }
+
+                            // Тумблер «Шумоподавлення»
+                            Rectangle {
+                                id: denoiseBtn
+                                readonly property bool active: Config.audioMicDenoise || MediaAudioService.denoiseEnabled
+                                Layout.preferredWidth: denoiseRow.implicitWidth + 16
+                                Layout.preferredHeight: 26
+                                radius: 7
+                                color: active
+                                    ? Qt.rgba(Theme.accentGreen.r, Theme.accentGreen.g, Theme.accentGreen.b, 0.18)
+                                    : (denoiseMa.containsMouse ? Theme.glassBgHover : Theme.bgSurface)
+                                border.width: 1
+                                border.color: active ? Theme.accentGreen : Theme.softBorder
+
+                                RowLayout {
+                                    id: denoiseRow
+                                    anchors.centerIn: parent
+                                    spacing: 5
+                                    Text {
+                                        text: "󰺢"
+                                        color: denoiseBtn.active ? Theme.accentGreen : Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                    }
+                                    Text {
+                                        text: I18n.t("audio_dsp.denoise")
+                                        color: denoiseBtn.active ? Theme.accentGreen : Theme.textSub
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 10
+                                        font.weight: Font.Medium
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: denoiseMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        var next = !denoiseBtn.active
+                                        Config.setProp("Audio.micDenoise", next)
+                                        MediaAudioService.setDenoise(next)
+                                    }
                                 }
                             }
                         }

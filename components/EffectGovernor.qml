@@ -24,12 +24,12 @@ QtObject {
         ? HyprService.fullscreen
         : root._fallbackFullscreen
 
-    readonly property bool powerSaver: CtrlService.powerAvailable
-        && CtrlService.powerProfile === "power-saver"
+    readonly property bool powerSaver: (CtrlService.powerAvailable
+        && CtrlService.powerProfile === "power-saver") || EcoModeService.ecoActive
     readonly property bool lowPower: powerSaver || Theme.effectsPerformanceMode
     readonly property int targetFps: lowPower ? 20 : 30
     readonly property int frameIntervalMs: Math.round(1000 / targetFps)
-    readonly property bool paused: !Theme.animEnabled || root.fullscreenActive
+    readonly property bool paused: !Theme.animEnabled || root.fullscreenActive || EcoModeService.ecoActive
     readonly property bool clockRunning: root._consumers > 0 && !root.paused
 
     readonly property url shaderUrl: Qt.resolvedUrl("../shaders/theme_effects.frag.qsb")

@@ -1,3 +1,4 @@
+pub mod dsp;
 pub mod lyrics;
 mod mpris;
 mod pulse;
@@ -39,6 +40,32 @@ enum OutEvent {
     Spectrum {
         bars: Vec<f32>,
         backend: &'static str,
+    },
+    #[serde(rename = "autoPaused")]
+    AutoPaused {
+        reason: &'static str,
+        count: usize,
+    },
+    #[serde(rename = "micLevel")]
+    MicLevel {
+        peak: f32,
+        rms: f32,
+    },
+    #[serde(rename = "voiceCheck")]
+    VoiceCheck {
+        state: &'static str,
+        progress: f32,
+    },
+    #[serde(rename = "dspState")]
+    DspState {
+        #[serde(rename = "eqPreset")]
+        eq_preset: &'static str,
+        #[serde(rename = "eqTargetSink")]
+        eq_target_sink: String,
+        #[serde(rename = "denoiseEnabled")]
+        denoise_enabled: bool,
+        #[serde(rename = "denoiseBackend")]
+        denoise_backend: &'static str,
     },
     Reply {
         id: JsonValue,
@@ -270,56 +297,306 @@ impl VizController {
     }
 }
 
-fn spawn_pulse_watcher(emitter: Emitter, viz: VizController) {
-    thread::spawn(move || loop {
-        let Ok(mut sub) = pulse::PulseClient::connect() else {
-            thread::sleep(Duration::from_secs(3));
-            continue;
-        };
-        if sub.subscribe().is_err() {
-            thread::sleep(Duration::from_secs(3));
-            continue;
-        }
-        // Block indefinitely on UNIX socket until PipeWire/Pulse pushes an event (0% idle CPU)
-        sub.set_read_timeout(None);
+#[derive(Debug, Clone)]
+struct AutoPauseState {
+    on_headphone_disconnect: bool,
+    on_lock: bool,
+    manual_switch_until: Option<Instant>,
+}
 
-        let (tx, rx) = mpsc::channel::<()>();
-        let em = emitter.clone();
-        let viz_c = viz.clone();
-        let reader_handle = thread::spawn(move || {
-            let mut last = pulse::AudioState::default();
-            while rx.recv().is_ok() {
-                // Coalesce rapid volume slider bursts over 55ms
-                let deadline = Instant::now() + Duration::from_millis(55);
-                loop {
-                    let rem = deadline.saturating_duration_since(Instant::now());
-                    if rem.is_zero() {
-                        break;
+impl Default for AutoPauseState {
+    fn default() -> Self {
+        Self {
+            on_headphone_disconnect: true,
+            on_lock: true,
+            manual_switch_until: None,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct AutoPauseController {
+    inner: Arc<Mutex<AutoPauseState>>,
+}
+
+impl AutoPauseController {
+    fn set_config(&self, on_headphone_disconnect: Option<bool>, on_lock: Option<bool>) {
+        if let Ok(mut st) = self.inner.lock() {
+            if let Some(v) = on_headphone_disconnect {
+                st.on_headphone_disconnect = v;
+            }
+            if let Some(v) = on_lock {
+                st.on_lock = v;
+            }
+        }
+    }
+
+    fn mark_manual_switch(&self, window: Duration) {
+        if let Ok(mut st) = self.inner.lock() {
+            st.manual_switch_until = Some(Instant::now() + window);
+        }
+    }
+
+    fn should_pause_on_disconnect(&self) -> bool {
+        let Ok(st) = self.inner.lock() else {
+            return false;
+        };
+        if !st.on_headphone_disconnect {
+            return false;
+        }
+        if let Some(until) = st.manual_switch_until {
+            if Instant::now() < until {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn should_pause_on_lock(&self) -> bool {
+        self.inner.lock().map(|st| st.on_lock).unwrap_or(false)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SinkKind {
+    Headphones,
+    Speaker,
+    Other,
+}
+
+pub fn classify_sink(name: &str, description: &str, active_port: &str) -> SinkKind {
+    let n = name.to_lowercase();
+    let d = description.to_lowercase();
+    let p = active_port.to_lowercase();
+
+    if n.starts_with("bluez_output.")
+        || n.contains("bluez")
+        || n.contains("a2dp")
+        || n.contains("headset")
+    {
+        return SinkKind::Headphones;
+    }
+    if p.contains("headphone") || p.contains("headset") || p.contains("earphone") {
+        return SinkKind::Headphones;
+    }
+    if p.contains("speaker")
+        || n.contains("speaker")
+        || d.contains("speaker")
+        || d.contains("built-in")
+        || d.contains("internal")
+        || n.contains("analog-stereo")
+        || n.contains("pci-")
+    {
+        return SinkKind::Speaker;
+    }
+    SinkKind::Other
+}
+
+pub fn should_auto_pause_sink_transition(
+    prev: Option<(&str, &str, &str)>,
+    curr: Option<(&str, &str, &str)>,
+) -> bool {
+    let Some((pn, pd, pp)) = prev else {
+        return false;
+    };
+    let Some((cn, cd, cp)) = curr else {
+        return false;
+    };
+    // Switching to/from our virtual EQ sink is never a headphone disconnect!
+    if dsp::is_virtual_eq_sink(pn) || dsp::is_virtual_eq_sink(cn) {
+        return false;
+    }
+    if pn == cn && pp == cp {
+        return false;
+    }
+    classify_sink(pn, pd, pp) == SinkKind::Headphones
+        && classify_sink(cn, cd, cp) == SinkKind::Speaker
+}
+
+fn default_sink_tuple(st: &pulse::AudioState) -> Option<(&str, &str, &str)> {
+    st.sinks
+        .iter()
+        .find(|s| s.is_default || (!st.default_sink.is_empty() && s.name == st.default_sink))
+        .map(|s| (s.name.as_str(), s.description.as_str(), s.active_port.as_str()))
+}
+
+fn spawn_pulse_watcher(
+    emitter: Emitter,
+    viz: VizController,
+    auto_pause: AutoPauseController,
+    eq_ctrl: dsp::EqController,
+    denoise_ctrl: dsp::DenoiseController,
+    initial_audio: pulse::AudioState,
+) {
+    thread::spawn(move || {
+        let last_shared = Arc::new(Mutex::new(initial_audio));
+        loop {
+            let Ok(mut sub) = pulse::PulseClient::connect() else {
+                thread::sleep(Duration::from_secs(3));
+                continue;
+            };
+            if sub.subscribe().is_err() {
+                thread::sleep(Duration::from_secs(3));
+                continue;
+            }
+            // Block indefinitely on UNIX socket until PipeWire/Pulse pushes an event (0% idle CPU)
+            sub.set_read_timeout(None);
+
+            let (tx, rx) = mpsc::channel::<()>();
+            let em = emitter.clone();
+            let viz_c = viz.clone();
+            let ap = auto_pause.clone();
+            let eq_c = eq_ctrl.clone();
+            let dn_c = denoise_ctrl.clone();
+            let last_ref = last_shared.clone();
+            let reader_handle = thread::spawn(move || {
+                let mpris_conn = Connection::session().ok();
+                while rx.recv().is_ok() {
+                    // Coalesce rapid volume slider bursts over 55ms
+                    let deadline = Instant::now() + Duration::from_millis(55);
+                    loop {
+                        let rem = deadline.saturating_duration_since(Instant::now());
+                        if rem.is_zero() {
+                            break;
+                        }
+                        match rx.recv_timeout(rem) {
+                            Ok(()) => continue,
+                            Err(mpsc::RecvTimeoutError::Timeout) => break,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        }
                     }
-                    match rx.recv_timeout(rem) {
-                        Ok(()) => continue,
-                        Err(mpsc::RecvTimeoutError::Timeout) => break,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    if let Ok(mut q) = pulse::PulseClient::connect() {
+                        if let Ok(st) = q.read_state() {
+                            viz_c.set_has_streams(!st.streams.is_empty());
+                            let mut trigger_pause = false;
+                            let mut teardown_eq = false;
+                            let mut changed = false;
+                            if let Ok(mut last) = last_ref.lock() {
+                                if st != *last {
+                                    changed = true;
+                                    // Case 1: EQ active on Bluetooth/headphone target_physical_sink and that sink vanished!
+                                    if let Some(target) = eq_c.target_physical_sink() {
+                                        let still_present = st.sinks.iter().any(|s| s.name == target);
+                                        if !still_present {
+                                            teardown_eq = true;
+                                            if classify_sink(&target, "", "") == SinkKind::Headphones
+                                                && ap.should_pause_on_disconnect()
+                                            {
+                                                trigger_pause = true;
+                                            }
+                                        }
+                                    } else if should_auto_pause_sink_transition(
+                                        default_sink_tuple(&last),
+                                        default_sink_tuple(&st),
+                                    ) && ap.should_pause_on_disconnect()
+                                    {
+                                        trigger_pause = true;
+                                    }
+                                    *last = st.clone();
+                                }
+                            }
+                            if trigger_pause {
+                                if let Some(ref c) = mpris_conn {
+                                    let paused = mpris::pause_all_playing(c);
+                                    if paused > 0 {
+                                        em.emit(&OutEvent::AutoPaused {
+                                            reason: "headphone_disconnect",
+                                            count: paused,
+                                        });
+                                    }
+                                }
+                            }
+                            if teardown_eq {
+                                eq_c.teardown_without_restore();
+                                let (dn_on, dn_be) = dn_c.state();
+                                em.emit(&OutEvent::DspState {
+                                    eq_preset: eq_c.current_preset().as_str(),
+                                    eq_target_sink: String::new(),
+                                    denoise_enabled: dn_on,
+                                    denoise_backend: dn_be,
+                                });
+                            }
+                            if changed {
+                                em.emit(&OutEvent::Audio { data: st });
+                            }
+                        }
                     }
                 }
-                if let Ok(mut q) = pulse::PulseClient::connect() {
-                    if let Ok(st) = q.read_state() {
-                        viz_c.set_has_streams(!st.streams.is_empty());
-                        if st != last {
-                            last = st.clone();
-                            em.emit(&OutEvent::Audio { data: st });
+            });
+
+            while sub.read_packet().is_ok() {
+                let _ = tx.send(());
+            }
+            drop(tx);
+            let _ = reader_handle.join();
+            thread::sleep(Duration::from_secs(2));
+        }
+    });
+}
+
+fn spawn_lock_watcher(emitter: Emitter, auto_pause: AutoPauseController) {
+    thread::spawn(move || {
+        let Ok(sys_conn) = Connection::system() else {
+            return;
+        };
+        let rules = [
+            "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Session',member='Lock'",
+            "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+        ];
+        for rule in rules {
+            let _ = sys_conn.call_method(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                Some("org.freedesktop.DBus"),
+                "AddMatch",
+                &(rule,),
+            );
+        }
+
+        let session_conn = Connection::session().ok();
+        let iter = zbus::blocking::MessageIterator::from(&sys_conn);
+        for msg_res in iter {
+            let Ok(msg) = msg_res else {
+                continue;
+            };
+            let header = msg.header();
+            let iface = header.interface().map(|i| i.as_str()).unwrap_or("");
+            let member = header.member().map(|m| m.as_str()).unwrap_or("");
+
+            let mut locked = false;
+            if iface == "org.freedesktop.login1.Session" && member == "Lock" {
+                locked = true;
+            } else if iface == "org.freedesktop.DBus.Properties" && member == "PropertiesChanged" {
+                if let Ok((changed_iface, changed_props, _invalidated)) = msg
+                    .body()
+                    .deserialize::<(
+                        String,
+                        std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+                        Vec<String>,
+                    )>()
+                {
+                    if changed_iface == "org.freedesktop.login1.Session" {
+                        if let Some(v) = changed_props.get("LockedHint") {
+                            if bool::try_from(v.clone()).unwrap_or(false) {
+                                locked = true;
+                            }
                         }
                     }
                 }
             }
-        });
 
-        while sub.read_packet().is_ok() {
-            let _ = tx.send(());
+            if locked && auto_pause.should_pause_on_lock() {
+                if let Some(ref c) = session_conn {
+                    let paused = mpris::pause_all_playing(c);
+                    if paused > 0 {
+                        emitter.emit(&OutEvent::AutoPaused {
+                            reason: "screen_lock",
+                            count: paused,
+                        });
+                    }
+                }
+            }
         }
-        drop(tx);
-        let _ = reader_handle.join();
-        thread::sleep(Duration::from_secs(2));
     });
 }
 
@@ -647,19 +924,39 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
         initial_media.players.iter().any(|p| p.playing),
         !initial_audio.streams.is_empty(),
     );
+    let auto_pause = AutoPauseController::default();
+    let eq_ctrl = dsp::EqController::default();
+    let denoise_ctrl = dsp::DenoiseController::default();
+    let mic_meter = dsp::MicMeterController::default();
+    let voice_check = dsp::VoiceCheckController::default();
 
     emitter.emit(&OutEvent::Snapshot {
-        audio: initial_audio,
+        audio: initial_audio.clone(),
         media: initial_media,
         viz_backend: spectrum::SpectrumEngine::preferred_backend_name(),
+    });
+    let (dn_on, dn_be) = denoise_ctrl.state();
+    emitter.emit(&OutEvent::DspState {
+        eq_preset: eq_ctrl.current_preset().as_str(),
+        eq_target_sink: eq_ctrl.target_physical_sink().unwrap_or_default(),
+        denoise_enabled: dn_on,
+        denoise_backend: dn_be,
     });
 
     let (pulse_tx, pulse_rx) = mpsc::channel::<PulseTask>();
     spawn_pulse_cmd_worker(pulse_rx, emitter.clone(), preferred_bus.clone());
 
     viz.spawn_worker(emitter.clone());
-    spawn_pulse_watcher(emitter.clone(), viz.clone());
+    spawn_pulse_watcher(
+        emitter.clone(),
+        viz.clone(),
+        auto_pause.clone(),
+        eq_ctrl.clone(),
+        denoise_ctrl.clone(),
+        initial_audio,
+    );
     spawn_mpris_watcher(emitter.clone(), preferred_bus.clone(), viz.clone());
+    spawn_lock_watcher(emitter.clone(), auto_pause.clone());
 
     for line in rx {
         if shutdown.load(Ordering::Relaxed) {
@@ -742,7 +1039,24 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
             }
             "audio.set_default_sink" => {
                 let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                if pulse_tx
+                auto_pause.mark_manual_switch(Duration::from_millis(2000));
+                if eq_ctrl.is_active() && !dsp::is_virtual_eq_sink(&name) {
+                    let eq_c = eq_ctrl.clone();
+                    let dn_c = denoise_ctrl.clone();
+                    let em = emitter.clone();
+                    let req_id = cmd.id;
+                    thread::spawn(move || {
+                        let res = eq_c.retarget_physical_sink(&name).map(|_| ());
+                        let (dn_on, dn_be) = dn_c.state();
+                        em.emit(&OutEvent::DspState {
+                            eq_preset: eq_c.current_preset().as_str(),
+                            eq_target_sink: eq_c.target_physical_sink().unwrap_or_default(),
+                            denoise_enabled: dn_on,
+                            denoise_backend: dn_be,
+                        });
+                        reply(&em, req_id, res);
+                    });
+                } else if pulse_tx
                     .send(PulseTask::SetDefaultSink {
                         id: cmd.id.clone(),
                         name,
@@ -751,6 +1065,89 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 {
                     reply(&emitter, cmd.id, Err("pulse worker stopped".to_string()));
                 }
+            }
+            "audio.mark_manual_switch" => {
+                let ms = args.get("windowMs").and_then(|v| v.as_u64()).unwrap_or(1500).min(5000);
+                auto_pause.mark_manual_switch(Duration::from_millis(ms));
+                reply(&emitter, cmd.id, Ok(()));
+            }
+            "audio.set_auto_pause" => {
+                let on_disc = args.get("onHeadphoneDisconnect").and_then(|v| v.as_bool());
+                let on_lock = args.get("onLock").and_then(|v| v.as_bool());
+                auto_pause.set_config(on_disc, on_lock);
+                reply(&emitter, cmd.id, Ok(()));
+            }
+            "audio.eq.set" => {
+                let preset = dsp::EqPreset::parse(
+                    args.get("preset").and_then(|v| v.as_str()).unwrap_or("flat"),
+                );
+                auto_pause.mark_manual_switch(Duration::from_millis(2000));
+                let eq_c = eq_ctrl.clone();
+                let dn_c = denoise_ctrl.clone();
+                let em = emitter.clone();
+                let req_id = cmd.id;
+                thread::spawn(move || {
+                    let res = eq_c.set_preset(preset);
+                    let (dn_on, dn_be) = dn_c.state();
+                    match res {
+                        Ok(p) => {
+                            em.emit(&OutEvent::DspState {
+                                eq_preset: p.as_str(),
+                                eq_target_sink: eq_c.target_physical_sink().unwrap_or_default(),
+                                denoise_enabled: dn_on,
+                                denoise_backend: dn_be,
+                            });
+                            reply(&em, req_id, Ok(()));
+                        }
+                        Err(e) => reply(&em, req_id, Err(e)),
+                    }
+                });
+            }
+            "audio.denoise.set" => {
+                let enabled = args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+                let eq_c = eq_ctrl.clone();
+                let dn_c = denoise_ctrl.clone();
+                let em = emitter.clone();
+                let req_id = cmd.id;
+                thread::spawn(move || {
+                    let res = dn_c.set_enabled(enabled);
+                    match res {
+                        Ok((on, be)) => {
+                            em.emit(&OutEvent::DspState {
+                                eq_preset: eq_c.current_preset().as_str(),
+                                eq_target_sink: eq_c.target_physical_sink().unwrap_or_default(),
+                                denoise_enabled: on,
+                                denoise_backend: be,
+                            });
+                            reply(&em, req_id, Ok(()));
+                        }
+                        Err(e) => reply(&em, req_id, Err(e)),
+                    }
+                });
+            }
+            "audio.mic_meter" => {
+                let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("stop");
+                if action == "start" {
+                    let em = emitter.clone();
+                    mic_meter.start(move |peak, rms| {
+                        em.emit(&OutEvent::MicLevel { peak, rms });
+                    });
+                } else {
+                    mic_meter.stop();
+                }
+                reply(&emitter, cmd.id, Ok(()));
+            }
+            "audio.voice_check" => {
+                let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("start");
+                if action == "cancel" || action == "stop" {
+                    voice_check.cancel();
+                } else {
+                    let em = emitter.clone();
+                    voice_check.start(move |state, progress| {
+                        em.emit(&OutEvent::VoiceCheck { state, progress });
+                    });
+                }
+                reply(&emitter, cmd.id, Ok(()));
             }
             "audio.set_default_source" => {
                 let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -921,12 +1318,102 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                     reply(&em, req_id, res);
                 });
             }
+            "media.pause_all" => {
+                let reason = args.get("reason").and_then(|v| v.as_str()).unwrap_or("screen_lock");
+                let allowed = if reason == "screen_lock" {
+                    auto_pause.should_pause_on_lock()
+                } else {
+                    true
+                };
+                if allowed {
+                    if let Some(ref c) = session_conn {
+                        let paused = mpris::pause_all_playing(c);
+                        if paused > 0 {
+                            emitter.emit(&OutEvent::AutoPaused {
+                                reason: if reason == "headphone_disconnect" {
+                                    "headphone_disconnect"
+                                } else {
+                                    "screen_lock"
+                                },
+                                count: paused,
+                            });
+                        }
+                    }
+                }
+                reply(&emitter, cmd.id, Ok(()));
+            }
             other => {
                 reply(&emitter, cmd.id, Err(format!("unknown command: {other}")));
             }
         }
     }
 
-    // Ensure any active PipeWire capture node is torn down cleanly on exit
+    // Ensure any active PipeWire capture/filter nodes are torn down cleanly on exit
     viz.unsubscribe();
+    mic_meter.stop();
+    voice_check.cancel();
+    eq_ctrl.shutdown();
+    denoise_ctrl.shutdown();
+}
+
+#[cfg(test)]
+mod auto_pause_tests {
+    use super::*;
+
+    #[test]
+    fn bluetooth_to_speaker_triggers_auto_pause() {
+        let prev = Some((
+            "bluez_output.00_11_22_33_44_55.1",
+            "Studio BT Headset",
+            "headset-output",
+        ));
+        let curr = Some((
+            "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink",
+            "Built-in Audio Speaker",
+            "[Out] Speaker",
+        ));
+        assert!(should_auto_pause_sink_transition(prev, curr));
+    }
+
+    #[test]
+    fn wired_headphones_unplug_port_change_triggers_auto_pause() {
+        let prev = Some((
+            "alsa_output.pci-0000_00_1f.3.analog-stereo",
+            "Built-in Audio Analog Stereo",
+            "analog-output-headphones",
+        ));
+        let curr = Some((
+            "alsa_output.pci-0000_00_1f.3.analog-stereo",
+            "Built-in Audio Analog Stereo",
+            "analog-output-speaker",
+        ));
+        assert!(should_auto_pause_sink_transition(prev, curr));
+    }
+
+    #[test]
+    fn speaker_to_headphones_or_same_sink_does_not_pause() {
+        let spk = Some((
+            "alsa_output.pci-0000_00_1f.3.analog-stereo",
+            "Built-in Audio Speaker",
+            "analog-output-speaker",
+        ));
+        let bt = Some((
+            "bluez_output.00_11_22_33_44_55.1",
+            "Studio BT Headset",
+            "headset-output",
+        ));
+        assert!(!should_auto_pause_sink_transition(spk, bt));
+        assert!(!should_auto_pause_sink_transition(bt, bt));
+        assert!(!should_auto_pause_sink_transition(None, spk));
+    }
+
+    #[test]
+    fn manual_switch_window_suppresses_auto_pause() {
+        let ctrl = AutoPauseController::default();
+        assert!(ctrl.should_pause_on_disconnect());
+        ctrl.mark_manual_switch(Duration::from_millis(1500));
+        assert!(!ctrl.should_pause_on_disconnect());
+        ctrl.set_config(Some(false), Some(false));
+        assert!(!ctrl.should_pause_on_lock());
+    }
 }

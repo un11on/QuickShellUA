@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Controls 2.15
 import Quickshell.Bluetooth
 import ".."
 
@@ -42,6 +43,11 @@ Item {
 
     readonly property bool hasConnected: primaryConnected !== null
 
+    readonly property int connectedBattery: {
+        var _track = CtrlService.btDevices
+        return primaryConnected ? CtrlService.btBatteryPercentFor(primaryConnected) : -1
+    }
+
     readonly property string connectedName: {
         if (!primaryConnected)
             return ""
@@ -51,9 +57,21 @@ Item {
             : (String(primaryConnected.address || primaryConnected.mac || "").length >= 5
                 ? "BT " + String(primaryConnected.address || primaryConnected.mac).slice(-5)
                 : "Bluetooth")
-        if (primaryConnected.batteryAvailable && primaryConnected.batteryPercent !== undefined && primaryConnected.batteryPercent !== null)
-            return base + " " + Math.round(Number(primaryConnected.batteryPercent)) + "%"
+        if (root.connectedBattery >= 0)
+            return base + " " + root.connectedBattery + "%"
         return base
+    }
+
+    readonly property string tooltipText: {
+        if (!root.hasAdapter)
+            return I18n.t("bar.barbluetooth.no_bt")
+        if (!root.isBtOn)
+            return I18n.t("bar.barbluetooth.bt_off")
+        if (root.hasConnected)
+            return root.connectedBattery >= 0
+                ? (String(primaryConnected.name || primaryConnected.alias || "Bluetooth").trim() + " · " + root.connectedBattery + "%")
+                : root.connectedName
+        return "Bluetooth"
     }
 
     readonly property string barIcon: root.isBtOn ? "󰂯" : "󰂲"
@@ -87,6 +105,14 @@ Item {
                 return
             if (root.barWindow.toggleBluetoothMenu)
                 root.barWindow.toggleBluetoothMenu()
+        }
+
+        ToolTip.visible: btHover.hovered && !root.popupOpen
+        ToolTip.delay: 450
+        ToolTip.text: root.tooltipText
+
+        HoverHandler {
+            id: btHover
         }
     }
 

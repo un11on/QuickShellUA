@@ -65,7 +65,23 @@ QtObject {
         var targetVal = Math.max(0.01, Math.min(1, pct / 100))
         root.pending = -1
         root.value = targetVal
-        CtrlService.brightnessSet({ device: root.device, percent: pct })
+        CtrlService.brightnessSet({ device: root.device, percent: pct, all: true })
+    }
+
+    function setInternalPercent(percent) {
+        var pct = Math.max(1, Math.min(100, Math.round(Number(percent))))
+        if (isNaN(pct) || root.device.length === 0) return false
+        root.pending = -1
+        root.value = pct / 100
+        CtrlService.brightnessSet({ device: root.device, percent: pct, all: false })
+        return true
+    }
+
+    function setExternalPercent(bus, percent) {
+        var pct = Math.max(0, Math.min(100, Math.round(Number(percent))))
+        if (isNaN(pct)) return false
+        CtrlService.brightnessSet({ bus: Number(bus), percent: pct })
+        return true
     }
 
     function setBrightnessPercent(percent) {
