@@ -415,6 +415,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
+            scripts/self_update.sh|scripts/profile_io.py|scripts/build_qsuafast.sh) printf '%s\n' "$f" ;;
             install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
@@ -743,7 +744,11 @@ for rel in "${FILES[@]}"; do
     fi
     dest="$STAGE/$rel"; mkdir -p -- "$(dirname -- "$dest")"
     [ ! -L "$dest" ] || rm -f -- "$dest"
-    cp -p -- "$SRC_DIR/$rel" "$dest"; chmod 644 -- "$dest"
+    cp -p -- "$SRC_DIR/$rel" "$dest"
+    case "$rel" in
+        scripts/*.sh|scripts/*.py) chmod 755 -- "$dest" ;;
+        *) chmod 644 -- "$dest" ;;
+    esac
 done
 {
     printf '# QuickShellUA manifest v1\n'
@@ -825,14 +830,19 @@ write_install_state() {
 
 parse_manifest_asset() {
     local manifest_file=$1
+    local target_key=${2:-x86_64-linux-gnu}
+    local default_file=${3:-qsua-linux-x86_64}
     if command -v python3 >/dev/null 2>&1; then
-        python3 - "$manifest_file" <<'PYEOF'
-import json, sys
+        python3 - "$manifest_file" "$target_key" "$default_file" <<'PYEOF'
+import json, re, sys
 try:
-    with open(sys.argv[1], "r", encoding="utf-8") as f:
+    manifest_path, target_key, default_file = sys.argv[1], sys.argv[2], sys.argv[3]
+    with open(manifest_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    asset = (data.get("assets") or {}).get("x86_64-linux-gnu") or {}
-    file_name = str(asset.get("file") or "qsua-linux-x86_64")
+    asset = (data.get("assets") or {}).get(target_key) or {}
+    file_name = str(asset.get("file") or default_file).strip()
+    if not re.match(r"^[A-Za-z0-9._-]+$", file_name) or file_name in (".", ".."):
+        sys.exit(1)
     sha256 = str(asset.get("sha256") or "").lower().strip()
     glibc_min = str(asset.get("glibc_min") or "").strip()
     print(f"{file_name}|{sha256}|{glibc_min}")
@@ -840,19 +850,31 @@ except Exception:
     sys.exit(1)
 PYEOF
     elif command -v jq >/dev/null 2>&1; then
-        jq -r '(.assets["x86_64-linux-gnu"] // {}) | "\(.file // "qsua-linux-x86_64")|\(.sha256 // "" | ascii_downcase)|\(.glibc_min // "")"' "$manifest_file" 2>/dev/null
+        jq -r --arg tk "$target_key" --arg df "$default_file" \
+            '(.assets[$tk] // {}) | "\(.file // $df)|\(.sha256 // "" | ascii_downcase)|\(.glibc_min // "")"' \
+            "$manifest_file" 2>/dev/null
     else
         return 1
     fi
 }
 
 download_prebuilt_qsua() {
-    local arch
+    local arch target_key default_asset
     arch=$(uname -m 2>/dev/null || printf 'unknown')
-    if [ "$arch" != "x86_64" ]; then
-        say "Architecture is $arch (no prebuilt qsua release asset for $arch yet); falling back to local cargo build."
-        return 1
-    fi
+    case "$arch" in
+        x86_64)
+            target_key="x86_64-linux-gnu"
+            default_asset="qsua-linux-x86_64"
+            ;;
+        aarch64|arm64)
+            target_key="aarch64-linux-gnu"
+            default_asset="qsua-linux-aarch64"
+            ;;
+        *)
+            say "Architecture is $arch (no prebuilt qsua release asset for $arch yet); falling back to local cargo build."
+            return 1
+            ;;
+    esac
     if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
         warn "curl or sha256sum not found; refusing unverified download and falling back to local build."
         return 1
@@ -863,20 +885,25 @@ download_prebuilt_qsua() {
     dl_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickshellua-dl.XXXXXX")
     TEMP_DIRS+=("$dl_dir")
 
-    local asset_file="qsua-linux-x86_64"
+    local asset_file="$default_asset"
     local expected_sha=""
     local manifest_glibc_min=""
 
-    say "Fetching release manifest for v${APP_VERSION}..."
+    say "Fetching release manifest for v${APP_VERSION} ($target_key)..."
     if curl_fetch 30 "$dl_dir/manifest.json" "$base_url/manifest.json" 2>/dev/null; then
         local parsed=""
-        if parsed=$(parse_manifest_asset "$dl_dir/manifest.json"); then
+        if parsed=$(parse_manifest_asset "$dl_dir/manifest.json" "$target_key" "$default_asset"); then
             IFS='|' read -r asset_file expected_sha manifest_glibc_min <<< "$parsed"
         fi
     elif curl_fetch 30 "$dl_dir/SHA256SUMS.txt" "$base_url/SHA256SUMS.txt" 2>/dev/null; then
-        expected_sha=$(awk '$2 == "qsua-linux-x86_64" || $2 == "*qsua-linux-x86_64" {print tolower($1); exit}' "$dl_dir/SHA256SUMS.txt")
+        expected_sha=$(awk -v f="$default_asset" '$2 == f || $2 == ("*" f) {print tolower($1); exit}' "$dl_dir/SHA256SUMS.txt")
     else
         warn "Could not download manifest.json or SHA256SUMS.txt for v${APP_VERSION} (fail-closed); falling back to local cargo build."
+        return 1
+    fi
+
+    if [[ ! "$asset_file" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$asset_file" = "." ] || [ "$asset_file" = ".." ]; then
+        warn "Release manifest returned an unsafe asset filename (fail-closed); falling back to local cargo build."
         return 1
     fi
 

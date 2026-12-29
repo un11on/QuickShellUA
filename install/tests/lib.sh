@@ -179,7 +179,7 @@ EOF
     cat > "$dest/uname" <<'EOF'
 #!/bin/sh
 case "${1:-}" in
-    -m) printf 'x86_64\n' ;;
+    -m) printf '%s\n' "${MOCK_UNAME_M:-x86_64}" ;;
     *) printf 'Linux\n' ;;
 esac
 EOF
@@ -213,9 +213,12 @@ qsua_write_mock_release() {
     local dir=$1
     mkdir -p -- "$dir"
     qsua_write_mock_qsua "$dir/qsua-linux-x86_64"
-    local sha size
+    qsua_write_mock_qsua "$dir/qsua-linux-aarch64"
+    local sha size sha_arm size_arm
     sha=$(sha256sum -- "$dir/qsua-linux-x86_64" | awk '{print $1}')
     size=$(stat -c '%s' "$dir/qsua-linux-x86_64")
+    sha_arm=$(sha256sum -- "$dir/qsua-linux-aarch64" | awk '{print $1}')
+    size_arm=$(stat -c '%s' "$dir/qsua-linux-aarch64")
     cat > "$dir/manifest.json" <<EOF
 {
   "schema": 1,
@@ -228,11 +231,21 @@ qsua_write_mock_release() {
       "size": $size,
       "glibc_min": "2.31",
       "qsua_version": "$REPO_VERSION"
+    },
+    "aarch64-linux-gnu": {
+      "file": "qsua-linux-aarch64",
+      "sha256": "$sha_arm",
+      "size": $size_arm,
+      "glibc_min": "2.31",
+      "qsua_version": "$REPO_VERSION"
     }
   }
 }
 EOF
-    printf '%s  qsua-linux-x86_64\n' "$sha" > "$dir/SHA256SUMS.txt"
+    {
+        printf '%s  qsua-linux-x86_64\n' "$sha"
+        printf '%s  qsua-linux-aarch64\n' "$sha_arm"
+    } > "$dir/SHA256SUMS.txt"
 }
 
 qsua_write_mock_curl() {
@@ -267,6 +280,7 @@ case "$url" in
     */manifest.json) src="${MOCK_RELEASE_DIR:?}/manifest.json" ;;
     */SHA256SUMS.txt) src="${MOCK_RELEASE_DIR:?}/SHA256SUMS.txt" ;;
     */qsua-linux-x86_64) src="${MOCK_RELEASE_DIR:?}/qsua-linux-x86_64" ;;
+    */qsua-linux-aarch64) src="${MOCK_RELEASE_DIR:?}/qsua-linux-aarch64" ;;
     *) exit 22 ;;
 esac
 [ -f "$src" ] || exit 22

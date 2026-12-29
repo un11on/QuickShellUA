@@ -13,23 +13,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (with clippy)
+      - name: Install Rust toolchain (with clippy & aarch64 target)
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: aarch64-unknown-linux-gnu
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
 
-      - name: Shell syntax check & ShellCheck (mandatory)
+      - name: Shell & Python syntax check + ShellCheck (mandatory)
         run: |
           if ! command -v shellcheck >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y shellcheck
           fi
-          bash -n install.sh uninstall.sh install/get.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
-          shellcheck -x install.sh uninstall.sh install/get.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
+          bash -n install.sh uninstall.sh install/get.sh scripts/self_update.sh scripts/build_qsuafast.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
+          shellcheck -x install.sh uninstall.sh install/get.sh scripts/self_update.sh scripts/build_qsuafast.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
+          python3 -m py_compile scripts/profile_io.py scripts/check_i18n.py
 
       - name: Sample installer tests (sandboxed, no HOME writes)
         run: bash install/tests/run.sh
@@ -50,7 +52,7 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --manifest-path native/Cargo.toml --workspace --locked
 
-      - name: Build native qsua binary (release, locked)
+      - name: Build native qsua binary for x86_64 (release, locked)
         run: cargo build --release --locked --manifest-path native/Cargo.toml -p qsua
 
       - name: Verify qsua --version matches VERSION
@@ -60,3 +62,14 @@ jobs:
           actual_ver=$(printf '%s\n' "$actual_line" | awk '{print $NF}')
           echo "VERSION: $expected_ver | qsua --version: $actual_line"
           test "$actual_ver" = "$expected_ver"
+
+      - name: Cross-build & verify native qsua binary for aarch64
+        run: |
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+              gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu
+          fi
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+            cargo build --release --locked --manifest-path native/Cargo.toml -p qsua \
+            --target aarch64-unknown-linux-gnu
+          readelf -h native/target/aarch64-unknown-linux-gnu/release/qsua | grep -q 'AArch64'

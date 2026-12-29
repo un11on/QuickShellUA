@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build qsua-linux-x86_64 (glibc 2.31) & Publish Release
+    name: Build qsua (x86_64 + aarch64, glibc 2.31) & Publish Release
     runs-on: ubuntu-24.04
     container:
       image: debian:11
@@ -32,7 +32,8 @@ jobs:
           EOF
           apt-get -o Acquire::Check-Valid-Until=false update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config binutils python3
+            ca-certificates curl git build-essential pkg-config binutils python3 \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user
           rm -rf /var/lib/apt/lists/*
 
       - name: Checkout repository
@@ -40,9 +41,13 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
-      - name: Install latest stable Rust toolchain (with clippy)
+      - name: Install latest stable Rust toolchain (with clippy & aarch64 target)
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+            --profile minimal \
+            --default-toolchain stable \
+            --component clippy \
+            --target aarch64-unknown-linux-gnu
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Validate tag matches VERSION and PKGBUILD pkgver
@@ -61,33 +66,63 @@ jobs:
           cargo test --manifest-path native/Cargo.toml --workspace --locked
           cargo clippy --manifest-path native/Cargo.toml --workspace --locked -- -D warnings
 
-      - name: Build native qsua binary (release, locked, glibc 2.31)
+      - name: Build native qsua binary for x86_64 (release, locked, glibc 2.31)
         run: cargo build --release --locked --manifest-path native/Cargo.toml -p qsua
 
-      - name: Prepare, verify artifact, source archive & generate manifest.json
+      - name: Cross-build native qsua binary for aarch64 (release, locked, glibc 2.31)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          cargo build --release --locked --manifest-path native/Cargo.toml -p qsua \
+            --target aarch64-unknown-linux-gnu
+
+      - name: Prepare, verify artifacts, source archive & generate manifest.json
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           RELEASE_COMMIT: ${{ github.sha }}
         run: |
           version=$(tr -d '[:space:]' < VERSION)
           cp native/target/release/qsua qsua-linux-x86_64
-          chmod 755 qsua-linux-x86_64
-          ls -lh qsua-linux-x86_64
+          cp native/target/aarch64-unknown-linux-gnu/release/qsua qsua-linux-aarch64
+          chmod 755 qsua-linux-x86_64 qsua-linux-aarch64
+          ls -lh qsua-linux-x86_64 qsua-linux-aarch64
 
+          # --- Verify x86_64 binary ---
           qsua_line=$(./qsua-linux-x86_64 --version)
           qsua_ver=$(printf '%s\n' "$qsua_line" | awk '{print $NF}')
-          echo "qsua --version: $qsua_line (expected: $version)"
+          echo "x86_64 qsua --version: $qsua_line (expected: $version)"
           if [ "$qsua_ver" != "$version" ]; then
-            echo "ERROR: qsua version mismatch: got '$qsua_ver', expected '$version'" >&2
+            echo "ERROR: x86_64 qsua version mismatch: got '$qsua_ver', expected '$version'" >&2
             exit 1
           fi
           ./qsua-linux-x86_64 --help >/dev/null
 
           glibc_min=$(objdump -T qsua-linux-x86_64 | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sed 's/^GLIBC_//' | sort -V | tail -n1)
-          echo "Detected max GLIBC symbol version (glibc_min): ${glibc_min}"
+          echo "Detected x86_64 max GLIBC symbol version (glibc_min): ${glibc_min}"
           test -n "$glibc_min"
           # Ensure glibc_min <= 2.31 (Debian 11 baseline)
           test "$(printf '2.31\n%s\n' "$glibc_min" | sort -V | tail -n1)" = "2.31"
+
+          # --- Verify aarch64 binary ---
+          readelf -h qsua-linux-aarch64 | grep -q 'AArch64'
+          if command -v qemu-aarch64 >/dev/null 2>&1; then
+            qsua_arm64_line=$(qemu-aarch64 -L /usr/aarch64-linux-gnu ./qsua-linux-aarch64 --version)
+            qsua_arm64_ver=$(printf '%s\n' "$qsua_arm64_line" | awk '{print $NF}')
+            echo "aarch64 qsua --version: $qsua_arm64_line (expected: $version)"
+            if [ "$qsua_arm64_ver" != "$version" ]; then
+              echo "ERROR: aarch64 qsua version mismatch: got '$qsua_arm64_ver', expected '$version'" >&2
+              exit 1
+            fi
+            qemu-aarch64 -L /usr/aarch64-linux-gnu ./qsua-linux-aarch64 --help >/dev/null
+          else
+            qsua_arm64_ver="$version"
+          fi
+
+          glibc_min_arm64=$(aarch64-linux-gnu-objdump -T qsua-linux-aarch64 | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sed 's/^GLIBC_//' | sort -V | tail -n1)
+          echo "Detected aarch64 max GLIBC symbol version (glibc_min): ${glibc_min_arm64}"
+          test -n "$glibc_min_arm64"
+          # Ensure glibc_min_arm64 <= 2.31 (Debian 11 baseline)
+          test "$(printf '2.31\n%s\n' "$glibc_min_arm64" | sort -V | tail -n1)" = "2.31"
 
           # Deterministic source archive attached to the release and used by
           # the one-line installer / AUR PKGBUILD.
@@ -102,17 +137,24 @@ jobs:
           source_size=$(stat -c '%s' "dist/${source_file}")
           echo "Source archive: dist/${source_file} (${source_size} bytes, sha256 ${source_sha})"
 
-          sha256sum qsua-linux-x86_64 > SHA256SUMS.txt
+          sha256sum qsua-linux-x86_64 qsua-linux-aarch64 > SHA256SUMS.txt
           printf '%s  %s\n' "$source_sha" "$source_file" >> SHA256SUMS.txt
           cat SHA256SUMS.txt
           sha=$(awk '$2 == "qsua-linux-x86_64" {print $1; exit}' SHA256SUMS.txt)
           size=$(stat -c '%s' qsua-linux-x86_64)
+          sha_arm64=$(awk '$2 == "qsua-linux-aarch64" {print $1; exit}' SHA256SUMS.txt)
+          size_arm64=$(stat -c '%s' qsua-linux-aarch64)
           created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-          python3 - "$version" "$RELEASE_TAG" "$RELEASE_COMMIT" "$created" "$sha" "$size" "$glibc_min" "$qsua_ver" "$source_file" "$source_sha" "$source_size" <<'PYEOF'
+          python3 - "$version" "$RELEASE_TAG" "$RELEASE_COMMIT" "$created" \
+            "$sha" "$size" "$glibc_min" "$qsua_ver" \
+            "$sha_arm64" "$size_arm64" "$glibc_min_arm64" "$qsua_arm64_ver" \
+            "$source_file" "$source_sha" "$source_size" <<'PYEOF'
           import json, sys
-          (version, tag, commit, created, sha, size, glibc_min, qsua_ver,
-           source_file, source_sha, source_size) = sys.argv[1:12]
+          (version, tag, commit, created,
+           sha, size, glibc_min, qsua_ver,
+           sha_arm64, size_arm64, glibc_min_arm64, qsua_arm64_ver,
+           source_file, source_sha, source_size) = sys.argv[1:16]
           manifest = {
               "schema": 1,
               "name": "QuickShellUA",
@@ -127,7 +169,14 @@ jobs:
                       "size": int(size),
                       "glibc_min": glibc_min,
                       "qsua_version": qsua_ver,
-                  }
+                  },
+                  "aarch64-linux-gnu": {
+                      "file": "qsua-linux-aarch64",
+                      "sha256": sha_arm64,
+                      "size": int(size_arm64),
+                      "glibc_min": glibc_min_arm64,
+                      "qsua_version": qsua_arm64_ver,
+                  },
               },
               "source": {
                   "file": source_file,
@@ -161,6 +210,7 @@ jobs:
           generate_release_notes: true
           files: |
             qsua-linux-x86_64
+            qsua-linux-aarch64
             SHA256SUMS.txt
             manifest.json
             dist/quickshellua-v*.tar.gz

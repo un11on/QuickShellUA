@@ -130,4 +130,38 @@ assert_contains "$TMP_ROOT/case-no-checksum.log" "qsua_mode=absent"
 assert_file_missing "$TARGET/bin/qsua"
 assert_contains "$XDG_STATE_HOME/quickshellua/state" "qsua_mode=absent"
 
+# --- Case 4: aarch64 selects assets["aarch64-linux-gnu"] & enforces SHA-256
+qsua_write_mock_curl "$TMP_ROOT/fake/curl"
+reset_case
+qsua_write_mock_release "$MOCK_RELEASE_DIR"
+MOCK_UNAME_M="aarch64" run_fail_closed "$TMP_ROOT/case-aarch64-ok.log"
+assert_contains "$TMP_ROOT/case-aarch64-ok.log" "(aarch64-linux-gnu)"
+assert_contains "$MOCK_CURL_LOG" "qsua-linux-aarch64"
+assert_not_contains "$MOCK_CURL_LOG" "qsua-linux-x86_64"
+assert_file_exists "$TARGET/bin/qsua"
+assert_file_missing "$TARGET/settings.json"
+assert_file_exists "$TARGET/scripts/self_update.sh"
+assert_file_exists "$TARGET/scripts/profile_io.py"
+assert_contains "$XDG_STATE_HOME/quickshellua/state" "qsua_mode=release"
+
+reset_case
+mkdir -p "$MOCK_RELEASE_DIR"
+qsua_write_mock_qsua "$MOCK_RELEASE_DIR/qsua-linux-aarch64"
+cat > "$MOCK_RELEASE_DIR/manifest.json" <<'EOF'
+{
+  "schema": 1,
+  "assets": {
+    "aarch64-linux-gnu": {
+      "file": "qsua-linux-aarch64",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "glibc_min": "2.31"
+    }
+  }
+}
+EOF
+MOCK_UNAME_M="aarch64" run_fail_closed "$TMP_ROOT/case-aarch64-badsha.log"
+assert_contains "$TMP_ROOT/case-aarch64-badsha.log" "SHA256 mismatch"
+assert_file_missing "$TARGET/bin/qsua"
+assert_contains "$XDG_STATE_HOME/quickshellua/state" "qsua_mode=absent"
+
 printf 'fail_closed: PASS\n'
