@@ -20,9 +20,17 @@ Item {
     property string styleOverride: ""
     property color primaryColor: Theme.accent
     property color secondaryColor: Theme.accentSecondary
+    property color peakColor: Theme.text
+    property real barGap: 2.0
+    property real peakFallSpeed: 1.2
+    property bool showPeaks: true
+    property real smoothness: 0.65
     property bool lowPower: EffectGovernor.lowPower
     // Optional external bars array (falls back to MediaAudioService.spectrumBars)
     property var externalBars: null
+
+    property Item _fastItem: null
+    readonly property bool usingFastBackend: _fastItem !== null
 
     property string _vizId: ""
     readonly property bool _windowVisible: Window.window ? Window.window.visible : true
@@ -58,12 +66,33 @@ Item {
     Component.onCompleted: {
         if (root._vizId === "")
             root._vizId = "viz-" + MediaAudioService.nextVizSubscriberId()
+        _tryLoadFastSpectrum()
         _syncSubscription()
     }
     Component.onDestruction: {
         root._acquired = false
         if (root._vizId !== "")
             MediaAudioService.releaseViz(root._vizId)
+        if (root._fastItem !== null) {
+            root._fastItem.destroy()
+            root._fastItem = null
+        }
+    }
+
+    function _tryLoadFastSpectrum() {
+        if (root._fastItem !== null)
+            return
+        try {
+            var obj = Qt.createQmlObject(
+                'import QtQuick\nimport QsuaFast 1.0\nFastSpectrum { anchors.fill: parent }',
+                fastHost,
+                "FastSpectrumDynamic"
+            )
+            if (obj)
+                root._fastItem = obj
+        } catch (e) {
+            root._fastItem = null
+        }
     }
 
     readonly property var _bars: {
@@ -81,18 +110,56 @@ Item {
         return 0.0
     }
 
-    readonly property real _styleIndex: {
+    readonly property string _resolvedMode: {
         var raw = String(root.styleOverride || "").trim()
         var s = (raw.length > 0 ? raw : String(root.styleMode || "bars")).toLowerCase()
-        if (s === "mirror") return 1.0
-        if (s === "wave") return 2.0
+        if (s === "mirror") return "mirror"
+        if (s === "wave") return "wave"
+        return "bars"
+    }
+
+    readonly property real _styleIndex: {
+        if (root._resolvedMode === "mirror") return 1.0
+        if (root._resolvedMode === "wave") return 2.0
         return 0.0
     }
+
+    readonly property var _fastValues: {
+        var n = Math.max(4, Math.min(32, root.barCount))
+        var arr = root._bars
+        if (arr.length === 0)
+            return []
+        if (n === arr.length)
+            return arr
+        var out = []
+        for (var i = 0; i < n; ++i) {
+            var bin = Math.floor((i + 0.5) * arr.length / n)
+            out.push(root._b(bin))
+        }
+        return out
+    }
+
+    // Native C++ Scene Graph backend (QsuaFast.FastSpectrum, 1 draw call, 0% idle)
+    Item {
+        id: fastHost
+        anchors.fill: parent
+        visible: root.usingFastBackend
+    }
+
+    Binding { target: root._fastItem; property: "values"; value: root._fastValues; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "mode"; value: root._resolvedMode; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "primaryColor"; value: root.primaryColor; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "secondaryColor"; value: root.secondaryColor; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "peakColor"; value: root.peakColor; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "barGap"; value: root.barGap; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "peakFallSpeed"; value: root.peakFallSpeed; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "showPeaks"; value: root.showPeaks; when: root.usingFastBackend }
+    Binding { target: root._fastItem; property: "smoothness"; value: root.smoothness; when: root.usingFastBackend }
 
     ShaderEffect {
         id: gpuViz
         anchors.fill: parent
-        visible: status !== ShaderEffect.Error
+        visible: !root.usingFastBackend && status !== ShaderEffect.Error
 
         property vector2d uSize: Qt.vector2d(Math.max(1, width), Math.max(1, height))
         property real uStyle: root._styleIndex
@@ -116,7 +183,7 @@ Item {
     Row {
         id: fallbackRow
         anchors.fill: parent
-        visible: gpuViz.status === ShaderEffect.Error
+        visible: !root.usingFastBackend && gpuViz.status === ShaderEffect.Error
         spacing: Math.max(1, Math.floor(width / Math.max(4, root.barCount) * 0.28))
 
         readonly property int nBars: Math.max(4, Math.min(32, root.barCount))

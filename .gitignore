@@ -41,3 +41,8 @@ assets/demo/*.mp4
 bin/
 native/target/
 native/*/target/
+
+# Native C++ QML plugins (built per-machine against local Qt6)
+plugins/
+native/qsua-fast/build/
+*.so

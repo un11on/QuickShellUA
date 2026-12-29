@@ -222,6 +222,50 @@ fn check_quickshell_and_qt(checks: &mut Vec<CheckItem>) {
             fix: None,
         });
     }
+
+    // Optional QsuaFast C++ Scene Graph plugin Qt6 version check
+    let cfg_root = env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var("HOME").ok().map(|h| PathBuf::from(h).join(".config")));
+    if let Some(root) = cfg_root {
+        let qt_ver_file = root.join("quickshell/plugins/QsuaFast/.qt-version");
+        if let Ok(built_raw) = fs::read_to_string(&qt_ver_file) {
+            let built = built_raw.trim();
+            let run_qt = |bin: &str, args: &[&str]| -> Option<String> {
+                run_cmd_capture(bin, args)
+                    .filter(|(code, out, _)| *code == 0 && !out.trim().is_empty())
+                    .map(|(_, out, _)| out.trim().to_string())
+            };
+            let sys_qt = run_qt("qmake6", &["-query", "QT_VERSION"])
+                .or_else(|| run_qt("/usr/lib/qt6/bin/qmake", &["-query", "QT_VERSION"]))
+                .or_else(|| run_qt("pkg-config", &["--modversion", "Qt6Quick"]));
+            match sys_qt {
+                Some(ref sys) if !built.is_empty() && built != sys => {
+                    checks.push(CheckItem {
+                        id: "quickshell.qsuafast_qt".into(),
+                        category: "QuickShell & Qt6".into(),
+                        status: Status::Warn,
+                        title: "QsuaFast C++ plugin Qt6 version".into(),
+                        detail: format!("Built against Qt {built}, system has Qt {sys}"),
+                        fix: Some("~/.config/quickshell/scripts/build_qsuafast.sh".into()),
+                    });
+                }
+                Some(ref sys) => {
+                    checks.push(CheckItem {
+                        id: "quickshell.qsuafast_qt".into(),
+                        category: "QuickShell & Qt6".into(),
+                        status: Status::Ok,
+                        title: "QsuaFast C++ plugin Qt6 version".into(),
+                        detail: format!("Matched Qt {sys}"),
+                        fix: None,
+                    });
+                }
+                None => {}
+            }
+        }
+    }
 }
 
 fn find_latest_qs_qt_warning() -> Option<String> {

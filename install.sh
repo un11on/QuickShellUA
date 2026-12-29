@@ -259,7 +259,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            install.sh|uninstall.sh|.quickshellua-manifest|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|install/*|packaging/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
@@ -983,7 +983,20 @@ build_native_backends() {
     warn_absent_native_backend
 }
 
+build_qsuafast_plugin() {
+    [ "$NO_NATIVE" -eq 0 ] || return 0
+    local script="$SRC_DIR/scripts/build_qsuafast.sh"
+    [ -f "$script" ] || return 0
+    if bash "$script" "$TARGET/plugins/QsuaFast" >/dev/null 2>&1; then
+        say "[OK] QsuaFast C++ plugin built ($TARGET/plugins/QsuaFast)"
+    else
+        say "[INFO] Skipping QsuaFast (fallback to QML ShaderEffect)"
+    fi
+    return 0
+}
+
 build_native_backends
+build_qsuafast_plugin
 write_install_state
 
 # ---------------------------------------------------------------------------
@@ -1034,7 +1047,7 @@ check_doctor_qt_abi
 # Phase 6: Environment, conflicts, Hyprland integration & launch
 # ---------------------------------------------------------------------------
 build_quickshell_env_prefix() {
-    local env_prefix="QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072"
+    local env_prefix="QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 QML_IMPORT_PATH=$TARGET/plugins"
     if [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
         local has_active_igpu=0 has_nvidia=0 card="" vendor="" status_file="" st=""
         for card in /sys/class/drm/card[0-9]*; do
