@@ -222,50 +222,6 @@ fn check_quickshell_and_qt(checks: &mut Vec<CheckItem>) {
             fix: None,
         });
     }
-
-    // Optional QsuaFast C++ Scene Graph plugin Qt6 version check
-    let cfg_root = env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var("HOME").ok().map(|h| PathBuf::from(h).join(".config")));
-    if let Some(root) = cfg_root {
-        let qt_ver_file = root.join("quickshell/plugins/QsuaFast/.qt-version");
-        if let Ok(built_raw) = fs::read_to_string(&qt_ver_file) {
-            let built = built_raw.trim();
-            let run_qt = |bin: &str, args: &[&str]| -> Option<String> {
-                run_cmd_capture(bin, args)
-                    .filter(|(code, out, _)| *code == 0 && !out.trim().is_empty())
-                    .map(|(_, out, _)| out.trim().to_string())
-            };
-            let sys_qt = run_qt("qmake6", &["-query", "QT_VERSION"])
-                .or_else(|| run_qt("/usr/lib/qt6/bin/qmake", &["-query", "QT_VERSION"]))
-                .or_else(|| run_qt("pkg-config", &["--modversion", "Qt6Quick"]));
-            match sys_qt {
-                Some(ref sys) if !built.is_empty() && built != sys => {
-                    checks.push(CheckItem {
-                        id: "quickshell.qsuafast_qt".into(),
-                        category: "QuickShell & Qt6".into(),
-                        status: Status::Warn,
-                        title: "QsuaFast C++ plugin Qt6 version".into(),
-                        detail: format!("Built against Qt {built}, system has Qt {sys}"),
-                        fix: Some("~/.config/quickshell/scripts/build_qsuafast.sh".into()),
-                    });
-                }
-                Some(ref sys) => {
-                    checks.push(CheckItem {
-                        id: "quickshell.qsuafast_qt".into(),
-                        category: "QuickShell & Qt6".into(),
-                        status: Status::Ok,
-                        title: "QsuaFast C++ plugin Qt6 version".into(),
-                        detail: format!("Matched Qt {sys}"),
-                        fix: None,
-                    });
-                }
-                None => {}
-            }
-        }
-    }
 }
 
 fn find_latest_qs_qt_warning() -> Option<String> {
@@ -713,6 +669,52 @@ fn check_assets_and_tools(checks: &mut Vec<CheckItem>) {
             Some(format!("sudo pacman -S --needed {}", missing.join(" ")))
         },
     });
+
+    // Optional local speech-to-text (whisper.cpp)
+    let home = env::var("HOME").unwrap_or_default();
+    let local_whisper = PathBuf::from(&home).join(".local/bin/whisper-cli");
+    let whisper_bin = if local_whisper.is_file() {
+        Some(local_whisper)
+    } else {
+        ["whisper-cli", "whisper-cpp", "whisper"]
+            .into_iter()
+            .find_map(find_in_path)
+    };
+    let model_dirs = [
+        PathBuf::from(&home).join(".local/share/whisper"),
+        PathBuf::from(&home).join(".cache/whisper"),
+        PathBuf::from("/usr/share/whisper.cpp"),
+    ];
+    let found_model = model_dirs.iter().find_map(|d| {
+        fs::read_dir(d).ok()?.flatten().find_map(|e| {
+            let n = e.file_name().into_string().ok()?;
+            if n.starts_with("ggml-") && n.ends_with(".bin") {
+                Some(e.path())
+            } else {
+                None
+            }
+        })
+    });
+    let whisper_ok = whisper_bin.is_some() && found_model.is_some();
+    checks.push(CheckItem {
+        id: "tools.whisper_cli".into(),
+        category: "Fonts, Shaders & Tools".into(),
+        status: if whisper_ok { Status::Ok } else { Status::Warn },
+        title: "Voice dictation (whisper.cpp, optional)".into(),
+        detail: match (whisper_bin, found_model) {
+            (Some(b), Some(m)) => format!("Ready: {} + {}", b.display(), m.display()),
+            (Some(b), None) => format!(
+                "Found {} but no ggml-*.bin model in ~/.local/share/whisper/",
+                b.display()
+            ),
+            (None, _) => "whisper-cli not installed (optional; needed only for voice notes)".into(),
+        },
+        fix: if whisper_ok {
+            None
+        } else {
+            Some("yay -S whisper.cpp && mkdir -p ~/.local/share/whisper (place ggml-base.bin there)".into())
+        },
+    });
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -800,6 +802,57 @@ pub fn run(args: &[String]) -> i32 {
     check_hyprland(&mut checks, &running);
     check_audio(&mut checks, &running);
     check_dbus_and_hardware(&mut checks);
+    let (input_ok, input_total, input_perm_denied) = crate::keystroke::has_readable_input_events();
+    if input_ok {
+        checks.push(CheckItem {
+            id: "hardware.input_evdev".into(),
+            category: "Hardware & D-Bus".into(),
+            status: Status::Ok,
+            title: "Input devices (Keystroke Visualizer)".into(),
+            detail: format!("Readable (/dev/input/event*, {input_total} devices)"),
+            fix: None,
+        });
+    } else if input_perm_denied {
+        checks.push(CheckItem {
+            id: "hardware.input_evdev".into(),
+            category: "Hardware & D-Bus".into(),
+            status: Status::Warn,
+            title: "Input devices (Keystroke Visualizer)".into(),
+            detail: "No read permission on /dev/input/event* (optional; needed only for Keystroke Visualizer)".into(),
+            fix: Some("sudo usermod -aG input $USER".into()),
+        });
+    }
+    let (i2c_ok, i2c_total, i2c_perm_denied) = ctrl_d::ddc::check_i2c_access();
+    if i2c_total == 0 {
+        checks.push(CheckItem {
+            id: "hardware.ddc_i2c".into(),
+            category: "Hardware & D-Bus".into(),
+            status: Status::Warn,
+            title: "External monitor DDC/CI (/dev/i2c-*)".into(),
+            detail: "No /dev/i2c-* devices found (load i2c-dev kernel module for external monitor brightness)".into(),
+            fix: Some("sudo modprobe i2c-dev && echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf".into()),
+        });
+    } else if i2c_ok > 0 && !i2c_perm_denied {
+        checks.push(CheckItem {
+            id: "hardware.ddc_i2c".into(),
+            category: "Hardware & D-Bus".into(),
+            status: Status::Ok,
+            title: "External monitor DDC/CI (/dev/i2c-*)".into(),
+            detail: format!("Accessible ({i2c_ok}/{i2c_total} /dev/i2c-* buses readable/writable)"),
+            fix: None,
+        });
+    } else {
+        checks.push(CheckItem {
+            id: "hardware.ddc_i2c".into(),
+            category: "Hardware & D-Bus".into(),
+            status: Status::Warn,
+            title: "External monitor DDC/CI (/dev/i2c-*)".into(),
+            detail: format!(
+                "Partial/no permission on /dev/i2c-* ({i2c_ok}/{i2c_total} accessible; needs 'i2c' group for DDC/CI)"
+            ),
+            fix: Some("sudo modprobe i2c-dev && sudo usermod -aG i2c $USER".into()),
+        });
+    }
     check_conflicts(&mut checks, &running);
     check_assets_and_tools(&mut checks);
 

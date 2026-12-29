@@ -1,7 +1,9 @@
 mod auth;
+mod cli;
 mod daemon;
 mod doctor;
 mod http;
+mod keystroke;
 mod notes;
 mod notify_archive;
 mod perf;
@@ -11,7 +13,7 @@ use std::env;
 use std::path::Path;
 use std::process;
 
-const VERSION: &str = env!("QSUA_VERSION");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_help() {
     println!("qsua {VERSION} — unified multi-call native Rust backend for QuickShellUA");
@@ -19,7 +21,12 @@ fn print_help() {
     println!("Usage:");
     println!("  qsua daemon                              Unified multiplexed daemon (hypr + ctrl + media + sysmon + clip)");
     println!("  qsua wall <scan|apply|palette ...>       Wallpaper scanner, thumbnailer, applier & WCAG palette generator");
-    println!("  qsua theme <apply|status|reset ...>      Matugen-style system theme templater (Hyprland, GTK, Qt, terminals, editor)");
+    println!("  qsua ipc <target> <method> [args...]     Call active Quickshell IPC target directly");
+    println!("  qsua theme <list|current|set|apply ...>  Switch QuickShellUA themes or run Matugen templater");
+    println!("  qsua notify <title> [body] [flags]       Send notification (--urgency, --icon, --json)");
+    println!("  qsua activity <start|update|stop|list>   Control Smart Capsule live activities from scripts");
+    println!("  qsua profile <export|import> <path>      Export/import .qsua-profile without secrets");
+    println!("  qsua completions <bash|zsh|fish>         Generate shell autocompletions");
     println!("  qsua sysmon                              Direct /proc & /sys monitoring daemon (NDJSON stdio)");
     println!("  qsua search <apps|launch|record|clipboard ...>  XDG app indexer, launcher, frecency & clipboard helper");
     println!("  qsua clip <daemon|list|set|set-image|copy|delete|pin|clear|status>  Native Wayland clipboard daemon & store");
@@ -33,6 +40,7 @@ fn print_help() {
     println!("  qsua pkg [--stdin-pass] <detect|updates|search|run>        Native cross-distro package manager");
     println!("  qsua notes <init|read|save|delete|export>                  Atomic UTF-8 Markdown notes storage");
     println!("  qsua doctor [--json] [--no-color]        Diagnose QuickShell, Qt6 ABI, Hyprland, PipeWire, D-Bus & conflicts");
+    println!("  qsua keystroke-stream [--shortcuts-only] On-demand evdev keystroke NDJSON stream (0% idle when stopped)");
     println!("  qsua auth [--service <name>]             Verify current user's password via PAM (stdin only, JSON output)");
     println!("  qsua --version | -V                      Show version");
     println!("  qsua --help | -h                         Show this help");
@@ -43,8 +51,13 @@ fn print_help() {
 fn dispatch(subcmd: &str, args: &[String]) -> i32 {
     match subcmd {
         "daemon" => daemon::run(args),
+        "ipc" => cli::run_ipc(args),
         "wall" | "wall-ctl" => wall_ctl::run(args),
-        "theme" => wall_ctl::run_theme(args),
+        "theme" => cli::run_theme(args),
+        "notify" => cli::run_notify(args),
+        "activity" => cli::run_activity(args),
+        "profile" => cli::run_profile(args),
+        "completions" => cli::run_completions(args),
         "sysmon" | "sysmon-d" => sysmon_d::run(args),
         "search" | "search-ctl" => search_ctl::run(args),
         "clip" | "clip-d" => clip_d::run(args),
@@ -58,6 +71,7 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
         "pkg" => pkg_ctl::run(args),
         "notes" => notes::run(args),
         "doctor" => doctor::run(args),
+        "keystroke-stream" => keystroke::run(args),
         "auth" => auth::run(args),
         "-V" | "--version" | "version" => {
             println!("qsua {VERSION}");

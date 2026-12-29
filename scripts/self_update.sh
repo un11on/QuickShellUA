@@ -376,7 +376,7 @@ cmd_update() {
     swap_directory_safely "${src_root}/components" "${SHELL_DIR}/components"
     if [[ -d "${src_root}/scripts" ]]; then
         swap_directory_safely "${src_root}/scripts" "${SHELL_DIR}/scripts"
-        chmod +x "${SHELL_DIR}/scripts/"*.sh 2>/dev/null || true
+        chmod +x "${SHELL_DIR}/scripts/"*.sh "${SHELL_DIR}/scripts/"*.py 2>/dev/null || true
     fi
     if [[ -d "${src_root}/assets" ]]; then
         swap_directory_safely "${src_root}/assets" "${SHELL_DIR}/assets"
@@ -438,7 +438,7 @@ cmd_rollback() {
     fi
     if [[ -d "${prev_dir}/scripts" ]]; then
         swap_directory_safely "${prev_dir}/scripts" "${SHELL_DIR}/scripts"
-        chmod +x "${SHELL_DIR}/scripts/"*.sh 2>/dev/null || true
+        chmod +x "${SHELL_DIR}/scripts/"*.sh "${SHELL_DIR}/scripts/"*.py 2>/dev/null || true
     fi
     if [[ -d "${prev_dir}/assets" ]]; then
         swap_directory_safely "${prev_dir}/assets" "${SHELL_DIR}/assets"

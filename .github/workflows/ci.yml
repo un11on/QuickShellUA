@@ -29,9 +29,9 @@ jobs:
           if ! command -v shellcheck >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y shellcheck
           fi
-          bash -n install.sh uninstall.sh install/get.sh scripts/self_update.sh scripts/build_qsuafast.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
-          shellcheck -x install.sh uninstall.sh install/get.sh scripts/self_update.sh scripts/build_qsuafast.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
-          python3 -m py_compile scripts/profile_io.py scripts/check_i18n.py
+          bash -n install.sh uninstall.sh install/get.sh scripts/self_update.sh scripts/build_qsuafast.sh scripts/check_sys_updates.sh scripts/install_whisper.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
+          shellcheck -x install.sh uninstall.sh install/get.sh scripts/self_update.sh scripts/build_qsuafast.sh scripts/check_sys_updates.sh scripts/install_whisper.sh scripts/lib/*.sh scripts/lib/pm/*.sh install/tests/*.sh
+          python3 -m py_compile scripts/profile_io.py scripts/check_i18n.py scripts/palette_power.py
 
       - name: Sample installer tests (sandboxed, no HOME writes)
         run: bash install/tests/run.sh
