@@ -81,3 +81,4 @@ PolkitPrompt 1.0 PolkitPrompt.qml
 BluetoothPairDialog 1.0 BluetoothPairDialog.qml
 SwitcherWindow 1.0 SwitcherWindow.qml
 ToolsTab 1.0 dashboard/ToolsTab.qml
+FirstRunOnboarding 1.0 FirstRunOnboarding.qml

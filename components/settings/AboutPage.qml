@@ -1,34 +1,64 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
+import Quickshell
 import Quickshell.Io
 import ".."
+import "../widgets"
 import "../VersionUtil.js" as VersionUtil
 
-// AboutPage — QuickShellUA version information and update checking.
-// Only the QuickShellUA GitHub repository is queried; the shell never
-// downloads or installs updates automatically.
+// AboutPage — QuickShellUA version information, verified shell self-update/rollback,
+// portable profile (.qsua-profile) export/import, and diagnostics.
 Item {
     id: root
 
-    readonly property string apiUrl: "https://api.github.com/repos/un11on/QuickShellUA/releases?per_page=30"
+    readonly property string selfUpdateScript: Quickshell.shellDir + "/scripts/self_update.sh"
+    readonly property string profileIoScript: Quickshell.shellDir + "/scripts/profile_io.py"
     readonly property double autoCheckIntervalMs: 24 * 60 * 60 * 1000 // 24 hours
 
     property string state: "idle" // idle | checking | up_to_date | update_available | error
     property string latestVersion: ""
+    property string latestTag: ""
     property string releaseUrl: ""
+    property bool hasManifest: true
     property double lastCheck: 0
     property string errorDetail: ""
     property bool checking: false
 
+    // Self-update & rollback state
+    property bool hasPrevious: false
+    property string previousVersion: ""
+    property bool updating: false
+    property bool rollingBack: false
+    property bool confirmRollback: false
+    property string updateStage: "" // downloading | verifying | installing | done | error
+    property real updateProgress: 0.0
+    property string updateFeedback: ""
+    property bool updateFeedbackOk: true
+
+    // Portable .qsua-profile state
+    property bool profileBusy: false
+    property string profileMessage: ""
+    property bool profileMessageOk: true
+
     property int _updateReqGen: 0
 
     readonly property string currentVersionText: AppVersion.displayVersion
-    readonly property string latestVersionText: root.latestVersion !== "" ? root.latestVersion : "—"
+    readonly property string latestVersionText: root.latestVersion !== "" ? ("v" + root.latestVersion) : "—"
     readonly property string lastCheckText: root.lastCheck > 0
         ? Qt.formatDateTime(new Date(root.lastCheck), "yyyy-MM-dd HH:mm")
         : "—"
-    readonly property bool hasUpdate: root.state === "update_available" && root.releaseUrl !== ""
+    readonly property bool hasUpdate: root.state === "update_available" && root.latestVersion !== ""
+
+    readonly property string updateStageText: {
+        switch (root.updateStage) {
+        case "downloading": return I18n.t("settings.aboutpage.stage_downloading")
+        case "verifying": return I18n.t("settings.aboutpage.stage_verifying")
+        case "installing": return I18n.t("settings.aboutpage.stage_installing")
+        case "done": return I18n.t("settings.aboutpage.stage_done")
+        default: return ""
+        }
+    }
 
     readonly property string statusText: {
         switch (root.state) {
@@ -107,23 +137,35 @@ Item {
     function _finishSuccess(latest) {
         root.checking = false
         root.errorDetail = ""
-        root.latestVersion = latest.version
-        root.releaseUrl = latest.url
-        var nextState = VersionUtil.isNewer(latest.version, AppVersion.version)
+        var normVer = VersionUtil.normalizeVersion(String(latest.version || ""))
+        if (normVer === "") {
+            root._finishError(I18n.t("settings.aboutpage.error_invalid_response"))
+            return
+        }
+        root.latestVersion = normVer
+        root.latestTag = String(latest.tag || ("v" + normVer))
+        root.releaseUrl = String(latest.url || "")
+        root.hasManifest = latest.hasManifest !== false
+        var nextState = VersionUtil.isNewer(normVer, AppVersion.version)
             ? "update_available" : "up_to_date"
         root.state = nextState
         var now = Date.now()
         root.lastCheck = now
         root._setStoredResult({
             lastCheck: now,
-            latestVersion: latest.version,
-            releaseUrl: latest.url,
+            latestVersion: normVer,
+            releaseUrl: root.releaseUrl,
             lastStatus: nextState
         })
     }
 
+    function refreshRollbackStatus() {
+        if (!statusProc.running)
+            statusProc.running = true
+    }
+
     function checkForUpdates(manual) {
-        if (root.checking)
+        if (root.checking || root.updating || root.rollingBack)
             return
         if (AppVersion.version === "") {
             root.state = "error"
@@ -133,46 +175,297 @@ Item {
         root.checking = true
         root.state = "checking"
         root.errorDetail = ""
+        if (manual)
+            root.updateFeedback = ""
         root._updateReqGen++
-        var reqGen = root._updateReqGen
-        HttpClient.get(root.apiUrl, {
-            timeout: 8,
-            headers: {
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "QuickShellUA"
+        checkProc._outBuf = ""
+        checkProc.running = true
+    }
+
+    function startShellUpdate() {
+        if (root.updating || root.rollingBack || !root.hasUpdate)
+            return
+        if (!root.hasManifest) {
+            if (root.releaseUrl !== "")
+                Qt.openUrlExternally(root.releaseUrl)
+            return
+        }
+        root.confirmRollback = false
+        root.updating = true
+        root.updateFeedback = ""
+        root.errorDetail = ""
+        root.updateStage = "downloading"
+        root.updateProgress = 0.08
+        var tagArg = root.latestTag !== "" ? root.latestTag : ("v" + root.latestVersion)
+        LiveActivityService.start({
+            id: "shell-update",
+            title: I18n.t("settings.aboutpage.capsule_updating_title", { version: "v" + root.latestVersion }),
+            detail: I18n.t("settings.aboutpage.stage_downloading"),
+            glyph: "󰚰",
+            progress: 0.08,
+            persistent: true,
+            source: "updater"
+        })
+        updateActionProc._failedMsg = ""
+        updateActionProc.command = ["bash", root.selfUpdateScript, "update", tagArg]
+        updateActionProc.running = true
+    }
+
+    function startShellRollback() {
+        if (root.updating || root.rollingBack || !root.hasPrevious)
+            return
+        root.confirmRollback = false
+        root.rollingBack = true
+        root.updateFeedback = ""
+        root.errorDetail = ""
+        root.updateStage = "installing"
+        root.updateProgress = 0.35
+        LiveActivityService.start({
+            id: "shell-update",
+            title: I18n.t("settings.aboutpage.capsule_rollback_title"),
+            detail: I18n.t("settings.aboutpage.stage_installing"),
+            glyph: "󰕌",
+            progress: 0.35,
+            persistent: true,
+            source: "updater"
+        })
+        updateActionProc._failedMsg = ""
+        updateActionProc.command = ["bash", root.selfUpdateScript, "rollback"]
+        updateActionProc.running = true
+    }
+
+    function exportProfileInteractive() {
+        if (root.profileBusy)
+            return
+        Config.flushSave()
+        root.profileBusy = true
+        root.profileMessage = ""
+        profileProc._outBuf = ""
+        profileProc.command = ["python3", root.profileIoScript, "pick-export"]
+        profileProc.running = true
+    }
+
+    function importProfileInteractive() {
+        if (root.profileBusy)
+            return
+        Config.flushSave()
+        root.profileBusy = true
+        root.profileMessage = ""
+        profileProc._outBuf = ""
+        profileProc.command = ["python3", root.profileIoScript, "pick-import"]
+        profileProc.running = true
+    }
+
+    Process {
+        id: statusProc
+        property string _outBuf: ""
+        command: ["bash", root.selfUpdateScript, "status"]
+        stdout: SplitParser {
+            onRead: function(line) {
+                statusProc._outBuf = line.trim()
             }
-        }, function(resp) {
-            if (reqGen !== root._updateReqGen)
-                return
-            if (!resp || resp.timeout) {
-                root._finishError(I18n.t("settings.aboutpage.error_timeout"))
-                return
+        }
+        onExited: function() {
+            var raw = statusProc._outBuf
+            statusProc._outBuf = ""
+            if (!raw) return
+            try {
+                var obj = JSON.parse(raw)
+                if (obj && obj.ok) {
+                    root.hasPrevious = obj.hasPrevious === true
+                    root.previousVersion = String(obj.previousVersion || "")
+                }
+            } catch (e) {}
+        }
+    }
+
+    Process {
+        id: checkProc
+        property string _outBuf: ""
+        command: ["bash", root.selfUpdateScript, "check"]
+        stdout: SplitParser {
+            onRead: function(line) {
+                if (line && line.trim() !== "")
+                    checkProc._outBuf = line.trim()
             }
-            if (!resp.ok) {
+        }
+        onExited: function(exitCode) {
+            var raw = checkProc._outBuf
+            checkProc._outBuf = ""
+            if (exitCode !== 0 || !raw) {
                 root._finishError(I18n.t("settings.aboutpage.error_network"))
                 return
             }
-            var releases = null
+            var data = null
             try {
-                releases = JSON.parse(String(resp.body || ""))
+                data = JSON.parse(raw)
             } catch (e) {
-                releases = null
+                data = null
             }
-            if (!Array.isArray(releases)) {
+            if (!data) {
                 root._finishError(I18n.t("settings.aboutpage.error_invalid_response"))
                 return
             }
-            var latest = VersionUtil.selectLatestStableRelease(releases)
-            if (!latest) {
-                root._finishError(I18n.t("settings.aboutpage.error_no_stable_release"))
+            if (data.hasPrevious !== undefined) {
+                root.hasPrevious = data.hasPrevious === true
+                root.previousVersion = String(data.previousVersion || "")
+            }
+            if (!data.ok || !data.version) {
+                root._finishError(I18n.t("settings.aboutpage.error_network"))
                 return
             }
-            root._finishSuccess(latest)
-        })
+            root._finishSuccess({
+                version: data.version,
+                tag: data.tag || ("v" + data.version),
+                url: data.releaseUrl || "",
+                hasManifest: data.hasManifest !== false
+            })
+        }
     }
 
-    Component.onCompleted: root._maybeAutoCheck()
+    Process {
+        id: updateActionProc
+        property string _failedMsg: ""
+        stdout: SplitParser {
+            onRead: function(line) {
+                var s = String(line || "").trim()
+                if (!s) return
+                if (s.indexOf("STAGE|") === 0) {
+                    var parts = s.split("|")
+                    var stg = parts[1] || ""
+                    var prog = Number(parts[2] || 0)
+                    root.updateStage = stg
+                    if (!isNaN(prog))
+                        root.updateProgress = Math.max(0, Math.min(1, prog))
+                    var label = root.updateStageText
+                    LiveActivityService.update("shell-update", {
+                        detail: label,
+                        progress: root.updateProgress
+                    })
+                } else if (s.indexOf("ERROR|") === 0) {
+                    var eparts = s.split("|")
+                    updateActionProc._failedMsg = eparts.slice(2).join("|") || eparts[1] || "Update error"
+                } else if (s.indexOf("RESULT|") === 0) {
+                    var jsonPart = s.slice(7)
+                    try {
+                        var res = JSON.parse(jsonPart)
+                        if (res && res.ok) {
+                            root.hasPrevious = res.hasPrevious === true
+                            if (res.previousVersion !== undefined)
+                                root.previousVersion = String(res.previousVersion || "")
+                            AppVersion.reload()
+                            if (res.action === "rollback") {
+                                root.updateFeedbackOk = true
+                                root.updateFeedback = I18n.t("settings.aboutpage.rollback_done_msg", {
+                                    version: res.version ? ("v" + res.version) : ""
+                                })
+                                if (root.latestVersion !== "" && res.version) {
+                                    root.state = VersionUtil.isNewer(root.latestVersion, String(res.version))
+                                        ? "update_available" : "up_to_date"
+                                }
+                            } else {
+                                root.updateFeedbackOk = true
+                                root.updateFeedback = I18n.t("settings.aboutpage.update_done_msg", {
+                                    version: "v" + String(res.version || root.latestVersion)
+                                })
+                                root.state = "up_to_date"
+                                Config.setProp("Updates.lastStatus", "up_to_date")
+                            }
+                        }
+                    } catch (e) {}
+                }
+            }
+        }
+        onExited: function(exitCode) {
+            var wasRollback = root.rollingBack
+            root.updating = false
+            root.rollingBack = false
+            if (exitCode === 0 && updateActionProc._failedMsg === "") {
+                root.updateStage = "done"
+                root.updateProgress = 1.0
+                LiveActivityService.finish("shell-update", {
+                    failed: false,
+                    progress: 1.0,
+                    detail: I18n.t("settings.aboutpage.stage_done")
+                })
+            } else {
+                root.updateStage = "error"
+                var errMsg = updateActionProc._failedMsg !== ""
+                    ? updateActionProc._failedMsg
+                    : (wasRollback
+                        ? I18n.t("settings.aboutpage.rollback_failed_msg")
+                        : I18n.t("settings.aboutpage.update_failed_msg"))
+                root.updateFeedbackOk = false
+                root.updateFeedback = errMsg
+                LiveActivityService.finish("shell-update", {
+                    failed: true,
+                    detail: errMsg
+                })
+            }
+            root.refreshRollbackStatus()
+        }
+    }
+
+    Process {
+        id: profileProc
+        property string _outBuf: ""
+        stdout: SplitParser {
+            onRead: function(line) {
+                if (line && line.trim() !== "")
+                    profileProc._outBuf = line.trim()
+            }
+        }
+        onExited: function(exitCode) {
+            root.profileBusy = false
+            var raw = profileProc._outBuf
+            profileProc._outBuf = ""
+            if (!raw) {
+                if (exitCode !== 0) {
+                    root.profileMessageOk = false
+                    root.profileMessage = I18n.t("settings.aboutpage.profile_error_generic")
+                }
+                return
+            }
+            var obj = null
+            try {
+                obj = JSON.parse(raw)
+            } catch (e) {
+                obj = null
+            }
+            if (!obj) {
+                root.profileMessageOk = false
+                root.profileMessage = I18n.t("settings.aboutpage.profile_error_generic")
+                return
+            }
+            if (obj.cancelled === true) {
+                return
+            }
+            if (obj.ok === true) {
+                root.profileMessageOk = true
+                if (obj.action === "import") {
+                    Config.reloadFromDisk()
+                    WidgetStorage.reload()
+                    root.profileMessage = I18n.t("settings.aboutpage.profile_imported_ok", {
+                        file: String(obj.fileName || ".qsua-profile")
+                    })
+                } else {
+                    root.profileMessage = I18n.t("settings.aboutpage.profile_exported_ok", {
+                        file: String(obj.path || obj.fileName || ".qsua-profile")
+                    })
+                }
+            } else {
+                root.profileMessageOk = false
+                root.profileMessage = I18n.t("settings.aboutpage.profile_error_detail", {
+                    error: String(obj.error || I18n.t("settings.aboutpage.profile_error_generic"))
+                })
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        root.refreshRollbackStatus()
+        root._maybeAutoCheck()
+    }
 
     Connections {
         target: AppVersion
@@ -181,15 +474,22 @@ Item {
                 root._maybeAutoCheck()
         }
         function onVersionChanged() {
-            if (AppVersion.loaded && root.state === "idle")
-                root._maybeAutoCheck()
+            if (AppVersion.loaded) {
+                if (root.state === "idle")
+                    root._maybeAutoCheck()
+                else if (root.latestVersion !== "")
+                    root.state = VersionUtil.isNewer(root.latestVersion, AppVersion.version)
+                        ? "update_available" : "up_to_date"
+            }
         }
     }
 
     Component.onDestruction: {
         root._updateReqGen++
-        if (updateCurlProc.running)
-            updateCurlProc.running = false
+        if (checkProc.running)
+            checkProc.running = false
+        if (statusProc.running)
+            statusProc.running = false
         root.checking = false
     }
 
@@ -298,118 +598,270 @@ Item {
                 subtitle: I18n.t("settings.aboutpage.description")
             }
 
-            InfoCard {
-                title: I18n.t("settings.aboutpage.updates_title")
+            // ---- Shell Updates & Rollback ----
+            SettingsCard {
+                title: I18n.t("settings.aboutpage.updates_section")
+                hint: root.lastCheck > 0 ? (I18n.t("settings.aboutpage.last_check") + ": " + root.lastCheckText) : ""
+                listMode: true
+
                 SettingsSearchAnchor { settingId: "about.updates" }
 
-                InfoRow {
-                    label: I18n.t("settings.aboutpage.current_version")
-                    value: root.currentVersionText
-                }
-                InfoRow {
-                    label: I18n.t("settings.aboutpage.latest_version")
-                    value: root.latestVersionText
-                }
-                InfoRow {
-                    label: I18n.t("settings.aboutpage.status")
-                    value: root.statusText
-                    valueColor: root.statusColor
-                }
-                InfoRow {
-                    label: I18n.t("settings.aboutpage.last_check")
-                    value: root.lastCheckText
-                }
-                Text {
-                    visible: root.errorDetail !== ""
-                    Layout.fillWidth: true
-                    text: root.errorDetail
-                    color: Theme.accentRed
-                    font.family: Theme.fontUi
-                    font.weight: Theme.fontWeightRegular
-                    font.pixelSize: 11
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: I18n.t("settings.aboutpage.auto_check_note")
-                    color: Theme.textMuted
-                    font.family: Theme.fontUi
-                    font.weight: Theme.fontWeightRegular
-                    font.pixelSize: 11
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                }
+                SettingsRow {
+                    title: I18n.t("settings.aboutpage.current_version")
+                    subtitle: root.errorDetail !== "" ? root.errorDetail : root.statusText
+                    showDivider: true
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
+                    RowLayout {
+                        spacing: 8
 
-                    Rectangle {
-                        id: checkButton
-                        Layout.preferredHeight: 32
-                        Layout.preferredWidth: checkButtonText.implicitWidth + 28
-                        radius: Theme.radiusMd
-                        color: root.checking || AppVersion.version === ""
-                            ? Theme.bgSurface
-                            : (checkMa.containsMouse ? Theme.glassCardHover : Theme.glassCard)
-                        border.color: root.checking || AppVersion.version === ""
-                            ? Theme.glassBorder
-                            : (checkMa.containsMouse ? Theme.accent : Theme.glassBorderHover)
-                        border.width: 1
-                        opacity: root.checking || AppVersion.version === "" ? 0.6 : 1
+                        // Current version pill
+                        Rectangle {
+                            Layout.preferredHeight: 24
+                            Layout.preferredWidth: curVerLabel.implicitWidth + 16
+                            radius: 7
+                            color: Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.65)
+                            border.width: 1
+                            border.color: Theme.softBorder
 
-                        Text {
-                            id: checkButtonText
-                            anchors.centerIn: parent
-                            text: I18n.t("settings.aboutpage.check_button")
-                            color: root.checking || AppVersion.version === ""
-                                ? Theme.textMuted : Theme.text
-                            font.family: Theme.fontUi
-                            font.pixelSize: 12
-                            font.bold: true
+                            Text {
+                                id: curVerLabel
+                                anchors.centerIn: parent
+                                text: "v" + root.currentVersionText
+                                color: Theme.text
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
                         }
 
-                        MouseArea {
-                            id: checkMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: !root.checking && AppVersion.version !== ""
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: root.checkForUpdates(true)
+                        // Available version badge
+                        Rectangle {
+                            visible: root.hasUpdate
+                            Layout.preferredHeight: 24
+                            Layout.preferredWidth: newVerBadgeText.implicitWidth + 16
+                            radius: 7
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                            border.width: 1
+                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5)
+
+                            Text {
+                                id: newVerBadgeText
+                                anchors.centerIn: parent
+                                text: "v" + root.latestVersion
+                                color: Theme.accent
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                                font.bold: true
+                            }
+                        }
+                    }
+                }
+
+                // Live progress row during update / rollback
+                Rectangle {
+                    visible: root.updating || root.rollingBack
+                    Layout.fillWidth: true
+                    implicitHeight: 54
+                    color: "transparent"
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.spaceLg
+                        anchors.rightMargin: Theme.spaceLg
+                        anchors.topMargin: 10
+                        anchors.bottomMargin: 10
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                text: root.updateStageText
+                                color: Theme.text
+                                font.family: Theme.fontUi
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: Math.round(root.updateProgress * 100) + "%"
+                                color: Theme.textMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 11
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            height: 4
+                            radius: 2
+                            color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.6)
+
+                            Rectangle {
+                                width: Math.round(parent.width * Math.max(0.04, root.updateProgress))
+                                height: parent.height
+                                radius: 2
+                                color: Theme.accent
+                                Behavior on width {
+                                    enabled: Theme.animEnabled
+                                    NumberAnimation { duration: 160 }
+                                }
+                            }
                         }
                     }
 
                     Rectangle {
-                        id: releaseButton
-                        visible: root.hasUpdate
-                        Layout.preferredHeight: 32
-                        Layout.preferredWidth: releaseButtonText.implicitWidth + 28
-                        radius: Theme.radiusMd
-                        color: releaseMa.containsMouse
-                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                            : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                        border.color: Theme.accent
-                        border.width: 1
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.spaceLg
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Theme.softBorder
+                        opacity: 0.7
+                    }
+                }
+
+                // Action buttons row
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: actionsWrap.implicitHeight + 24
+                    color: "transparent"
+
+                    ColumnLayout {
+                        id: actionsWrap
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Theme.spaceLg
+                        anchors.rightMargin: Theme.spaceLg
+                        spacing: 10
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            StudioButton {
+                                label: root.checking
+                                    ? I18n.t("settings.aboutpage.status_checking")
+                                    : I18n.t("settings.aboutpage.check_button")
+                                primary: !root.hasUpdate
+                                enabled: !root.checking && !root.updating && !root.rollingBack && AppVersion.version !== ""
+                                onClicked: root.checkForUpdates(true)
+                            }
+
+                            StudioButton {
+                                visible: root.hasUpdate
+                                label: I18n.t("settings.aboutpage.update_to_version", { version: "v" + root.latestVersion })
+                                primary: true
+                                enabled: !root.updating && !root.rollingBack
+                                onClicked: root.startShellUpdate()
+                            }
+
+                            StudioButton {
+                                visible: root.hasPrevious && !root.confirmRollback
+                                label: root.previousVersion !== ""
+                                    ? I18n.t("settings.aboutpage.rollback_to_version", { version: "v" + root.previousVersion })
+                                    : I18n.t("settings.aboutpage.rollback_button")
+                                primary: false
+                                enabled: !root.updating && !root.rollingBack
+                                onClicked: root.confirmRollback = true
+                            }
+
+                            StudioButton {
+                                visible: root.releaseUrl !== ""
+                                label: I18n.t("settings.aboutpage.open_release")
+                                primary: false
+                                onClicked: Qt.openUrlExternally(root.releaseUrl)
+                            }
+                        }
+
+                        // Inline rollback confirmation (preserves settings.json)
+                        RowLayout {
+                            visible: root.confirmRollback
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.t("settings.aboutpage.rollback_confirm_hint")
+                                color: Theme.textSub
+                                font.family: Theme.fontUi
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+
+                            StudioButton {
+                                label: I18n.t("settings.aboutpage.rollback_confirm_yes")
+                                primary: true
+                                enabled: !root.updating && !root.rollingBack
+                                onClicked: root.startShellRollback()
+                            }
+
+                            StudioButton {
+                                label: I18n.t("settings.aboutpage.rollback_confirm_cancel")
+                                primary: false
+                                onClicked: root.confirmRollback = false
+                            }
+                        }
 
                         Text {
-                            id: releaseButtonText
-                            anchors.centerIn: parent
-                            text: I18n.t("settings.aboutpage.open_release")
-                            color: Theme.accent
+                            visible: root.updateFeedback !== ""
+                            Layout.fillWidth: true
+                            text: root.updateFeedback
+                            color: root.updateFeedbackOk ? Theme.accentGreen : Theme.accentRed
                             font.family: Theme.fontUi
-                            font.pixelSize: 12
-                            font.bold: true
-                        }
-
-                        MouseArea {
-                            id: releaseMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: Qt.openUrlExternally(root.releaseUrl)
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
                         }
                     }
+                }
+            }
 
-                    Item { Layout.fillWidth: true }
+            // ---- Portable Profile (.qsua-profile) Export & Import ----
+            SettingsCard {
+                title: I18n.t("settings.aboutpage.profile_section")
+                listMode: true
+
+                SettingsSearchAnchor { settingId: "about.profile" }
+
+                SettingsRow {
+                    title: I18n.t("settings.aboutpage.profile_row_title")
+                    subtitle: I18n.t("settings.aboutpage.profile_row_desc")
+                    showDivider: root.profileMessage !== ""
+
+                    StudioButton {
+                        label: I18n.t("settings.aboutpage.profile_export_btn")
+                        primary: false
+                        enabled: !root.profileBusy
+                        onClicked: root.exportProfileInteractive()
+                    }
+
+                    StudioButton {
+                        label: I18n.t("settings.aboutpage.profile_import_btn")
+                        primary: false
+                        enabled: !root.profileBusy
+                        onClicked: root.importProfileInteractive()
+                    }
+                }
+
+                Rectangle {
+                    visible: root.profileMessage !== ""
+                    Layout.fillWidth: true
+                    implicitHeight: profileMsgLabel.implicitHeight + 18
+                    color: "transparent"
+
+                    Text {
+                        id: profileMsgLabel
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Theme.spaceLg
+                        anchors.rightMargin: Theme.spaceLg
+                        text: root.profileMessage
+                        color: root.profileMessageOk ? Theme.accentGreen : Theme.accentRed
+                        font.family: Theme.fontUi
+                        font.pixelSize: 11
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    }
                 }
             }
 

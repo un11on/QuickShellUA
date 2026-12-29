@@ -1470,6 +1470,12 @@ ShellRoot {
         function onQrCopied(payload) {
             shotToast.showMessage("󰐲", I18n.t("shot.qr_copied"), payload)
         }
+        function onOcrResult(info) {
+            shotToast.showOcr(info)
+        }
+        function onRulerCopied(formatted, detail) {
+            shotToast.showMessage("󰑭", formatted, detail)
+        }
     }
     Timer {
         id: shotDelayTimer
@@ -1775,6 +1781,94 @@ ShellRoot {
         name: "wallpaper-picker"
         description: "Toggle Wallpaper Picker"
         onPressed: wallpaperPicker.toggle()
+    }
+
+    // =========================================================================
+    // First-Run Onboarding (IdleLazyLoader: 0 RAM / 0% CPU when settings.json exists)
+    // =========================================================================
+    IdleLazyLoader {
+        id: onboardingLoader
+        sourceUrl: "components/FirstRunOnboarding.qml"
+        wanted: onboardingManager._wantOpen
+        unloadDelay: 800
+        isItemIdle: function(item) { return !item.shown && !item.closing }
+        onItemLoaded: function(loadedItem) {
+            onboardingManager._apply()
+        }
+    }
+    Connections {
+        target: onboardingLoader.item
+        function onShownChanged() { onboardingManager._sync() }
+    }
+    QtObject {
+        id: onboardingManager
+        property bool _wantOpen: Config.isFirstRun
+        readonly property bool shown: onboardingLoader.item ? onboardingLoader.item.shown : false
+        readonly property bool loaded: onboardingLoader.loaded
+
+        function _apply() {
+            if (!onboardingLoader.item) return
+            if (_wantOpen) onboardingLoader.item.open()
+            else onboardingLoader.item.close()
+        }
+        function _sync() {
+            if (!onboardingLoader.item) return
+            if (!onboardingLoader.item.shown) {
+                _wantOpen = false
+            }
+        }
+        function open() {
+            _wantOpen = true
+            if (onboardingLoader.item)
+                _apply()
+        }
+        function close() {
+            _wantOpen = false
+            if (onboardingLoader.item)
+                onboardingLoader.item.close()
+        }
+    }
+    Connections {
+        target: Config
+        function onIsFirstRunChanged() {
+            if (Config.isFirstRun)
+                onboardingManager.open()
+        }
+    }
+
+    // IPC для First-Run Onboarding: quickshell ipc call onboarding <open|close|status>
+    IpcHandler {
+        target: "onboarding"
+
+        function open(): string {
+            onboardingManager.open()
+            return JSON.stringify({
+                ok: true,
+                wanted: onboardingManager._wantOpen,
+                loaded: onboardingManager.loaded,
+                shown: onboardingManager.shown
+            })
+        }
+
+        function close(): string {
+            onboardingManager.close()
+            return JSON.stringify({
+                ok: true,
+                wanted: onboardingManager._wantOpen,
+                loaded: onboardingManager.loaded,
+                shown: onboardingManager.shown
+            })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                wanted: onboardingManager._wantOpen,
+                loaded: onboardingManager.loaded,
+                shown: onboardingManager.shown,
+                isFirstRun: Config.isFirstRun,
+                onboardingCompleted: Config.onboardingCompleted
+            })
+        }
     }
 
     // IPC для нативного OSD: quickshell ipc call osd <method>

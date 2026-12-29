@@ -17,7 +17,9 @@ QtObject {
             // Режим скріншотів: не закривати вікна та popup-меню при втраті фокусу.
             "screenshotMode": false,
             // Режим показу на відео (OBS): вимикає no_screen_share, авто-DND та автоблюр.
-            "videoShowcaseMode": false
+            "videoShowcaseMode": false,
+            // Чи завершено майстер першого запуску.
+            "onboardingCompleted": false
         },
         "Typography": {
             // clean | bold_ui | serif_bold | expressive | mono | mono_bold | serif_clean | condensed | soft_ui | expressive_bold
@@ -341,6 +343,8 @@ QtObject {
     // чем асинхронная подгрузка файла завершилась (не даём load-моменту
     // перетереть живые изменения)
     property bool _dirty: false
+    // True ONLY when settings.json did not exist on startup (or onboarding was left incomplete on first run).
+    property bool isFirstRun: false
 
     // ----- FileView for atomic read/write -----
     property FileView cfgFile: FileView {
@@ -349,6 +353,7 @@ QtObject {
         onLoaded: {
             var raw = text()
             if (!raw || raw.trim() === "") {
+                root.isFirstRun = true
                 if (root._dirty) {
                     console.warn("Config: file empty but live changes exist – keeping them")
                 } else {
@@ -358,11 +363,13 @@ QtObject {
             } else {
                 try {
                     var parsed = JSON.parse(raw)
+                    var explicitIncomplete = (parsed && parsed.Interface && parsed.Interface.onboardingCompleted === false)
                     if (root._dirty) {
                         console.warn("Config: file loaded after live changes – keeping live state")
                     } else {
                         root.settings = root.mergeDefaults(root._migrateLegacy(parsed), root.defaults)
                     }
+                    root.isFirstRun = explicitIncomplete
                 } catch (e) {
                     console.warn("Config: malformed JSON – " + e + ", using defaults")
                     if (!root._dirty)
@@ -372,6 +379,7 @@ QtObject {
         }
         onLoadFailed: {
             console.warn("Config: loadFailed, using defaults")
+            root.isFirstRun = true
             if (root._dirty) {
                 console.warn("Config: keeping live changes despite load failure")
                 return
@@ -399,6 +407,14 @@ QtObject {
     // (в нём появится background), повторная миграция не сработает и
     // осознанное значение 0 сохранится.
     function _migrateLegacy(parsed) {
+        // Existing users upgrading with an already-saved settings.json without onboardingCompleted
+        // must NOT trigger first-run onboarding automatically.
+        if (parsed && typeof parsed === "object") {
+            if (!parsed.Interface || typeof parsed.Interface !== "object")
+                parsed.Interface = {}
+            if (parsed.Interface.onboardingCompleted === undefined)
+                parsed.Interface.onboardingCompleted = true
+        }
         // Main Dashboard видалено: прибираємо застарілі секції зі старих конфігів.
         if (parsed) {
             if (parsed.Dashboard !== undefined)
@@ -753,6 +769,27 @@ QtObject {
         cfgFile.setText(JSON.stringify(settings, null, 4))
     }
 
+    function flushSave() {
+        if (saveTimer.running) {
+            saveTimer.stop()
+            save()
+        }
+    }
+
+    function reloadFromDisk() {
+        saveTimer.stop()
+        _dirty = false
+        cfgFile.reload()
+        scheduleHyprlandAnimationSync()
+    }
+
+    function completeOnboarding() {
+        root.isFirstRun = false
+        setProp("Interface.onboardingCompleted", true)
+        saveTimer.stop()
+        save()
+    }
+
     // ----- Reset to defaults (deep clone) -----
     function reset() {
         settings = JSON.parse(JSON.stringify(defaults))
@@ -861,6 +898,7 @@ QtObject {
     // Interface
     property bool screenshotMode: (settings && settings.Interface && settings.Interface.screenshotMode === true) ? true : false
     property bool videoShowcaseMode: (settings && settings.Interface && settings.Interface.videoShowcaseMode === true) ? true : false
+    property bool onboardingCompleted: (settings && settings.Interface && settings.Interface.onboardingCompleted === true) ? true : false
 
     // Typography (10 curated presets; safe migration from legacy values)
     readonly property var validFontPresets: [

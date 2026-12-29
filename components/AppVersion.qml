@@ -16,6 +16,10 @@ QtObject {
 
     readonly property string displayVersion: root.version !== "" ? root.version : "—"
 
+    function reload() {
+        versionFile.reload()
+    }
+
     function _applyText(raw) {
         var text = String(raw === undefined || raw === null ? "" : raw).trim()
         var firstLine = text.split(/\r?\n/)[0].trim()
