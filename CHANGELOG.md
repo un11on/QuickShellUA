@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-29
+
+### Added
+
+- **Optional `QsuaFast` C++ Qt6 Scene Graph Plugin** — zero-overhead native Qt6 Scene Graph
+  components (`FastSpectrum`, `FastParticles`, `FastSparkline`, `FastWallpaperReveal`) with
+  automatic graceful QML fallback, `scripts/build_qsuafast.sh`, and Qt6 ABI verification in
+  `qsua doctor`.
+- **Cross-Distro Installer Architecture** — modular package manager adapters
+  (`scripts/lib/pm/{pacman,dnf,apt,zypper}.sh`), resilient `curl` retries with speed limits,
+  background `sudo -v` keepalive, cross-init detection (`systemd`/`openrc`/`dinit`/`runit`),
+  XDG `PICTURES` directory detection, atomic `bin/qsua` replacement with smoke testing,
+  `.previous` rollback snapshots (`--rollback` + interactive startup crash auto-rollback),
+  and structured installation summary.
+
+### Changed & Fixed
+
+- **Settings Redesign & Editorial Theme Library** — unified lightweight Settings primitives
+  (`SettingsRow`, `SettingsSlider`, `SettingsSwitch`), redesigned `Appearance → Library` with
+  active theme bar, flat filter toolbar, and editorial mini-shell preview cards; simplified
+  wallpaper switching to circular `FastWallpaperReveal` with `PreserveAspectCrop`.
+- **60 Curated Gradient Themes & Opacity/Blur Guarantees** — reworked all 60 gradient themes
+  (55 dark + 5 light, WCAG AAA text contrast, smooth 3-stop HSL bridges, no gradient-on-gradient),
+  preserved user `Theme.opacity` and kept compositor blur off when switching themes, enforced
+  strict `alpha = 1.0` at `opacity = 1.00`, and tightened `IdleLazyLoader` overlay unload.
+- **Window Corners, Winter Decor & Overlay Fixes** — fixed rounded corner clipping on popups
+  and `ControlCenter`, fixed `DashboardMenu` bottom navigation alignment, fixed `Winter` garland
+  theme-palette synchronization, and restored `Rectangle` root on `GradientBg` for
+  `CommandPalette`, `ClipboardManager`, and `WorkspaceOverview`.
+
 ## [2.5.1] - 2026-12-27
 
 ### Added
