@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-29
+
+### Added
+
+- **Per-App Volume Mixer, Voice Check & Native PipeWire Equalizer** — per-application stream
+  volume/mute/sink routing in `AudioControlPopup`, on-demand 20 Hz microphone peak meter,
+  2.8s Voice Check loop, RNNoise/builtin noise suppression, and zero-EasyEffects PipeWire
+  `filter-chain` equalizer (`Flat`, `Bass Boost`, `Voice`, `Night`) with strict physical target
+  sink routing (`target_physical_sink`) and `0.0%` idle overhead at `Flat`.
+- **Event-Driven Bluetooth Peripheral Battery & Music Auto-Pause** — `org.bluez.Battery1` +
+  `UPower` peripheral battery tracking (`headphones`, `headset`, `mouse`, `keyboard`,
+  `gaming-input`) in `BluetoothMenu`/`TopBar` with one-shot `< 15%` low-battery alerts, plus
+  MPRIS auto-pause on headphone disconnect and session lock (`login1.Session.Lock` / `LockScreen`)
+  with a 1.5s manual-switch suppression window.
+- **Native DDC/CI External Monitor Brightness & Eco Mode Auto-Trigger** — pure Rust `/dev/i2c-*`
+  DDC/CI controller (`I2C_SLAVE 0x37`, VCP `0x10`, DRM connector mapping excluding `eDP-*`,
+  coalescing writer, `qsua doctor` `i2c` check) integrated into unified + per-monitor sliders,
+  and non-destructive Eco Mode auto-trigger (`<= 20%` battery).
+- **Shot Studio OCR, Pixel Ruler, Redact/Pixelate & Clipboard Image Drag-and-Drop** — offline
+  Tesseract OCR, interactive pixel ruler, irreversible RGBA pixelation in `shot-ctl`, and
+  native Wayland image drag-and-drop from `ClipboardManager`.
+- **Scratchpad Dock, Workspace Profiles & Command Palette Power Prefixes** — `Scratchpad` LEGO
+  bar module (`Кишеня`), 3 customizable Workspace Profiles in `Super+Tab` + dedicated Settings
+  tab, and on-demand `proc`/`kill`, `ssh`, `docker`, `svc` prefixes in `CommandPalette`.
+- **VPN Switcher, Safe Mode Fault Isolation & Update Monitor (`Quiet Window`)** — WireGuard /
+  OpenVPN / Tailscale controls (`VpnService`, `BarVpn`), `SafeModuleHost` error isolation with
+  3-crash/30s crash-loop guard, and rootless cross-distro system update monitor in `Smart Capsule`
+  with event-driven Quiet Window deferral.
+- **Keystroke Visualizer, FastMagnifier, FastQrCode & Local Whisper Dictation** — on-demand
+  evdev keystroke overlay, Hyprland GPU zoom + HiDPI pixel loupe, native C++ `FastQrCode` +
+  Wi-Fi QR sharing, compact `Super+S` notes with `whisper-cli` dictation + rootless one-click
+  installer (`scripts/install_whisper.sh`), MPRIS Cross-Player Switcher, and `DisplayScaleService`.
+- **Human-Friendly `qsua` CLI, Shell Completions & `aarch64` Releases** — new `qsua` subcommands
+  (`ipc`, `theme`, `notify`, `activity`, `profile`, `completions` for `bash`/`zsh`/`fish`),
+  built-in self-update/rollback in `About`, `.qsua-profile` export/import without secrets,
+  3-step First-Run Onboarding, and prebuilt `qsua-linux-aarch64` (`glibc 2.31`) release binaries.
+
 ## [2.6.0] - 2026-12-29
 
 ### Added
