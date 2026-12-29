@@ -15,12 +15,7 @@ stage() {
 }
 
 TMP_DIR=""
-cleanup() {
-    if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
-        rm -rf "$TMP_DIR"
-    fi
-}
-trap cleanup EXIT
+trap '[[ -n "${TMP_DIR:-}" && -d "${TMP_DIR:-}" ]] && rm -rf "$TMP_DIR"' EXIT
 
 mkdir -p "$BIN_DIR" "$MODEL_DIR"
 
