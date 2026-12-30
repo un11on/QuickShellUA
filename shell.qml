@@ -1987,16 +1987,20 @@ ShellRoot {
 
         function status(): string {
             const it = dockLoader.item
+            const revealed = it ? it.anyRevealed : false
+            const shouldDodge = it ? it.anyShouldDodge : DockService.shouldDodge
             return JSON.stringify({
                 ok: true,
                 enabled: Config.dockEnabled,
                 safeMode: SafeModeService.safeMode,
                 loaded: dockLoader.loaded,
-                visible: it ? it.anyRevealed : false,
+                visible: revealed,
+                revealed: revealed,
                 visibilityMode: Config.dockVisibilityMode,
                 monitorMode: Config.dockMonitorMode,
                 style: Config.dockStyle,
-                shouldDodge: DockService.shouldDodge,
+                shouldDodge: shouldDodge,
+                activeWsClients: DockService.activeWsClients,
                 itemCount: DockService.items.length,
                 pinnedCount: DockService.pinnedItems.length,
                 runningCount: DockService.runningOnlyItems.length,

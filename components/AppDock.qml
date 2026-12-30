@@ -71,6 +71,18 @@ Item {
         return false
     }
 
+    readonly property bool anyShouldDodge: {
+        const _r = appDockRoot._stateRev
+        const inst = dockVariants.instances || []
+        if (inst.length === 0)
+            return DockService.shouldDodge
+        for (let i = 0; i < inst.length; ++i) {
+            if (inst[i] && inst[i].screenShouldDodge)
+                return true
+        }
+        return false
+    }
+
     readonly property var activeScreenNames: {
         const _r = appDockRoot._stateRev
         const inst = dockVariants.instances || []
@@ -188,6 +200,7 @@ Item {
                 ? Number(dockWin.screen.width) : 1600
 
             // --- Interactive & visibility state ---
+            property bool edgeHovered: false
             property bool hoverRevealed: false
             property bool pointerInsideDock: false
             property real pointerX: -1
@@ -204,6 +217,27 @@ Item {
                 dockWin.pillHeight
             )
 
+            function _clearStuckHover() {
+                showDelayTimer.stop()
+                hideDelayTimer.stop()
+                dockWin.edgeHovered = false
+                if (!dockWin.contextMenuOpen && !dockHoverHandler.hovered) {
+                    dockWin.hoverRevealed = false
+                    dockWin.pointerInsideDock = false
+                    dockWin.pointerX = -1
+                    dockWin.hoveredTooltipText = ""
+                    dockWin.hoveredTooltipAnchor = null
+                }
+            }
+
+            onScreenShouldDodgeChanged: {
+                appDockRoot._stateRev++
+                if (dockWin.screenShouldDodge) {
+                    appDockRoot.forceShown = false
+                    dockWin._clearStuckHover()
+                }
+            }
+
             readonly property bool baseVisible: {
                 if (appDockRoot.forceHidden)
                     return false
@@ -216,15 +250,32 @@ Item {
                 return false
             }
 
+            onBaseVisibleChanged: {
+                appDockRoot._stateRev++
+                if (!dockWin.baseVisible)
+                    dockWin._clearStuckHover()
+            }
+
             readonly property bool revealed: dockWin.baseVisible || dockWin.hoverRevealed || dockWin.contextMenuOpen
 
             onRevealedChanged: {
                 appDockRoot._stateRev++
                 if (!revealed) {
+                    dockWin.edgeHovered = false
                     dockWin.pointerInsideDock = false
                     dockWin.pointerX = -1
                     dockWin.hoveredTooltipText = ""
                     dockWin.hoveredTooltipAnchor = null
+                }
+            }
+
+            // Якщо користувач переключився на вікно браузера/терміналу, а Wayland не доставив
+            // hover-exit при швидкому виведенні курсора — гарантовано скидаємо залиплий hover.
+            Connections {
+                target: HyprService
+                function onActiveWindowUpdated() {
+                    if (dockWin.screenShouldDodge && !dockWin.baseVisible)
+                        dockWin._clearStuckHover()
                 }
             }
 
@@ -362,11 +413,19 @@ Item {
                 acceptedButtons: Qt.NoButton
 
                 onEntered: {
+                    dockWin.edgeHovered = true
                     hideDelayTimer.stop()
                     showDelayTimer.restart()
                 }
                 onExited: {
+                    dockWin.edgeHovered = false
                     showDelayTimer.stop()
+                }
+                onVisibleChanged: {
+                    if (!visible) {
+                        dockWin.edgeHovered = false
+                        showDelayTimer.stop()
+                    }
                 }
             }
 

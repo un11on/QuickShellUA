@@ -33,6 +33,7 @@ QtObject {
     property int _clientsWatchers: 0
     property bool _clientsRefreshing: false
     property bool _clientsPending: false
+    property bool _monitorsDirty: false
 
     signal snapshotReceived()
     signal monitorsUpdated()
@@ -58,7 +59,20 @@ QtObject {
             if (!event || !event.name)
                 return
             const name = String(event.name)
-            if (name === "openwindow"
+            if (name === "workspace"
+                    || name === "workspacev2"
+                    || name === "focusedmon"
+                    || name === "focusedmonv2"
+                    || name === "activespecial"
+                    || name === "activespecialv2"
+                    || name === "monitoradded"
+                    || name === "monitoraddedv2"
+                    || name === "monitorremoved"
+                    || name === "monitorremovedv2"
+                    || name === "configreloaded") {
+                root._monitorsDirty = true
+                root.scheduleClientsRefresh()
+            } else if (name === "openwindow"
                     || name === "closewindow"
                     || name === "movewindow"
                     || name === "movewindowv2"
@@ -66,13 +80,8 @@ QtObject {
                     || name === "windowtitlev2"
                     || name === "changefloatingmode"
                     || name === "fullscreen"
-                    || name === "workspace"
-                    || name === "workspacev2"
-                    || name === "focusedmon"
-                    || name === "focusedmonv2"
                     || name === "activewindow"
                     || name === "activewindowv2"
-                    || name === "activespecial"
                     || name === "pin"
                     || name === "moveintogroup"
                     || name === "moveoutofgroup") {
@@ -101,6 +110,31 @@ QtObject {
         _clientsDebounceTimer.restart()
     }
 
+    function refreshMonitors(cb) {
+        if (!root.active) {
+            if (typeof cb === "function")
+                cb(false, root.monitors)
+            return false
+        }
+        return root.query("j/monitors", function(ok, data) {
+            if (ok) {
+                let parsed = null
+                try {
+                    parsed = (typeof data === "string") ? JSON.parse(data) : data
+                } catch (e) {
+                    parsed = null
+                }
+                if (Array.isArray(parsed)) {
+                    root.monitors = parsed
+                    root.monitorsUpdated()
+                }
+            }
+            if (typeof cb === "function") {
+                try { cb(ok, root.monitors) } catch (err) {}
+            }
+        })
+    }
+
     function refreshClients(cb) {
         if (!root.active) {
             if (typeof cb === "function")
@@ -113,6 +147,10 @@ QtObject {
         }
         root._clientsRefreshing = true
         root._clientsPending = false
+        const needMonitors = root._monitorsDirty
+        root._monitorsDirty = false
+        if (needMonitors)
+            root.refreshMonitors()
         return root.query("j/clients", function(ok, data) {
             if (ok) {
                 let parsed = null
@@ -167,6 +205,34 @@ QtObject {
         } else if (msg.type === "workspaces") {
             root.workspaces = Array.isArray(msg.workspaces) ? msg.workspaces : []
             root.activeWorkspace = msg.activeWorkspace || null
+            // Синхронно оновлюємо activeWorkspace на відповідному моніторі (0ms затримки)
+            if (root.activeWorkspace && root.activeWorkspace.id !== undefined
+                    && Array.isArray(root.monitors) && root.monitors.length > 0) {
+                const awMon = String(root.activeWorkspace.monitor || "")
+                const awMonId = root.activeWorkspace.monitorID !== undefined
+                    ? Number(root.activeWorkspace.monitorID) : -1
+                let patched = false
+                const nextMons = []
+                for (let mi = 0; mi < root.monitors.length; ++mi) {
+                    const m = root.monitors[mi]
+                    if (m && ((awMon !== "" && String(m.name || "") === awMon)
+                              || (awMonId >= 0 && m.id !== undefined && Number(m.id) === awMonId)
+                              || (awMon === "" && awMonId < 0 && root.monitors.length === 1))) {
+                        const copy = Object.assign({}, m)
+                        copy.activeWorkspace = {
+                            id: Number(root.activeWorkspace.id),
+                            name: String(root.activeWorkspace.name || root.activeWorkspace.id)
+                        }
+                        nextMons.push(copy)
+                        patched = true
+                    } else {
+                        nextMons.push(m)
+                    }
+                }
+                if (patched)
+                    root.monitors = nextMons
+            }
+            root._monitorsDirty = true
             root.workspacesUpdated()
             root.scheduleClientsRefresh()
         } else if (msg.type === "activewindow") {

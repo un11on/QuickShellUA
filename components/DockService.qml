@@ -22,6 +22,7 @@ QtObject {
     property var pinnedItems: []
     property var runningOnlyItems: []
     property int totalWindowCount: 0
+    property int activeWsClients: 0
     property bool shouldDodge: false
     property int revision: 0
 
@@ -47,6 +48,10 @@ QtObject {
     property Connections _cfgConn: Connections {
         target: Config
         function onDockEnabledChanged() { root._syncWatchState() }
+        function onDockVisibilityModeChanged() {
+            if (Config.dockEnabled)
+                root.rebuild()
+        }
         function onSettingsChanged() {
             if (Config.dockEnabled) {
                 root._maybeSeedDefaultPins()
@@ -90,6 +95,7 @@ QtObject {
             root.runningOnlyItems = []
             root.totalWindowCount = 0
             root.shouldDodge = false
+            root.activeWsClients = 0
             root.revision++
         }
     }
@@ -697,7 +703,9 @@ QtObject {
         root.runningOnlyItems = Config.dockShowRunningApps ? runningOrder : []
         root.items = allItems
         root.totalWindowCount = totalWins
-        root.shouldDodge = root.shouldDodgeForScreen(root._defaultDodgeScreen(), 0, 0)
+        const dodgeInfo = root._evaluateDodgeForScreen(root._defaultDodgeScreen(), 0, 0)
+        root.activeWsClients = dodgeInfo.activeWsClients
+        root.shouldDodge = dodgeInfo.shouldDodge
         root.revision++
     }
 
@@ -732,49 +740,94 @@ QtObject {
         return screens[0]
     }
 
-    function _hyprMonitorForScreen(screen) {
-        if (!screen || !screen.name)
-            return null
+    function _screenNameOf(screenOrName) {
+        if (!screenOrName)
+            return ""
+        if (typeof screenOrName === "string")
+            return screenOrName
+        return String(screenOrName.name || "")
+    }
+
+    function _hyprMonitorForScreen(screenOrName) {
+        const targetName = root._screenNameOf(screenOrName)
         const mons = Array.isArray(HyprService.monitors) ? HyprService.monitors : []
-        for (let i = 0; i < mons.length; ++i) {
-            if (mons[i] && String(mons[i].name || "") === String(screen.name))
-                return mons[i]
+        if (targetName !== "") {
+            for (let i = 0; i < mons.length; ++i) {
+                if (mons[i] && String(mons[i].name || "") === targetName)
+                    return mons[i]
+            }
         }
+        if (mons.length === 1)
+            return mons[0]
         return null
     }
 
-    function shouldDodgeForScreen(screen, dockWidthPx, dockHeightPx) {
-        const _rev = root.revision
-        if (!Config.dockEnabled || Config.dockVisibilityMode !== "dodge")
-            return false
-        if (!screen)
-            return false
+    function _liveActiveWorkspaceIdForScreen(screenName, mon) {
+        // 1. Живий HyprService.activeWorkspace, якщо належить цьому монітору (0ms затримки)
+        const aw = HyprService.activeWorkspace
+        if (aw && aw.id !== undefined) {
+            const awMon = String(aw.monitor || "")
+            const awMonId = aw.monitorID !== undefined ? Number(aw.monitorID) : -1
+            if ((screenName !== "" && awMon === screenName)
+                    || (mon && mon.id !== undefined && awMonId >= 0 && Number(mon.id) === awMonId)
+                    || (Array.isArray(HyprService.monitors) && HyprService.monitors.length <= 1)) {
+                return Number(aw.id)
+            }
+        }
+        // 2. Реактивний Hyprland.monitors із Quickshell.Hyprland (для нефокусних моніторів)
+        const qMons = Hyprland.monitors && Hyprland.monitors.values ? Hyprland.monitors.values : []
+        if (screenName !== "" && qMons.length > 0) {
+            for (let i = 0; i < qMons.length; ++i) {
+                const qm = qMons[i]
+                if (qm && String(qm.name || "") === screenName
+                        && qm.activeWorkspace && qm.activeWorkspace.id !== undefined) {
+                    return Number(qm.activeWorkspace.id)
+                }
+            }
+        }
+        // 3. Патчений/свіжий HyprService.monitors
+        if (mon && mon.activeWorkspace && mon.activeWorkspace.id !== undefined)
+            return Number(mon.activeWorkspace.id)
+        if (aw && aw.id !== undefined)
+            return Number(aw.id)
+        return -1
+    }
 
-        const mon = root._hyprMonitorForScreen(screen)
-        const monX = (mon && mon.x !== undefined) ? Number(mon.x) : Number(screen.x || 0)
-        const monY = (mon && mon.y !== undefined) ? Number(mon.y) : Number(screen.y || 0)
-        let monW = Number(screen.width || 0)
-        let monH = Number(screen.height || 0)
-        if ((monW <= 0 || monH <= 0) && mon) {
+    function _evaluateDodgeForScreen(screenOrName, dockWidthPx, dockHeightPx) {
+        // Явна прив'язка до всіх реактивних джерел HyprService для миттєвого перерахунку
+        const _rev = root.revision
+        const clients = Array.isArray(HyprService.clients) ? HyprService.clients : []
+        const _mons = HyprService.monitors
+        const _aw = HyprService.activeWorkspace
+        const _awin = HyprService.activeWindow
+        const _fs = HyprService.fullscreen
+        void _rev; void _mons; void _aw; void _awin; void _fs
+
+        const screenName = root._screenNameOf(screenOrName)
+        const screenObj = (screenOrName && typeof screenOrName === "object") ? screenOrName : null
+        const mon = root._hyprMonitorForScreen(screenOrName)
+        const monId = (mon && mon.id !== undefined) ? Number(mon.id) : -1
+        const activeWsId = root._liveActiveWorkspaceIdForScreen(screenName, mon)
+
+        const specialWs = (mon && mon.specialWorkspace) ? mon.specialWorkspace : null
+        const specialWsName = (specialWs && specialWs.name) ? String(specialWs.name) : ""
+        const specialWsId = (specialWs && specialWs.id !== undefined) ? Number(specialWs.id) : 0
+        const hasOpenSpecial = specialWsName !== "" || specialWsId < 0
+
+        // Логічний нижній край монітора з урахуванням scale та transform (90/270°)
+        const monY = (mon && mon.y !== undefined)
+            ? Number(mon.y)
+            : Number(screenObj ? (screenObj.y || 0) : 0)
+        let monLogicalH = 0
+        if (mon && Number(mon.width || 0) > 0 && Number(mon.height || 0) > 0) {
             const sc = (mon.scale !== undefined && Number(mon.scale) > 0.1) ? Number(mon.scale) : 1.0
             const rotated = (Number(mon.transform || 0) % 2) === 1
-            monW = (rotated ? Number(mon.height || 0) : Number(mon.width || 0)) / sc
-            monH = (rotated ? Number(mon.width || 0) : Number(mon.height || 0)) / sc
+            monLogicalH = Math.round((rotated ? Number(mon.width) : Number(mon.height)) / sc)
+        } else if (screenObj && Number(screenObj.height || 0) > 0) {
+            monLogicalH = Number(screenObj.height)
         }
-        if (monW <= 0 || monH <= 0)
-            return false
+        const monBottom = monY + monLogicalH
 
-        const monId = (mon && mon.id !== undefined) ? Number(mon.id) : -1
-        const activeWsId = (mon && mon.activeWorkspace && mon.activeWorkspace.id !== undefined)
-            ? Number(mon.activeWorkspace.id)
-            : (HyprService.activeWorkspace && HyprService.activeWorkspace.id !== undefined
-                ? Number(HyprService.activeWorkspace.id) : -1)
-
-        // 1. Повноекранний режим на цільовому моніторі
-        if (mon && mon.focused === true && HyprService.fullscreen)
-            return true
-
-        // 2. Зона доку внизу цільового монітора (логічні координати Hyprland)
         const estDockH = (dockHeightPx && dockHeightPx > 0)
             ? Number(dockHeightPx)
             : (Config.dockIconSize + 18)
@@ -782,52 +835,69 @@ QtObject {
         const bottomBarOffset = (PanelController.panelPosition === "bottom" && !PanelController.autoHideEnabled)
             ? (PanelController.panelThickness + Config.panelMarginTop)
             : 0
-        const dockBottom = monY + monH - bottomGap - bottomBarOffset
-        const dockTop = dockBottom - estDockH - 4
+        const dockTotalHeight = estDockH + bottomGap + bottomBarOffset
+        const floatThreshold = monLogicalH > 0 ? (monBottom - dockTotalHeight - 16) : -1
 
-        let dockLeft = monX
-        let dockRight = monX + monW
-        const itemCnt = Math.max(1, root.items.length + (Config.dockShowLauncherButton ? 1 : 0))
-        const estDockW = (dockWidthPx && dockWidthPx > 0)
-            ? Number(dockWidthPx)
-            : Math.min(monW, itemCnt * (Config.dockIconSize + 10) + 32)
-        if (estDockW > 0 && estDockW < monW) {
-            dockLeft = monX + (monW - estDockW) * 0.5 - 8
-            dockRight = dockLeft + estDockW + 16
-        }
+        const dodgeMode = Config.dockEnabled && Config.dockVisibilityMode === "dodge"
+        let activeCount = 0
+        let dodge = false
 
-        // 3. Перевіряємо видимі вікна поточного воркспейсу на цьому моніторі
-        const clients = Array.isArray(HyprService.clients) ? HyprService.clients : []
+        if (dodgeMode && mon && mon.focused === true && HyprService.fullscreen)
+            dodge = true
+
         for (let i = 0; i < clients.length; ++i) {
             const c = clients[i]
-            if (!c || c.mapped === false || c.hidden === true)
-                continue
-            if (!c.workspace)
-                continue
-            const wsName = String(c.workspace.name || "")
-            if (wsName.indexOf("special:") === 0)
+            if (!c || c.mapped === false || c.hidden === true || !c.workspace)
                 continue
             if (monId >= 0 && c.monitor !== undefined && Number(c.monitor) !== monId)
                 continue
-            if (activeWsId >= 0 && Number(c.workspace.id) !== activeWsId)
+
+            const wsId = Number(c.workspace.id)
+            const wsName = String(c.workspace.name || "")
+            const isSpecial = wsName.indexOf("special:") === 0 || wsId < 0
+            const onActiveNormal = !isSpecial && activeWsId >= 0 && wsId === activeWsId
+            const onOpenSpecial = isSpecial && hasOpenSpecial
+                && ((specialWsName !== "" && wsName === specialWsName)
+                    || (specialWsId < 0 && wsId === specialWsId))
+
+            if (!onActiveNormal && !onOpenSpecial)
                 continue
 
-            if (Number(c.fullscreen || 0) !== 0 || Number(c.fullscreenClient || 0) !== 0)
-                return true
-
-            if (!Array.isArray(c.at) || !Array.isArray(c.size) || c.at.length < 2 || c.size.length < 2)
-                continue
-            const wx = Number(c.at[0])
-            const wy = Number(c.at[1])
-            const ww = Number(c.size[0])
-            const wh = Number(c.size[1])
-            if (ww <= 0 || wh <= 0)
+            activeCount++
+            if (!dodgeMode || dodge)
                 continue
 
-            if (wx < dockRight && (wx + ww) > dockLeft && wy < dockBottom && (wy + wh) > dockTop)
-                return true
+            // 1. Повноекранне вікно
+            if (Boolean(c.fullscreen) || Number(c.fullscreen || 0) > 0 || Number(c.fullscreenClient || 0) > 0) {
+                dodge = true
+                continue
+            }
+
+            // 2. Будь-яке тайлове вікно займає робочий стіл (незалежно від gaps_out)
+            if (!c.floating) {
+                dodge = true
+                continue
+            }
+
+            // 3. Плаваюче вікно: перевіряємо перетин нижнього краю із зоною доку
+            if (floatThreshold >= 0
+                    && Array.isArray(c.at) && Array.isArray(c.size)
+                    && c.at.length >= 2 && c.size.length >= 2) {
+                const wy = Number(c.at[1])
+                const wh = Number(c.size[1])
+                if (wh > 0 && (wy + wh) >= floatThreshold)
+                    dodge = true
+            }
         }
-        return false
+
+        return {
+            shouldDodge: dodgeMode && dodge,
+            activeWsClients: activeCount
+        }
+    }
+
+    function shouldDodgeForScreen(screenOrName, dockWidthPx, dockHeightPx) {
+        return root._evaluateDodgeForScreen(screenOrName, dockWidthPx, dockHeightPx).shouldDodge
     }
 
     // ========================================================================
