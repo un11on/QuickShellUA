@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-30
+
+### Fixed
+
+- **Reliable Smart Dodge for Bottom AppDock** — synchronized per-monitor `activeWorkspace` and
+  `specialWorkspace` updates in `HyprService`, reworked `DockService.shouldDodgeForScreen` to
+  immediately dodge any tiled window, fullscreen window, or dock-intersecting floating window on
+  the active monitor (with `0.0%` idle CPU), cleared stuck hover states in `AppDock` when
+  switching into apps, and exposed `shouldDodge`/`revealed`/`activeWsClients` in `dock status` IPC.
+- **Hardware EGL by Default in Installer** — dropped the forced `50_mesa.json` EGL vendor override
+  from `install.sh` (preventing accidental 20-thread `llvmpipe` software rendering fallback on
+  hybrid/NVIDIA setups) and added unified-repo support (`QSUA_IGNORE_BUNDLED_BIN`) for installer
+  tests when a local `bin/qsua` exists in the working tree.
+
 ## [2.8.0] - 2026-12-30
 
 ### Added
