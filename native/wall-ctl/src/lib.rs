@@ -1,6 +1,9 @@
 pub mod analyze;
+pub mod harmony;
 mod palette;
 pub mod theme;
+
+pub use harmony::{run_luma_cli, run_palette_cli};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
@@ -39,7 +42,7 @@ struct ApplyResult {
     error: Option<String>,
 }
 
-fn expand_tilde(raw: &str) -> PathBuf {
+pub(crate) fn expand_tilde(raw: &str) -> PathBuf {
     let trimmed = raw.trim();
     if trimmed == "~" {
         if let Ok(home) = env::var("HOME") {
@@ -54,6 +57,11 @@ fn expand_tilde(raw: &str) -> PathBuf {
 }
 
 fn default_cache_dir() -> PathBuf {
+    if let Ok(qcache) = env::var("QSUA_CACHE_DIR") {
+        if !qcache.trim().is_empty() {
+            return PathBuf::from(qcache).join("wallpapers");
+        }
+    }
     if let Ok(xdg) = env::var("XDG_CACHE_HOME") {
         if !xdg.trim().is_empty() {
             return PathBuf::from(xdg).join("quickshell-wallpapers");
@@ -466,7 +474,12 @@ fn cmd_apply(args: &[String]) -> i32 {
     0
 }
 
-fn theme_cache_dir() -> PathBuf {
+pub(crate) fn theme_cache_dir() -> PathBuf {
+    if let Ok(qcache) = env::var("QSUA_CACHE_DIR") {
+        if !qcache.trim().is_empty() {
+            return PathBuf::from(qcache).join("palette");
+        }
+    }
     let base = env::var("XDG_CACHE_HOME")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -475,6 +488,28 @@ fn theme_cache_dir() -> PathBuf {
             PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/tmp".to_string())).join(".cache")
         });
     base.join("quickshell-theme")
+}
+
+pub(crate) fn cached_thumb_for(src_path: &Path) -> Option<PathBuf> {
+    let cache_dir = default_cache_dir();
+    let (Ok(canon), Ok(meta)) = (fs::canonicalize(src_path), fs::metadata(src_path)) else {
+        return None;
+    };
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let key = format!(
+        "{}\0{}\0{}\0{}",
+        canon.to_string_lossy(),
+        mtime_ns,
+        meta.len(),
+        DEFAULT_THUMB_WIDTH
+    );
+    let thumb = cache_dir.join(format!("{:016x}.jpg", fnv1a_64(key.as_bytes())));
+    if thumb.is_file() { Some(thumb) } else { None }
 }
 
 fn cmd_palette(args: &[String]) -> i32 {

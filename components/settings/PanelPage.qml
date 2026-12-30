@@ -513,6 +513,34 @@ Item {
                             }
                         }
                     }
+
+                    // Тонкий розділювач
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Theme.hairline
+                        color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.65)
+                    }
+
+                    // Авто-контраст прозорих панелей (TopBar + AppDock)
+                    SettingsSearchAnchor { settingId: "panel.auto_contrast" }
+                    SettingsToggleRow {
+                        icon: "󰆗"
+                        title: I18n.t("wallPalette.auto_contrast_title")
+                        subtitle: {
+                            if (!Config.panelAutoContrast)
+                                return I18n.t("wallPalette.auto_contrast_desc")
+                            if (Theme.glassOpacity >= 0.85)
+                                return I18n.t("wallPalette.auto_contrast_desc") + " · " + I18n.t("wallPalette.auto_contrast_status_opaque")
+                            if (WallpaperPaletteService.lumaReady)
+                                return I18n.t("wallPalette.auto_contrast_desc") + " · "
+                                    + I18n.t("wallPalette.auto_contrast_status_active", {
+                                        pct: Math.round(WallpaperPaletteService.barLuma * 100)
+                                      })
+                            return I18n.t("wallPalette.auto_contrast_desc")
+                        }
+                        checked: Config.panelAutoContrast
+                        onToggled: function(v) { Config.setProp("Panel.autoContrast", v) }
+                    }
                 }
             }
 

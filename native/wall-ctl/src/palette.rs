@@ -251,7 +251,7 @@ pub fn contrast_ratio(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
 
 /// Adjusts OKLCH lightness (preserving hue & chroma as much as possible) until
 /// contrast against both `bg1` and `bg2` meets `min_ratio`.
-fn ensure_contrast_oklch(
+pub(crate) fn ensure_contrast_oklch(
     mut lch: Oklch,
     bg1: (u8, u8, u8),
     bg2: (u8, u8, u8),
@@ -293,7 +293,7 @@ fn ensure_contrast_oklch(
     best
 }
 
-fn pick_on_accent(accent: (u8, u8, u8), hue: f64) -> (u8, u8, u8) {
+pub(crate) fn pick_on_accent(accent: (u8, u8, u8), hue: f64) -> (u8, u8, u8) {
     let dark_ink = ensure_contrast_oklch(
         Oklch { l: 0.14, c: 0.015, h: hue },
         accent,
@@ -328,10 +328,12 @@ fn lab_dist_sq(a: Oklab, b: Oklab) -> f64 {
 }
 
 #[derive(Debug, Clone)]
-struct ClusterCandidate {
-    lch: Oklch,
-    population: f64,
-    score: f64,
+pub(crate) struct ClusterCandidate {
+    pub(crate) lch: Oklch,
+    #[allow(dead_code)]
+    pub(crate) population: f64,
+    #[allow(dead_code)]
+    pub(crate) score: f64,
 }
 
 fn luminance_weight(l: f64) -> f64 {
@@ -349,7 +351,7 @@ fn luminance_weight(l: f64) -> f64 {
     1.0 - (l - 0.56).abs() * 0.35
 }
 
-fn extract_clusters(img: &RgbImage) -> (Oklab, Vec<ClusterCandidate>) {
+pub(crate) fn extract_clusters(img: &RgbImage) -> (Oklab, Vec<ClusterCandidate>) {
     // Subsample evenly to at most ~8192 pixels so k-means++ finishes in < 10 ms
     let total_px = (img.width() as usize) * (img.height() as usize);
     let stride = (total_px / 6400).max(1);
@@ -515,7 +517,7 @@ fn extract_clusters(img: &RgbImage) -> (Oklab, Vec<ClusterCandidate>) {
     (dominant_bg, scored)
 }
 
-fn select_distinct_candidates(scored: &[ClusterCandidate], max_count: usize) -> Vec<ClusterCandidate> {
+pub(crate) fn select_distinct_candidates(scored: &[ClusterCandidate], max_count: usize) -> Vec<ClusterCandidate> {
     let mut selected: Vec<ClusterCandidate> = Vec::with_capacity(max_count);
 
     // Pass 1: strict distinct hues (>= 22 deg apart) and non-trivial chroma

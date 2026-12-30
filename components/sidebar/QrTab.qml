@@ -12,6 +12,7 @@ import "../WifiQrUtil.js" as WifiQrUtil
 Item {
     id: tab
 
+    property string activeMode: "qr" // "qr" | "codec" | "gen" | "regex" | "net"
     property string qrText: ""
     property bool wifiMode: false
     property string wifiSsid: ""
@@ -104,9 +105,75 @@ Item {
         anchors.fill: parent
         spacing: 8
 
-        RowLayout {
+        // Compact segmented mode bar: QR + offline Dev/Sec Toolbox
+        Rectangle {
             Layout.fillWidth: true
-            spacing: 5
+            Layout.preferredHeight: 30
+            radius: Theme.radiusSm
+            color: Theme.glassCard
+            border.width: Theme.hairline
+            border.color: Theme.softBorder
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 2
+                spacing: 2
+
+                Repeater {
+                    model: [
+                        { id: "qr",    label: "QR" },
+                        { id: "codec", label: I18n.t("devtools.tab_codec") },
+                        { id: "gen",   label: I18n.t("devtools.tab_gen") },
+                        { id: "regex", label: "Regex·Diff" },
+                        { id: "net",   label: "chmod·IP" }
+                    ]
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool selected: tab.activeMode === modelData.id
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        radius: 6
+                        color: selected
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                            : (mMa.containsMouse ? Theme.glassCardHover : "transparent")
+                        border.width: selected ? Theme.hairline : 0
+                        border.color: Theme.accent
+
+                        Text {
+                            anchors.centerIn: parent
+                            width: parent.width - 4
+                            text: modelData.label
+                            color: selected ? Theme.accent : Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 9
+                            font.weight: selected ? Font.DemiBold : Font.Medium
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                        }
+
+                        MouseArea {
+                            id: mMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: tab.activeMode = modelData.id
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Existing QR Generator (untouched behavior) ----
+        ColumnLayout {
+            visible: tab.activeMode === "qr"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 8
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 5
 
             SourceBtn {
                 id: clipBtn
@@ -228,5 +295,19 @@ Item {
         }
 
         Item { Layout.fillHeight: true }
+        }
+
+        // ---- Offline Dev/Sec Toolbox (loaded lazily only when selected) ----
+        Loader {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: tab.activeMode !== "qr"
+            visible: active
+            source: Qt.resolvedUrl("DevToolbox.qml")
+            onLoaded: {
+                if (item)
+                    item.mode = Qt.binding(function() { return tab.activeMode })
+            }
+        }
     }
 }

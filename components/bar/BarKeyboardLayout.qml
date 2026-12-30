@@ -86,7 +86,7 @@ Item {
 
             Text {
                 text: root.layoutCode
-                color: Theme.text
+                color: WallpaperPaletteService.barTextColor
                 font.family: Theme.fontMono
                 font.pixelSize: chip.codeSize
                 font.bold: true

@@ -659,9 +659,12 @@ Item {
                     topRightRadius: dockWin.pillRadius
                     bottomLeftRadius: dockWin.isAttached ? 0 : dockWin.pillRadius
                     bottomRightRadius: dockWin.isAttached ? 0 : dockWin.pillRadius
-                    color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassPopupSolid
+                    color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : WallpaperPaletteService.dockSurfaceColor
                     border.width: dockWin.hairline
-                    border.color: Theme.glassBorder
+                    border.color: WallpaperPaletteService.dockBorderColor
+
+                    Behavior on color { ColorAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
 
                     GradientBg {
                         anchors.fill: parent
@@ -669,7 +672,7 @@ Item {
                         enabled: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
                         intensity: Theme.cfgGradientIntensity
                         target: "bg"
-                        solidColor: Theme.glassPopupSolid
+                        solidColor: WallpaperPaletteService.dockSurfaceColor
                         radius: dockWin.pillRadius
                         clip: true
                     }
@@ -694,7 +697,7 @@ Item {
                         anchors.leftMargin: dockWin.hairline
                         anchors.rightMargin: dockWin.hairline
                         height: dockWin.hairline
-                        color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? Theme.gradBgSolid : Theme.glassPopupSolid
+                        color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? Theme.gradBgSolid : WallpaperPaletteService.dockSurfaceColor
                     }
                 }
 

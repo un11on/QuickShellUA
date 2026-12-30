@@ -77,7 +77,7 @@ Item {
             Text {
                 visible: !root.isVertical && root.modDisplay !== "icon"
                 text: root.displayTitle
-                color: Theme.text
+                color: WallpaperPaletteService.barTextColor
                 font.family: Theme.fontMono
                 font.pixelSize: root.modSize === "compact" ? 11 : 12
                 font.bold: true

@@ -57,6 +57,9 @@ qsua_bind_exec("SUPER + V",      ipc .. "clipboard toggle")
 qsua_bind_exec("SUPER + Escape", ipc .. "power toggle")
 qsua_bind_exec("SUPER + L",      ipc .. "lock lock")
 qsua_bind_exec("SUPER + Tab",    ipc .. "workspaceoverview toggle")
+qsua_bind_global("SUPER + F1",   "cheatsheet-toggle", ipc .. "cheatsheet toggle")
+-- Optional radial pie menu under cursor (uncomment or remap to your preferred trigger):
+-- qsua_bind_global("SUPER + R", "pie-toggle",        ipc .. "pie toggle")
 
 -- --- Native Screenshot Studio (`qsua shot`: region, screen, color picker, QR) ---
 qsua_bind_global("Print",             "shot-region", ipc .. "shot open region")
@@ -228,6 +231,25 @@ if hl.layer_rule then
         blur_popups = false,
         dim_around = false,
         animation = "popin 95%",
+    })
+
+    hl.layer_rule({
+        name = "qsua-piemenu-overlay",
+        match = { namespace = "^qsua-piemenu$" },
+        blur = false,
+        blur_popups = false,
+        dim_around = false,
+        no_anim = true,
+    })
+
+    hl.layer_rule({
+        name = "qsua-cheatsheet-glass",
+        match = { namespace = "^qsua-cheatsheet$" },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.1,
+        dim_around = false,
+        animation = "popin 94%",
     })
 end
 

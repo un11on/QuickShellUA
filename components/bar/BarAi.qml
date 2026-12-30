@@ -66,7 +66,7 @@ Item {
             Text {
                 visible: !root.iconOnly
                 text: I18n.t(root.modSize === "expanded" ? "bar.barai.ai_assistant" : "bar.barai.ai_short")
-                color: root.aiActive ? Theme.accentSecondary : Theme.text
+                color: root.aiActive ? Theme.accentSecondary : WallpaperPaletteService.barTextColor
                 font.family: Theme.fontMono
                 font.pixelSize: 11
                 font.bold: true

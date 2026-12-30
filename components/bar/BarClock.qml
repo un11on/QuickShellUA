@@ -93,7 +93,7 @@ Item {
                 Text {
                     visible: root.modDisplay !== "text"
                     text: "󰥔"
-                    color: clockButton.hovered ? Theme.accent : Theme.text
+                    color: clockButton.hovered ? Theme.accent : WallpaperPaletteService.barTextColor
                     font.family: Theme.fontMono
                     font.pixelSize: Math.max(12, Math.round(root.h * 0.52))
                     Layout.alignment: Qt.AlignVCenter
@@ -103,7 +103,7 @@ Item {
                 Text {
                     id: clockText
                     visible: root.modDisplay !== "icon"
-                    color: clockButton.hovered ? Theme.accent : Theme.text
+                    color: clockButton.hovered ? Theme.accent : WallpaperPaletteService.barTextColor
                     font.family: Theme.fontMono
                     font.pixelSize: root.modSize === "compact" ? 11 : 13
                     font.bold: true
@@ -124,7 +124,7 @@ Item {
 
                 Text {
                     text: root.hhText
-                    color: clockButton.hovered ? Theme.accent : Theme.text
+                    color: clockButton.hovered ? Theme.accent : WallpaperPaletteService.barTextColor
                     font.family: Theme.fontMono
                     font.pixelSize: 13
                     font.bold: true
@@ -136,7 +136,7 @@ Item {
 
                 Text {
                     text: root.mmText
-                    color: clockButton.hovered ? Theme.accent : Theme.textSub
+                    color: clockButton.hovered ? Theme.accent : WallpaperPaletteService.barSubTextColor
                     font.family: Theme.fontMono
                     font.pixelSize: 12
                     font.bold: true
@@ -149,7 +149,7 @@ Item {
                 Text {
                     visible: root.modSize !== "compact"
                     text: root.ddText
-                    color: Theme.textMuted
+                    color: WallpaperPaletteService.barMutedTextColor
                     font.family: Theme.fontMono
                     font.pixelSize: 9
                     font.bold: true

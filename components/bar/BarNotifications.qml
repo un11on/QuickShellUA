@@ -140,7 +140,7 @@ Item {
             Text {
                 visible: !root.iconOnly
                 text: root.hasUnread ? I18n.plural("bar.barnotifications.new", root.unread) : "0"
-                color: root.hasUnread ? Theme.accent : Theme.textMuted
+                color: root.hasUnread ? Theme.accent : WallpaperPaletteService.barMutedTextColor
                 font.family: Theme.fontMono
                 font.pixelSize: 11
                 font.bold: true

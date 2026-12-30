@@ -241,7 +241,7 @@ Item {
             Text {
                 anchors.centerIn: parent
                 text: "󰅂"
-                color: root.pinned || arrowMa.containsMouse ? Theme.accent : Theme.textSub
+                color: root.pinned || arrowMa.containsMouse ? Theme.accent : WallpaperPaletteService.barSubTextColor
                 font.family: Theme.fontMono
                 font.pixelSize: Math.max(12, Math.round(arrowBtn.height * 0.5))
                 rotation: root.isVertical

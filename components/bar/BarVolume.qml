@@ -63,7 +63,7 @@ Item {
             Text {
                 visible: !root.iconOnly
                 text: root.muted ? I18n.t("audiocontrolpopup.muted") : (Math.round(root.vol * 100) + "%")
-                color: root.muted ? Theme.accentRed : Theme.text
+                color: root.muted ? Theme.accentRed : WallpaperPaletteService.barTextColor
                 font.family: Theme.fontMono
                 font.pixelSize: 11
                 font.bold: true
