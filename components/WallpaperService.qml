@@ -1723,8 +1723,35 @@ QtObject {
         }
     }
 
+    function _syncSavedFromConfig() {
+        var savedCur = String(Config.wallpaperCurrentPath || "")
+        var savedMap = Config.wallpaperMonitorPaths
+        if (savedCur !== "" && root.currentPath !== savedCur)
+            root.currentPath = savedCur
+        if (savedMap && typeof savedMap === "object")
+            root.monitorPaths = savedMap
+        root.wallpaperRevision++
+    }
+
+    property Connections _configColdStartConn: Connections {
+        target: Config
+        function onInitialLoadCompleted() {
+            root._syncSavedFromConfig()
+        }
+    }
+
+    property Connections _monitorsColdStartConn: Connections {
+        target: HyprService
+        function onMonitorsChanged() {
+            if (Config._initialLoadComplete && (root.currentPath !== "" || (root.monitorPaths && Object.keys(root.monitorPaths).length > 0)))
+                root.wallpaperRevision++
+        }
+    }
+
     Component.onCompleted: {
         // Lazy: initialize() викликається з shell.qml, щоб не сканувати
         // колекцію під час старту без потреби.
+        if (Config._initialLoadComplete)
+            root._syncSavedFromConfig()
     }
 }

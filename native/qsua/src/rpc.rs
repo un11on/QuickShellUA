@@ -188,14 +188,27 @@ pub fn read_platform_profile() -> JsonValue {
     let choices: Vec<String> = fs::read_to_string("/sys/firmware/acpi/platform_profile_choices")
         .map(|s| s.split_whitespace().map(String::from).collect())
         .unwrap_or_default();
+    let writable = fs::OpenOptions::new()
+        .write(true)
+        .open("/sys/firmware/acpi/platform_profile")
+        .is_ok();
     json!({
         "available": !cur.is_empty(),
+        "writable": writable,
+        "hasPowerProfiles": !cur.is_empty() && writable,
         "profile": cur,
         "choices": choices,
     })
 }
 
 pub fn set_platform_profile(profile: &str) -> Result<String, String> {
+    if fs::OpenOptions::new()
+        .write(true)
+        .open("/sys/firmware/acpi/platform_profile")
+        .is_err()
+    {
+        return Err("platform_profile not writable (power-profiles-daemon unavailable)".to_string());
+    }
     let low = profile.trim().to_lowercase();
     let mapped = match low.as_str() {
         "power-saver" | "low-power" => "low-power",
@@ -208,8 +221,33 @@ pub fn set_platform_profile(profile: &str) -> Result<String, String> {
     Ok(mapped.to_string())
 }
 
-fn run_self_capture(sub_args: &[String], stdin_data: Option<&str>) -> Result<(i32, String, String), String> {
+fn resolve_self_exe() -> Result<std::path::PathBuf, String> {
     let exe = env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    // On Linux, replacing bin/qsua in-place (self-update / package upgrade / rebuild)
+    // causes /proc/self/exe to end with " (deleted)", making Command::new(exe) fail
+    // with ENOENT. Strip the suffix or fall back to argv[0] so the live daemon keeps working.
+    if let Some(s) = exe.to_str() {
+        if let Some(stripped) = s.strip_suffix(" (deleted)") {
+            let p = std::path::PathBuf::from(stripped);
+            if p.is_file() {
+                return Ok(p);
+            }
+        }
+    }
+    if exe.is_file() {
+        return Ok(exe);
+    }
+    if let Some(arg0) = env::args_os().next() {
+        let p = std::path::PathBuf::from(arg0);
+        if p.is_file() {
+            return Ok(p);
+        }
+    }
+    Ok(exe)
+}
+
+fn run_self_capture(sub_args: &[String], stdin_data: Option<&str>) -> Result<(i32, String, String), String> {
+    let exe = resolve_self_exe()?;
     let mut cmd = Command::new(exe);
     cmd.args(sub_args)
         .stdout(Stdio::piped())

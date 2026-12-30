@@ -1,9 +1,11 @@
 # Runtime state and user data — never commit or ship
 settings.json
+settings*.json*
 ai_secrets.json
 ai_secrets.json.tmp
 widgets.json
 widgets.json.bak
+widgets*.json*
 palette.json
 widget-notes-*.txt
 widget-*.txt
@@ -14,6 +16,8 @@ widget-*.conf
 .quickshellua-manifest
 
 # Backups and local working/temp directories
+*.tmp
+*.last-good.bak
 *.bak
 *.bak.*
 *.bak-*

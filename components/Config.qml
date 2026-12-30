@@ -402,51 +402,116 @@ QtObject {
 
     // Внутренняя защита: true, если UI уже менял настройки раньше,
     // чем асинхронная подгрузка файла завершилась (не даём load-моменту
-    // перетереть живые изменения)
+    // Strict cold-start guard: NO disk writes are allowed until settings.json
+    // (or its .last-good.bak fallback) has finished loading from disk.
+    property bool _initialLoadComplete: false
     property bool _dirty: false
+    property bool _lastGoodBackupTried: false
+    property var _pendingSetProps: []
+    signal initialLoadCompleted()
     // True ONLY when settings.json did not exist on startup (or onboarding was left incomplete on first run).
     property bool isFirstRun: false
+    readonly property string lastGoodBackupPath: root.configPath + ".last-good.bak"
 
-    // ----- FileView for atomic read/write -----
-    property FileView cfgFile: FileView {
-        path: root.configPath
+    function _replayPendingProps() {
+        var queue = root._pendingSetProps || []
+        root._pendingSetProps = []
+        for (var i = 0; i < queue.length; ++i) {
+            var item = queue[i]
+            if (item && typeof item.path === "string")
+                root.setProp(item.path, item.value)
+        }
+    }
+
+    function _completeInitialLoad(parsed, fromBackup, rawValidText) {
+        if (parsed && typeof parsed === "object") {
+            var explicitIncomplete = (parsed.Interface && parsed.Interface.onboardingCompleted === false)
+            root.settings = root.mergeDefaults(root._migrateLegacy(parsed), root.defaults)
+            root.isFirstRun = explicitIncomplete
+            if (!fromBackup && rawValidText && rawValidText.trim() !== "") {
+                lastGoodFile.setText(rawValidText)
+            }
+        } else {
+            root.isFirstRun = true
+            root.settings = root._deepClone(root.defaults)
+        }
+        root._lastGoodBackupTried = false
+        root._initialLoadComplete = true
+        root._replayPendingProps()
+        if (fromBackup || !parsed) {
+            root.save()
+        }
+        root.initialLoadCompleted()
+    }
+
+    function _tryRecoverLastGood(reason) {
+        if (!root._lastGoodBackupTried) {
+            console.warn("Config: " + reason + " – attempting recovery from settings.json.last-good.bak")
+            root._lastGoodBackupTried = true
+            lastGoodFile.reload()
+            return
+        }
+        console.warn("Config: " + reason + " and no valid last-good backup – initializing defaults")
+        root._completeInitialLoad(null, false, "")
+    }
+
+    // ----- Safety backup FileView (settings.json.last-good.bak) -----
+    property FileView lastGoodFile: FileView {
+        path: root.lastGoodBackupPath
         blockLoading: true
+        atomicWrites: true
+        printErrors: false
+
         onLoaded: {
+            if (!root._lastGoodBackupTried)
+                return
             var raw = text()
             if (!raw || raw.trim() === "") {
-                root.isFirstRun = true
-                if (root._dirty) {
-                    console.warn("Config: file empty but live changes exist – keeping them")
-                } else {
-                    setText(JSON.stringify(root.defaults, null, 4))
-                    root.settings = root._deepClone(root.defaults)
-                }
-            } else {
-                try {
-                    var parsed = JSON.parse(raw)
-                    var explicitIncomplete = (parsed && parsed.Interface && parsed.Interface.onboardingCompleted === false)
-                    if (root._dirty) {
-                        console.warn("Config: file loaded after live changes – keeping live state")
-                    } else {
-                        root.settings = root.mergeDefaults(root._migrateLegacy(parsed), root.defaults)
-                    }
-                    root.isFirstRun = explicitIncomplete
-                } catch (e) {
-                    console.warn("Config: malformed JSON – " + e + ", using defaults")
-                    if (!root._dirty)
-                        root.settings = root._deepClone(root.defaults)
-                }
+                root._tryRecoverLastGood("last-good backup is empty")
+                return
+            }
+            try {
+                var parsed = JSON.parse(raw)
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                    throw new Error("root is not an object")
+                console.warn("Config: recovered settings from settings.json.last-good.bak")
+                root._completeInitialLoad(parsed, true, "")
+            } catch (e) {
+                root._tryRecoverLastGood("last-good backup malformed (" + e + ")")
             }
         }
         onLoadFailed: {
-            console.warn("Config: loadFailed, using defaults")
-            root.isFirstRun = true
-            if (root._dirty) {
-                console.warn("Config: keeping live changes despite load failure")
+            if (!root._lastGoodBackupTried)
+                return
+            root._tryRecoverLastGood("last-good backup unavailable")
+        }
+        onSaveFailed: {
+            console.warn("Config: unable to update settings.json.last-good.bak")
+        }
+    }
+
+    // ----- FileView for atomic read/write (tmp -> rename via QSaveFile) -----
+    property FileView cfgFile: FileView {
+        path: root.configPath
+        blockLoading: true
+        atomicWrites: true
+        onLoaded: {
+            var raw = text()
+            if (!raw || raw.trim() === "") {
+                root._tryRecoverLastGood("settings.json is empty")
                 return
             }
-            setText(JSON.stringify(root.defaults, null, 4))
-            root.settings = root._deepClone(root.defaults)
+            try {
+                var parsed = JSON.parse(raw)
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                    throw new Error("root is not an object")
+                root._completeInitialLoad(parsed, false, raw)
+            } catch (e) {
+                root._tryRecoverLastGood("settings.json malformed (" + e + ")")
+            }
+        }
+        onLoadFailed: {
+            root._tryRecoverLastGood("settings.json loadFailed")
         }
         onSaveFailed: {
             console.error("Config: saveFailed")
@@ -825,12 +890,28 @@ QtObject {
         return result
     }
 
-    // ----- Save configuration using FileView -----
+    // ----- Save configuration atomically using FileView (QSaveFile tmp -> rename) -----
     function save() {
-        cfgFile.setText(JSON.stringify(settings, null, 4))
+        if (!root._initialLoadComplete) {
+            console.warn("Config: save() blocked before initial load completed")
+            return
+        }
+        var serialized = ""
+        try {
+            serialized = JSON.stringify(settings, null, 4)
+            if (!serialized || serialized.trim().length < 2)
+                throw new Error("empty payload")
+            JSON.parse(serialized)
+        } catch (e) {
+            console.error("Config: refusing to save invalid settings JSON:", e)
+            return
+        }
+        cfgFile.setText(serialized)
     }
 
     function flushSave() {
+        if (!root._initialLoadComplete)
+            return
         if (saveTimer.running) {
             saveTimer.stop()
             save()
@@ -840,6 +921,8 @@ QtObject {
     function reloadFromDisk() {
         saveTimer.stop()
         _dirty = false
+        _lastGoodBackupTried = false
+        _initialLoadComplete = false
         cfgFile.reload()
         scheduleHyprlandAnimationSync()
     }
@@ -908,6 +991,12 @@ QtObject {
                 console.warn("Config: setProp type mismatch for '" + path + "', expected " + typeof defVal)
                 return
             }
+        }
+        // Cold-start race guard: queue mutations until settings.json finishes loading
+        // so early callers never overwrite user settings with defaults.
+        if (!root._initialLoadComplete) {
+            root._pendingSetProps.push({ path: path, value: value })
+            return
         }
         // Клонируем ДО мутации (чтобы чистые defaults не загрязнялись и reset работал корректно),
         // но присваиваем ПОСЛЕ мутации — тогда сигнал смены settings сообщит binding'ам уже новые значения

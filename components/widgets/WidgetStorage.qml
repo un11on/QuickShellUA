@@ -22,6 +22,7 @@ QtObject {
     property var storedInstances: []
     property var pendingInstances: null
     property bool _backupTried: false
+    property bool _lastGoodTried: false
     // True once the main file has been successfully loaded or written.
     // Prevents clobbering an existing widgets.json.bak on a first-run
     // (missing main file) with a brand-new empty document.
@@ -49,16 +50,41 @@ QtObject {
         }
 
         onLoadFailed: function(error) {
-            if (root._backupTried)
-                root.failLoad("widgets.widgetstorage.unable_to_load_backup", {
-                    error: FileViewError.toString(error)
-                })
+            if (root._backupTried) {
+                root._backupTried = false
+                root._lastGoodTried = true
+                lastGoodBackupFile.reload()
+            }
         }
 
         onSaveFailed: function(error) {
             // The main file is authoritative. A failed .bak write must not
             // discard pending changes nor report the main save as failed.
             console.warn("WidgetStorage: unable to write widgets.json.bak: " + FileViewError.toString(error))
+        }
+    }
+
+    // Secondary immutable-until-valid-read safety snapshot (widgets.json.last-good.bak)
+    property FileView lastGoodBackupFile: FileView {
+        path: root.storagePath + ".last-good.bak"
+        blockLoading: true
+        atomicWrites: true
+        printErrors: false
+
+        onLoaded: {
+            if (root._lastGoodTried)
+                root.acceptText(text(), true)
+        }
+
+        onLoadFailed: function(error) {
+            if (root._lastGoodTried)
+                root.failLoad("widgets.widgetstorage.unable_to_load_backup", {
+                    error: FileViewError.toString(error)
+                })
+        }
+
+        onSaveFailed: function(error) {
+            console.warn("WidgetStorage: unable to write widgets.json.last-good.bak: " + FileViewError.toString(error))
         }
     }
 
@@ -98,6 +124,7 @@ QtObject {
         root.setErrorMessage(key, params)
         root.writable = false
         root._backupTried = false
+        root._lastGoodTried = false
         root._hasConfirmedMain = false
         root.loaded = true
     }
@@ -113,6 +140,12 @@ QtObject {
             // backup. Refuse to save instead of "repairing" it.
             if (!fromBackup && message.indexOf("Unsupported widget schema version") >= 0) {
                 root.failLoad("widgets.widgetstorage.invalid_data", { message: message })
+                return
+            }
+            if (fromBackup && root._backupTried && !root._lastGoodTried) {
+                root._backupTried = false
+                root._lastGoodTried = true
+                lastGoodBackupFile.reload()
                 return
             }
             if (fromBackup) {
@@ -133,11 +166,11 @@ QtObject {
         root.storedInstances = JSON.parse(JSON.stringify(migrated.instances))
         root.writable = true
         root._backupTried = false
+        root._lastGoodTried = false
         root.loaded = true
 
         if (fromBackup) {
-            // Recovered from .bak: the main file is unusable. Keep the recovered
-            // state as pending and repair the main file through the normal path.
+            // Recovered from .bak / .last-good.bak: repair main file through normal path.
             root.setErrorMessage("widgets.widgetstorage.corrupt_recovered")
             root._confirmedText = ""
             root.pendingInstances = JSON.parse(JSON.stringify(migrated.instances))
@@ -148,6 +181,8 @@ QtObject {
             root.clearErrorMessage()
             root._confirmedText = text
             root._hasConfirmedMain = true
+            if (text && text.trim() !== "")
+                lastGoodBackupFile.setText(text)
         }
     }
 
