@@ -1,0 +1,18 @@
+{
+  "keyboards": [
+    {
+      "name": "at-translated-set-2-keyboard",
+      "main": false,
+      "layout": "us",
+      "active_keymap": "English (US)",
+      "active_layout_index": 0
+    },
+    {
+      "name": "keychron-k2",
+      "main": true,
+      "layout": "us,ua",
+      "active_keymap": "Ukrainian",
+      "active_layout_index": 1
+    }
+  ]
+}

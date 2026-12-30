@@ -25,10 +25,11 @@ use std::time::{Duration, Instant};
 
 const SERVICE_NAMES: [&str; 5] = ["hypr", "ctrl", "media", "sysmon", "clip"];
 const API_VERSION: u32 = 2;
-const CAPABILITIES: [&str; 24] = [
+const CAPABILITIES: [&str; 25] = [
     "socket",
     "lease",
     "backpressure",
+    "comp",
     "http",
     "sse",
     "notes",

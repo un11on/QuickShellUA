@@ -17,6 +17,7 @@ search-ctl = { path = "../search-ctl" }
 ctrl-d = { path = "../ctrl-d" }
 media-d = { path = "../media-d" }
 hypr-d = { path = "../hypr-d" }
+compositor = { path = "../compositor" }
 cursor-ctl = { path = "../cursor-ctl" }
 pkg-ctl = { path = "../pkg-ctl" }
 clip-d = { path = "../clip-d" }

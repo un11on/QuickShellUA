@@ -1,0 +1,44 @@
+[
+  {
+    "address": "0x55a1b2c3d4e0",
+    "class": "firefox",
+    "title": "QuickShellUA — Mozilla Firefox",
+    "workspace": { "id": 1, "name": "1" },
+    "monitor": 0,
+    "floating": false,
+    "fullscreen": 0,
+    "mapped": true,
+    "hidden": false,
+    "at": [12, 52],
+    "size": [1260, 1376],
+    "pid": 4210
+  },
+  {
+    "address": "0x55a1b2c3d4f0",
+    "class": "kitty",
+    "title": "nvim",
+    "workspace": { "id": 1, "name": "1" },
+    "monitor": 0,
+    "floating": true,
+    "fullscreen": 2,
+    "mapped": true,
+    "hidden": false,
+    "at": [100, 100],
+    "size": [900, 600],
+    "pid": 5102
+  },
+  {
+    "address": "0x55a1b2c3d500",
+    "class": "org.telegram.desktop",
+    "title": "Telegram",
+    "workspace": { "id": -98, "name": "special:scratchpad" },
+    "monitor": 1,
+    "floating": true,
+    "fullscreen": 0,
+    "mapped": true,
+    "hidden": true,
+    "at": [2600, 80],
+    "size": [800, 900],
+    "pid": 6333
+  }
+]

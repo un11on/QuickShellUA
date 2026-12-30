@@ -1,0 +1,5 @@
+[
+  { "id": 2, "name": "2", "monitor": "HDMI-A-1", "windows": 1 },
+  { "id": 1, "name": "1", "monitor": "DP-1", "windows": 2 },
+  { "id": -98, "name": "special:scratchpad", "monitor": "HDMI-A-1", "windows": 1 }
+]

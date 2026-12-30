@@ -1,5 +1,6 @@
 mod auth;
 mod cli;
+mod comp;
 mod daemon;
 mod desktop;
 mod doctor;
@@ -40,6 +41,7 @@ fn print_help() {
     println!("  qsua media                               PipeWire-Pulse, MPRIS D-Bus & multi-source Lyrics daemon");
     println!("  qsua wave [flags]                        Terminal TrueColor audio spectrum visualizer (also via 'wave' symlink)");
     println!("  qsua hypr                                Hyprland UNIX-socket IPC & CapsLock/NumLock daemon");
+    println!("  qsua comp <focused-output|snapshot|capabilities>  Compositor-agnostic backend query CLI");
     println!("  qsua http <get|post|request|sse>         Native Rust HTTP/SSE client (replaces curl/XHR)");
     println!("  qsua cursor <scan|apply|install|pick|download-collection>  Native cursor theme manager");
     println!("  qsua pkg [--stdin-pass] <detect|updates|search|run>        Native cross-distro package manager");
@@ -74,6 +76,7 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
         "media" | "media-d" => media_d::run(args),
         "wave" => media_d::run_wave(args),
         "hypr" | "hypr-d" => hypr_d::run(args),
+        "comp" => comp::run(args),
         "http" => http::run(args),
         "cursor" => cursor_ctl::run(args),
         "pkg" => pkg_ctl::run(args),

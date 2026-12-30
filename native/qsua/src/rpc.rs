@@ -463,9 +463,28 @@ pub fn try_handle(
 
     let is_rpc = match svc {
         "fs" | "http" | "notes" | "search" | "wall" | "pkg" | "cursor" | "shot" | "notify"
-        | "memory" => true,
+        | "memory" | "comp" => true,
         "clip" => matches!(cmd, "page" | "preview"),
-        "hypr" => matches!(cmd, "animations.apply"),
+        "hypr" => {
+            matches!(cmd, "animations.apply")
+                || (matches!(
+                    cmd,
+                    "dispatch"
+                        | "hypr.dispatch"
+                        | "eval"
+                        | "hypr.eval"
+                        | "eval_dispatch"
+                        | "hypr.eval_dispatch"
+                        | "keyword"
+                        | "hypr.keyword"
+                        | "batch"
+                        | "hypr.batch"
+                        | "monitors.apply"
+                        | "hypr.monitors.apply"
+                        | "cursor.set"
+                        | "layout.switch"
+                ) && compositor::shared_backend().name() != "hyprland")
+        }
         "sysmon" => matches!(cmd, "battery" | "storage" | "discovery" | "smart"),
         "ctrl" => matches!(
             cmd,
@@ -576,7 +595,50 @@ pub fn try_handle(
                         .map(|saved| json!({ "savedPath": saved }))
                 }
             }
-            ("hypr", "animations.apply") => hypr_d::anim::apply_hypr_animations(&args),
+            ("comp", "snapshot") => {
+                let b = compositor::shared_backend();
+                b.snapshot()
+                    .and_then(|s| serde_json::to_value(s).map_err(|e| format!("serialize: {e}")))
+            }
+            ("comp", "capabilities") => {
+                let b = compositor::shared_backend();
+                Ok(json!({
+                    "backend": b.name(),
+                    "capabilities": b.capabilities(),
+                }))
+            }
+            ("comp", "focused-output" | "focusedOutput") => {
+                let b = compositor::shared_backend();
+                Ok(json!({ "output": b.focused_output() }))
+            }
+            ("comp", "action") => {
+                let b = compositor::shared_backend();
+                serde_json::from_value::<compositor::Action>(args.clone())
+                    .map_err(|e| format!("invalid comp.action payload: {e}"))
+                    .and_then(|act| b.action(act))
+            }
+            ("comp", "raw") => {
+                let b = compositor::shared_backend();
+                let raw_cmd = args
+                    .get("cmd")
+                    .or_else(|| args.get("rawCmd"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let raw_args = args.get("args").unwrap_or(&args);
+                b.raw(raw_cmd, raw_args)
+            }
+            ("hypr", "animations.apply") => {
+                let b = compositor::shared_backend();
+                if b.name() != "hyprland" {
+                    Err(format!("unsupported on {}", b.name()))
+                } else {
+                    hypr_d::anim::apply_hypr_animations(&args)
+                }
+            }
+            ("hypr", _) => {
+                let b = compositor::shared_backend();
+                Err(format!("unsupported on {}", b.name()))
+            }
             ("notify", "archive.append") => notify_archive_store().append(&args),
             ("notify", "archive.page") => {
                 let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;

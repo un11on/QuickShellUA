@@ -249,6 +249,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "compositor"
+version = "0.1.0"
+dependencies = [
+ "hypr-ipc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1004,6 +1013,7 @@ name = "qsua"
 version = "2.10.0"
 dependencies = [
  "clip-d",
+ "compositor",
  "ctrl-d",
  "cursor-ctl",
  "hypr-d",
