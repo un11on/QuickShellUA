@@ -87,8 +87,8 @@ PanelWindow {
         id: evdevProc
         running: root.activeStream && !root.effectivelyPaused
         command: Config.keystrokeShortcutsOnly
-            ? [Quickshell.shellDir + "/bin/qsua", "keystroke-stream", "--shortcuts-only"]
-            : [Quickshell.shellDir + "/bin/qsua", "keystroke-stream"]
+            ? [Paths.qsuaBin, "keystroke-stream", "--shortcuts-only"]
+            : [Paths.qsuaBin, "keystroke-stream"]
 
         stdout: SplitParser {
             onRead: function(line) {

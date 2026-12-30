@@ -8,7 +8,7 @@ QtObject {
     id: root
 
     readonly property int currentSchemaVersion: 1
-    readonly property string storagePath: Quickshell.shellDir + "/widgets.json"
+    readonly property string storagePath: Paths.stateDir + "/widgets.json"
     readonly property int maxSaveRetries: 5
 
     property bool loaded: false

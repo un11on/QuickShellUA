@@ -156,7 +156,7 @@ PanelWindow {
     }
 
     function triggerBuildQsuaFast() {
-        if (root.buildingFast)
+        if (Paths.immutable || root.buildingFast)
             return
         root.buildingFast = true
         buildFastProc.running = true
@@ -189,9 +189,14 @@ PanelWindow {
         property string _buf: ""
         command: [
             "bash", "-c",
-            "SHELL_DIR=\"$1\"; " +
-            "DOC=$(\"${SHELL_DIR}/bin/qsua\" doctor --json 2>/dev/null || printf '{\"checks\":[]}'); " +
+            "SHELL_DIR=\"$1\"; QSUA_BIN=\"$2\"; " +
+            "DOC=$(\"$QSUA_BIN\" doctor --json 2>/dev/null || printf '{\"checks\":[]}'); " +
             "FAST_OK=false; [ -f \"${SHELL_DIR}/plugins/QsuaFast/libQsuaFast.so\" ] && FAST_OK=true; " +
+            "if [ \"$FAST_OK\" = false ] && [ -n \"${QML_IMPORT_PATH:-}\" ]; then " +
+            "  OLD_IFS=\"$IFS\"; IFS=':'; " +
+            "  for p in $QML_IMPORT_PATH; do [ -f \"$p/QsuaFast/libQsuaFast.so\" ] && FAST_OK=true && break; done; " +
+            "  IFS=\"$OLD_IFS\"; " +
+            "fi; " +
             "OCR_BIN=false; OCR_UKR=false; OCR_ENG=false; " +
             "if command -v tesseract >/dev/null 2>&1; then " +
             "  OCR_BIN=true; " +
@@ -202,7 +207,8 @@ PanelWindow {
             "printf '{\"doctor\":%s,\"fastOk\":%s,\"ocrBin\":%s,\"ocrUkr\":%s,\"ocrEng\":%s}\\n' " +
             "\"$DOC\" \"$FAST_OK\" \"$OCR_BIN\" \"$OCR_UKR\" \"$OCR_ENG\"",
             "--",
-            Quickshell.shellDir
+            Quickshell.shellDir,
+            Paths.qsuaBin
         ]
         stdout: SplitParser {
             onRead: function(line) {
@@ -289,7 +295,7 @@ PanelWindow {
                 detail: fastOk
                     ? I18n.t("onboarding.doc_qsuafast_ok")
                     : I18n.t("onboarding.doc_qsuafast_missing"),
-                actionKind: fastOk ? "" : "build_fast",
+                actionKind: (fastOk || Paths.immutable) ? "" : "build_fast",
                 fixCmd: ""
             })
 
@@ -1102,7 +1108,7 @@ PanelWindow {
                                             }
 
                                             InlineActionButton {
-                                                visible: docRow.modelData.actionKind === "build_fast"
+                                                visible: docRow.modelData.actionKind === "build_fast" && !Paths.immutable
                                                 Layout.alignment: Qt.AlignVCenter
                                                 label: root.buildingFast
                                                     ? "…"

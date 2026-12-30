@@ -151,7 +151,19 @@ ShellOverlayWindow {
                 Layout.fillWidth: true
                 spacing: 8
 
+                Text {
+                    visible: Paths.immutable
+                    Layout.fillWidth: true
+                    text: I18n.t("updates.immutable_hint")
+                    color: Theme.textSub
+                    font.family: Theme.fontUi
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                    renderType: Theme.textRenderType
+                }
+
                 Rectangle {
+                    visible: !Paths.immutable
                     implicitWidth: upgTxt.implicitWidth + 20
                     height: 30
                     radius: Theme.radiusSm
@@ -177,6 +189,7 @@ ShellOverlayWindow {
                 }
 
                 Rectangle {
+                    visible: !Paths.immutable
                     implicitWidth: cpTxt.implicitWidth + 16
                     height: 30
                     radius: Theme.radiusSm

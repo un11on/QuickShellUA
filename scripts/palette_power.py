@@ -23,6 +23,22 @@ import sys
 from pathlib import Path
 from typing import Any
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+SHELL_DIR = SCRIPT_DIR.parent
+
+
+def resolve_config_dir() -> Path:
+    """Resolve QuickShellUA config directory (`QSUA_CONFIG_DIR` -> legacy `SHELL_DIR` / XDG)."""
+    override = os.environ.get("QSUA_CONFIG_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    imm = os.environ.get("QSUA_IMMUTABLE", "").strip().lower() in ("1", "true")
+    if imm or str(SHELL_DIR).startswith(("/nix/store/", "/usr/")):
+        xdg_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+        base = Path(xdg_cfg).expanduser() if xdg_cfg else (Path.home() / ".config")
+        return base / "quickshellua"
+    return SHELL_DIR
+
 
 def emit(payload: dict[str, Any]) -> None:
     print(json.dumps(payload, ensure_ascii=False))

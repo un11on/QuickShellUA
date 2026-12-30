@@ -76,10 +76,15 @@ pub fn write_secret_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn is_allowed_secret_path(path: &Path) -> bool {
+    let active_cfg = crate::paths::config_dir();
+    if path.starts_with(&active_cfg) {
+        return true;
+    }
     let home = env::var("HOME").unwrap_or_default();
     let cfg = env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| format!("{home}/.config"));
-    let allowed = PathBuf::from(cfg).join("quickshell");
-    path.starts_with(&allowed)
+    let legacy_allowed = PathBuf::from(&cfg).join("quickshell");
+    let xdg_allowed = PathBuf::from(&cfg).join("quickshellua");
+    path.starts_with(&legacy_allowed) || path.starts_with(&xdg_allowed)
 }
 
 fn is_allowed_temp_pin_path(path: &Path) -> bool {

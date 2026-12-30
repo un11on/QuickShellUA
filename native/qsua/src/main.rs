@@ -1,11 +1,13 @@
 mod auth;
 mod cli;
 mod daemon;
+mod desktop;
 mod doctor;
 mod http;
 mod keystroke;
 mod notes;
 mod notify_archive;
+pub mod paths;
 mod perf;
 mod rpc;
 
@@ -21,6 +23,9 @@ fn print_help() {
     println!("Usage:");
     println!("  qsua daemon                              Unified multiplexed daemon (hypr + ctrl + media + sysmon + clip)");
     println!("  qsua wall <scan|apply|palette ...>       Wallpaper scanner, thumbnailer, applier & WCAG palette generator");
+    println!("  qsua palette <path> [--harmony ...]      Fast 4-harmony wallpaper palette generator + optional Kitty/GTK sync");
+    println!("  qsua wallpaper-luma <path> [--json]      Single-pass WCAG relative luminance of 5 edge strips (bar + dock)");
+    println!("  qsua desktop <list|watch|trash|...>      Interactive desktop folder backend (inotify + Freedesktop Trash)");
     println!("  qsua ipc <target> <method> [args...]     Call active Quickshell IPC target directly");
     println!("  qsua theme <list|current|set|apply ...>  Switch QuickShellUA themes or run Matugen templater");
     println!("  qsua notify <title> [body] [flags]       Send notification (--urgency, --icon, --json)");
@@ -53,6 +58,9 @@ fn dispatch(subcmd: &str, args: &[String]) -> i32 {
         "daemon" => daemon::run(args),
         "ipc" => cli::run_ipc(args),
         "wall" | "wall-ctl" => wall_ctl::run(args),
+        "palette" => wall_ctl::run_palette_cli(args),
+        "wallpaper-luma" => wall_ctl::run_luma_cli(args),
+        "desktop" => desktop::run(args),
         "theme" => cli::run_theme(args),
         "notify" => cli::run_notify(args),
         "activity" => cli::run_activity(args),

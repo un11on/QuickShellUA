@@ -20,7 +20,7 @@ import Quickshell.Io
 QtObject {
     id: root
 
-    readonly property string secretsPath: Quickshell.shellDir + "/ai_secrets.json"
+    readonly property string secretsPath: Paths.configDir + "/ai_secrets.json"
 
     // ---------------- Несекретні налаштування (settings.json → Ai.*) ----------------
     readonly property var cfg: (Config.settings && Config.settings.Ai) ? Config.settings.Ai : ({})

@@ -5,8 +5,8 @@ import Quickshell.Io
 
 QtObject {
     id: root
-    // Absolute path to the JSON config file
-    property string configPath: Quickshell.shellDir + "/settings.json"
+    // Absolute path to the JSON config file (legacy shellDir or XDG configDir)
+    property string configPath: Paths.configDir + "/settings.json"
 
     // ----- Default configuration structure -----
     property var defaults: ({
@@ -56,6 +56,7 @@ QtObject {
             // Визуальные дополнения пресетов
             "shadow": true,
             "blur": false,
+            "autoContrast": true,
             // Раскладка конструктора панели: левая, центральная, правая зоны и отключённые
             "layout": {
                 "left": [
@@ -118,15 +119,21 @@ QtObject {
             "enabled": false,
             "preset": "festive",
             "intensity": "festive",
+            "intensityScale": 0.70,
             "particleMode": "snow",
             "snowfall": true,
             "snowDensity": 0.75,
             "snowSpeed": 1.0,
+            "frostGlass": true,
+            "winterBokeh": true,
             "garland": true,
             "garlandPalette": "classic",
-            "snowmen": true,
-            "frostCaps": true,
-            "aurora": true
+            "aurora": true,
+            "winterMood": true,
+            "winterMoodPreset": "arctic_night",
+            "winterBaubles": true,
+            "winterFestiveDecor": true,
+            "winterBarDecor": true
         },
         "Capsule": {
             "idleMode": "clockMedia",
@@ -388,6 +395,39 @@ QtObject {
             "showIndicators": true,
             "pinnedApps": [],
             "pinnedInitialized": false
+        },
+        "PieMenu": {
+            "enabled": true,
+            "radius": 104,
+            "deadZone": 26,
+            "triggerOnRelease": true,
+            "actions": [
+                { "id": "launcher",   "icon": "󰀻", "labelKey": "piemenu.launcher",   "action": "launcher" },
+                { "id": "record",     "icon": "󰑋", "labelKey": "piemenu.record",     "action": "record" },
+                { "id": "screenshot", "icon": "󰄀", "labelKey": "piemenu.screenshot", "action": "screenshot" }
+            ]
+        },
+        "ScreenRecord": {
+            "saveDir": "",
+            "fps": 60,
+            "recordAudio": true,
+            "recordMic": false,
+            "captureMode": "screen",
+            "backend": "auto",
+            "showKeystrokes": false
+        },
+        "Palette": {
+            "autoExtract": false,
+            "harmony": "calm",
+            "syncKitty": false,
+            "syncGtk": false
+        },
+        "DesktopIcons": {
+            "enabled": true,
+            "iconSize": "normal",
+            "sortBy": "manual",
+            "showHidden": false,
+            "showThumbnails": true
         }
     })
 
@@ -407,6 +447,8 @@ QtObject {
     property bool _initialLoadComplete: false
     property bool _dirty: false
     property bool _lastGoodBackupTried: false
+    property bool _legacyMigrationTried: false
+    property string _legacyMigrateBuf: ""
     property var _pendingSetProps: []
     signal initialLoadCompleted()
     // True ONLY when settings.json did not exist on startup (or onboarding was left incomplete on first run).
@@ -451,8 +493,55 @@ QtObject {
             lastGoodFile.reload()
             return
         }
+        // One-time safe migration into XDG dirs when switching to immutable/declarative layout:
+        // copies (never moves!) settings.json, palette.json, and widgets.json from ~/.config/quickshell
+        // if configDir/settings.json and configDir/.migrated-from-legacy do not exist yet.
+        if (!Paths.legacyLayout && !root._legacyMigrationTried) {
+            root._legacyMigrationTried = true
+            root._legacyMigrateBuf = ""
+            _legacyMigrateProc.command = [
+                "sh", "-c",
+                "CFG_DIR=\"$1\"; STATE_DIR=\"$2\"; LEGACY_DIR=\"$3\"; "
+                + "mkdir -p \"$CFG_DIR\" \"$STATE_DIR\" || exit 1; "
+                + "if [ ! -f \"$CFG_DIR/settings.json\" ] && [ ! -f \"$CFG_DIR/.migrated-from-legacy\" ] "
+                + "   && [ \"$CFG_DIR\" != \"$LEGACY_DIR\" ] && [ -f \"$LEGACY_DIR/settings.json\" ]; then "
+                + "  cp -f -- \"$LEGACY_DIR/settings.json\" \"$CFG_DIR/settings.json\"; "
+                + "  [ -f \"$LEGACY_DIR/palette.json\" ] && [ ! -f \"$CFG_DIR/palette.json\" ] "
+                + "    && cp -f -- \"$LEGACY_DIR/palette.json\" \"$CFG_DIR/palette.json\"; "
+                + "  [ -f \"$LEGACY_DIR/widgets.json\" ] && [ ! -f \"$STATE_DIR/widgets.json\" ] "
+                + "    && cp -f -- \"$LEGACY_DIR/widgets.json\" \"$STATE_DIR/widgets.json\"; "
+                + "  printf 'migrated_from=%s\\n' \"$LEGACY_DIR\" > \"$CFG_DIR/.migrated-from-legacy\"; "
+                + "  echo MIGRATED; "
+                + "else "
+                + "  echo FRESH; "
+                + "fi",
+                "_",
+                Paths.configDir,
+                Paths.stateDir,
+                Paths.legacyShellConfigDir
+            ]
+            _legacyMigrateProc.running = true
+            return
+        }
         console.warn("Config: " + reason + " and no valid last-good backup – initializing defaults")
         root._completeInitialLoad(null, false, "")
+    }
+
+    property Process _legacyMigrateProc: Process {
+        stdout: SplitParser {
+            onRead: function(line) { root._legacyMigrateBuf += line + "\n" }
+        }
+        onExited: function(code) {
+            var res = root._legacyMigrateBuf.trim()
+            root._legacyMigrateBuf = ""
+            if (code === 0 && res === "MIGRATED") {
+                console.info("Config: migrated legacy settings from " + Paths.legacyShellConfigDir + " to " + Paths.configDir)
+                cfgFile.reload()
+                return
+            }
+            console.warn("Config: no legacy settings to migrate – initializing defaults")
+            root._completeInitialLoad(null, false, "")
+        }
     }
 
     // ----- Safety backup FileView (settings.json.last-good.bak) -----
@@ -547,6 +636,20 @@ QtObject {
                 delete parsed.Dashboard
             if (parsed.Widgets && parsed.Widgets.dashboard !== undefined)
                 delete parsed.Widgets.dashboard
+            // Застарілий зимовий кліпарт (сніговики, бурульки, снігові шапки) видалено:
+            // тихо ігноруємо й очищуємо старі ключі без помилок і попереджень.
+            if (parsed.winterAtmosphere && typeof parsed.winterAtmosphere === "object") {
+                if ("snowmen" in parsed.winterAtmosphere)
+                    delete parsed.winterAtmosphere.snowmen
+                if ("frostCaps" in parsed.winterAtmosphere)
+                    delete parsed.winterAtmosphere.frostCaps
+                if ("icicles" in parsed.winterAtmosphere)
+                    delete parsed.winterAtmosphere.icicles
+                if (parsed.winterAtmosphere.intensityScale === undefined && parsed.winterAtmosphere.intensity !== undefined) {
+                    var oldInt = String(parsed.winterAtmosphere.intensity)
+                    parsed.winterAtmosphere.intensityScale = oldInt === "gentle" ? 0.45 : (oldInt === "max" ? 1.0 : 0.70)
+                }
+            }
         }
         if (parsed && parsed.Panel
                 && !("background" in parsed.Panel)
@@ -1100,6 +1203,8 @@ QtObject {
     // Визуальные дополнения пресета
     property bool panelShadow: settings.Panel.shadow
     property bool panelBlur: settings.Panel.blur
+    property bool panelAutoContrast: (settings && settings.Panel && settings.Panel.autoContrast !== undefined)
+        ? settings.Panel.autoContrast === true : defaults.Panel.autoContrast
     // Конструктор панели (раскладка зон и модулей) — изолированное свойство,
     // чтобы изменение других настроек (слайдеры, цвета, эффекты) не перестраивало TopBar/BarZone.
     property var panelLayout: defaults.Panel.layout
@@ -1158,6 +1263,17 @@ QtObject {
             ? String(settings.winterAtmosphere.intensity) : defaults.winterAtmosphere.intensity
         return (v === "gentle" || v === "festive" || v === "max") ? v : "festive"
     }
+    property real   winterAtmosphereIntensityScale: {
+        if (settings && settings.winterAtmosphere && settings.winterAtmosphere.intensityScale !== undefined) {
+            var s = Number(settings.winterAtmosphere.intensityScale)
+            if (!isNaN(s))
+                return Math.max(0.20, Math.min(1.0, s))
+        }
+        var oldLvl = winterAtmosphereIntensity
+        if (oldLvl === "gentle") return 0.45
+        if (oldLvl === "max") return 1.0
+        return defaults.winterAtmosphere.intensityScale
+    }
     property string winterAtmosphereParticleMode: {
         var m = (settings && settings.winterAtmosphere && settings.winterAtmosphere.particleMode !== undefined)
             ? String(settings.winterAtmosphere.particleMode).toLowerCase() : defaults.winterAtmosphere.particleMode
@@ -1175,6 +1291,10 @@ QtObject {
             ? settings.winterAtmosphere.snowSpeed : defaults.winterAtmosphere.snowSpeed)
         return (!isNaN(v) && v >= 0.25 && v <= 2.2) ? v : defaults.winterAtmosphere.snowSpeed
     }
+    property bool   winterAtmosphereFrostGlass: (settings && settings.winterAtmosphere && settings.winterAtmosphere.frostGlass !== undefined)
+        ? settings.winterAtmosphere.frostGlass !== false : defaults.winterAtmosphere.frostGlass
+    property bool   winterAtmosphereWinterBokeh: (settings && settings.winterAtmosphere && settings.winterAtmosphere.winterBokeh !== undefined)
+        ? settings.winterAtmosphere.winterBokeh !== false : defaults.winterAtmosphere.winterBokeh
     property bool   winterAtmosphereGarland: (settings && settings.winterAtmosphere && settings.winterAtmosphere.garland !== undefined)
         ? settings.winterAtmosphere.garland !== false : defaults.winterAtmosphere.garland
     property string winterAtmosphereGarlandPalette: {
@@ -1182,12 +1302,21 @@ QtObject {
             ? String(settings.winterAtmosphere.garlandPalette) : defaults.winterAtmosphere.garlandPalette
         return (p === "classic" || p === "theme" || p === "icy") ? p : "classic"
     }
-    property bool   winterAtmosphereSnowmen: (settings && settings.winterAtmosphere && settings.winterAtmosphere.snowmen !== undefined)
-        ? settings.winterAtmosphere.snowmen !== false : defaults.winterAtmosphere.snowmen
-    property bool   winterAtmosphereFrostCaps: (settings && settings.winterAtmosphere && settings.winterAtmosphere.frostCaps !== undefined)
-        ? settings.winterAtmosphere.frostCaps !== false : defaults.winterAtmosphere.frostCaps
     property bool   winterAtmosphereAurora: (settings && settings.winterAtmosphere && settings.winterAtmosphere.aurora !== undefined)
         ? settings.winterAtmosphere.aurora === true : defaults.winterAtmosphere.aurora
+    property bool   winterAtmosphereWinterMood: (settings && settings.winterAtmosphere && settings.winterAtmosphere.winterMood !== undefined)
+        ? settings.winterAtmosphere.winterMood !== false : defaults.winterAtmosphere.winterMood
+    property string winterAtmosphereWinterMoodPreset: {
+        var p = (settings && settings.winterAtmosphere && settings.winterAtmosphere.winterMoodPreset !== undefined)
+            ? String(settings.winterAtmosphere.winterMoodPreset) : defaults.winterAtmosphere.winterMoodPreset
+        return (p === "arctic_night" || p === "frost_dawn" || p === "cozy_evening") ? p : "arctic_night"
+    }
+    property bool   winterAtmosphereWinterBaubles: (settings && settings.winterAtmosphere && settings.winterAtmosphere.winterBaubles !== undefined)
+        ? settings.winterAtmosphere.winterBaubles !== false : defaults.winterAtmosphere.winterBaubles
+    property bool   winterAtmosphereWinterFestiveDecor: (settings && settings.winterAtmosphere && settings.winterAtmosphere.winterFestiveDecor !== undefined)
+        ? settings.winterAtmosphere.winterFestiveDecor !== false : defaults.winterAtmosphere.winterFestiveDecor
+    property bool   winterAtmosphereWinterBarDecor: (settings && settings.winterAtmosphere && settings.winterAtmosphere.winterBarDecor !== undefined)
+        ? settings.winterAtmosphere.winterBarDecor !== false : defaults.winterAtmosphere.winterBarDecor
     // Smart Capsule & Live Activities
     property string capsuleIdleMode: {
         var m = (settings && settings.Capsule && settings.Capsule.idleMode !== undefined)
@@ -1412,12 +1541,36 @@ QtObject {
     function enableAllWinterAtmosphere() {
         setProp("winterAtmosphere.enabled", true)
         setProp("winterAtmosphere.preset", "festive")
-        setProp("winterAtmosphere.intensity", "festive")
-        setProp("winterAtmosphere.garland", true)
         setProp("winterAtmosphere.snowfall", true)
-        setProp("winterAtmosphere.snowmen", true)
-        setProp("winterAtmosphere.frostCaps", true)
+        setProp("winterAtmosphere.frostGlass", true)
+        setProp("winterAtmosphere.winterBokeh", true)
         setProp("winterAtmosphere.aurora", true)
+        setProp("winterAtmosphere.garland", true)
+        setProp("winterAtmosphere.winterMood", true)
+        setProp("winterAtmosphere.winterBaubles", true)
+        setProp("winterAtmosphere.winterFestiveDecor", true)
+        setProp("winterAtmosphere.winterBarDecor", true)
+    }
+
+    function disableAllWinterAtmosphere() {
+        setProp("winterAtmosphere.enabled", false)
+        setProp("winterAtmosphere.snowfall", false)
+        setProp("winterAtmosphere.frostGlass", false)
+        setProp("winterAtmosphere.winterBokeh", false)
+        setProp("winterAtmosphere.aurora", false)
+        setProp("winterAtmosphere.garland", false)
+        setProp("winterAtmosphere.winterMood", false)
+        setProp("winterAtmosphere.winterBaubles", false)
+        setProp("winterAtmosphere.winterFestiveDecor", false)
+        setProp("winterAtmosphere.winterBarDecor", false)
+    }
+
+    function setWinterIntensityScale(scaleVal) {
+        var v = Math.max(0.20, Math.min(1.0, Number(scaleVal)))
+        if (isNaN(v)) v = 0.70
+        setProp("winterAtmosphere.intensityScale", Math.round(v * 100) / 100)
+        var bucket = v <= 0.45 ? "gentle" : (v >= 0.85 ? "max" : "festive")
+        setProp("winterAtmosphere.intensity", bucket)
     }
 
     function applyWinterPreset(presetId, enableAtmosphere) {
@@ -1426,42 +1579,53 @@ QtObject {
             setProp("winterAtmosphere.enabled", true)
         setProp("winterAtmosphere.preset", p)
         if (p === "festive") {
-            setProp("winterAtmosphere.intensity", "festive")
+            setWinterIntensityScale(0.75)
             setProp("winterAtmosphere.snowfall", true)
-            setProp("winterAtmosphere.snowDensity", 0.80)
-            setProp("winterAtmosphere.snowSpeed", 1.0)
+            setProp("winterAtmosphere.snowDensity", 0.75)
+            setProp("winterAtmosphere.snowSpeed", 0.95)
+            setProp("winterAtmosphere.frostGlass", true)
+            setProp("winterAtmosphere.winterBokeh", true)
             setProp("winterAtmosphere.garland", true)
             setProp("winterAtmosphere.garlandPalette", "classic")
-            setProp("winterAtmosphere.snowmen", true)
-            setProp("winterAtmosphere.frostCaps", true)
             setProp("winterAtmosphere.aurora", true)
+            setProp("winterAtmosphere.winterMood", true)
+            setProp("winterAtmosphere.winterMoodPreset", "cozy_evening")
         } else if (p === "polar") {
+            setWinterIntensityScale(0.70)
             setProp("winterAtmosphere.snowfall", true)
-            setProp("winterAtmosphere.snowDensity", 0.90)
-            setProp("winterAtmosphere.snowSpeed", 0.90)
+            setProp("winterAtmosphere.snowDensity", 0.80)
+            setProp("winterAtmosphere.snowSpeed", 0.85)
+            setProp("winterAtmosphere.frostGlass", true)
+            setProp("winterAtmosphere.winterBokeh", true)
             setProp("winterAtmosphere.garland", false)
             setProp("winterAtmosphere.garlandPalette", "icy")
-            setProp("winterAtmosphere.snowmen", false)
-            setProp("winterAtmosphere.frostCaps", true)
             setProp("winterAtmosphere.aurora", false)
+            setProp("winterAtmosphere.winterMood", true)
+            setProp("winterAtmosphere.winterMoodPreset", "arctic_night")
         } else if (p === "aurora") {
+            setWinterIntensityScale(0.72)
             setProp("winterAtmosphere.snowfall", true)
-            setProp("winterAtmosphere.snowDensity", 0.65)
-            setProp("winterAtmosphere.snowSpeed", 0.95)
+            setProp("winterAtmosphere.snowDensity", 0.60)
+            setProp("winterAtmosphere.snowSpeed", 0.90)
+            setProp("winterAtmosphere.frostGlass", true)
+            setProp("winterAtmosphere.winterBokeh", true)
             setProp("winterAtmosphere.garland", false)
             setProp("winterAtmosphere.garlandPalette", "theme")
-            setProp("winterAtmosphere.snowmen", false)
-            setProp("winterAtmosphere.frostCaps", false)
             setProp("winterAtmosphere.aurora", true)
+            setProp("winterAtmosphere.winterMood", true)
+            setProp("winterAtmosphere.winterMoodPreset", "arctic_night")
         } else if (p === "frost") {
+            setWinterIntensityScale(0.60)
             setProp("winterAtmosphere.snowfall", true)
             setProp("winterAtmosphere.snowDensity", 0.45)
             setProp("winterAtmosphere.snowSpeed", 0.80)
+            setProp("winterAtmosphere.frostGlass", true)
+            setProp("winterAtmosphere.winterBokeh", true)
             setProp("winterAtmosphere.garland", false)
             setProp("winterAtmosphere.garlandPalette", "icy")
-            setProp("winterAtmosphere.snowmen", false)
-            setProp("winterAtmosphere.frostCaps", true)
             setProp("winterAtmosphere.aurora", false)
+            setProp("winterAtmosphere.winterMood", true)
+            setProp("winterAtmosphere.winterMoodPreset", "frost_dawn")
         }
     }
     // Animations
@@ -1867,6 +2031,64 @@ QtObject {
         ? settings.LockScreen.lockOnSuspend === true : true
     property bool   lockScreenInhibitFullscreen: (settings && settings.LockScreen && settings.LockScreen.inhibitFullscreen !== undefined)
         ? settings.LockScreen.inhibitFullscreen === true : true
+
+    // Radial Pie Menu
+    property bool   pieMenuEnabled: (settings && settings.PieMenu && settings.PieMenu.enabled !== undefined)
+        ? settings.PieMenu.enabled === true : defaults.PieMenu.enabled
+    property int    pieMenuRadius: (settings && settings.PieMenu && settings.PieMenu.radius !== undefined)
+        ? Math.max(72, Math.min(180, Math.round(Number(settings.PieMenu.radius)))) : defaults.PieMenu.radius
+    property int    pieMenuDeadZone: (settings && settings.PieMenu && settings.PieMenu.deadZone !== undefined)
+        ? Math.max(14, Math.min(56, Math.round(Number(settings.PieMenu.deadZone)))) : defaults.PieMenu.deadZone
+    property bool   pieMenuTriggerOnRelease: (settings && settings.PieMenu && settings.PieMenu.triggerOnRelease !== undefined)
+        ? settings.PieMenu.triggerOnRelease === true : defaults.PieMenu.triggerOnRelease
+    property var    pieMenuActions: (settings && settings.PieMenu && Array.isArray(settings.PieMenu.actions) && settings.PieMenu.actions.length > 0)
+        ? settings.PieMenu.actions : defaults.PieMenu.actions
+
+    // Screen Recording
+    property string screenRecordSaveDir: (settings && settings.ScreenRecord && settings.ScreenRecord.saveDir !== undefined)
+        ? String(settings.ScreenRecord.saveDir || "") : defaults.ScreenRecord.saveDir
+    property int    screenRecordFps: (settings && settings.ScreenRecord && Number(settings.ScreenRecord.fps) === 30)
+        ? 30 : 60
+    property bool   screenRecordAudio: (settings && settings.ScreenRecord && settings.ScreenRecord.recordAudio !== undefined)
+        ? settings.ScreenRecord.recordAudio === true : defaults.ScreenRecord.recordAudio
+    property bool   screenRecordMic: (settings && settings.ScreenRecord && settings.ScreenRecord.recordMic !== undefined)
+        ? settings.ScreenRecord.recordMic === true : defaults.ScreenRecord.recordMic
+    property string screenRecordCaptureMode: (settings && settings.ScreenRecord && String(settings.ScreenRecord.captureMode) === "region")
+        ? "region" : "screen"
+    property string screenRecordBackend: {
+        var b = (settings && settings.ScreenRecord && settings.ScreenRecord.backend) ? String(settings.ScreenRecord.backend) : "auto"
+        return (b === "gpu-screen-recorder" || b === "wf-recorder") ? b : "auto"
+    }
+    property bool   screenRecordShowKeystrokes: (settings && settings.ScreenRecord && settings.ScreenRecord.showKeystrokes !== undefined)
+        ? settings.ScreenRecord.showKeystrokes === true : defaults.ScreenRecord.showKeystrokes
+
+    // Native Rust Wallpaper Palette Engine (`qsua palette`)
+    property bool   paletteAutoExtract: (settings && settings.Palette && settings.Palette.autoExtract !== undefined)
+        ? settings.Palette.autoExtract === true : defaults.Palette.autoExtract
+    property string paletteHarmony: {
+        var h = (settings && settings.Palette && settings.Palette.harmony) ? String(settings.Palette.harmony).toLowerCase() : "calm"
+        return (h === "vibrant" || h === "monochrome" || h === "contrast") ? h : "calm"
+    }
+    property bool   paletteSyncKitty: (settings && settings.Palette && settings.Palette.syncKitty !== undefined)
+        ? settings.Palette.syncKitty === true : defaults.Palette.syncKitty
+    property bool   paletteSyncGtk: (settings && settings.Palette && settings.Palette.syncGtk !== undefined)
+        ? settings.Palette.syncGtk === true : defaults.Palette.syncGtk
+
+    // Interactive Desktop Icons
+    property bool   desktopIconsEnabled: (settings && settings.DesktopIcons && settings.DesktopIcons.enabled !== undefined)
+        ? settings.DesktopIcons.enabled === true : defaults.DesktopIcons.enabled
+    property string desktopIconsSize: {
+        var s = (settings && settings.DesktopIcons && settings.DesktopIcons.iconSize) ? String(settings.DesktopIcons.iconSize).toLowerCase() : "normal"
+        return (s === "compact" || s === "large") ? s : "normal"
+    }
+    property string desktopIconsSortBy: {
+        var s = (settings && settings.DesktopIcons && settings.DesktopIcons.sortBy) ? String(settings.DesktopIcons.sortBy).toLowerCase() : "manual"
+        return (s === "name" || s === "date" || s === "type" || s === "size") ? s : "manual"
+    }
+    property bool   desktopIconsShowHidden: (settings && settings.DesktopIcons && settings.DesktopIcons.showHidden !== undefined)
+        ? settings.DesktopIcons.showHidden === true : defaults.DesktopIcons.showHidden
+    property bool   desktopIconsShowThumbnails: (settings && settings.DesktopIcons && settings.DesktopIcons.showThumbnails !== undefined)
+        ? settings.DesktopIcons.showThumbnails === true : defaults.DesktopIcons.showThumbnails
 
     property var _dummy: settings
 }

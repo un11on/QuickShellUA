@@ -40,8 +40,7 @@ QtObject {
     )
 
     function _cachePath() {
-        var cache = Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
-        return cache + "/qsua/sys_updates_state.json"
+        return Paths.cacheDir + "/sys_updates_state.json"
     }
 
     function _saveCache() {
@@ -192,6 +191,8 @@ QtObject {
     }
 
     function runUpgradeInTerminal() {
+        if (Paths.immutable)
+            return
         var cmd = root.upgradeCommand || "sudo pacman -Syu"
         var term = Quickshell.env("TERMINAL") || ""
         Quickshell.execDetached([

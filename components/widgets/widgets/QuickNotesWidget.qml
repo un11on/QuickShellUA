@@ -13,7 +13,7 @@ Item {
     property bool previewMode: false
     signal settingChanged(string key, var value)
 
-    readonly property string storagePath: Quickshell.shellDir + "/widget-notes-" + instanceId + ".txt"
+    readonly property string storagePath: Paths.stateDir + "/widget-notes-" + instanceId + ".txt"
     property string noteText: ""
     property bool loaded: false
 

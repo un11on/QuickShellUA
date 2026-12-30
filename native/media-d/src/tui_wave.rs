@@ -154,12 +154,28 @@ impl ThemeColors {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("{home}/.cache"));
 
+        let settings_path = env::var("QSUA_CONFIG_DIR")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|d| PathBuf::from(d).join("settings.json"))
+            .unwrap_or_else(|| {
+                let xdg_decl = PathBuf::from(&xdg_cfg).join("quickshellua").join("settings.json");
+                let imm = env::var("QSUA_IMMUTABLE")
+                    .map(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+                    .unwrap_or(false);
+                if imm || xdg_decl.is_file() {
+                    xdg_decl
+                } else {
+                    PathBuf::from(&xdg_cfg).join("quickshell").join("settings.json")
+                }
+            });
+
         let mut tc = Self {
             bottom: Rgb(0x00, 0x99, 0xcc),
             mid: Rgb(0x00, 0xd4, 0xff),
             top: Rgb(0xd8, 0xb4, 0xfe),
             peak: Rgb(0xf8, 0xfa, 0xfc),
-            settings_path: PathBuf::from(&xdg_cfg).join("quickshell").join("settings.json"),
+            settings_path,
             cache_hypr_path: PathBuf::from(&xdg_cache)
                 .join("quickshell-theme")
                 .join("hyprland-colors.conf"),

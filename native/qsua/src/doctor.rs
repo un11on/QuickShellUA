@@ -36,6 +36,7 @@ struct Summary {
 
 #[derive(Debug, Serialize)]
 struct DoctorReport {
+    layout: String,
     summary: Summary,
     checks: Vec<CheckItem>,
 }
@@ -590,8 +591,7 @@ fn check_assets_and_tools(checks: &mut Vec<CheckItem>) {
         }
     }
     if shader_dir.is_none() {
-        let home = env::var("HOME").unwrap_or_default();
-        let cand = PathBuf::from(home).join(".config/quickshell/shaders");
+        let cand = crate::paths::shell_root_dir().join("shaders");
         if cand.is_dir() {
             shader_dir = Some(cand);
         }
@@ -796,8 +796,23 @@ pub fn run(args: &[String]) -> i32 {
     let is_tty = unsafe { libc::isatty(libc::STDOUT_FILENO) == 1 };
     let use_color = !no_color && is_tty && env::var("NO_COLOR").is_err();
 
+    let resolved_paths = crate::paths::resolve();
+    let layout_str = resolved_paths.layout_label();
+
     let running = running_comms();
     let mut checks = Vec::new();
+    checks.push(CheckItem {
+        id: "env.layout".into(),
+        category: "Core Runtime".into(),
+        status: Status::Ok,
+        title: "Storage layout".into(),
+        detail: format!(
+            "layout: {layout_str} (config: {}, state: {})",
+            resolved_paths.config_dir.display(),
+            resolved_paths.state_dir.display()
+        ),
+        fix: None,
+    });
     check_quickshell_and_qt(&mut checks);
     check_hyprland(&mut checks, &running);
     check_audio(&mut checks, &running);
@@ -860,6 +875,7 @@ pub fn run(args: &[String]) -> i32 {
     let warn_cnt = checks.iter().filter(|c| c.status == Status::Warn).count();
     let fail_cnt = checks.iter().filter(|c| c.status == Status::Fail).count();
     let report = DoctorReport {
+        layout: layout_str.to_string(),
         summary: Summary {
             ok: ok_cnt,
             warn: warn_cnt,
@@ -887,6 +903,7 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     println!("{c_bold}{c_cyan}QuickShellUA Environment Doctor{c_reset}");
+    println!("layout: {layout_str}");
     println!("{c_dim}────────────────────────────────────────────────────────────{c_reset}");
 
     let mut current_cat = String::new();

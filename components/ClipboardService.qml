@@ -59,7 +59,7 @@ QtObject {
         // daemon -> legacy socket -> direct Wayland -> wl-copy fallback chain.
         try {
             Quickshell.execDetached([
-                Quickshell.shellDir + "/bin/qsua",
+                Paths.qsuaBin,
                 "clip", "set-image", "--mime", m, p
             ])
             return true

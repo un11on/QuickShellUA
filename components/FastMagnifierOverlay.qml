@@ -120,8 +120,8 @@ PanelWindow {
         id: sessionProc
         running: root.loupeActive
         command: root.targetOutputName !== ""
-            ? [Quickshell.shellDir + "/bin/qsua", "shot", "session", "--output", root.targetOutputName]
-            : [Quickshell.shellDir + "/bin/qsua", "shot", "session"]
+            ? [Paths.qsuaBin, "shot", "session", "--output", root.targetOutputName]
+            : [Paths.qsuaBin, "shot", "session"]
         stdinEnabled: true
 
         stdout: SplitParser {

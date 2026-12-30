@@ -20,7 +20,7 @@ import Quickshell.Io
 QtObject {
     id: root
 
-    readonly property string binaryPath: Quickshell.shellDir + "/bin/qsua"
+    readonly property string binaryPath: Paths.qsuaBin
     readonly property string socketPath: {
         var rt = Quickshell.env("XDG_RUNTIME_DIR")
         if (!rt || String(rt).trim() === "")

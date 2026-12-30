@@ -14,6 +14,9 @@ QtObject {
     id: root
 
     readonly property string notesDir: {
+        var explicitData = String(Quickshell.env("QSUA_DATA_DIR") || "").trim()
+        if (explicitData.length > 0)
+            return Paths.dataDir + "/notes"
         var xdg = Quickshell.env("XDG_DATA_HOME")
         var base = (xdg && xdg.length > 0) ? xdg : (Quickshell.env("HOME") + "/.local/share")
         return base + "/quickshell/notes"

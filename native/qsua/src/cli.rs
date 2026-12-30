@@ -2,7 +2,6 @@
 //! for `qsua`, with zero extra crate dependencies (pure Rust for Debian 11 x86_64/aarch64 CI).
 
 use serde_json::{json, Value};
-use std::env;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -13,15 +12,7 @@ fn write_line(s: &str) -> bool {
 }
 
 fn shell_root_dir() -> PathBuf {
-    if let Ok(exe) = env::current_exe() {
-        if let Some(parent) = exe.parent().and_then(|p| p.parent()) {
-            if parent.join("shell.qml").exists() {
-                return parent.to_path_buf();
-            }
-        }
-    }
-    let home = env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home).join(".config/quickshell")
+    crate::paths::shell_root_dir()
 }
 
 fn find_quickshell_bin() -> Option<&'static str> {
@@ -559,6 +550,8 @@ pub fn run_profile(args: &[String]) -> i32 {
         .arg(&script)
         .arg(action)
         .arg(path)
+        .env("QSUA_CONFIG_DIR", crate::paths::config_dir())
+        .env("QSUA_STATE_DIR", crate::paths::state_dir())
         .output()
     {
         Ok(o) => o,

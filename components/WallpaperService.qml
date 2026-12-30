@@ -456,7 +456,7 @@ QtObject {
         checkProc.running = true
     }
 
-    readonly property string wallCtlPath: Quickshell.shellDir + "/bin/qsua"
+    readonly property string wallCtlPath: Paths.qsuaBin
 
     function _startFind(gen, canonicalFolder) {
         if (scanProc.running)

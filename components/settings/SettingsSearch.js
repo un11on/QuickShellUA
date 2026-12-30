@@ -164,13 +164,24 @@ var SETTINGS_CATALOG = [
     {
         id: "appearance.effects",
         pageId: "appearance",
-        subTab: "",
-        titleEn: "Visual Effects & Shaders",
+        subTab: "effects",
+        titleEn: "Visual effects & shaders",
         titleUk: "Візуальні ефекти та шейдери",
         sectionEn: "Appearance · Effects",
         sectionUk: "Вигляд · Ефекти",
         icon: "󰉦",
-        keywords: ["effects", "particles", "snow", "stars", "aurora", "sakura", "rain", "glow", "shader", "ефекти", "частинки", "сніг", "зірки", "сяйво", "аврора"]
+        keywords: ["effects", "particles", "stars", "sakura", "rain", "glow", "shader", "ефекти", "частинки", "зірки", "сакура", "дощ"]
+    },
+    {
+        id: "appearance.winter",
+        pageId: "appearance",
+        subTab: "winter",
+        titleEn: "Winter atmosphere & festive decor (snow, frost glass, baubles, snowman)",
+        titleUk: "Зимова атмосфера та святковий декор (сніг, морозне скло, кульки, сніговик)",
+        sectionEn: "Appearance · Winter",
+        sectionUk: "Вигляд · Зима",
+        icon: "󰜗",
+        keywords: ["winter", "snow", "snowfall", "frost", "frost glass", "bokeh", "sparkles", "aurora", "garland", "micro led", "mood", "arctic night", "frost dawn", "cozy evening", "festive decor", "baubles", "ornaments", "snowman", "gifts", "candy cane", "bar decor", "panel decor", "pine branch", "snowflakes", "зима", "сніг", "снігопад", "морозне скло", "боке", "іскри", "північне сяйво", "аврора", "гірлянда", "зимовий настрій", "арктична ніч", "морозний світанок", "затишний вечір", "святковий декор", "ялинкові кульки", "кульки", "сніговик", "подарунки", "льодяники", "декор на панелі", "хвойні гілочки", "сніжинки"]
     },
     {
         id: "appearance.borders",
@@ -205,6 +216,17 @@ var SETTINGS_CATALOG = [
         icon: "󰜉",
         keywords: ["reset", "default", "restore", "appearance", "скинути", "відновити", "дефолт"]
     },
+    {
+        id: "appearance.wallpaper_palette",
+        pageId: "appearance",
+        subTab: "colors",
+        titleEn: "Wallpaper Palette Generator (qsua · Kitty · GTK)",
+        titleUk: "Палітра з шпалер (qsua · Kitty · GTK)",
+        sectionEn: "Appearance · Colors",
+        sectionUk: "Вигляд · Кольори",
+        icon: "󰏘",
+        keywords: ["palette", "wallpaper", "harmony", "calm", "vibrant", "monochrome", "contrast", "kitty", "gtk", "qsua", "colors", "палітра", "шпалери", "гармонія", "спокійна", "яскрава", "монохром", "контраст", "кольори"]
+    },
 
     // ================= PANEL / TOPBAR =================
     {
@@ -217,6 +239,17 @@ var SETTINGS_CATALOG = [
         sectionUk: "Панель · Стиль панелі",
         icon: "󰠳",
         keywords: ["bar", "panel", "style", "islands", "solid", "floating", "dock", "панель", "стиль", "острівці", "суцільна", "топбар", "topbar"]
+    },
+    {
+        id: "panel.auto_contrast",
+        pageId: "panel",
+        subTab: "",
+        titleEn: "Auto-Contrast for Panel & Dock",
+        titleUk: "Авто-контраст панелі та дока",
+        sectionEn: "Panel · Layout & Style",
+        sectionUk: "Панель · Макет і вигляд",
+        icon: "󰆗",
+        keywords: ["auto contrast", "contrast", "luma", "luminance", "transparent", "opacity", "bar", "dock", "readable", "автоконтраст", "авто-контраст", "контраст", "яскравість", "прозорість", "панель", "док"]
     },
     {
         id: "panel.density",
@@ -686,6 +719,17 @@ var SETTINGS_CATALOG = [
 
     // ================= WIDGETS =================
     {
+        id: "widgets.desktop_icons",
+        pageId: "widgets",
+        subTab: "",
+        titleEn: "Desktop Icons & Context Menu",
+        titleUk: "Іконки робочого столу та меню ПКМ",
+        sectionEn: "Widgets · Desktop",
+        sectionUk: "Віджети · Робочий стіл",
+        icon: "󰍹",
+        keywords: ["desktop", "icons", "files", "folders", "trash", "grid", "sort", "thumbnails", "hidden", "context menu", "іконки", "робочий стіл", "стільниця", "файли", "папки", "кошик", "сітка", "сортування", "мініатюри"]
+    },
+    {
         id: "widgets.catalog",
         pageId: "widgets",
         subTab: "",
@@ -789,6 +833,17 @@ var SETTINGS_CATALOG = [
         sectionUk: "Про оболонку · Інструменти",
         icon: "󰄀",
         keywords: ["screenshot", "capture", "keep open", "demo", "showcase", "скріншот", "знімок", "режим скріншотів"]
+    },
+    {
+        id: "about.screen_record",
+        pageId: "about",
+        subTab: "",
+        titleEn: "Screen Recording (Folder, FPS, Audio, Backend)",
+        titleUk: "Запис екрана (папка, FPS, звук, бекенд)",
+        sectionEn: "About · Tools",
+        sectionUk: "Про оболонку · Інструменти",
+        icon: "󰑋",
+        keywords: ["screen record", "recording", "video", "mp4", "wf-recorder", "gpu-screen-recorder", "fps", "audio", "mic", "folder", "save dir", "keystrokes", "запис екрана", "запис відео", "відео", "папка збереження", "звук", "мікрофон", "рекордер"]
     },
     {
         id: "about.keybinds",

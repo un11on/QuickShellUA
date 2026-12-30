@@ -390,6 +390,40 @@ ShellRoot {
         })
 
         SurfaceRouter.register({
+            id: "pieMenu",
+            aliases: ["pie", "radial"],
+            exclusiveGroup: "modal",
+            open: function(params) { pieMenu._openDirect(params === "hold" || params === true) },
+            close: function() { pieMenu._closeDirect() },
+            isOpen: function() { return (pieMenu.shown && !pieMenu.closing) || pieMenu._wantOpen },
+            forceUnload: function() { pieMenuLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: pieMenuLoader.loaded,
+                    keepAlive: pieMenuLoader.keepAlive,
+                    warmCached: pieMenuLoader.warmCached
+                }
+            }
+        })
+
+        SurfaceRouter.register({
+            id: "hotkeyCheatsheet",
+            aliases: ["cheatsheet", "keybinds", "hotkeys"],
+            exclusiveGroup: "modal",
+            open: function() { hotkeyCheatsheet._openDirect() },
+            close: function() { hotkeyCheatsheet._closeDirect() },
+            isOpen: function() { return (hotkeyCheatsheet.shown && !hotkeyCheatsheet.closing) || hotkeyCheatsheet._wantOpen },
+            forceUnload: function() { cheatsheetLoader.forceUnloadNow() },
+            status: function() {
+                return {
+                    loaded: cheatsheetLoader.loaded,
+                    keepAlive: cheatsheetLoader.keepAlive,
+                    warmCached: cheatsheetLoader.warmCached
+                }
+            }
+        })
+
+        SurfaceRouter.register({
             id: "shot",
             aliases: ["screenshot", "picker", "qr"],
             exclusiveGroup: "modal",
@@ -420,6 +454,21 @@ ShellRoot {
 
     OsdPopup {
         id: osdPopup
+    }
+
+    // Interactive Desktop Icons Layer (WlrLayer.Bottom, strictly below WidgetEngine;
+    // unloads completely via IdleLazyLoader when disabled -> 0 RAM / 0 inotify fds).
+    IdleLazyLoader {
+        id: desktopIconsLoader
+        sourceUrl: "components/DesktopIconsLayer.qml"
+        wanted: Config.desktopIconsEnabled && !SafeModeService.safeMode
+        unloadDelay: 300
+    }
+
+    Connections {
+        target: desktopIconsLoader.item
+        function onOpenWallpaperPickerRequested() { SurfaceRouter.open("wallpaper") }
+        function onOpenSettingsRequested() { root.openControlCenter("widgets") }
     }
 
     // Desktop Widget Engine. It creates no fullscreen surfaces until at least
@@ -1845,6 +1894,7 @@ ShellRoot {
     // =========================================================================
     readonly property bool keystrokeShouldRun: Config.keystrokeEnabled
         || (Config.keystrokeAutoOnRecord && HyprService.sharing && HyprService.sharing.active === true)
+        || (Config.screenRecordShowKeystrokes && ScreenRecordService.recording)
 
     IdleLazyLoader {
         id: keystrokeLoader
@@ -2422,9 +2472,71 @@ ShellRoot {
         }
     }
 
-    // Монітор системних оновлень (Smart Capsule + Тихе вікно) та DisplayScaleService
+    // Монітор системних оновлень (Smart Capsule + Тихе вікно), DisplayScaleService та WallpaperPaletteService
     property var _updateMonitorBootstrap: UpdateMonitorService
     property var _displayScaleBootstrap: DisplayScaleService
+    property var _wallpaperPaletteBootstrap: WallpaperPaletteService
+
+    IpcHandler {
+        target: "desktopicons"
+
+        function status(): string {
+            var st = DesktopIconsService.statusSnapshot()
+            st.loaded = desktopIconsLoader.loaded
+            return JSON.stringify(st)
+        }
+
+        function refresh(): string {
+            DesktopIconsService.refreshList()
+            return JSON.stringify({ ok: true, count: DesktopIconsService.rawItems.length })
+        }
+
+        function toggle(): string {
+            var next = !Config.desktopIconsEnabled
+            Config.setProp("DesktopIcons.enabled", next)
+            return JSON.stringify({ ok: true, enabled: next, loaded: desktopIconsLoader.loaded })
+        }
+
+        function setEnabled(on: string): string {
+            var v = String(on || "").toLowerCase() === "true" || on === "1" || on === "on"
+            Config.setProp("DesktopIcons.enabled", v)
+            return JSON.stringify({ ok: true, enabled: v, loaded: desktopIconsLoader.loaded })
+        }
+
+        function addShortcut(appRef: string): string {
+            var ok = DesktopIconsService.addAppShortcut(String(appRef || ""), -1, -1, null)
+            return JSON.stringify({ ok: ok, busy: DesktopIconsService.busy })
+        }
+
+        function moveIntoFolder(namesCsv: string, targetFolder: string, mode: string): string {
+            var names = String(namesCsv || "").split(",").map(function(s) { return s.trim() }).filter(function(s) { return s.length > 0 })
+            var ok = DesktopIconsService.moveIntoFolder(names, String(targetFolder || ""), String(mode || "move"), null)
+            return JSON.stringify({ ok: ok, busy: DesktopIconsService.busy, count: names.length })
+        }
+    }
+
+    IpcHandler {
+        target: "wallpalette"
+
+        function status(): string {
+            return JSON.stringify(WallpaperPaletteService.statusSnapshot())
+        }
+
+        function preview(): string {
+            var started = WallpaperPaletteService.extractAndPreview("", true)
+            return JSON.stringify({ ok: started, extracting: WallpaperPaletteService.extracting })
+        }
+
+        function apply(harmony: string): string {
+            var ok = WallpaperPaletteService.applyHarmony(String(harmony || Config.paletteHarmony), "")
+            return JSON.stringify({ ok: ok, harmony: Config.paletteHarmony })
+        }
+
+        function refreshLuma(): string {
+            var ok = WallpaperPaletteService.refreshLuma("", true)
+            return JSON.stringify({ ok: ok, lumaReady: WallpaperPaletteService.lumaReady })
+        }
+    }
 
     Loader {
         id: updatesPopupLoader
@@ -2542,6 +2654,343 @@ ShellRoot {
                 isFirstRun: Config.isFirstRun,
                 onboardingCompleted: Config.onboardingCompleted
             })
+        }
+    }
+
+    // =========================================================================
+    // Screen Recorder IPC + Toast feedback (backed by ScreenRecordService)
+    // =========================================================================
+    Connections {
+        target: ScreenRecordService
+        function onRecordingFailed(message) {
+            shotToast.showMessage("󰅙", I18n.t("screenRecord.err_title"), message)
+        }
+    }
+
+    IpcHandler {
+        target: "record"
+
+        function start(): string {
+            ScreenRecordService.start()
+            return JSON.stringify({ ok: true, busy: ScreenRecordService.busy, recording: ScreenRecordService.recording })
+        }
+
+        function stop(): string {
+            ScreenRecordService.stop()
+            return JSON.stringify({ ok: true, busy: ScreenRecordService.busy, recording: ScreenRecordService.recording })
+        }
+
+        function toggle(): string {
+            ScreenRecordService.toggle()
+            return JSON.stringify({ ok: true, busy: ScreenRecordService.busy, recording: ScreenRecordService.recording })
+        }
+
+        function detect(): string {
+            ScreenRecordService.detect()
+            return JSON.stringify({
+                ok: true,
+                detected: ScreenRecordService.detected,
+                hasGsr: ScreenRecordService.hasGsr,
+                hasWf: ScreenRecordService.hasWf,
+                hasSlurp: ScreenRecordService.hasSlurp,
+                autoBackend: ScreenRecordService.autoBackend,
+                defaultDir: ScreenRecordService.defaultDir
+            })
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                ok: true,
+                recording: ScreenRecordService.recording,
+                busy: ScreenRecordService.busy,
+                elapsedSec: ScreenRecordService.elapsedSec,
+                file: ScreenRecordService.currentFile,
+                dir: ScreenRecordService.currentDir,
+                sizeBytes: ScreenRecordService.lastSizeBytes,
+                backend: ScreenRecordService.backend,
+                lastError: ScreenRecordService.lastError,
+                saveDir: ScreenRecordService.effectiveSaveDir,
+                fps: Config.screenRecordFps,
+                recordAudio: Config.screenRecordAudio,
+                recordMic: Config.screenRecordMic,
+                captureMode: Config.screenRecordCaptureMode
+            })
+        }
+    }
+
+    // =========================================================================
+    // RadialPieMenu (IdleLazyLoader: loaded=false & 0% CPU when closed)
+    // =========================================================================
+    IdleLazyLoader {
+        id: pieMenuLoader
+        sourceUrl: "components/RadialPieMenu.qml"
+        unloadDelay: 250
+        isItemIdle: function(it) { return !it.shown && !it.closing }
+        onItemLoaded: pieMenu._apply()
+    }
+
+    Binding {
+        target: pieMenuLoader.item
+        property: "recordingActive"
+        value: ScreenRecordService.recording
+        when: pieMenuLoader.item !== null
+    }
+
+    Connections {
+        target: pieMenuLoader.item
+        function onShownChanged() { pieMenu._sync() }
+        function onClosingChanged() { pieMenu._sync() }
+        function onActionSelected(item) { pieMenu._execute(item) }
+    }
+
+    QtObject {
+        id: pieMenu
+        property bool _wantOpen: false
+        property bool _pendingHold: false
+        readonly property bool shown: pieMenuLoader.item ? pieMenuLoader.item.shown : false
+        readonly property bool closing: pieMenuLoader.item ? pieMenuLoader.item.closing : false
+
+        function _apply() {
+            if (!pieMenuLoader.item) return
+            pieMenuLoader.item.recordingActive = ScreenRecordService.recording
+            if (_wantOpen) pieMenuLoader.item.open(_pendingHold)
+            else pieMenuLoader.item.close()
+        }
+
+        function _sync() {
+            if (!pieMenuLoader.item) return
+            if (!pieMenuLoader.item.shown && !pieMenuLoader.item.closing) {
+                _wantOpen = false
+                pieMenuLoader.wanted = false
+                SurfaceRouter.notifyClosed("pieMenu")
+            }
+        }
+
+        function _openDirect(asHold) {
+            if (!Config.pieMenuEnabled) return
+            _wantOpen = true
+            _pendingHold = (asHold === true)
+            pieMenuLoader.wanted = true
+            if (pieMenuLoader.item) _apply()
+        }
+
+        function _closeDirect() {
+            _wantOpen = false
+            if (pieMenuLoader.item) pieMenuLoader.item.close()
+            else pieMenuLoader.wanted = false
+        }
+
+        function _execute(item) {
+            if (!item) return
+            var act = String(item.action || item.id || "").trim()
+            if (act === "launcher") {
+                Qt.callLater(function() { SurfaceRouter.open("commandPalette") })
+            } else if (act === "record") {
+                ScreenRecordService.toggle()
+            } else if (act === "screenshot") {
+                Qt.callLater(function() { shotStudio.open("region") })
+            } else if (act === "clipboard") {
+                Qt.callLater(function() { SurfaceRouter.open("clipboard") })
+            } else if (act === "cheatsheet") {
+                Qt.callLater(function() { SurfaceRouter.open("hotkeyCheatsheet") })
+            } else if (act === "dashboard") {
+                Qt.callLater(function() { SurfaceRouter.open("dashboard") })
+            } else if (act === "wallpaper") {
+                Qt.callLater(function() { SurfaceRouter.open("wallpaper") })
+            } else if (act === "sidebar") {
+                Qt.callLater(function() { SurfaceRouter.open("sidebar") })
+            } else if (act === "power") {
+                Qt.callLater(function() { SurfaceRouter.open("powerOverlay") })
+            } else if (act === "lock") {
+                LockService.lock()
+            } else if (act.indexOf("exec:") === 0) {
+                var cmd = act.slice(5).trim()
+                if (cmd.length > 0)
+                    HyprService.dispatch("exec", cmd)
+            }
+        }
+    }
+
+    IpcHandler {
+        target: "pie"
+
+        function open(mode: string): string {
+            if (!Config.pieMenuEnabled)
+                return JSON.stringify({ ok: false, error: "disabled" })
+            var asHold = String(mode || "").trim().toLowerCase() === "hold"
+            SurfaceRouter.open("pieMenu", asHold)
+            return JSON.stringify({
+                ok: true,
+                open: true,
+                loaded: pieMenuLoader.loaded,
+                sectorCount: Array.isArray(Config.pieMenuActions) ? Config.pieMenuActions.length : 0
+            })
+        }
+
+        function close(): string {
+            SurfaceRouter.close("pieMenu")
+            return JSON.stringify({ ok: true, open: false, loaded: pieMenuLoader.loaded })
+        }
+
+        function release(): string {
+            if (pieMenuLoader.item && pieMenuLoader.item.shown && !pieMenuLoader.item.closing)
+                pieMenuLoader.item.commitOrClose()
+            else
+                SurfaceRouter.close("pieMenu")
+            return JSON.stringify({ ok: true, loaded: pieMenuLoader.loaded })
+        }
+
+        function toggle(): string {
+            if (!Config.pieMenuEnabled)
+                return JSON.stringify({ ok: false, error: "disabled" })
+            if ((pieMenu.shown && !pieMenu.closing) || pieMenu._wantOpen) {
+                SurfaceRouter.close("pieMenu")
+                return JSON.stringify({
+                    ok: true,
+                    open: false,
+                    loaded: pieMenuLoader.loaded,
+                    sectorCount: Array.isArray(Config.pieMenuActions) ? Config.pieMenuActions.length : 0
+                })
+            }
+            SurfaceRouter.open("pieMenu", false)
+            return JSON.stringify({
+                ok: true,
+                open: true,
+                loaded: pieMenuLoader.loaded,
+                sectorCount: Array.isArray(Config.pieMenuActions) ? Config.pieMenuActions.length : 0
+            })
+        }
+
+        function status(): string {
+            var it = pieMenuLoader.item
+            return JSON.stringify({
+                ok: true,
+                enabled: Config.pieMenuEnabled,
+                open: (pieMenu.shown && !pieMenu.closing) || pieMenu._wantOpen,
+                loaded: pieMenuLoader.loaded,
+                sectorCount: it ? it.sectorCount : (Array.isArray(Config.pieMenuActions) ? Config.pieMenuActions.length : 0),
+                hoveredIndex: it ? it.hoveredIndex : -1,
+                recording: ScreenRecordService.recording,
+                recordingElapsedSec: ScreenRecordService.elapsedSec
+            })
+        }
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "pie-toggle"
+        description: "Toggle Radial Pie Menu"
+        onPressed: {
+            if (!Config.pieMenuEnabled) return
+            if ((pieMenu.shown && !pieMenu.closing) || pieMenu._wantOpen) {
+                SurfaceRouter.close("pieMenu")
+            } else {
+                SurfaceRouter.open("pieMenu", Config.pieMenuTriggerOnRelease)
+            }
+        }
+        onReleased: {
+            if (Config.pieMenuTriggerOnRelease && pieMenuLoader.item && pieMenuLoader.item.shown && !pieMenuLoader.item.closing && pieMenuLoader.item.hoveredItem)
+                pieMenuLoader.item.commitOrClose()
+        }
+    }
+
+    // =========================================================================
+    // HotkeyCheatsheet (Super+F1; IdleLazyLoader: loaded=false when closed)
+    // =========================================================================
+    IdleLazyLoader {
+        id: cheatsheetLoader
+        sourceUrl: "components/HotkeyCheatsheet.qml"
+        unloadDelay: 300
+        isItemIdle: function(it) { return !it.shown && !it.closing }
+        onItemLoaded: hotkeyCheatsheet._apply()
+    }
+
+    Connections {
+        target: cheatsheetLoader.item
+        function onShownChanged() { hotkeyCheatsheet._sync() }
+        function onClosingChanged() { hotkeyCheatsheet._sync() }
+    }
+
+    QtObject {
+        id: hotkeyCheatsheet
+        property bool _wantOpen: false
+        readonly property bool shown: cheatsheetLoader.item ? cheatsheetLoader.item.shown : false
+        readonly property bool closing: cheatsheetLoader.item ? cheatsheetLoader.item.closing : false
+
+        function _apply() {
+            if (!cheatsheetLoader.item) return
+            if (_wantOpen) cheatsheetLoader.item.open()
+            else cheatsheetLoader.item.close()
+        }
+
+        function _sync() {
+            if (!cheatsheetLoader.item) return
+            if (!cheatsheetLoader.item.shown && !cheatsheetLoader.item.closing) {
+                _wantOpen = false
+                cheatsheetLoader.wanted = false
+                SurfaceRouter.notifyClosed("hotkeyCheatsheet")
+            }
+        }
+
+        function _openDirect() {
+            _wantOpen = true
+            cheatsheetLoader.wanted = true
+            if (cheatsheetLoader.item) _apply()
+        }
+
+        function _closeDirect() {
+            _wantOpen = false
+            if (cheatsheetLoader.item) cheatsheetLoader.item.close()
+            else cheatsheetLoader.wanted = false
+        }
+    }
+
+    IpcHandler {
+        target: "cheatsheet"
+
+        function open(): string {
+            SurfaceRouter.open("hotkeyCheatsheet")
+            return JSON.stringify({ ok: true, open: true, loaded: cheatsheetLoader.loaded })
+        }
+
+        function close(): string {
+            SurfaceRouter.close("hotkeyCheatsheet")
+            return JSON.stringify({ ok: true, open: false, loaded: cheatsheetLoader.loaded })
+        }
+
+        function toggle(): string {
+            if ((hotkeyCheatsheet.shown && !hotkeyCheatsheet.closing) || hotkeyCheatsheet._wantOpen) {
+                SurfaceRouter.close("hotkeyCheatsheet")
+                return JSON.stringify({ ok: true, open: false, loaded: cheatsheetLoader.loaded })
+            }
+            SurfaceRouter.open("hotkeyCheatsheet")
+            return JSON.stringify({ ok: true, open: true, loaded: cheatsheetLoader.loaded })
+        }
+
+        function status(): string {
+            var it = cheatsheetLoader.item
+            return JSON.stringify({
+                ok: true,
+                open: (hotkeyCheatsheet.shown && !hotkeyCheatsheet.closing) || hotkeyCheatsheet._wantOpen,
+                loaded: cheatsheetLoader.loaded,
+                loading: it ? it.loading : false,
+                totalBinds: it ? it.totalBinds : 0,
+                visibleCount: it ? it.visibleCount : 0,
+                configMode: it ? it.configMode : "",
+                configFile: it ? it.configFile : ""
+            })
+        }
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "cheatsheet-toggle"
+        description: "Toggle Hotkey Cheatsheet"
+        onPressed: {
+            if ((hotkeyCheatsheet.shown && !hotkeyCheatsheet.closing) || hotkeyCheatsheet._wantOpen)
+                SurfaceRouter.close("hotkeyCheatsheet")
+            else
+                SurfaceRouter.open("hotkeyCheatsheet")
         }
     }
 

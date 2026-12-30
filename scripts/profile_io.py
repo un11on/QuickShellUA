@@ -31,8 +31,41 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SHELL_DIR = SCRIPT_DIR.parent
-SETTINGS_PATH = SHELL_DIR / "settings.json"
-WIDGETS_PATH = SHELL_DIR / "widgets.json"
+
+
+def _is_immutable_shell(shell_dir: Path) -> bool:
+    flag = os.environ.get("QSUA_IMMUTABLE", "").strip().lower()
+    if flag in ("1", "true"):
+        return True
+    s = str(shell_dir)
+    return s.startswith("/nix/store/") or s.startswith("/usr/")
+
+
+def resolve_config_dir() -> Path:
+    override = os.environ.get("QSUA_CONFIG_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    if not _is_immutable_shell(SHELL_DIR):
+        return SHELL_DIR
+    xdg_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(xdg_cfg).expanduser() if xdg_cfg else (Path.home() / ".config")
+    return base / "quickshellua"
+
+
+def resolve_state_dir() -> Path:
+    override = os.environ.get("QSUA_STATE_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    if not _is_immutable_shell(SHELL_DIR):
+        cfg_override = os.environ.get("QSUA_CONFIG_DIR", "").strip()
+        return Path(cfg_override).expanduser() if cfg_override else SHELL_DIR
+    xdg_state = os.environ.get("XDG_STATE_HOME", "").strip()
+    base = Path(xdg_state).expanduser() if xdg_state else (Path.home() / ".local" / "state")
+    return base / "quickshellua"
+
+
+SETTINGS_PATH = resolve_config_dir() / "settings.json"
+WIDGETS_PATH = resolve_state_dir() / "widgets.json"
 VERSION_PATH = SHELL_DIR / "VERSION"
 
 MAX_PROFILE_BYTES = 2 * 1024 * 1024
@@ -100,6 +133,7 @@ PANEL_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
     "workspaceStyle": (str, {"smart", "dots", "segments", "blocks", "bars"}),
     "shadow": (bool, None),
     "blur": (bool, None),
+    "autoContrast": (bool, None),
 }
 
 THEME_COLOR_KEYS = (
@@ -137,18 +171,25 @@ THEME_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
 
 WINTER_SPECS: dict[str, tuple[type, Any]] = {
     "enabled": (bool, None),
-    "preset": (str, {"gentle", "festive", "max", "custom"}),
+    "preset": (str, {"gentle", "festive", "max", "custom", "polar", "aurora", "frost"}),
     "intensity": (str, {"gentle", "festive", "max"}),
+    "intensityScale": (float, (0.2, 1.0)),
     "particleMode": (str, {"snow", "rain", "sakura", "fireflies"}),
     "snowfall": (bool, None),
     "snowDensity": (float, (0.1, 1.5)),
     "snowSpeed": (float, (0.25, 2.2)),
+    "frostGlass": (bool, None),
+    "winterBokeh": (bool, None),
     "garland": (bool, None),
     "garlandPalette": (str, {"classic", "theme", "icy"}),
-    "snowmen": (bool, None),
-    "frostCaps": (bool, None),
     "aurora": (bool, None),
+    "winterMood": (bool, None),
+    "winterMoodPreset": (str, {"arctic_night", "frost_dawn", "cozy_evening"}),
+    "winterBaubles": (bool, None),
+    "winterFestiveDecor": (bool, None),
+    "winterBarDecor": (bool, None),
 }
+LEGACY_IGNORED_WINTER_KEYS: set[str] = {"snowmen", "frostCaps", "icicles"}
 
 ANIMATION_SPECS: dict[str, tuple[type, Any]] = {
     "enabled": (bool, None),
@@ -179,6 +220,50 @@ DOCK_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
     "showRunningApps": (bool, None),
     "showLauncherButton": (bool, None),
     "showIndicators": (bool, None),
+}
+
+PIE_MENU_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
+    "enabled": (bool, None),
+    "radius": (int, (72, 180)),
+    "deadZone": (int, (12, 64)),
+    "triggerOnRelease": (bool, None),
+}
+
+PIE_MENU_ALLOWED_ACTIONS = {
+    "launcher",
+    "record",
+    "screenshot",
+    "clipboard",
+    "cheatsheet",
+    "dashboard",
+    "wallpaper",
+    "sidebar",
+    "power",
+    "lock",
+}
+
+SCREEN_RECORD_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
+    "fps": (int, (30, 60)),
+    "recordAudio": (bool, None),
+    "recordMic": (bool, None),
+    "captureMode": (str, {"screen", "region"}),
+    "backend": (str, {"auto", "gpu-screen-recorder", "wf-recorder"}),
+    "showKeystrokes": (bool, None),
+}
+
+PALETTE_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
+    "autoExtract": (bool, None),
+    "harmony": (str, {"calm", "vibrant", "monochrome", "contrast"}),
+    "syncKitty": (bool, None),
+    "syncGtk": (bool, None),
+}
+
+DESKTOP_ICONS_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
+    "enabled": (bool, None),
+    "iconSize": (str, {"compact", "normal", "large"}),
+    "sortBy": (str, {"manual", "name", "date", "type", "size"}),
+    "showHidden": (bool, None),
+    "showThumbnails": (bool, None),
 }
 
 
@@ -320,6 +405,85 @@ def sanitize_dock(raw_dock: Any) -> dict[str, Any]:
             seen.add(low)
             clean_pins.append(s)
         out["pinnedApps"] = clean_pins
+    return out
+
+
+def sanitize_pie_menu(raw_pie: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if not isinstance(raw_pie, dict):
+        return out
+    for k, spec in PIE_MENU_SCALAR_SPECS.items():
+        if k in raw_pie:
+            sv = sanitize_scalar_by_spec(raw_pie[k], spec)
+            if sv is not None:
+                out[k] = sv
+    raw_actions = raw_pie.get("actions")
+    if isinstance(raw_actions, list):
+        clean_actions: list[dict[str, str]] = []
+        seen_ids: set[str] = set()
+        for item in raw_actions[:8]:
+            if not isinstance(item, dict):
+                continue
+            aid = str(item.get("id") or "").strip()
+            if not re.match(r"^[a-zA-Z0-9_-]{1,32}$", aid) or aid in seen_ids:
+                continue
+            act = str(item.get("action") or aid).strip()
+            if act not in PIE_MENU_ALLOWED_ACTIONS:
+                continue
+            icon = str(item.get("icon") or "󰀻").strip()[:8]
+            label_key = str(item.get("labelKey") or "").strip()[:64]
+            if label_key and not re.match(r"^[a-zA-Z0-9_.-]+$", label_key):
+                label_key = ""
+            if contains_personal_path_or_secret(icon) or contains_personal_path_or_secret(label_key):
+                continue
+            seen_ids.add(aid)
+            entry: dict[str, str] = {"id": aid, "icon": icon, "action": act}
+            if label_key:
+                entry["labelKey"] = label_key
+            clean_actions.append(entry)
+        if clean_actions:
+            out["actions"] = clean_actions
+    return out
+
+
+def sanitize_screen_record(raw_rec: Any) -> dict[str, Any]:
+    """Export/import portable screen recording preferences; NEVER export personal saveDir paths."""
+    out: dict[str, Any] = {}
+    if not isinstance(raw_rec, dict):
+        return out
+    for k, spec in SCREEN_RECORD_SCALAR_SPECS.items():
+        if k in raw_rec:
+            sv = sanitize_scalar_by_spec(raw_rec[k], spec)
+            if sv is not None:
+                if k == "fps":
+                    sv = 30 if sv < 45 else 60
+                out[k] = sv
+    # Deliberately omit/clear saveDir so personal /home/... paths never leak across machines
+    return out
+
+
+def sanitize_palette_cfg(raw_pal: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if not isinstance(raw_pal, dict):
+        return out
+    for k, spec in PALETTE_SCALAR_SPECS.items():
+        if k in raw_pal:
+            sv = sanitize_scalar_by_spec(raw_pal[k], spec)
+            if sv is not None:
+                out[k] = sv
+    return out
+
+
+def sanitize_desktop_icons(raw_di: Any) -> dict[str, Any]:
+    """Export/import portable DesktopIcons booleans & enums only (never filenames/positions)."""
+    out: dict[str, Any] = {}
+    if not isinstance(raw_di, dict):
+        return out
+    for k, spec in DESKTOP_ICONS_SCALAR_SPECS.items():
+        if k in raw_di:
+            sv = sanitize_scalar_by_spec(raw_di[k], spec)
+            if sv is not None:
+                out[k] = sv
     return out
 
 
@@ -592,6 +756,38 @@ def build_export_document() -> dict[str, Any]:
     )
     dock_out = sanitize_dock(raw_dock)
 
+    # 5b. Radial Pie Menu
+    raw_pie = (
+        settings_data.get("PieMenu")
+        if isinstance(settings_data.get("PieMenu"), dict)
+        else {}
+    )
+    pie_out = sanitize_pie_menu(raw_pie)
+
+    # 5c. Screen Recording (portable options only; personal saveDir omitted)
+    raw_rec = (
+        settings_data.get("ScreenRecord")
+        if isinstance(settings_data.get("ScreenRecord"), dict)
+        else {}
+    )
+    rec_out = sanitize_screen_record(raw_rec)
+
+    # 5d. Wallpaper Palette Engine preferences
+    raw_pal_cfg = (
+        settings_data.get("Palette")
+        if isinstance(settings_data.get("Palette"), dict)
+        else {}
+    )
+    pal_cfg_out = sanitize_palette_cfg(raw_pal_cfg)
+
+    # 5e. Desktop Icons preferences (portable UI options only; never filenames/positions)
+    raw_di_cfg = (
+        settings_data.get("DesktopIcons")
+        if isinstance(settings_data.get("DesktopIcons"), dict)
+        else {}
+    )
+    di_cfg_out = sanitize_desktop_icons(raw_di_cfg)
+
     # 6. Desktop widgets
     raw_instances = widgets_data.get("instances") if isinstance(widgets_data, dict) else []
     widgets_out = sanitize_widgets(raw_instances)
@@ -603,6 +799,10 @@ def build_export_document() -> dict[str, Any]:
         "exportedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "panel": panel_out,
         "dock": dock_out,
+        "pieMenu": pie_out,
+        "screenRecord": rec_out,
+        "paletteConfig": pal_cfg_out,
+        "desktopIcons": di_cfg_out,
         "theme": theme_out,
         "winterAtmosphere": winter_out,
         "typography": {"fontPreset": font_preset},
@@ -638,6 +838,10 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
         "exportedAt",
         "panel",
         "dock",
+        "pieMenu",
+        "screenRecord",
+        "paletteConfig",
+        "desktopIcons",
         "theme",
         "winterAtmosphere",
         "typography",
@@ -648,7 +852,7 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
     if unknown_keys:
         raise ValueError(f"Невідомі секції у профілі: {', '.join(sorted(unknown_keys))}")
 
-    for dict_sec in ("panel", "dock", "theme", "typography", "animations"):
+    for dict_sec in ("panel", "dock", "pieMenu", "screenRecord", "paletteConfig", "desktopIcons", "theme", "typography", "animations"):
         if dict_sec in raw and not isinstance(raw[dict_sec], dict):
             raise ValueError(f"Секція '{dict_sec}' має бути об'єктом")
     if "winterAtmosphere" in raw and not isinstance(raw["winterAtmosphere"], dict):
@@ -718,6 +922,9 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
             if sv is None:
                 raise ValueError(f"Некоректне значення winterAtmosphere.{k}")
             clean_winter[k] = sv
+        elif k in LEGACY_IGNORED_WINTER_KEYS:
+            # Backward compatibility for profiles exported before icicles/snowmen removal
+            continue
         else:
             raise ValueError(f"Невідоме поле winterAtmosphere.{k}")
 
@@ -769,12 +976,28 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
         else:
             raise ValueError(f"Невідоме поле dock.{k}")
 
+    raw_pie = raw.get("pieMenu") or {}
+    clean_pie = sanitize_pie_menu(raw_pie) if isinstance(raw_pie, dict) and raw_pie else {}
+
+    raw_rec = raw.get("screenRecord") or {}
+    clean_rec = sanitize_screen_record(raw_rec) if isinstance(raw_rec, dict) and raw_rec else {}
+
+    raw_pal_cfg = raw.get("paletteConfig") or {}
+    clean_pal_cfg = sanitize_palette_cfg(raw_pal_cfg) if isinstance(raw_pal_cfg, dict) and raw_pal_cfg else {}
+
+    raw_di_cfg = raw.get("desktopIcons") or {}
+    clean_di_cfg = sanitize_desktop_icons(raw_di_cfg) if isinstance(raw_di_cfg, dict) and raw_di_cfg else {}
+
     raw_widgets = raw.get("widgets") if "widgets" in raw else None
     clean_widgets = sanitize_widgets(raw_widgets) if raw_widgets is not None else None
 
     return {
         "panel": clean_panel,
         "dock": clean_dock,
+        "pieMenu": clean_pie,
+        "screenRecord": clean_rec,
+        "paletteConfig": clean_pal_cfg,
+        "desktopIcons": clean_di_cfg,
         "scratchpad": clean_scratchpad,
         "workspaceProfiles": clean_workspace_profiles,
         "theme": clean_theme,
@@ -915,6 +1138,10 @@ def cmd_import(in_path_str: str) -> None:
     for sec_key, extracted_key in (
         ("Panel", "panel"),
         ("Dock", "dock"),
+        ("PieMenu", "pieMenu"),
+        ("ScreenRecord", "screenRecord"),
+        ("Palette", "paletteConfig"),
+        ("DesktopIcons", "desktopIcons"),
         ("Scratchpad", "scratchpad"),
         ("Typography", "typography"),
         ("Animations", "animations"),

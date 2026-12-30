@@ -11,3 +11,6 @@ SettingsSwitch 1.0 SettingsSwitch.qml
 SettingsSlider 1.0 SettingsSlider.qml
 SettingsToggleRow 1.0 SettingsToggleRow.qml
 WinterAtmosphereTab 1.0 WinterAtmosphereTab.qml
+ScreenRecordCard 1.0 ScreenRecordCard.qml
+WallpaperPaletteCard 1.0 WallpaperPaletteCard.qml
+DesktopIconsCard 1.0 DesktopIconsCard.qml

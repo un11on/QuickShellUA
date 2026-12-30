@@ -415,9 +415,9 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            scripts/self_update.sh|scripts/profile_io.py|scripts/build_qsuafast.sh|scripts/palette_power.py|scripts/check_sys_updates.sh|scripts/install_whisper.sh) printf '%s\n' "$f" ;;
+            scripts/self_update.sh|scripts/profile_io.py|scripts/build_qsuafast.sh|scripts/palette_power.py|scripts/check_sys_updates.sh|scripts/install_whisper.sh|scripts/screen_record.sh|scripts/parse_keybinds.py) printf '%s\n' "$f" ;;
             install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*|.p0-baseline/*|qithub-realese/*) ;;
-            settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+            settings.json|widgets.json|widgets.json.bak|palette.json|desktop-icons.json|desktop-icons.json.*|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
         esac
@@ -458,7 +458,7 @@ if [ -d "$TARGET" ]; then
         while IFS= read -r -d '' p; do
             b=$(basename -- "$p")
             case "$b" in
-                .previous|settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
+                .previous|settings.json|widgets.json|widgets.json.bak|palette.json|desktop-icons.json|desktop-icons.json.*|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
                 bin)
                     if ! is_runtime_only_bin "$p"; then
                         RUNTIME_ONLY=0

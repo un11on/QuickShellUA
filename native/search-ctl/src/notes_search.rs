@@ -32,13 +32,30 @@ struct NoteMeta {
 }
 
 pub fn default_notes_dir() -> PathBuf {
+    if let Ok(qdata) = env::var("QSUA_DATA_DIR") {
+        if !qdata.trim().is_empty() {
+            return PathBuf::from(qdata).join("notes");
+        }
+    }
     if let Ok(xdg) = env::var("XDG_DATA_HOME") {
         if !xdg.trim().is_empty() {
-            return PathBuf::from(xdg).join("quickshell/notes");
+            let legacy = PathBuf::from(&xdg).join("quickshell/notes");
+            let decl = PathBuf::from(&xdg).join("quickshellua/notes");
+            return if !legacy.exists() && decl.exists() {
+                decl
+            } else {
+                legacy
+            };
         }
     }
     if let Ok(home) = env::var("HOME") {
-        return PathBuf::from(home).join(".local/share/quickshell/notes");
+        let legacy = PathBuf::from(&home).join(".local/share/quickshell/notes");
+        let decl = PathBuf::from(&home).join(".local/share/quickshellua/notes");
+        return if !legacy.exists() && decl.exists() {
+            decl
+        } else {
+            legacy
+        };
     }
     PathBuf::from("/tmp/quickshell-notes")
 }

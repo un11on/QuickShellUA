@@ -107,6 +107,8 @@ Item {
     }
 
     function _maybeAutoCheck() {
+        if (Paths.immutable)
+            return
         if (!AppVersion.loaded || root.checking)
             return
         if (AppVersion.version === "") {
@@ -160,12 +162,17 @@ Item {
     }
 
     function refreshRollbackStatus() {
+        if (Paths.immutable) {
+            root.hasPrevious = false
+            root.previousVersion = ""
+            return
+        }
         if (!statusProc.running)
             statusProc.running = true
     }
 
     function checkForUpdates(manual) {
-        if (root.checking || root.updating || root.rollingBack)
+        if (Paths.immutable || root.checking || root.updating || root.rollingBack)
             return
         if (AppVersion.version === "") {
             root.updateState = "error"
@@ -183,7 +190,7 @@ Item {
     }
 
     function startShellUpdate() {
-        if (root.updating || root.rollingBack || !root.hasUpdate)
+        if (Paths.immutable || root.updating || root.rollingBack || !root.hasUpdate)
             return
         if (!root.hasManifest) {
             if (root.releaseUrl !== "")
@@ -212,7 +219,7 @@ Item {
     }
 
     function startShellRollback() {
-        if (root.updating || root.rollingBack || !root.hasPrevious)
+        if (Paths.immutable || root.updating || root.rollingBack || !root.hasPrevious)
             return
         root.confirmRollback = false
         root.rollingBack = true
@@ -241,7 +248,14 @@ Item {
         root.profileBusy = true
         root.profileMessage = ""
         profileProc._outBuf = ""
-        profileProc.command = ["python3", root.profileIoScript, "pick-export"]
+        profileProc.command = [
+            "env",
+            "QSUA_CONFIG_DIR=" + Paths.configDir,
+            "QSUA_STATE_DIR=" + Paths.stateDir,
+            "python3",
+            root.profileIoScript,
+            "pick-export"
+        ]
         profileProc.running = true
     }
 
@@ -252,7 +266,14 @@ Item {
         root.profileBusy = true
         root.profileMessage = ""
         profileProc._outBuf = ""
-        profileProc.command = ["python3", root.profileIoScript, "pick-import"]
+        profileProc.command = [
+            "env",
+            "QSUA_CONFIG_DIR=" + Paths.configDir,
+            "QSUA_STATE_DIR=" + Paths.stateDir,
+            "python3",
+            root.profileIoScript,
+            "pick-import"
+        ]
         profileProc.running = true
     }
 
@@ -735,7 +756,18 @@ Item {
                         anchors.rightMargin: Theme.spaceLg
                         spacing: 10
 
+                        Text {
+                            visible: Paths.immutable
+                            Layout.fillWidth: true
+                            text: I18n.t("updates.immutable_hint")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+
                         Flow {
+                            visible: !Paths.immutable
                             Layout.fillWidth: true
                             spacing: 8
 
@@ -1148,6 +1180,10 @@ Item {
                         }
                     }
                 }
+            }
+
+            ScreenRecordCard {
+                Layout.fillWidth: true
             }
 
             InfoCard {

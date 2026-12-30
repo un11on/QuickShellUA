@@ -11,7 +11,7 @@ import ".."
 QtObject {
     id: root
 
-    readonly property string helperBin: Quickshell.shellDir + "/bin/qsua"
+    readonly property string helperBin: Paths.qsuaBin
     readonly property var sizes: [24, 32, 40, 48, 64]
 
     readonly property var collection: [

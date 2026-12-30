@@ -190,14 +190,14 @@ QtObject {
             + "  if [ -x \"$HOME/.local/bin/whisper-cli\" ]; then BIN=\"$HOME/.local/bin/whisper-cli\"; "
             + "  else for c in whisper-cli whisper-cpp whisper; do BIN=$(command -v \"$c\" 2>/dev/null); [ -n \"$BIN\" ] && break; done; fi; "
             + "fi; "
-            + "MOD=\"$2\"; "
+            + "MOD=\"$2\"; WHISPER_DATA=\"$3\"; "
             + "if [ -z \"$MOD\" ] || [ ! -f \"$MOD\" ]; then MOD=\"\"; "
-            + "for d in \"$HOME/.local/share/whisper\" \"$HOME/.cache/whisper\" \"/usr/share/whisper.cpp\"; do "
-            + "  if [ -d \"$d\" ]; then for f in \"$d\"/ggml-*.bin; do [ -f \"$f\" ] && MOD=\"$f\" && break; done; fi; "
+            + "for d in \"$WHISPER_DATA\" \"$HOME/.local/share/quickshellua/whisper\" \"$HOME/.local/share/whisper\" \"$HOME/.cache/whisper\" \"/usr/share/whisper.cpp\"; do "
+            + "  if [ -n \"$d\" ] && [ -d \"$d\" ]; then for f in \"$d\"/ggml-*.bin; do [ -f \"$f\" ] && MOD=\"$f\" && break; done; fi; "
             + "  [ -n \"$MOD\" ] && break; "
             + "done; fi; "
             + "printf '%s\\n%s\\n' \"$BIN\" \"$MOD\"",
-            "_", cfgBin, cfgModel
+            "_", cfgBin, cfgModel, Paths.whisperModelDir
         ]
         _probeProc.running = true
         return true
@@ -237,7 +237,13 @@ QtObject {
 
     // Rootless auto-installer for whisper-cli + ggml-base.bin with Smart Capsule progress
     property Process _installProc: Process {
-        command: ["bash", Quickshell.shellDir + "/scripts/install_whisper.sh"]
+        command: [
+            "env",
+            "QSUA_IMMUTABLE=" + (Paths.immutable ? "1" : "0"),
+            "QSUA_DATA_DIR=" + Paths.dataDir,
+            "bash",
+            Quickshell.shellDir + "/scripts/install_whisper.sh"
+        ]
         stdout: SplitParser {
             onRead: function(line) {
                 var s = String(line || "").trim()

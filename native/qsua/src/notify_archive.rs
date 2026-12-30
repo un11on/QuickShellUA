@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
+#[cfg(test)]
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -33,19 +34,7 @@ pub struct NotifyArchiveStore {
 
 impl NotifyArchiveStore {
     pub fn default_path() -> PathBuf {
-        if let Ok(state) = env::var("XDG_STATE_HOME") {
-            if !state.trim().is_empty() {
-                return PathBuf::from(state)
-                    .join("quickshellua")
-                    .join("notify_archive.json");
-            }
-        }
-        let home = env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        PathBuf::from(home)
-            .join(".local")
-            .join("state")
-            .join("quickshellua")
-            .join("notify_archive.json")
+        crate::paths::notify_archive_path()
     }
 
     pub fn open_default() -> Self {

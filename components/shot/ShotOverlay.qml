@@ -388,7 +388,7 @@ PanelWindow {
     Process {
         id: shotProc
         running: false
-        command: [Quickshell.shellDir + "/bin/qsua", "shot", "session"]
+        command: [Paths.qsuaBin, "shot", "session"]
         stdinEnabled: true
 
         onExited: function() {

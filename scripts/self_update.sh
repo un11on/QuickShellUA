@@ -477,18 +477,40 @@ cmd_rollback() {
         "$(json_escape "$restored_ver")"
 }
 
+is_immutable_shell() {
+    case "${QSUA_IMMUTABLE:-0}" in
+        1|true|TRUE) return 0 ;;
+    esac
+    case "${SHELL_DIR}" in
+        /nix/store/*|/usr/*) return 0 ;;
+    esac
+    return 1
+}
+
 case "${1:-status}" in
     status)
+        if is_immutable_shell; then
+            printf '{"ok":true,"immutable":true,"hasPrevious":false,"previousVersion":""}\n'
+            exit 0
+        fi
         cmd_status
         ;;
     check)
         cmd_check
         ;;
     update)
+        if is_immutable_shell; then
+            printf 'ERROR|immutable_package_use_system_manager_or_nix\n'
+            exit 1
+        fi
         shift || true
         cmd_update "${1:-}"
         ;;
     rollback)
+        if is_immutable_shell; then
+            printf 'ERROR|immutable_package_use_system_manager_or_nix\n'
+            exit 1
+        fi
         cmd_rollback
         ;;
     *)

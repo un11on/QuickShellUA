@@ -8,7 +8,7 @@ import ".."
 QtObject {
     id: root
 
-    readonly property string storagePath: Quickshell.shellDir + "/palette.json"
+    readonly property string storagePath: Paths.configDir + "/palette.json"
     readonly property int maxFavorites: 64
     readonly property int maxHistory: 50
 

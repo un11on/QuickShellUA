@@ -14,7 +14,7 @@ Item {
     property bool previewMode: false
     signal settingChanged(string key, var value)
 
-    readonly property string storagePath: Quickshell.shellDir + "/widget-tasks-" + instanceId + ".json"
+    readonly property string storagePath: Paths.stateDir + "/widget-tasks-" + instanceId + ".json"
     property var tasks: []
     property bool loaded: false
     property bool showCompleted: false

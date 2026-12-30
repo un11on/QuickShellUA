@@ -1,4 +1,5 @@
 singleton Theme 1.0 Theme.qml
+singleton Paths 1.0 Paths.qml
 singleton Config 1.0 Config.qml
 singleton PanelController 1.0 PanelController.qml
 singleton WallpaperService 1.0 WallpaperService.qml
@@ -26,6 +27,10 @@ singleton VoiceDictationService 1.0 VoiceDictationService.qml
 singleton UpdateMonitorService 1.0 UpdateMonitorService.qml
 singleton DisplayScaleService 1.0 DisplayScaleService.qml
 singleton DockService 1.0 DockService.qml
+singleton ScreenRecordService 1.0 ScreenRecordService.qml
+singleton WallpaperPaletteService 1.0 WallpaperPaletteService.qml
+singleton DesktopIconsService 1.0 DesktopIconsService.qml
+DesktopIconsLayer 1.0 DesktopIconsLayer.qml
 AppDock 1.0 AppDock.qml
 SafeModuleHost 1.0 SafeModuleHost.qml
 LockScreen 1.0 LockScreen.qml
@@ -73,6 +78,7 @@ StudioCombo 1.0 StudioCombo.qml
 WallpaperPicker 1.0 WallpaperPicker.qml
 ThemeEffectOverlay 1.0 ThemeEffectOverlay.qml
 WinterBackdropEffect 1.0 WinterBackdropEffect.qml
+WinterBarDecor 1.0 WinterBarDecor.qml
 ThemeBorderGlow 1.0 ThemeBorderGlow.qml
 WorkspaceOverview 1.0 WorkspaceOverview.qml
 WorkspaceOverviewCard 1.0 WorkspaceOverviewCard.qml
@@ -99,3 +105,5 @@ KeystrokeOverlay 1.0 KeystrokeOverlay.qml
 FastMagnifierOverlay 1.0 FastMagnifierOverlay.qml
 QuickTile 1.0 QuickTile.qml
 UpdatesPopup 1.0 UpdatesPopup.qml
+RadialPieMenu 1.0 RadialPieMenu.qml
+HotkeyCheatsheet 1.0 HotkeyCheatsheet.qml

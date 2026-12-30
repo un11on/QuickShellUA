@@ -8,7 +8,7 @@ import Quickshell
 QtObject {
     id: root
 
-    readonly property string binaryPath: Quickshell.shellDir + "/bin/qsua"
+    readonly property string binaryPath: Paths.qsuaBin
     property bool active: false
     readonly property bool daemonRunning: DaemonService.running
     property bool snapshotLoaded: false
