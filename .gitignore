@@ -1,18 +1,19 @@
 # Runtime state and user data — never commit or ship
 settings.json
+ai_secrets.json
+ai_secrets.json.tmp
 widgets.json
 widgets.json.bak
+palette.json
+widget-notes-*.txt
 widget-*.txt
 widget-*.json
 widget-*.conf
-palette.json
-ai_secrets.json
-ai_secrets.json.tmp
 
 # Installer metadata
 .quickshellua-manifest
 
-# Backups and local artifacts
+# Backups and local working/temp directories
 *.bak
 *.bak.*
 *.bak-*
@@ -21,6 +22,9 @@ ai_secrets.json.tmp
 *~
 backups/
 source-snapshot/
+.p0-baseline/
+на майбутнє!/
+qithub-realese/
 
 # Editors / OS
 .vscode/
@@ -32,13 +36,15 @@ Thumbs.db
 # Python bytecode caches
 *.pyc
 *.pyo
-__pycache__/
+scripts/__pycache__/
+**/__pycache__/
 
 # Video demo is published as a GitHub Release asset (over GitHub 100 MiB file limit)
 assets/demo/*.mp4
 
 # Native Rust backend binaries and build artifacts
 bin/
+*.bin
 native/target/
 native/*/target/
 

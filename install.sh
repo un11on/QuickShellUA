@@ -387,7 +387,7 @@ else
 fi
 
 # 5. Check required utilities BEFORE any writes
-if [ "$NO_NATIVE" -eq 0 ] && [ "$BUILD_FROM_SOURCE" -eq 0 ] && [ ! -x "$SRC_DIR/bin/qsua" ]; then
+if [ "$NO_NATIVE" -eq 0 ] && [ "$BUILD_FROM_SOURCE" -eq 0 ] && { [ "${QSUA_IGNORE_BUNDLED_BIN:-0}" = "1" ] || [ ! -x "$SRC_DIR/bin/qsua" ]; }; then
     command -v curl >/dev/null 2>&1 || PREFLIGHT_MISSING+=("curl (needed to download prebuilt qsua)")
 fi
 command -v sha256sum >/dev/null 2>&1 || PREFLIGHT_MISSING+=("sha256sum (coreutils)")
@@ -416,7 +416,7 @@ list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
             scripts/self_update.sh|scripts/profile_io.py|scripts/build_qsuafast.sh|scripts/palette_power.py|scripts/check_sys_updates.sh|scripts/install_whisper.sh) printf '%s\n' "$f" ;;
-            install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*|.p0-baseline/*|qithub-realese/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;
@@ -603,7 +603,7 @@ if [ "$DRY" -eq 1 ]; then
         printf '  Native bin    : skipped (--no-native -> qsua_mode=absent)\n'
     elif [ "$BUILD_FROM_SOURCE" -eq 1 ]; then
         printf '  Native bin    : cargo build --release --locked (cache: %s/quickshellua/build) -> %s/bin/qsua\n' "$XDG_CACHE_CANON" "$TARGET"
-    elif [ -x "$SRC_DIR/bin/qsua" ]; then
+    elif [ "${QSUA_IGNORE_BUNDLED_BIN:-0}" != "1" ] && [ -x "$SRC_DIR/bin/qsua" ]; then
         printf '  Native bin    : bundled %s/bin/qsua (SHA-256 + smoke test) -> %s/bin/qsua\n' "$SRC_DIR" "$TARGET"
         printf '  Wave symlink  : %s/.local/bin/wave -> %s/bin/qsua\n' "$HOME_CANON" "$TARGET"
     else
@@ -975,6 +975,7 @@ warn_absent_native_backend() {
 }
 
 install_bundled_qsua() {
+    [ "${QSUA_IGNORE_BUNDLED_BIN:-0}" != "1" ] || return 1
     local bundled="$SRC_DIR/bin/qsua"
     [ -f "$bundled" ] && [ -x "$bundled" ] || return 1
     local smoke_out=""
@@ -1158,35 +1159,7 @@ check_doctor_qt_abi
 # Phase 6: Environment, conflicts, Hyprland integration & launch
 # ---------------------------------------------------------------------------
 build_quickshell_env_prefix() {
-    local env_prefix="QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 QML_IMPORT_PATH=$TARGET/plugins"
-    if [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
-        local has_active_igpu=0 has_nvidia=0 card="" vendor="" status_file="" st=""
-        for card in /sys/class/drm/card[0-9]*; do
-            [ -d "$card/device" ] || continue
-            [ -r "$card/device/vendor" ] || continue
-            IFS= read -r vendor < "$card/device/vendor" || continue
-            case "$vendor" in
-                0x8086|0x1002)
-                    # Only treat iGPU as active if it has at least one connected display
-                    for status_file in "$card"-*/status; do
-                        [ -r "$status_file" ] || continue
-                        IFS= read -r st < "$status_file" || continue
-                        if [ "$st" = "connected" ]; then
-                            has_active_igpu=1
-                            break
-                        fi
-                    done
-                    ;;
-                0x10de)
-                    has_nvidia=1
-                    ;;
-            esac
-        done
-        if [ "$has_active_igpu" -eq 1 ] && [ "$has_nvidia" -eq 1 ]; then
-            env_prefix="__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json $env_prefix"
-        fi
-    fi
-    printf '%s\n' "$env_prefix"
+    printf '%s\n' "QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 QML_IMPORT_PATH=$TARGET/plugins"
 }
 
 check_backlight_permissions() {

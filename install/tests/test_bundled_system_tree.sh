@@ -16,6 +16,7 @@ qsua_init_fake_tools "$TMP_ROOT/fake"
 qsua_write_mock_curl "$TMP_ROOT/fake/curl"
 
 export PATH="$TMP_ROOT/fake:$TMP_ROOT/tools"
+export QSUA_IGNORE_BUNDLED_BIN=0
 export MOCK_CURL_LOG="$TMP_ROOT/curl.log"
 export OS_RELEASE_FILE="$TMP_ROOT/os-arch"
 export MOCK_INSTALL_LOG="$TMP_ROOT/unused.log"

@@ -97,6 +97,9 @@ qsua_test_sandbox() {
     mkdir -p -- "$TMPDIR" "$HOME"
     unset OS_RELEASE_FILE QSUA_VERSION QS_OS_RELEASE_ETC QS_OS_RELEASE_LIB \
         MOCK_RELEASE_DIR MOCK_CURL_LOG
+    # Ignore any locally built $REPO_ROOT/bin/qsua in a live unified checkout unless
+    # a test explicitly enables bundled-binary mode (e.g. test_bundled_system_tree.sh).
+    export QSUA_IGNORE_BUNDLED_BIN=1
     trap 'rm -rf -- "${TMP_ROOT:-}"' EXIT
 }
 

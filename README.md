@@ -204,7 +204,7 @@ bind = SUPER SHIFT, C, exec, quickshell ipc call shot open picker
 bind = SUPER SHIFT, Q, exec, quickshell ipc call shot open qr
 ```
 
-> **Hybrid-GPU Laptop Tip (dGPU `D3cold` sleep & low RAM):** `./install.sh` automatically configures `MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072` in Hyprland autostart, and on hybrid Intel/AMD + NVIDIA laptops adds `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` so QuickShell stays on the iGPU and lets the discrete NVIDIA GPU remain in `D3cold` sleep. Heavy overlays (`SidePanel`, `ControlCenter`, `ClipboardManager`, `MediaPlayerPanel`) are lazy-loaded and unloaded with `gc()` after closing.
+> **Low-RAM & Hardware-Accelerated Rendering Tip:** `./install.sh` automatically configures `MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072` in Hyprland autostart while letting Wayland/EGL select the active hardware GPU natively (avoiding `llvmpipe` software fallback). Heavy overlays (`SidePanel`, `ControlCenter`, `ClipboardManager`, `MediaPlayerPanel`, `AppDock`) are lazy-loaded and unloaded with `gc()` when inactive.
 
 Volume, brightness and keyboard layout changes inside QuickShellUA trigger the native OSD automatically. To connect hardware media, brightness and CapsLock/NumLock keys without background polling, add the snippet from [docs/hyprland-osd-binds.conf](docs/hyprland-osd-binds.conf) to `~/.config/hypr/hyprland.conf`:
 
