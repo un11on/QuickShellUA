@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-30
+
+### Added
+
+- **Native Bottom AppDock & Dedicated Dock Settings Page** — floating/attached Wayland bottom
+  dock (`AppDock`, `DockService`) with `IdleLazyLoader` lifecycle (`0.0%` CPU / `0` RAM when
+  disabled), auto-hide/dodge visibility modes, parabolic hover magnification, running/pinned app
+  indicators, context menu (new window, pin/unpin, send to scratchpad, close), dedicated
+  `DockPage` in Settings, `dock` IPC commands, full `uk`/`en` translations, and portable
+  `.qsua-profile` dock export/import.
+- **Refined First-Run Onboarding** — aligned and updated `FirstRunOnboarding` wizard flow and
+  layout polish.
+
+### Fixed
+
+- **Audit Stability & Runtime Fixes** — eliminated startup `TypeError` in `WallpaperService`
+  (`_detectAvif`), merged duplicate `Updates` schema blocks in `Config.defaults` so update
+  metadata persists cleanly, fixed 0-argument signal handlers in `AudioStreamRow` and
+  `MediaPlayerPage` (`SwitchRow`), connected `LockScreen` media controls to `MediaService`
+  (`artUrl`, `title`, `artist`, `playPause`), added `CtrlService.setPowerProfile` for
+  `EcoModeService`, implemented `HyprService.keyword` over Hyprland 0.57+ Lua `eval` plus
+  `Hyprland.rawEvent` `configreloaded` sync, and fixed `DaemonService.ready` hook in `shell.qml`.
+- **IPC, Enum, Animation & Hygiene Polish** — fixed `theme` IPC keys (`Theme.activeTheme`,
+  `Theme.gradientDirection`, `Theme.gradientApplySurf`, `Panel.blur`), updated `WifiMenu`
+  `WifiSecurityType` enum mapping (`Sae`, `Wpa3SuiteB192`, `Wpa2Psk`, `WpaPsk`, `Owe`, `StaticWep`,
+  `DynamicWep`), fixed missing `Theme`/`Config`/`HyprService` bindings (`BarNotifications`,
+  `LanguagePage`, `WinterAtmosphereTab`, `BarVisualizer`, `WallpaperLayer`, `WidgetInstance`),
+  gated `Animation.Infinite` loops on `visible`, resolved 9 `QQuickItem` property overrides,
+  hardened `scripts/profile_io.py` leak patterns, and removed 5 unused legacy QML files.
+
 ## [2.7.0] - 2026-12-29
 
 ### Added
