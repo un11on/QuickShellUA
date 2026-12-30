@@ -88,7 +88,7 @@
             pname = "qsua";
             inherit version;
             src = qsuaSrc;
-            cargoRoot = "native";
+            sourceRoot = "${qsuaSrc.name}/native";
             cargoLock.lockFile = ./native/Cargo.lock;
             cargoBuildFlags = [
               "-p"
