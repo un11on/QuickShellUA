@@ -35,7 +35,7 @@ pm_check_plan() {
         fi
     done
 
-    if !command -v dnf >/dev/null 2>&1 && command -v rpm-ostree >/dev/null 2>&1; then
+    if ! command -v dnf >/dev/null 2>&1 && command -v rpm-ostree >/dev/null 2>&1; then
         PM_AUTO_INSTALL=0
         PM_NOTES+=("Fedora Atomic (rpm-ostree) detected: layer packages with 'rpm-ostree install ${core_pkgs[*]}' and reboot, then re-run install.sh.")
     fi
