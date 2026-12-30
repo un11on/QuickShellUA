@@ -1,6 +1,6 @@
 [package]
 name = "qsua"
-version = "2.8.1"
+version = "2.9.0"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "Unified multi-call native Rust backend for QuickShellUA"

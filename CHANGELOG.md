@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-30
+
+### Added
+
+- **Automatic Hyprland Mode Detection (`lua` 0.57+ vs `classic` 0.45–0.56)** — one-shot detection of
+  `configMode` (`lua` / `classic`) and `hyprVersion` in `hypr-ipc`/`hypr-d` and `HyprService`;
+  dual-mode `HyprService.keyword()` & `dispatch()`, `apply_monitors()` (`hl.monitor` vs `[[BATCH]]
+  keyword monitor`), `anim.rs` (`quickshellua-animations.lua` vs `.conf` + `[[BATCH]] keyword`),
+  dynamic `hyprland.lua`/`hyprland.conf` lookup in `WallpaperPage`, and full unit test coverage for
+  both branches.
+- **Hardware & System Capability Flags (Desktop / PulseAudio / `iwd`)** — added `hasPowerProfiles`,
+  `hasBacklight`, and `hasBluetooth` in `ctrl-d`/`CtrlService` (checking `/sys/firmware/acpi/platform_profile`
+  writability before writes), guarded `EcoModeService` and `DashboardMenu` brightness slider when
+  absent, added one-shot `nmcli` detection in `VpnService` for `iwd`/`systemd-networkd` systems, and
+  detected `audioBackend` (`pipewire` / `pulseaudio` / `none`) in `media-d` to hide PipeWire-only
+  EQ/Voice Check UI on pure PulseAudio.
+- **Cross-Distro Improvements (Fedora Atomic, openSUSE Tumbleweed, Void Linux, NixOS)** — added
+  `rpm-ostree` detection and optional `QsuaFast` build deps (`qt6-qtdeclarative-devel`, `cmake`) in
+  `dnf.sh`, updated Tumbleweed guidance in `zypper.sh`, and added `xbps-install -Mun` (Void) + clean
+  NixOS skip in `scripts/check_sys_updates.sh`.
+
+### Fixed
+
+- **Compact Vertical Bar (`left` / `right`) & Unified 4-Edge Popup Anchoring** — fixed vertical bar
+  thickness (`44–54 px`), adapted all 15 bar modules + `Workspaces.qml` for vertical layout without
+  touching horizontal `top`/`bottom`, replaced dynamic `GridLayout` column flips and conflicting
+  `QQuickAnchors` that collapsed horizontal zones after orientation switching, and unified native
+  Wayland `PopupAnchor` (`edges`/`gravity`/`adjustment` + `10 px` gap + clamping) across all 8 bar
+  popups, tray menus, `SidePanel`, `ControlCenter`, `UpdatesPopup`, `NotificationPopup`, and `AppDock`.
+- **Cold-Boot Settings Persistence & Launcher Resilience** — added `_initialLoadComplete` write lock,
+  queued early `setProp()` calls, `atomicWrites: true` (`QSaveFile`), and automatic `.last-good.bak`
+  recovery in `Config.qml` and `WidgetStorage.qml`; added cold-start wallpaper re-sync in
+  `WallpaperService.qml`; fixed `qsua daemon` spawning `current_exe()` with Linux `" (deleted)"`
+  suffix after in-place binary updates (preventing empty `CommandPalette` app lists).
+
 ## [2.8.1] - 2026-12-30
 
 ### Fixed
