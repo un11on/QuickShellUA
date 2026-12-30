@@ -144,6 +144,10 @@ Item {
                 }
             }
 
+            DesktopIconsCard {
+                Layout.fillWidth: true
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 WidgetTextField {

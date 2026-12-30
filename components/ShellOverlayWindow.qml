@@ -25,6 +25,9 @@ PanelWindow {
     // Дозволяє нащадку (напр., WorkspaceOverview) керувати моментом зняття
     // keyboardFocus незалежно від overlayOpen.
     property bool keyboardFocusActive: overlayOpen
+    // Пропускати події вказівника крізь вікно (напр., під час Wayland Drag-and-Drop
+    // з CommandPalette на робочий стіл, щоб не обривати wl_data_device.start_drag).
+    property bool passThroughInput: false
 
     signal requestClose()
 
@@ -32,11 +35,15 @@ PanelWindow {
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: !overlayWin.keyboardFocusActive
+    WlrLayershell.keyboardFocus: (!overlayWin.keyboardFocusActive || overlayWin.passThroughInput)
         ? WlrKeyboardFocus.None
         : (overlayWin.exclusiveFocus ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand)
 
-    mask: overlayWin.excludeTopBar ? topBarCutoutRegion : null
+    mask: overlayWin.passThroughInput
+        ? emptyPassThroughRegion
+        : (overlayWin.excludeTopBar ? topBarCutoutRegion : null)
+
+    Region { id: emptyPassThroughRegion }
 
     Region {
         id: topBarCutoutRegion
@@ -52,10 +59,10 @@ PanelWindow {
 
     HyprlandFocusGrab {
         id: nativeFocusGrab
-        active: overlayWin.overlayOpen && overlayWin.exclusiveFocus && overlayWin.keyboardFocusActive
+        active: overlayWin.overlayOpen && overlayWin.exclusiveFocus && overlayWin.keyboardFocusActive && !overlayWin.passThroughInput
         windows: [overlayWin]
         onCleared: {
-            if (overlayWin.overlayOpen && !Config.screenshotMode)
+            if (overlayWin.overlayOpen && !overlayWin.passThroughInput && !Config.screenshotMode)
                 overlayWin.requestClose()
         }
     }

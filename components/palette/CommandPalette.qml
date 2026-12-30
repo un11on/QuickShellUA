@@ -33,8 +33,53 @@ ShellOverlayWindow {
 
     overlayOpen: paletteRoot.shown && !paletteRoot.closing
     exclusiveFocus: true
+    passThroughInput: paletteRoot.dragActive
     focusTarget: searchField
     onRequestClose: paletteRoot.handleEscape()
+
+    // Wayland Drag-and-Drop & right-click quick-add state for desktop shortcuts
+    property bool dragActive: false
+    property var appCtxItem: null
+    property real appCtxX: 0
+    property real appCtxY: 0
+
+    function addAppToDesktop(item) {
+        paletteRoot.appCtxItem = null
+        if (!item) return
+        var ref = String(item.desktopPath || item.desktopId || "").trim()
+        if (ref.length === 0) return
+        DesktopIconsService.addAppShortcut(ref, -1, -1, function(res) {
+            if (res && res.ok)
+                paletteRoot.showStatus("desktopIcons.shortcutAdded", false)
+            else
+                paletteRoot.showStatus("desktopIcons.err_operation", true)
+        })
+    }
+
+    function openAppContextMenu(item, mouse, srcItem) {
+        if (!item || item.category !== "apps") return
+        var pt = srcItem.mapToItem(paletteRoot.contentItem, mouse.x, mouse.y)
+        paletteRoot.appCtxX = pt.x
+        paletteRoot.appCtxY = pt.y
+        paletteRoot.appCtxItem = item
+    }
+
+    function beginAppDrag(item) {
+        if (!item || item.category !== "apps") return
+        paletteRoot.appCtxItem = null
+        var dp = String(item.desktopPath || "").trim()
+        var ref = dp.length > 0 ? dp : String(item.desktopId || "").trim()
+        if (ref.length === 0) return
+
+        var mime = { "application/x-qsua-app": ref }
+        if (dp.length > 0)
+            mime["text/uri-list"] = "file://" + encodeURI(dp) + "\r\n"
+
+        appDragCarrier.Drag.mimeData = mime
+        appDragCarrier.Drag.imageSource = String(item.iconSource || "")
+        paletteRoot.dragActive = true
+        appDragCarrier.Drag.startDrag(Qt.CopyAction)
+    }
 
     // Host references are wired by shell.qml. They are deliberately plain
     // object references so the palette never creates duplicate components.
@@ -69,8 +114,7 @@ ShellOverlayWindow {
     property bool _appsReady: false
     property bool _appsLoading: false
     property string _appsSignature: ""
-    readonly property string searchCtlPath: Quickshell.shellDir
-        + "/bin/qsua"
+    readonly property string searchCtlPath: Paths.qsuaBin
     property var _actionsList: []
     property var _actionMap: ({})
     property var _settingsList: []
@@ -881,6 +925,7 @@ ShellOverlayWindow {
             category: "apps",
             id: "app:" + id,
             desktopId: id,
+            desktopPath: String(entry.desktopPath || ""),
             title: title,
             subtitle: subtitle,
             glyph: "󰀻",
@@ -2351,7 +2396,7 @@ ShellOverlayWindow {
         border.width: 1
         border.color: Theme.glassBorder
         clip: true
-        opacity: paletteRoot.shown ? 1 : 0
+        opacity: paletteRoot.shown ? (paletteRoot.dragActive ? 0.12 : 1) : 0
         scale: paletteRoot.shown ? 1 : 0.96
         z: 5
 
@@ -2850,6 +2895,7 @@ ShellOverlayWindow {
                     Rectangle {
                         id: rowBackground
                         visible: row.isItem
+                        readonly property bool isAppItem: row.isItem && row.modelData.category === "apps" && String(row.modelData.desktopId || "") !== ""
                         anchors.fill: parent
                         radius: Theme.radiusSm
                         color: row.selected
@@ -2934,7 +2980,7 @@ ShellOverlayWindow {
                         visible: row.isItem
                         anchors.right: parent.right
                         anchors.rightMargin: row.isItem && String(row.modelData.favoriteId || "") !== ""
-                            ? 32 : 10
+                            ? (rowBackground.isAppItem ? 58 : 32) : 10
                         anchors.verticalCenter: parent.verticalCenter
                         width: metaRow.implicitWidth
                         height: 20
@@ -3010,14 +3056,74 @@ ShellOverlayWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         enabled: row.isItem
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: row.isItem ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+                        property real pressX: 0
+                        property real pressY: 0
+                        property bool startedDrag: false
+
                         onEntered: {
                             if (row.isItem)
                                 paletteRoot.selectedRow = row.index
                         }
-                        onClicked: {
-                            if (row.isItem)
+                        onPressed: function(mouse) {
+                            paletteRoot.appCtxItem = null
+                            startedDrag = false
+                            if (!row.isItem) return
+                            paletteRoot.selectedRow = row.index
+                            if (mouse.button === Qt.RightButton && rowBackground.isAppItem) {
+                                paletteRoot.openAppContextMenu(row.modelData, mouse, row)
+                                return
+                            }
+                            pressX = mouse.x
+                            pressY = mouse.y
+                        }
+                        onPositionChanged: function(mouse) {
+                            if (!rowBackground.isAppItem || startedDrag || !(mouse.buttons & Qt.LeftButton))
+                                return
+                            var dx = mouse.x - pressX
+                            var dy = mouse.y - pressY
+                            if (dx * dx + dy * dy >= 64) {
+                                startedDrag = true
+                                paletteRoot.beginAppDrag(row.modelData)
+                            }
+                        }
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.LeftButton && !startedDrag && row.isItem)
                                 paletteRoot.activateIndex(row.index)
+                        }
+                    }
+
+                    // Compact quick-add button ("Add to desktop") on hovered/selected app rows
+                    Item {
+                        id: addDeskBtn
+                        visible: rowBackground.isAppItem && (row.selected || rowMouse.containsMouse || addDeskMouse.containsMouse)
+                        width: 22
+                        height: 22
+                        anchors.right: favButton.left
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰍹"
+                            color: addDeskMouse.containsMouse ? Theme.accent : Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: 13
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        }
+
+                        ToolTip.visible: addDeskMouse.containsMouse
+                        ToolTip.delay: 400
+                        ToolTip.text: I18n.t("palette.addToDesktop")
+
+                        MouseArea {
+                            id: addDeskMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: paletteRoot.addAppToDesktop(row.modelData)
                         }
                     }
 
@@ -3228,6 +3334,83 @@ ShellOverlayWindow {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Dedicated non-recycled Wayland Drag.Automatic carrier (keeps QDrag alive
+    // while CommandPalette fades to 12% opacity and passes pointer input through).
+    Item {
+        id: appDragCarrier
+        visible: false
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+        Drag.proposedAction: Qt.CopyAction
+        Drag.imageSourceSize: Qt.size(44, 44)
+        Drag.onDragFinished: function(dropAction) {
+            paletteRoot.dragActive = false
+            if (dropAction !== Qt.IgnoreAction)
+                paletteRoot.close()
+        }
+    }
+
+    // Right-click context menu on app rows ("Add to desktop")
+    Item {
+        visible: paletteRoot.appCtxItem !== null
+        anchors.fill: parent
+        z: 40
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressed: paletteRoot.appCtxItem = null
+        }
+
+        Rectangle {
+            width: Math.max(210, appCtxRow.implicitWidth + 28)
+            height: 38
+            x: Math.max(10, Math.min(paletteRoot.width - width - 10, paletteRoot.appCtxX))
+            y: Math.max(10, Math.min(paletteRoot.height - height - 10, paletteRoot.appCtxY))
+            radius: Theme.radiusSm
+            color: Theme.glassPopupSolid
+            border.width: Theme.hairline
+            border.color: Theme.glassBorder
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 4
+                radius: 6
+                color: appCtxMa.containsMouse ? Theme.glassCardHover : "transparent"
+
+                RowLayout {
+                    id: appCtxRow
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    spacing: 8
+
+                    Text {
+                        text: "󰍹"
+                        color: Theme.accent
+                        font.family: Theme.fontMono
+                        font.pixelSize: 13
+                    }
+                    Text {
+                        text: I18n.t("palette.addToDesktop")
+                        color: Theme.text
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                        font.weight: Theme.fontWeightMedium
+                    }
+                }
+
+                MouseArea {
+                    id: appCtxMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: paletteRoot.addAppToDesktop(paletteRoot.appCtxItem)
                 }
             }
         }
