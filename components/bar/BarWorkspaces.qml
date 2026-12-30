@@ -7,17 +7,25 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
     readonly property string modDisplay: config && config.display ? config.display : "both"
+    readonly property int maxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
 
-    implicitWidth: wsItem.implicitWidth * (modSize === "compact" ? 0.88 : 1.0)
-    implicitHeight: wsItem.implicitHeight * (modSize === "compact" ? 0.88 : 1.0)
+    implicitWidth: root.isVertical
+        ? Math.min(root.maxW, wsItem.implicitWidth)
+        : (wsItem.implicitWidth * (modSize === "compact" ? 0.88 : 1.0))
+    implicitHeight: root.isVertical
+        ? wsItem.implicitHeight
+        : (wsItem.implicitHeight * (modSize === "compact" ? 0.88 : 1.0))
 
     Workspaces {
         id: wsItem
         anchors.centerIn: parent
-        scale: root.modSize === "compact" ? 0.88 : (root.modSize === "expanded" ? 1.05 : 1.0)
+        isVertical: root.isVertical
+        maxSlotWidth: root.maxW
+        scale: root.isVertical ? 1.0 : (root.modSize === "compact" ? 0.88 : (root.modSize === "expanded" ? 1.05 : 1.0))
         iconsVisible: root.modDisplay !== "text"
         transformOrigin: Item.Center
     }

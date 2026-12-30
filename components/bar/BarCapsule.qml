@@ -18,10 +18,13 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
-    readonly property bool isHorizontal: PanelController.isHorizontal
+    readonly property bool isHorizontal: !root.isVertical
     readonly property int h: barWindow ? barWindow.btnSize : 28
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int vWidth: Math.min(Math.max(32, root.h), root.vMaxW)
 
     readonly property var primary: LiveActivityService.primaryItem
     readonly property bool hasActivity: primary !== null && primary !== undefined
@@ -108,10 +111,23 @@ Item {
         : Qt.formatDateTime(new Date(), "hh:mm")
 
     visible: !root.moduleHidden
-    implicitHeight: root.shouldShow ? (root.isHorizontal ? root.h : verticalCol.implicitHeight + 10) : 0
+    implicitHeight: root.shouldShow ? (root.isHorizontal ? root.h : Math.max(root.vWidth, verticalCol.implicitHeight + 10)) : 0
     implicitWidth: root.shouldShow
-        ? (root.isHorizontal ? Math.max(48, Math.min(root.modSize === "compact" ? 230 : 340, pillRow.implicitWidth + 20)) : root.h)
+        ? (root.isHorizontal ? Math.max(48, Math.min(root.modSize === "compact" ? 230 : 340, pillRow.implicitWidth + 20)) : root.vWidth)
         : 0
+
+    readonly property string verticalTooltipText: {
+        if (root.hasActivity) {
+            var t = String(root.primary.title || "")
+            var d = String(root.primary.detail || "")
+            return d !== "" ? (t + " · " + d) : t
+        }
+        if (root.hasMedia)
+            return root.idleTimeText + " · " + root.mediaTitle
+        if (root.hasWeather)
+            return root.idleTimeText + " · " + root.weatherText
+        return root.idleTimeText
+    }
 
     Behavior on implicitWidth {
         enabled: root.animAllowed && root.shouldShow
@@ -348,7 +364,22 @@ Item {
                 font.pixelSize: 9
                 font.bold: true
             }
+
+            Rectangle {
+                visible: root.showDndDot || root.showMuteDot || root.showUnreadDot || root.showLowBattery
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 5
+                Layout.preferredHeight: 5
+                radius: 2.5
+                color: (root.showMuteDot || root.showLowBattery)
+                    ? Theme.cfgError
+                    : (root.showDndDot ? Theme.cfgWarning : Theme.accent)
+            }
         }
+
+        ToolTip.visible: root.isVertical && capsuleMa.containsMouse && !(root.barWindow && root.barWindow.capsuleOpen)
+        ToolTip.delay: 400
+        ToolTip.text: root.verticalTooltipText
 
         // Slim bottom progress bar (no infinite animation; updates only on progress change)
         Rectangle {

@@ -37,7 +37,10 @@ ShellOverlayWindow {
 
     Rectangle {
         id: card
-        anchors.centerIn: parent
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.horizontalCenterOffset: Math.round((PanelController.barClearanceLeft - PanelController.barClearanceRight) / 2)
+        anchors.verticalCenterOffset: Math.round((PanelController.barClearanceTop - PanelController.barClearanceBottom) / 2)
         width: DisplayScaleService.clampPopupWidth(root.screen, 440)
         height: DisplayScaleService.clampPopupHeight(root.screen, Math.min(480, 146 + UpdateMonitorService.count * 30))
         radius: Theme.radiusLg

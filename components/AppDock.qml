@@ -162,7 +162,10 @@ Item {
             readonly property int bottomMarginEff: dockWin.isAttached ? 0 : Config.dockBottomMargin
             readonly property bool topBarAtBottom: PanelController.panelPosition === "bottom" && !PanelController.autoHideEnabled
             readonly property int bottomBarClearance: (dockWin.topBarAtBottom && Config.dockVisibilityMode !== "always")
-                ? (PanelController.panelThickness + Config.panelMarginTop + 4)
+                ? PanelController.barOccupiedThickness
+                : 0
+            readonly property int sideBarClearance: (PanelController.isVertical && !PanelController.autoHideEnabled)
+                ? PanelController.barOccupiedThickness
                 : 0
             readonly property int pillRadius: Math.min(Math.round(16 * dockWin.radiusScale), Math.floor(dockWin.pillHeight * 0.5))
 
@@ -196,8 +199,15 @@ Item {
             readonly property int magExpandPad: Config.dockMagnificationEnabled
                 ? Math.ceil(dockWin.baseIconSize * (dockWin.maxMagScale - 1.0) * 2.4)
                 : 0
-            readonly property int screenLogicalW: (dockWin.screen && dockWin.screen.width > 0)
-                ? Number(dockWin.screen.width) : 1600
+            readonly property int screenLogicalW: {
+                const sw = (dockWin.screen && dockWin.screen.width > 0)
+                    ? Number(dockWin.screen.width) : 1600
+                // When TopBar is docked on left/right, reserve symmetric horizontal clearance so
+                // the bottom-centered dock never overlaps the vertical bar.
+                return dockWin.sideBarClearance > 0
+                    ? Math.max(240, sw - dockWin.sideBarClearance * 2 - 16)
+                    : sw
+            }
 
             // --- Interactive & visibility state ---
             property bool edgeHovered: false

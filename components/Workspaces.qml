@@ -7,6 +7,8 @@ import Quickshell.Hyprland
 Item {
     id: root
     property bool iconsVisible: true
+    property bool isVertical: false
+    property int maxSlotWidth: 40
     property int windowsRevision: 0
 
     // ============================================================
@@ -420,65 +422,83 @@ Item {
         return a !== "" ? a : "unknown"
     }
 
-    implicitWidth: layout.implicitWidth + 20
-    implicitHeight: layout.implicitHeight + 16
+    implicitWidth: root.isVertical
+        ? (layoutLoader.item ? layoutLoader.item.implicitWidth : 0)
+        : ((layoutLoader.item ? layoutLoader.item.implicitWidth : 0) + 20)
+    implicitHeight: root.isVertical
+        ? ((layoutLoader.item ? layoutLoader.item.implicitHeight : 0) + 4)
+        : ((layoutLoader.item ? layoutLoader.item.implicitHeight : 0) + 16)
 
-    RowLayout {
-        id: layout
+    // Версія списку вікон — оновлюється при IPC-подіях
+    Timer {
+        id: hyprRefreshDebounce
+        interval: 60
+        repeat: false
+        onTriggered: {
+            Hyprland.refreshToplevels();
+            Hyprland.refreshWorkspaces();
+            root.windowsRevision++;
+        }
+    }
+
+    Connections {
+        target: Hyprland
+
+        function onRawEvent(event) {
+            var name = event.name;
+
+            if (
+                name === "openwindow"
+                || name === "closewindow"
+                || name === "movewindow"
+                || name === "movewindowv2"
+                || name === "windowtitle"
+                || name === "windowtitlev2"
+            ) {
+                hyprRefreshDebounce.restart();
+            }
+        }
+    }
+
+    // Separate RowLayout / ColumnLayout avoids Qt6 GridLayout stale implicitWidth
+    // when toggling horizontal <-> vertical bar orientation dynamically.
+    Loader {
+        id: layoutLoader
         anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.topMargin: 8
-        anchors.rightMargin: 10
-        anchors.bottomMargin: 8
-        spacing: root.workspaceSpacing
+        anchors.leftMargin: root.isVertical ? 0 : 10
+        anchors.topMargin: root.isVertical ? 2 : 8
+        anchors.rightMargin: root.isVertical ? 0 : 10
+        anchors.bottomMargin: root.isVertical ? 2 : 8
+        sourceComponent: root.isVertical ? verticalWsLayoutComp : horizontalWsLayoutComp
+    }
 
-        // Видимость иконок запущенных приложений у номеров рабочих столов.
-        // Переключается по Super+X (hyprland.lua → quickshell ipc call workspaces toggleIcons).
-        // Скрывается только отображение: модель Hyprland.workspaces/toplevels,
-        // фокус и переключение рабочих столов не затрагиваются.
-        //
-        // C-06: IpcHandler target "workspaces" живёт только в shell.qml.
-        // Здесь он не регистрируется: этот компонент пересоздаётся Loader'ом
-        // в BarZone, из-за чего при старте дублировался target "workspaces".
-        property bool iconsVisible: root.iconsVisible
-
-        // Версія списку вікон — оновлюється при IPC-подіях
-
-        Timer {
-            id: hyprRefreshDebounce
-            interval: 60
-            repeat: false
-            onTriggered: {
-                Hyprland.refreshToplevels();
-                Hyprland.refreshWorkspaces();
-                root.windowsRevision++;
+    Component {
+        id: horizontalWsLayoutComp
+        RowLayout {
+            spacing: root.workspaceSpacing
+            Repeater {
+                model: Hyprland.workspaces
+                delegate: wsDelegateComp
             }
         }
+    }
 
-        Connections {
-            target: Hyprland
-
-            function onRawEvent(event) {
-                var name = event.name;
-
-                if (
-                    name === "openwindow"
-                    || name === "closewindow"
-                    || name === "movewindow"
-                    || name === "movewindowv2"
-                    || name === "windowtitle"
-                    || name === "windowtitlev2"
-                ) {
-                    hyprRefreshDebounce.restart();
-                }
+    Component {
+        id: verticalWsLayoutComp
+        ColumnLayout {
+            spacing: 4
+            Repeater {
+                model: Hyprland.workspaces
+                delegate: wsDelegateComp
             }
         }
+    }
 
-        Repeater {
-            model: Hyprland.workspaces
+    Component {
+        id: wsDelegateComp
 
-            delegate: Rectangle {
-                id: wsRect
+        Rectangle {
+            id: wsRect
 
                 required property var modelData
 
@@ -510,7 +530,25 @@ Item {
                     && root.workspaceKey(Hyprland.focusedWorkspace)
                         === root.workspaceKey(modelData)
 
+                readonly property int vBtnSize: Math.max(28, Math.min(34, root.maxSlotWidth))
+                readonly property string primaryIconSource: {
+                    if (!root.isVertical || !root.iconsVisible || workspaceWindows.length === 0)
+                        return ""
+                    root.windowsRevision
+                    root.desktopEntriesRevision
+                    return root.resolveToplevelIcon(workspaceWindows[0])
+                }
+
+                Layout.alignment: root.isVertical ? Qt.AlignHCenter : Qt.AlignVCenter
+
                 implicitWidth: {
+                    if (root.isVertical) {
+                        if (style === "dots")     return 16
+                        if (style === "segments") return 14
+                        if (style === "blocks")   return 15
+                        if (style === "bars")     return 22
+                        return vBtnSize
+                    }
                     if (style === "dots")     return 16
                     if (style === "segments") return isFocused ? 26 : (isOccupied ? 20 : 16)
                     if (style === "blocks")   return 15
@@ -518,8 +556,17 @@ Item {
                     return smartRow.implicitWidth + (isFocused ? 26 : 18)
                 }
 
-                implicitHeight: 32
-                radius: style === "smart" ? Theme.radiusMd : 0
+                implicitHeight: {
+                    if (root.isVertical) {
+                        if (style === "dots")     return 16
+                        if (style === "segments") return isFocused ? 26 : (isOccupied ? 20 : 16)
+                        if (style === "blocks")   return 15
+                        if (style === "bars")     return 12
+                        return (isOccupied && root.iconsVisible) ? Math.min(38, vBtnSize + 4) : Math.min(32, vBtnSize)
+                    }
+                    return 32
+                }
+                radius: style === "smart" ? Math.min(Theme.radiusMd, Math.min(width, height) / 2) : 0
                 clip: style === "smart"
 
                 // Smart: матове скло для неактивних, акцент для активного.
@@ -563,11 +610,11 @@ Item {
                     ColorAnimation { duration: Theme.animFast }
                 }
 
-                // ---------- Smart Workspaces ----------
+                // ---------- Smart Workspaces (Horizontal) ----------
                 RowLayout {
                     id: smartRow
 
-                    visible: wsRect.style === "smart"
+                    visible: wsRect.style === "smart" && !root.isVertical
                     anchors.centerIn: parent
                     spacing: 7
 
@@ -592,7 +639,7 @@ Item {
                     }
 
                     Repeater {
-                        model: wsRect.workspaceWindows
+                        model: root.isVertical ? [] : wsRect.workspaceWindows
 
                         delegate: Item {
                             id: appIcon
@@ -668,6 +715,61 @@ Item {
                     }
                 }
 
+                // ---------- Smart Workspaces (Vertical compact button) ----------
+                ColumnLayout {
+                    id: smartCol
+                    visible: wsRect.style === "smart" && root.isVertical
+                    anchors.centerIn: parent
+                    spacing: 1
+
+                    Text {
+                        text: root.workspaceKey(wsRect.modelData)
+                        color: wsRect.isFocused ? Theme.textDark : Theme.text
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                        font.bold: true
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignHCenter
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.maximumWidth: wsRect.vBtnSize - 4
+
+                        Behavior on color {
+                            ColorAnimation { duration: Theme.animFast }
+                        }
+                    }
+
+                    // Single compact mini icon or occupancy dot below workspace number
+                    Item {
+                        visible: wsRect.isOccupied
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: root.iconsVisible && wsRect.primaryIconSource !== "" ? 12 : 4
+                        Layout.preferredHeight: root.iconsVisible && wsRect.primaryIconSource !== "" ? 12 : 4
+
+                        Image {
+                            id: miniIconImg
+                            anchors.fill: parent
+                            visible: root.iconsVisible && source !== "" && status !== Image.Error
+                            source: wsRect.primaryIconSource
+                            sourceSize.width: 16
+                            sourceSize.height: 16
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            mipmap: true
+                            cache: true
+                        }
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            visible: !miniIconImg.visible
+                            width: 4
+                            height: 4
+                            radius: 2
+                            color: wsRect.isFocused ? Theme.textDark : Theme.accent
+                        }
+                    }
+                }
+
                 // ---------- Minimal Dots ----------
                 Rectangle {
                     visible: wsRect.style === "dots"
@@ -690,9 +792,13 @@ Item {
                 Rectangle {
                     visible: wsRect.style === "segments"
                     anchors.centerIn: parent
-                    width: wsRect.isFocused ? 22 : (wsRect.isOccupied ? 16 : 12)
-                    height: wsRect.isFocused ? 7 : 5
-                    radius: height / 2
+                    width: root.isVertical
+                        ? (wsRect.isFocused ? 7 : 5)
+                        : (wsRect.isFocused ? 22 : (wsRect.isOccupied ? 16 : 12))
+                    height: root.isVertical
+                        ? (wsRect.isFocused ? 22 : (wsRect.isOccupied ? 16 : 12))
+                        : (wsRect.isFocused ? 7 : 5)
+                    radius: Math.min(width, height) / 2
                     color: wsRect.isFocused
                         ? Theme.accent
                         : (wsRect.isOccupied ? wsRect.occupiedColor : wsRect.idleColor)
@@ -724,8 +830,12 @@ Item {
                 Rectangle {
                     visible: wsRect.style === "bars"
                     anchors.centerIn: parent
-                    width: wsRect.isFocused ? 5 : 4
-                    height: wsRect.isFocused ? 18 : (wsRect.isOccupied ? 13 : 8)
+                    width: root.isVertical
+                        ? (wsRect.isFocused ? 18 : (wsRect.isOccupied ? 13 : 8))
+                        : (wsRect.isFocused ? 5 : 4)
+                    height: root.isVertical
+                        ? (wsRect.isFocused ? 5 : 4)
+                        : (wsRect.isFocused ? 18 : (wsRect.isOccupied ? 13 : 8))
                     radius: 2
                     color: wsRect.isFocused
                         ? Theme.accent
@@ -745,7 +855,6 @@ Item {
 
                     onClicked: wsRect.modelData.activate()
                 }
-            }
         }
     }
 }

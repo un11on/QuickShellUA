@@ -13,8 +13,8 @@ import "."
 PopupWindow {
     id: root
 
-    implicitWidth: Theme.solarWindowWidth
-    implicitHeight: Theme.solarWindowHeight
+    implicitWidth: DisplayScaleService.clampPopupWidth(screen, Theme.solarWindowWidth)
+    implicitHeight: DisplayScaleService.clampPopupHeight(screen, Theme.solarWindowHeight)
 
     visible: false
     grabFocus: !Config.screenshotMode
@@ -706,8 +706,15 @@ PopupWindow {
 
         opacity: root.visible ? 1 : 0
         scale: root.visible ? 1 : 0.96
+        transformOrigin: PanelController.barEdge === "bottom" ? Item.Bottom
+            : (PanelController.barEdge === "left" ? Item.Left
+                : (PanelController.barEdge === "right" ? Item.Right : Item.Top))
         transform: Translate {
-            y: root.visible ? 0 : -10
+            x: root.visible ? 0 : (PanelController.popupDirection === "right" ? -10 : (PanelController.popupDirection === "left" ? 10 : 0))
+            y: root.visible ? 0 : (PanelController.popupDirection === "down" ? -10 : (PanelController.popupDirection === "up" ? 10 : 0))
+            Behavior on x {
+                NumberAnimation { duration: root.popupAnim; easing.type: Theme.easingStandard }
+            }
             Behavior on y {
                 NumberAnimation { duration: root.popupAnim; easing.type: Theme.easingStandard }
             }

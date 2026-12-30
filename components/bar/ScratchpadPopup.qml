@@ -12,8 +12,8 @@ import ".."
 PopupWindow {
     id: pop
 
-    implicitWidth: 320
-    implicitHeight: Math.min(520, contentCol.implicitHeight + 28)
+    implicitWidth: DisplayScaleService.clampPopupWidth(screen, 320)
+    implicitHeight: DisplayScaleService.clampPopupHeight(screen, Math.min(520, contentCol.implicitHeight + 28))
 
     visible: false
     grabFocus: !Config.screenshotMode
@@ -43,6 +43,20 @@ PopupWindow {
         border.width: 1
         border.color: Theme.softBorder
         clip: true
+
+        opacity: pop.visible ? 1 : 0
+        scale: pop.visible ? 1 : 0.97
+        transformOrigin: PanelController.barEdge === "bottom" ? Item.Bottom
+            : (PanelController.barEdge === "left" ? Item.Left
+                : (PanelController.barEdge === "right" ? Item.Right : Item.Top))
+        transform: Translate {
+            x: pop.visible ? 0 : (PanelController.popupDirection === "right" ? -10 : (PanelController.popupDirection === "left" ? 10 : 0))
+            y: pop.visible ? 0 : (PanelController.popupDirection === "down" ? -10 : (PanelController.popupDirection === "up" ? 10 : 0))
+            Behavior on x { enabled: Theme.animEnabled; NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
+            Behavior on y { enabled: Theme.animEnabled; NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
+        }
+        Behavior on opacity { enabled: Theme.animEnabled; NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
+        Behavior on scale { enabled: Theme.animEnabled; NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
 
         ColumnLayout {
             id: contentCol

@@ -21,9 +21,12 @@ PopupWindow {
     signal openAudioRequested(string tab)
     signal openNotificationHistoryRequested()
 
-    // --- Компактне вікно: ширина фіксована, висота точно враховує top+bottom margins ---
-    implicitWidth: 472
-    implicitHeight: contentCol.implicitHeight + contentCol.anchors.topMargin + contentCol.anchors.bottomMargin
+    // --- Компактне вікно: ширина й висота обмежені вільною областю екрана ---
+    implicitWidth: DisplayScaleService.clampPopupWidth(screen, 472)
+    implicitHeight: DisplayScaleService.clampPopupHeight(
+        screen,
+        contentCol.implicitHeight + contentCol.anchors.topMargin + contentCol.anchors.bottomMargin
+    )
 
     grabFocus: !Config.screenshotMode
     color: "transparent"
@@ -122,7 +125,7 @@ PopupWindow {
 
     // ---------- Яскравість (BrightnessService + DDC/CI) ----------
     readonly property string briDev: BrightnessService.device
-    readonly property bool briAvailable: BrightnessService.available || CtrlService.externalDisplays.length > 0
+    readonly property bool briAvailable: BrightnessService.available || CtrlService.hasBacklight || CtrlService.externalDisplays.length > 0
     readonly property real briVal: BrightnessService.value
     readonly property real briMax: BrightnessService.maxValue
     readonly property real briPending: BrightnessService.pending
@@ -222,10 +225,10 @@ PopupWindow {
         // при переоцінці — саме це давало «відкривається через раз».
         opacity: 0
         scale: 0.97
-        // Масштаб розгортається від сторони, якою панель прилягає до бару:
-        // top → від верху (випадає вниз), bottom → від низу (випадає вгору).
-        // Для left/right лишається історична поведінка (Item.Top).
-        transformOrigin: PanelController.panelPosition === "bottom" ? Item.Bottom : Item.Top
+        // Масштаб розгортається від сторони, якою панель прилягає до бару
+        transformOrigin: PanelController.barEdge === "bottom" ? Item.Bottom
+            : (PanelController.barEdge === "left" ? Item.Left
+                : (PanelController.barEdge === "right" ? Item.Right : Item.Top))
         transform: Translate {
             id: panelTranslate
             // Статичне значення (НЕ биндинг): реальний старт ставляє openPanel().
@@ -489,6 +492,7 @@ PopupWindow {
 
                         // Яскравість: sysfs eDP-панель + зовнішні монітори DDC/CI
                         Card {
+                            visible: root.briAvailable
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.preferredHeight: root.briExpanded && CtrlService.externalDisplays.length > 0

@@ -17,8 +17,9 @@ PanelWindow {
     property bool overlayOpen: false
     property bool exclusiveFocus: true
     property bool excludeTopBar: false
-    property int topBarClearance: PanelController.isHorizontal
-        ? (Config.panelHeight + Config.panelMarginTop) : 0
+    readonly property string barEdge: PanelController.barEdge
+    readonly property int barOccupiedThickness: PanelController.barOccupiedThickness
+    property int topBarClearance: PanelController.barOccupiedThickness
     property Item focusTarget: null
     property bool escapeEnabled: true
     // Дозволяє нащадку (напр., WorkspaceOverview) керувати моментом зняття

@@ -46,7 +46,7 @@ ShellOverlayWindow {
     ]
 
     visible: shown
-    implicitWidth: root.mainWidth + 14
+    implicitWidth: DisplayScaleService.clampPopupWidth(root.screen, root.mainWidth + 14)
     color: "transparent"
 
     screen: PanelController.panelScreen
@@ -60,9 +60,10 @@ ShellOverlayWindow {
     }
 
     margins {
-        top: PanelController.isHorizontal ? (Config.panelHeight + Config.panelMarginTop + 10) : 10
-        bottom: 10
-        right: 10
+        top: Math.max(10, PanelController.barClearanceTop)
+        bottom: Math.max(10, PanelController.barClearanceBottom)
+        left: Math.max(10, PanelController.barClearanceLeft)
+        right: Math.max(10, PanelController.barClearanceRight)
     }
 
     WlrLayershell.namespace: "quickshell-sidebar"

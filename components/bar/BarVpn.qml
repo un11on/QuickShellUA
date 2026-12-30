@@ -9,9 +9,12 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modDisplay: config && config.display ? config.display : "icon"
     readonly property int h: barWindow ? barWindow.btnSize : 28
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int btnH: root.isVertical ? Math.min(root.h, root.vMaxW) : root.h
     readonly property bool vpnActive: VpnService.anyActive
     readonly property bool moduleHidden: !root.vpnActive && root.modDisplay === "icon"
 
@@ -19,7 +22,7 @@ Item {
         ? (VpnService.activeLabel || "VPN")
         : "VPN"
 
-    implicitHeight: h
+    implicitHeight: moduleHidden ? 0 : root.btnH
     implicitWidth: moduleHidden ? 0 : chip.implicitWidth
 
     SolarBarButton {
@@ -27,11 +30,11 @@ Item {
         anchors.fill: parent
         visible: !root.moduleHidden
 
-        barHeight: root.h
+        barHeight: root.btnH
         icon: root.vpnActive ? "󰒃" : "󰦞"
         label: root.label
-        showIcon: root.modDisplay !== "text"
-        showLabel: root.modDisplay !== "icon"
+        showIcon: root.isVertical || root.modDisplay !== "text"
+        showLabel: !root.isVertical && root.modDisplay !== "icon"
         active: false
         connected: root.vpnActive
         enabledState: root.vpnActive || VpnService.profiles.length > 0 || VpnService.tailscaleAvailable

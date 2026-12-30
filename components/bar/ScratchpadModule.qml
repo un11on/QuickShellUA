@@ -14,9 +14,14 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
-    readonly property bool isHorizontal: PanelController.isHorizontal
-    readonly property int btnSize: barWindow ? barWindow.btnSize : Math.max(24, Config.panelHeight - 8)
+    readonly property bool isHorizontal: !root.isVertical
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int btnSize: {
+        var base = barWindow ? barWindow.btnSize : Math.max(24, Config.panelHeight - 8)
+        return root.isVertical ? Math.min(base, root.vMaxW) : base
+    }
     readonly property string styleMode: Config.scratchpadStyle
     readonly property bool showEmpty: Config.scratchpadShowEmptySlots
     readonly property bool popupOpen: barWindow ? barWindow.scratchpadOpen === true : false

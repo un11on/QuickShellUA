@@ -11,8 +11,8 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
-    readonly property bool isVertical: PanelController.isVertical
     readonly property bool hideWhenIdle: Config.barVisualizerHideWhenIdle
     readonly property bool hideInFullscreen: Config.barVisualizerHideInFullscreen
     readonly property bool isPlaying: MediaService.playing
@@ -24,9 +24,10 @@ Item {
 
     readonly property int targetWidth: Math.max(60, Math.min(220, Config.barVisualizerWidth))
     readonly property int barH: Math.max(20, Config.panelHeight - (Config.panelBarStyle === "solid" ? 10 : 8))
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
 
-    implicitWidth: root.moduleHidden ? 0 : (root.isVertical ? root.barH : root.targetWidth)
-    implicitHeight: root.moduleHidden ? 0 : (root.isVertical ? Math.min(120, Math.max(48, Math.round(root.targetWidth * 0.65))) : root.barH)
+    implicitWidth: root.moduleHidden ? 0 : (root.isVertical ? Math.min(34, root.vMaxW) : root.targetWidth)
+    implicitHeight: root.moduleHidden ? 0 : (root.isVertical ? Math.min(64, Math.max(28, Math.round(root.targetWidth * 0.45))) : root.barH)
 
     readonly property bool vizActive: !root.moduleHidden
         && root.visible

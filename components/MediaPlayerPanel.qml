@@ -118,8 +118,8 @@ PopupWindow {
                   cfgLyricsBgOpacity * Theme.glassOpacity)
         : "transparent"
 
-    implicitWidth: 368
-    implicitHeight: contentCol.implicitHeight + 24
+    implicitWidth: DisplayScaleService.clampPopupWidth(screen, 368)
+    implicitHeight: DisplayScaleService.clampPopupHeight(screen, contentCol.implicitHeight + 24)
     color: "transparent"
     grabFocus: !Config.screenshotMode
     visible: false
@@ -846,7 +846,9 @@ PopupWindow {
 
         opacity: 0
         scale: 0.97
-        transformOrigin: Item.Center
+        transformOrigin: PanelController.barEdge === "bottom" ? Item.Bottom
+            : (PanelController.barEdge === "left" ? Item.Left
+                : (PanelController.barEdge === "right" ? Item.Right : Item.Top))
         transform: Translate {
             id: panelTranslate
             y: -9999

@@ -694,6 +694,8 @@ ShellRoot {
                 bar: { visible: topBar.visible,
                        x: barBw ? barBw.x : -1, y: barBw ? barBw.y : -1,
                        w: topBar.width, h: topBar.height },
+                zones: topBar.zoneMetrics ? topBar.zoneMetrics() : null,
+                hypr: { configMode: HyprService.configMode, version: HyprService.hyprVersion },
                 active: topBar.activePopup,
                 popups: popups
             })

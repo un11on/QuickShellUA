@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
 import "../keyboard"
@@ -15,10 +16,12 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
     readonly property string modDisplay: config && config.display ? config.display : "both"
     readonly property int h: barWindow ? barWindow.btnSize : 28
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
 
     readonly property bool indicatorEnabled: Config.keyboardIndicatorEnabled !== false
     readonly property string layoutCode: KeyboardLayout.activeDisplay
@@ -27,7 +30,7 @@ Item {
     readonly property bool canSwitch: layoutCount > 1
 
     visible: indicatorEnabled
-    implicitHeight: indicatorEnabled ? h : 0
+    implicitHeight: indicatorEnabled ? (root.isVertical ? Math.min(26, root.h) : h) : 0
     implicitWidth: indicatorEnabled ? chip.implicitWidth : 0
 
     Rectangle {
@@ -56,13 +59,16 @@ Item {
             }
         }
 
-        implicitWidth: contentRow.implicitWidth + padH * 2
-        implicitHeight: root.h
+        implicitWidth: root.isVertical
+            ? Math.min(34, root.vMaxW)
+            : (contentRow.implicitWidth + padH * 2)
+        implicitHeight: root.isVertical ? Math.min(26, root.h) : root.h
 
         readonly property int padH: root.modSize === "compact" ? 7 : 9
         readonly property int iconSize: Math.max(11, Math.round(root.h * 0.48))
-        readonly property int codeSize: root.modSize === "compact" ? 10
-            : (root.modSize === "expanded" ? 13 : 11)
+        readonly property int codeSize: root.isVertical ? 10
+            : (root.modSize === "compact" ? 10
+                : (root.modSize === "expanded" ? 13 : 11))
 
         RowLayout {
             id: contentRow
@@ -70,7 +76,7 @@ Item {
             spacing: 4
 
             Text {
-                visible: root.modDisplay !== "text"
+                visible: !root.isVertical && root.modDisplay !== "text"
                 text: "󰌌"
                 color: Theme.accent
                 font.family: Theme.fontMono
@@ -98,5 +104,9 @@ Item {
                     KeyboardLayout.nextLayout()
             }
         }
+
+        ToolTip.visible: root.isVertical && ma.containsMouse
+        ToolTip.delay: 400
+        ToolTip.text: "󰌌 " + root.layoutCode
     }
 }

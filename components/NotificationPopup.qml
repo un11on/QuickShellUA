@@ -49,15 +49,15 @@ PanelWindow {
     // ---------- Геометрія панелі QuickShellUA ----------
     // exclusionMode: Ignore → координати layer-shell відраховуються від краю
     // всього екрана; панель враховується явно, щоб тост не перекривав її.
-    readonly property string panelPos: PanelController.panelPosition
+    readonly property string panelPos: PanelController.barEdge
     readonly property int panelInsetTop: panelPos === "top"
-        ? (PanelController.panelThickness + Config.panelMarginTop) : 0
+        ? PanelController.barReservedThickness : 0
     readonly property int panelInsetBottom: panelPos === "bottom"
-        ? (PanelController.panelThickness + Config.panelMarginTop) : 0
+        ? PanelController.barReservedThickness : 0
     readonly property int panelInsetLeft: panelPos === "left"
-        ? (PanelController.panelWindowWidth + Config.panelMarginLeft) : 0
+        ? PanelController.barReservedThickness : 0
     readonly property int panelInsetRight: panelPos === "right"
-        ? (PanelController.panelWindowWidth + Config.panelMarginRight) : 0
+        ? PanelController.barReservedThickness : 0
 
     visible: toastModel.count > 0
     color: "transparent"

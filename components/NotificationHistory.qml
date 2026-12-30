@@ -27,10 +27,7 @@ PopupWindow {
 
     readonly property string sizeKey: NotificationAppearance.normalizeSize(Config.notificationsSize)
     readonly property var m: NotificationAppearance.metrics(history.sizeKey)
-    readonly property int listWidth: {
-        var sw = (screen && screen.width > 0) ? screen.width : 1920
-        return Math.min(m.historyWidth, Math.max(260, sw - 32))
-    }
+    readonly property int listWidth: DisplayScaleService.clampPopupWidth(screen, m.historyWidth)
     // Максимум списка збережено як в оригіналі: ~3 великі картки + запас,
     // але нові компактні картки вміщують більше сповіщень.
     readonly property int maxListHeight: 410
@@ -40,13 +37,13 @@ PopupWindow {
     readonly property real listHeight: histList.height
     readonly property real listContentHeight: histList.contentHeight
 
-    // Не виходити за нижню границю екрана: резерв ~160px (бар + відступи).
-    readonly property int screenCap: screen ? Math.max(280, screen.height - 160) : 512
+    // Не виходити за межі екрана й не перекривати панель (top/bottom/left/right).
+    readonly property int screenCap: DisplayScaleService.clampPopupHeight(screen, 560)
     readonly property int listCap: Math.max(160,
         Math.min(maxListHeight, screenCap - headerRow.implicitHeight - 46))
 
     implicitWidth: listWidth
-    implicitHeight: contentCol.implicitHeight + 24
+    implicitHeight: DisplayScaleService.clampPopupHeight(screen, contentCol.implicitHeight + 24)
 
     // ---------- Пряме керування видимістю (як у DashboardMenu) ----------
     visible: false
@@ -501,6 +498,9 @@ PopupWindow {
 
         opacity: 0
         scale: 0.96
+        transformOrigin: PanelController.barEdge === "bottom" ? Item.Bottom
+            : (PanelController.barEdge === "left" ? Item.Left
+                : (PanelController.barEdge === "right" ? Item.Right : Item.Top))
         transform: Translate {
             id: histTranslate
             x: 12

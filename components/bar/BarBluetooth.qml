@@ -11,11 +11,14 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int btnH: root.isVertical ? Math.min(root.h, root.vMaxW) : root.h
     readonly property bool useCtrl: CtrlService.active
     property var adapter: Bluetooth.defaultAdapter
     readonly property bool hasAdapter: useCtrl ? CtrlService.btHasAdapter : (adapter !== null)
@@ -84,18 +87,18 @@ Item {
         return root.isBtOn ? "BT" : I18n.t("bar.barbluetooth.bt_off")
     }
 
-    implicitHeight: h
+    implicitHeight: root.btnH
     implicitWidth: chip.implicitWidth
 
     SolarBarButton {
         id: chip
         anchors.fill: parent
 
-        barHeight: root.h
+        barHeight: root.btnH
         icon: root.barIcon
         label: root.label
-        showIcon: root.modDisplay !== "text"
-        showLabel: root.modDisplay !== "icon"
+        showIcon: root.isVertical || root.modDisplay !== "text"
+        showLabel: !root.isVertical && root.modDisplay !== "icon"
         active: root.popupOpen
         connected: root.hasConnected
         enabledState: root.isBtOn

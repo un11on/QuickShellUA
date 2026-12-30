@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import Quickshell.Services.Mpris
 import ".."
@@ -25,9 +26,12 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
     readonly property string modDisplay: config && config.display ? config.display : "both"
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int vSize: Math.min(Math.max(30, root.h), root.vMaxW)
 
     readonly property bool showArt: !(config && config.showArt === false)
     readonly property bool showArtist: !(config && config.showArtist === false)
@@ -166,23 +170,31 @@ Item {
     }
     readonly property string artUrl: MediaService.resolvedArtUrl
 
-    readonly property bool showText: modDisplay !== "icon" && root.showTitle
-    readonly property bool showLead: modDisplay !== "text"
+    readonly property bool showText: !root.isVertical && modDisplay !== "icon" && root.showTitle
+    readonly property bool showLead: root.isVertical || modDisplay !== "text"
     readonly property bool showArtistText: root.showArtist && !root.compact
         && root.showText && root.trackArtist.length > 0
     readonly property string displayTitle: root.hasPlayer
         ? root.clipTitle(root.trackTitle) : I18n.t("bar.barmediaplayer.no_playback")
     readonly property string leadIcon: root.hasPlayer ? "󰝚" : "󰝛"
+    readonly property string tooltipText: root.hasPlayer
+        ? (root.trackArtist.length > 0 ? (root.trackArtist + " — " + root.trackTitle) : root.trackTitle)
+        : root.displayTitle
 
-    readonly property bool controlsVisible: root.hasPlayer && root.showControls
+    readonly property bool controlsVisible: !root.isVertical && root.hasPlayer && root.showControls
     readonly property int visibleParts: (root.showLead ? 1 : 0)
         + (root.showText ? 1 : 0) + (root.controlsVisible ? 1 : 0)
-    implicitWidth: root.padH * 2
-        + (root.showLead ? root.coverSize : 0)
-        + (root.showText ? root.titleWidth : 0)
-        + (root.controlsVisible ? root.controlsWidth : 0)
-        + root.innerGap * Math.max(0, root.visibleParts - 1)
-    implicitHeight: root.h
+    readonly property int effectiveCoverSize: root.isVertical
+        ? Math.max(20, Math.min(root.vSize - 4, Math.max(24, root.coverSize)))
+        : root.coverSize
+    implicitWidth: root.isVertical
+        ? root.vSize
+        : (root.padH * 2
+            + (root.showLead ? root.coverSize : 0)
+            + (root.showText ? root.titleWidth : 0)
+            + (root.controlsVisible ? root.controlsWidth : 0)
+            + root.innerGap * Math.max(0, root.visibleParts - 1))
+    implicitHeight: root.isVertical ? root.vSize : root.h
 
     // ------------------------------------------------------------------
     // Дії
@@ -240,19 +252,27 @@ Item {
         id: hoverMa
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton
-        cursorShape: root.hasPlayer && Config.mediaPlayerOpenOnClick
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        cursorShape: root.hasPlayer && (root.isVertical || Config.mediaPlayerOpenOnClick)
             ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: {
-            if (root.hasPlayer && root.barWindow && Config.mediaPlayerOpenOnClick)
+        onClicked: function(mouse) {
+            if (mouse.button === Qt.MiddleButton) {
+                root.togglePlayback()
+                return
+            }
+            if (root.hasPlayer && root.barWindow && (root.isVertical || Config.mediaPlayerOpenOnClick))
                 root.barWindow.togglePopup("media")
         }
     }
 
+    ToolTip.visible: root.isVertical && hoverMa.containsMouse
+    ToolTip.delay: 400
+    ToolTip.text: root.tooltipText
+
     RowLayout {
         id: contentRow
         anchors.centerIn: parent
-        width: root.implicitWidth - root.padH * 2
+        width: root.isVertical ? lead.implicitWidth : (root.implicitWidth - root.padH * 2)
         spacing: root.innerGap
         z: 1
 
@@ -261,8 +281,8 @@ Item {
             id: lead
             visible: root.showLead
             Layout.alignment: Qt.AlignVCenter
-            implicitWidth: root.coverSize
-            implicitHeight: root.coverSize
+            implicitWidth: root.effectiveCoverSize
+            implicitHeight: root.effectiveCoverSize
 
             Rectangle {
                 id: coverFrame
@@ -281,8 +301,8 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 1
                 source: root.showArt ? root.artUrl : ""
-                sourceSize.width: root.coverSize * 2
-                sourceSize.height: root.coverSize * 2
+                sourceSize.width: root.effectiveCoverSize * 2
+                sourceSize.height: root.effectiveCoverSize * 2
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 cache: false
@@ -304,6 +324,21 @@ Item {
                 font.pixelSize: root.compact ? 12 : (root.expanded ? 18 : 15)
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            }
+
+            // Tiny active-playback dot in compact vertical mode
+            Rectangle {
+                visible: root.isVertical && root.playing
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: -1
+                anchors.bottomMargin: -1
+                width: 6
+                height: 6
+                radius: 3
+                color: Theme.accent
+                border.width: 1
+                border.color: Theme.bgBase
             }
         }
 

@@ -104,7 +104,8 @@ QtObject {
         var pref = Math.round(Number(preferred || 360) * root.uiScale(scr))
         if (!scr || Number(scr.width || 0) <= 0)
             return pref
-        var maxW = Math.max(260, Math.round(Number(scr.width) - 32))
+        var barW = PanelController.isVertical ? PanelController.barOccupiedThickness : 0
+        var maxW = Math.max(260, Math.round(Number(scr.width) - barW - 24))
         return Math.min(pref, maxW)
     }
 
@@ -113,7 +114,7 @@ QtObject {
         var pref = Math.round(Number(preferred || 420) * root.uiScale(scr))
         if (!scr || Number(scr.height || 0) <= 0)
             return pref
-        var barH = PanelController.isHorizontal ? (Config.panelHeight + Config.panelMarginTop + 20) : 24
+        var barH = PanelController.isHorizontal ? PanelController.barOccupiedThickness : 0
         var maxH = Math.max(240, Math.round(Number(scr.height) - barH - 24))
         return Math.min(pref, maxH)
     }

@@ -50,7 +50,7 @@ PanelWindow {
         readonly property real width: barWindow.activeTray ? barWindow.activeTray.width : 0
     }
 
-    // Діагностика геометрії popup-вікон
+    // Діагностика геометрії popup-вікон та зон панелі
     readonly property var popupWindows: ({
         dashboard: systemMenu,
         history: notificationHistory,
@@ -61,6 +61,13 @@ PanelWindow {
         capsule: capsuleMenu,
         scratchpad: scratchpadMenu
     })
+    function zoneMetrics() {
+        return {
+            start:  { w: Math.round(leftZone.width),   h: Math.round(leftZone.height),   visible: leftZone.visible },
+            center: { w: Math.round(centerZone.width), h: Math.round(centerZone.height), visible: centerZone.visible },
+            end:    { w: Math.round(rightZone.width),  h: Math.round(rightZone.height),  visible: rightZone.visible }
+        }
+    }
 
     // Перемикання положення панелі (top ↔ bottom): відкриті popup закриваються.
     // Позиціонер popup перераховується коректно лише на нове відкриття — якщо
@@ -70,8 +77,6 @@ PanelWindow {
     Connections {
         target: PanelController
         function onPanelPositionChanged() {
-            if (!PanelController.isHorizontal)
-                return
             barWindow.closeAllPopups()
         }
     }
@@ -88,8 +93,12 @@ PanelWindow {
     // ---------------------------------------------------------------
     // Положение панели (единый источник: PanelController ↔ Config.Panel)
     // ---------------------------------------------------------------
-    anchors.top:    PanelController.panelPosition === "top"
-    anchors.bottom: PanelController.panelPosition === "bottom"
+    readonly property bool isVertical: Config.panelPosition === "left" || Config.panelPosition === "right"
+    readonly property int barThickness: PanelController.verticalBarThickness
+    readonly property int maxModuleWidth: Math.max(28, barThickness - 8)
+
+    anchors.top:    PanelController.panelPosition === "top" || barWindow.isVertical
+    anchors.bottom: PanelController.panelPosition === "bottom" || barWindow.isVertical
     anchors.left:   PanelController.panelPosition === "left"
     anchors.right:  PanelController.panelPosition === "right"
 
@@ -106,39 +115,28 @@ PanelWindow {
         right: Config.panelMarginRight
     }
 
-    // Розмір вікна панелі по поперечній осі: для вертикального положення
-    // ширина визначається найширишим вмістом (岛ков), щоб нічого не обрізало
-    // clip-ом Island. Для горизонтального — ширина екрана.
-    readonly property real panelContentWidth: {
-        var w = Config.panelHeight
-        if (leftZone) w = Math.max(w, leftZone.implicitWidth)
-        if (centerZone) w = Math.max(w, centerZone.implicitWidth)
-        if (rightZone) w = Math.max(w, rightZone.implicitWidth)
-        return w
-    }
-
-    implicitWidth: PanelController.isHorizontal
-        ? (barWindow.targetScreen && barWindow.targetScreen.width > 0 ? barWindow.targetScreen.width : Config.panelHeight * 40)
-        : panelContentWidth
-    implicitHeight: PanelController.isVertical
+    implicitWidth: barWindow.isVertical
+        ? barWindow.barThickness
+        : (barWindow.targetScreen && barWindow.targetScreen.width > 0 ? barWindow.targetScreen.width : Config.panelHeight * 40)
+    implicitHeight: barWindow.isVertical
         ? (barWindow.targetScreen && barWindow.targetScreen.height > 0 ? barWindow.targetScreen.height : Config.panelHeight * 40)
         : Config.panelHeight
     color: "transparent"
 
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "quickshell-bar"
+    WlrLayershell.exclusionMode: PanelController.autoHideEnabled ? ExclusionMode.Ignore : ExclusionMode.Auto
 
     Binding {
         target: PanelController
         property: "panelScreen"
         value: barWindow.screenReady ? barWindow.targetScreen : null
     }
-    // Живі розміри окна панелі — единый источник для толщины панели и
-    // вертикальных попапов (ширина вертикальной панели зависит от контента).
+    // Живі розміри окна панелі — єдине джерело для товщини панелі та попапів.
     Binding {
         target: PanelController
         property: "panelWindowWidth"
-        value: Math.max(Config.panelHeight, barWindow.width)
+        value: barWindow.isVertical ? barWindow.barThickness : Math.max(Config.panelHeight, barWindow.width)
     }
     Binding {
         target: PanelController
@@ -356,28 +354,31 @@ PanelWindow {
 
     function _configurePopup(obj, anchorItem, xOnly) {
         if (!obj || !anchorItem) return
+        void xOnly
+        obj.anchor.item = null
         obj.anchor.window = barWindow
-        obj.anchor.item = anchorItem
-        if (xOnly) {
-            obj.anchor.rect.x = Qt.binding(function() {
-                return barWindow.popupAnchorX(anchorItem, obj.implicitWidth, 6)
-            })
-        } else {
-            obj.anchor.rect.x = Qt.binding(function() {
-                return barWindow.popupAnchor(anchorItem, obj.implicitWidth, obj.implicitHeight, 6).x
-            })
-        }
+        obj.anchor.edges = Qt.binding(function() { return PanelController.popupEdges })
+        obj.anchor.gravity = Qt.binding(function() { return PanelController.popupGravity })
+        obj.anchor.adjustment = Qt.binding(function() { return PanelController.popupAdjustment })
+        obj.anchor.rect.x = Qt.binding(function() {
+            return PanelController.popupWindowAnchorRect(anchorItem, barWindow.width, barWindow.height, PanelController.popupGap).x
+        })
         obj.anchor.rect.y = Qt.binding(function() {
-            return barWindow.popupAnchor(anchorItem, obj.implicitWidth, obj.implicitHeight, 6).y
+            return PanelController.popupWindowAnchorRect(anchorItem, barWindow.width, barWindow.height, PanelController.popupGap).y
         })
-        obj.grabFocus = Qt.binding(function() {
-            return !barWindow._testNoGrab && !Config.screenshotMode
+        obj.anchor.rect.width = Qt.binding(function() {
+            return PanelController.popupWindowAnchorRect(anchorItem, barWindow.width, barWindow.height, PanelController.popupGap).width
         })
+        obj.anchor.rect.height = Qt.binding(function() {
+            return PanelController.popupWindowAnchorRect(anchorItem, barWindow.width, barWindow.height, PanelController.popupGap).height
+        })
+        obj.grabFocus = !barWindow._testNoGrab && !Config.screenshotMode
     }
 
     function _createDashboard() {
         dashboardUnloadTimer.stop()
         if (systemMenu) {
+            _configurePopup(systemMenu, anchorForModule("clock"), true)
             // Do not pre-set visible: openPanel() returns early when already visible.
             systemMenu.openPanel()
             return
@@ -385,7 +386,7 @@ PanelWindow {
         var obj = dashboardComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         systemMenu = obj
-        _configurePopup(obj, barWindow.clockAnchorItem || centerZone, true)
+        _configurePopup(obj, anchorForModule("clock"), true)
         // openControlCenter is already wired declaratively in dashboardComponent;
         // do not connect it a second time here (double toggle would cancel itself).
         obj.visibleChanged.connect(function() {
@@ -429,13 +430,14 @@ PanelWindow {
     function _createMedia() {
         mediaUnloadTimer.stop()
         if (mediaPanel) {
+            _configurePopup(mediaPanel, anchorForModule("media"), false)
             mediaPanel.openPanel()
             return
         }
         var obj = mediaComponent.createObject(barWindow, { "grabFocus": !barWindow._testNoGrab && !Config.screenshotMode })
         if (!obj) return
         mediaPanel = obj
-        _configurePopup(obj, barWindow.mediaAnchorItem || centerZone, false)
+        _configurePopup(obj, anchorForModule("media"), false)
         _mediaLoadedOnce = true
         obj.visibleChanged.connect(function() {
             if (!obj.visible && barWindow.mediaOpen) barWindow.mediaOpen = false
@@ -707,7 +709,7 @@ PanelWindow {
         visible: Config.panelBackground || barWindow.isSolidBar
         opacity: barContent.opacity
         anchors.fill: parent
-        radius: barWindow.isFlushSolidBar ? 0 : Math.min(Config.panelRadius, barWindow.height / 2)
+        radius: barWindow.isFlushSolidBar ? 0 : Math.min(Config.panelRadius, Math.min(barWindow.width, barWindow.height) / 2)
         color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassBg
         border.color: Theme.glassBorder
         border.width: barWindow.isFlushSolidBar ? 0 : 1
@@ -779,48 +781,56 @@ PanelWindow {
         // ============================================================
 
         readonly property int solidEdgePad: (barWindow.isSolidBar && !barWindow.isFlushSolidBar)
-            ? Math.max(4, Math.round(Math.min(Config.panelRadius, barWindow.height / 2) * 0.35))
+            ? Math.max(4, Math.round(Math.min(Config.panelRadius, Math.min(barWindow.width, barWindow.height) / 2) * 0.35))
             : 0
 
-        // --- LeftZone ---
+        // --- LeftZone (start: left horizontally, top vertically) ---
+        // Explicit width/height + x/y avoids Qt6 QQuickAnchors baking transient
+        // left+horizontalCenter / top+verticalCenter dimensions on orientation flip.
         BarZone {
             id: leftZone
             zoneName: "left"
             modules: Config.panelLayout.left
             barWindow: barWindow
-            anchors.left: PanelController.isHorizontal ? parent.left : undefined
-            anchors.leftMargin: PanelController.isHorizontal ? barContent.solidEdgePad : 0
-            anchors.top: PanelController.isVertical ? parent.top : undefined
-            anchors.topMargin: PanelController.isVertical ? barContent.solidEdgePad : 0
-            anchors.verticalCenter: PanelController.isHorizontal ? parent.verticalCenter : undefined
-            anchors.horizontalCenter: PanelController.isVertical ? parent.horizontalCenter : undefined
+            isVertical: barWindow.isVertical
+            width: implicitWidth
+            height: implicitHeight
+            x: barWindow.isVertical
+                ? Math.round((parent.width - width) / 2)
+                : barContent.solidEdgePad
+            y: barWindow.isVertical
+                ? barContent.solidEdgePad
+                : Math.round((parent.height - height) / 2)
         }
 
-        // --- CenterZone ---
+        // --- CenterZone (centered along bar axis in both orientations) ---
         BarZone {
             id: centerZone
             zoneName: "center"
             modules: Config.panelLayout.center
             barWindow: barWindow
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: PanelController.isHorizontal ? parent.verticalCenter : undefined
-            anchors.top: PanelController.isVertical ? leftZone.bottom : undefined
-            anchors.topMargin: PanelController.isVertical ? Config.panelBlockSpacing : 0
+            isVertical: barWindow.isVertical
+            width: implicitWidth
+            height: implicitHeight
+            x: Math.round((parent.width - width) / 2)
+            y: Math.round((parent.height - height) / 2)
         }
 
         // --- Active Timer / Stopwatch Pill (when SidePanel is closed) ---
         Rectangle {
             id: barTimerBadge
             visible: TimerService.hasActiveClock && !barWindow.aiActive
-            height: barWindow.btnSize
-            width: visible ? (timerBadgeRow.implicitWidth + 18) : 0
-            radius: height / 2
-            anchors.right: PanelController.isHorizontal ? rightZone.left : undefined
-            anchors.rightMargin: PanelController.isHorizontal ? 8 : 0
-            anchors.bottom: PanelController.isVertical ? rightZone.top : undefined
-            anchors.bottomMargin: PanelController.isVertical ? 8 : 0
-            anchors.verticalCenter: PanelController.isHorizontal ? parent.verticalCenter : undefined
-            anchors.horizontalCenter: PanelController.isVertical ? parent.horizontalCenter : undefined
+            height: barWindow.isVertical ? Math.min(barWindow.maxModuleWidth, 34) : barWindow.btnSize
+            width: visible
+                ? (barWindow.isVertical ? Math.min(barWindow.maxModuleWidth, 34) : (timerBadgeRow.implicitWidth + 18))
+                : 0
+            radius: barWindow.isVertical ? 10 : height / 2
+            x: barWindow.isVertical
+                ? Math.round((parent.width - width) / 2)
+                : (rightZone.x - width - 8)
+            y: barWindow.isVertical
+                ? (rightZone.y - height - 6)
+                : Math.round((parent.height - height) / 2)
 
             color: TimerService.alarmRinging
                 ? Qt.rgba(Theme.accentRed.r, Theme.accentRed.g, Theme.accentRed.b, 0.25)
@@ -833,7 +843,7 @@ PanelWindow {
             Row {
                 id: timerBadgeRow
                 anchors.centerIn: parent
-                spacing: 5
+                spacing: barWindow.isVertical ? 0 : 5
 
                 Text {
                     text: TimerService.barBadgeIcon
@@ -843,6 +853,7 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
+                    visible: !barWindow.isVertical
                     text: TimerService.barBadgeText
                     color: TimerService.alarmRinging ? Theme.accentRed : Theme.text
                     font.family: Theme.fontMono
@@ -851,6 +862,10 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
+
+            ToolTip.visible: barWindow.isVertical && timerBadgeMa.containsMouse
+            ToolTip.text: TimerService.barBadgeText
+            ToolTip.delay: 300
 
             MouseArea {
                 id: timerBadgeMa
@@ -861,18 +876,21 @@ PanelWindow {
             }
         }
 
-        // --- RightZone ---
+        // --- RightZone (end: right horizontally, bottom vertically) ---
         BarZone {
             id: rightZone
             zoneName: "right"
             modules: Config.panelLayout.right
             barWindow: barWindow
-            anchors.right: PanelController.isHorizontal ? parent.right : undefined
-            anchors.rightMargin: PanelController.isHorizontal ? barContent.solidEdgePad : 0
-            anchors.bottom: PanelController.isVertical ? parent.bottom : undefined
-            anchors.bottomMargin: PanelController.isVertical ? barContent.solidEdgePad : 0
-            anchors.verticalCenter: PanelController.isHorizontal ? parent.verticalCenter : undefined
-            anchors.horizontalCenter: PanelController.isVertical ? parent.horizontalCenter : undefined
+            isVertical: barWindow.isVertical
+            width: implicitWidth
+            height: implicitHeight
+            x: barWindow.isVertical
+                ? Math.round((parent.width - width) / 2)
+                : (parent.width - width - barContent.solidEdgePad)
+            y: barWindow.isVertical
+                ? (parent.height - height - barContent.solidEdgePad)
+                : Math.round((parent.height - height) / 2)
         }
 
         // --- Ленивые всплывающие окна ---

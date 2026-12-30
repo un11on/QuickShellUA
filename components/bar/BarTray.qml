@@ -10,13 +10,18 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
-    readonly property int iconSize: modSize === "compact" ? 14 : (modSize === "expanded" ? 20 : 16)
-    readonly property int iconItemSize: iconSize + 4
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int btnH: root.isVertical ? Math.min(root.h, root.vMaxW) : root.h
+    readonly property int iconSize: root.isVertical
+        ? Math.min(18, modSize === "compact" ? 14 : 16)
+        : (modSize === "compact" ? 14 : (modSize === "expanded" ? 20 : 16))
+    readonly property int iconItemSize: Math.min(iconSize + 4, root.isVertical ? root.vMaxW : 99)
 
     property bool pinned: false
     property bool _hovered: false
@@ -26,18 +31,45 @@ Item {
     readonly property int itemCount: trayRepeater.count
     readonly property bool hasItems: itemCount > 0
 
-    readonly property real trayRowWidth: itemCount > 0
+    readonly property real traySpan: itemCount > 0
         ? itemCount * iconItemSize + (itemCount - 1) * 2
         : 0
-    readonly property real slotWidth: (trayExpanded && hasItems)
-        ? (trayRowWidth + 6)
+    readonly property real slotSpan: (trayExpanded && hasItems)
+        ? (traySpan + 6)
         : 0
 
-    implicitHeight: h
-    implicitWidth: (hasItems ? (arrowBtn.width + slotWidth) : 0)
+    implicitHeight: root.isVertical
+        ? (hasItems ? (arrowBtn.height + slotSpan) : 0)
+        : h
+    implicitWidth: root.isVertical
+        ? (hasItems ? root.btnH : 0)
+        : (hasItems ? (arrowBtn.width + slotSpan) : 0)
 
     Behavior on implicitWidth {
+        enabled: !root.isVertical
         NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
+    }
+    Behavior on implicitHeight {
+        enabled: root.isVertical
+        NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
+    }
+
+    function openTrayMenu(menuAnchor, anchorItem) {
+        if (!menuAnchor || !root.barWindow)
+            return
+        var rect = PanelController.popupWindowAnchorRect(
+            anchorItem, root.barWindow.width, root.barWindow.height, PanelController.popupGap)
+        menuAnchor.anchor.window = root.barWindow
+        menuAnchor.anchor.item = null
+        menuAnchor.anchor.rect.x = rect.x
+        menuAnchor.anchor.rect.y = rect.y
+        menuAnchor.anchor.rect.width = rect.width
+        menuAnchor.anchor.rect.height = rect.height
+        menuAnchor.anchor.edges = PanelController.popupEdges
+        menuAnchor.anchor.gravity = PanelController.popupGravity
+        menuAnchor.anchor.adjustment = PanelController.popupAdjustment
+        menuAnchor.anchor.updateAnchor()
+        menuAnchor.open()
     }
 
     HoverHandler {
@@ -62,31 +94,36 @@ Item {
         onTriggered: root._hovered = false
     }
 
-    Row {
+    Grid {
         id: contentRow
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.centerIn: parent
+        columns: root.isVertical ? 1 : 2
         spacing: 2
 
         // Slot for tray icons
         Item {
             id: traySlot
-            height: root.h
+            width: root.isVertical ? root.btnH : root.slotSpan
+            height: root.isVertical ? root.slotSpan : root.h
             clip: true
-            width: root.slotWidth
             opacity: root.trayExpanded ? 1 : 0
 
             Behavior on width {
+                enabled: !root.isVertical
+                NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
+            }
+            Behavior on height {
+                enabled: root.isVertical
                 NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }
             }
             Behavior on opacity {
                 NumberAnimation { duration: Theme.animFast; easing.type: Theme.easingStandard }
             }
 
-            Row {
+            Grid {
                 id: trayRow
-                anchors.left: parent.left
-                anchors.leftMargin: 2
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.centerIn: parent
+                columns: root.isVertical ? 1 : Math.max(1, root.itemCount)
                 spacing: 2
 
                 Repeater {
@@ -136,24 +173,10 @@ Item {
                             id: menuAnchor
                             menu: iconItem.modelData.menu
                             anchor.window: root.barWindow
-                            anchor.item: iconItem
-
-                            readonly property var edgePos: root.barWindow
-                                ? PanelController.panelEdgeOffset(iconItem, 6,
-                                      root.barWindow.width, root.barWindow.height)
-                                : ({ x: 0, y: 0 })
-                            anchor.rect.x: edgePos.x
-                            anchor.rect.y: edgePos.y
-                            anchor.edges: PanelController.panelPosition === "bottom"
-                                ? (Edges.Bottom | Edges.Left)
-                                : (PanelController.panelPosition === "right"
-                                    ? (Edges.Top | Edges.Right)
-                                    : (Edges.Top | Edges.Left))
-                            anchor.gravity: PanelController.panelPosition === "bottom"
-                                ? (Edges.Top | Edges.Right)
-                                : (PanelController.panelPosition === "right"
-                                    ? (Edges.Bottom | Edges.Left)
-                                    : (Edges.Bottom | Edges.Right))
+                            anchor.item: null
+                            anchor.edges: PanelController.popupEdges
+                            anchor.gravity: PanelController.popupGravity
+                            anchor.adjustment: PanelController.popupAdjustment
 
                             onOpened: root._openMenus++
                             onClosed: root._openMenus = Math.max(0, root._openMenus - 1)
@@ -170,12 +193,12 @@ Item {
                                 var item = iconItem.modelData
                                 if (mouse.button === Qt.LeftButton) {
                                     if (item.onlyMenu && item.hasMenu)
-                                        menuAnchor.open()
+                                        root.openTrayMenu(menuAnchor, iconItem)
                                     else
                                         item.activate()
                                 } else if (mouse.button === Qt.RightButton) {
                                     if (item.hasMenu)
-                                        menuAnchor.open()
+                                        root.openTrayMenu(menuAnchor, iconItem)
                                 } else if (mouse.button === Qt.MiddleButton) {
                                     item.secondaryActivate()
                                 }
@@ -195,8 +218,8 @@ Item {
         // Arrow / pin button
         Rectangle {
             id: arrowBtn
-            width: root.hasItems ? root.h : 0
-            height: root.h
+            width: root.hasItems ? root.btnH : 0
+            height: root.hasItems ? root.btnH : 0
             opacity: root.hasItems ? 1 : 0
             radius: height / 2
             clip: true
@@ -221,7 +244,9 @@ Item {
                 color: root.pinned || arrowMa.containsMouse ? Theme.accent : Theme.textSub
                 font.family: Theme.fontMono
                 font.pixelSize: Math.max(12, Math.round(arrowBtn.height * 0.5))
-                rotation: root.trayExpanded ? 180 : 0
+                rotation: root.isVertical
+                    ? (root.trayExpanded ? 90 : -90)
+                    : (root.trayExpanded ? 180 : 0)
 
                 Behavior on rotation {
                     NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard }

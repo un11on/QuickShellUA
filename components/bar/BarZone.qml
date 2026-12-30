@@ -8,6 +8,10 @@ Item {
     property string zoneName: "left"
     property var modules: []
     property var barWindow: null
+    property bool isVertical: barWindow ? barWindow.isVertical : PanelController.isVertical
+
+    readonly property int barThickness: barWindow ? barWindow.barThickness : PanelController.verticalBarThickness
+    readonly property int maxModuleWidth: Math.max(28, barThickness - 8)
 
     readonly property var activeModules: {
         var list = []
@@ -33,54 +37,83 @@ Item {
     readonly property bool hasActive: activeModules.length > 0
     // Strictly independent of Island.visible / Item.visible to avoid Qt Quick visibility deadlocks:
     // checks each loaded module's declarative `moduleHidden` flag instead of effective `item.visible`.
-    readonly property bool hasVisibleContent: {
-        if (!hasActive)
-            return false
-        var n = zoneRepeater.count
-        if (n === 0)
-            return false
-        for (var i = 0; i < n; ++i) {
-            var ldr = zoneRepeater.itemAt(i)
-            if (ldr && ldr.isModuleVisible)
-                return true
-        }
-        return false
-    }
+    readonly property bool hasVisibleContent: hasActive
+        && zoneLoader.item !== null
+        && zoneLoader.item.hasVisibleContent === true
     visible: hasVisibleContent
 
     implicitWidth: hasVisibleContent ? island.implicitWidth : 0
     implicitHeight: hasVisibleContent ? island.implicitHeight : 0
 
+    function componentForModule(id) {
+        if (id === "workspaces")     return compWorkspaces
+        if (id === "activewindow")   return compActiveWindow
+        if (id === "clock")          return compClock
+        if (id === "wifi")           return compWifi
+        if (id === "bluetooth")      return compBluetooth
+        if (id === "volume")         return compVolume
+        if (id === "notifications")  return compNotifications
+        if (id === "tray")           return compTray
+        if (id === "ai")             return compAi
+        if (id === "mediaplayer")    return compMediaPlayer
+        if (id === "keyboardlayout") return compKeyboardLayout
+        if (id === "capsule")        return compCapsule
+        if (id === "visualizer")     return compVisualizer
+        if (id === "scratchpad")     return compScratchpad
+        if (id === "vpn")            return compVpn
+        return null
+    }
+
     Island {
         id: island
         anchors.fill: parent
-        direction: PanelController.isHorizontal ? "row" : "column"
+        direction: root.isVertical ? "column" : "row"
         visible: root.hasVisibleContent
+        contentItem: zoneLoader.item
 
         implicitWidth: root.hasVisibleContent
-            ? (zoneGrid.implicitWidth + Config.panelIslandPadH * 2)
+            ? (root.isVertical
+                ? root.barThickness
+                : ((zoneLoader.item ? zoneLoader.item.implicitWidth : 0) + Config.panelIslandPadH * 2))
             : 0
         implicitHeight: root.hasVisibleContent
-            ? (PanelController.isVertical
-                ? (zoneGrid.implicitHeight + Config.panelIslandPadH * 2)
+            ? (root.isVertical
+                ? ((zoneLoader.item ? zoneLoader.item.implicitHeight : 0) + 12)
                 : (island.flat ? Math.max(20, Config.panelHeight - 6) : Config.panelHeight))
             : 0
 
-        GridLayout {
-            id: zoneGrid
+        // Separate RowLayout / ColumnLayout containers avoid Qt6 GridLayout
+        // stale implicitWidth caching when toggling horizontal <-> vertical.
+        Loader {
+            id: zoneLoader
             anchors.centerIn: parent
-            columns: island.direction === "row" ? 999 : 1
-            columnSpacing: Config.panelIslandSpacing
-            rowSpacing: Config.panelIslandSpacing
+            sourceComponent: root.isVertical ? verticalZoneComp : horizontalZoneComp
+        }
+    }
 
-            Component.onCompleted: island.contentItem = zoneGrid
+    Component {
+        id: horizontalZoneComp
+
+        RowLayout {
+            id: hRow
+            spacing: Config.panelIslandSpacing
+
+            readonly property bool hasVisibleContent: {
+                if (!root.hasActive) return false
+                var n = hRepeater.count
+                if (n === 0) return false
+                for (var i = 0; i < n; ++i) {
+                    var ldr = hRepeater.itemAt(i)
+                    if (ldr && ldr.isModuleVisible) return true
+                }
+                return false
+            }
 
             Repeater {
-                id: zoneRepeater
+                id: hRepeater
                 model: root.activeModules
 
                 delegate: SafeModuleHost {
-                    id: modLoader
                     required property var modelData
                     required property int index
 
@@ -95,25 +128,7 @@ Item {
                     Layout.preferredWidth: isModuleVisible ? implicitWidth : 0
                     Layout.preferredHeight: isModuleVisible ? implicitHeight : 0
 
-                    sourceComponent: {
-                        var id = modelData.id
-                        if (id === "workspaces")    return compWorkspaces
-                        if (id === "activewindow")  return compActiveWindow
-                        if (id === "clock")         return compClock
-                        if (id === "wifi")          return compWifi
-                        if (id === "bluetooth")     return compBluetooth
-                        if (id === "volume")        return compVolume
-                        if (id === "notifications") return compNotifications
-                        if (id === "tray")          return compTray
-                        if (id === "ai")            return compAi
-                        if (id === "mediaplayer")   return compMediaPlayer
-                        if (id === "keyboardlayout") return compKeyboardLayout
-                        if (id === "capsule")       return compCapsule
-                        if (id === "visualizer")    return compVisualizer
-                        if (id === "scratchpad")    return compScratchpad
-                        if (id === "vpn")           return compVpn
-                        return null
-                    }
+                    sourceComponent: root.componentForModule(modelData.id)
 
                     property var modConfig: modelData
                     property var modBarWindow: root.barWindow
@@ -122,6 +137,64 @@ Item {
                         if (loadedItem) {
                             loadedItem.config = modConfig
                             loadedItem.barWindow = modBarWindow
+                            if (loadedItem.hasOwnProperty("isVertical"))
+                                loadedItem.isVertical = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: verticalZoneComp
+
+        ColumnLayout {
+            id: vCol
+            spacing: Math.max(4, Math.min(6, Config.panelIslandSpacing))
+
+            readonly property bool hasVisibleContent: {
+                if (!root.hasActive) return false
+                var n = vRepeater.count
+                if (n === 0) return false
+                for (var i = 0; i < n; ++i) {
+                    var ldr = vRepeater.itemAt(i)
+                    if (ldr && ldr.isModuleVisible) return true
+                }
+                return false
+            }
+
+            Repeater {
+                id: vRepeater
+                model: root.activeModules
+
+                delegate: SafeModuleHost {
+                    required property var modelData
+                    required property int index
+
+                    moduleId: String(modelData.id || "")
+                    moduleKind: "bar"
+                    compact: true
+
+                    readonly property bool isModuleVisible: !isDisabled && (hasError || !(item && item.moduleHidden === true))
+
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: isModuleVisible
+                    Layout.preferredWidth: isModuleVisible ? Math.min(root.maxModuleWidth, implicitWidth) : 0
+                    Layout.preferredHeight: isModuleVisible ? implicitHeight : 0
+                    Layout.maximumWidth: root.maxModuleWidth
+
+                    sourceComponent: root.componentForModule(modelData.id)
+
+                    property var modConfig: modelData
+                    property var modBarWindow: root.barWindow
+
+                    onLoaded: function(loadedItem) {
+                        if (loadedItem) {
+                            loadedItem.config = modConfig
+                            loadedItem.barWindow = modBarWindow
+                            if (loadedItem.hasOwnProperty("isVertical"))
+                                loadedItem.isVertical = true
                         }
                     }
                 }

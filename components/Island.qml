@@ -11,14 +11,14 @@ Rectangle {
     // Горизонтальний режим: висота = висота панелі, ширина = ширина вмісту.
     // Вертикальний режим: ширина = висота панелі, висота = висота вмісту.
     implicitHeight: PanelController.isVertical
-        ? (contentItem ? contentItem.implicitHeight : Config.panelHeight)
+        ? (contentItem ? contentItem.implicitHeight : PanelController.verticalBarThickness)
         : (flat ? Math.max(20, Config.panelHeight - 6) : Config.panelHeight)
     implicitWidth: PanelController.isVertical
-        ? (contentItem ? contentItem.implicitWidth : Config.panelHeight)
+        ? PanelController.verticalBarThickness
         : (contentItem ? contentItem.implicitWidth : Config.panelHeight * 2)
     readonly property bool flat: Config.panelBackground || Config.panelBarStyle === "solid"
     clip: !flat
-    radius: flat ? 0 : Math.min(Config.panelIslandRadius, height / 2)
+    radius: flat ? 0 : Math.min(Config.panelIslandRadius, Math.min(width, height) / 2)
 
     color: flat ? "transparent" : (Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf ? "transparent" : Theme.glassBg)
     border.color: flat ? "transparent" : Theme.glassBorder

@@ -8,15 +8,19 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int btnH: root.isVertical ? Math.min(root.h, root.vMaxW) : root.h
+    readonly property bool iconOnly: root.isVertical || modDisplay === "icon"
     readonly property bool aiActive: barWindow ? barWindow.aiActive : false
 
-    implicitHeight: h
-    implicitWidth: modDisplay === "icon" ? h : (aiRow.implicitWidth + 16)
+    implicitHeight: root.btnH
+    implicitWidth: root.iconOnly ? root.btnH : (aiRow.implicitWidth + 16)
 
     Rectangle {
         id: aiBtnCard
@@ -45,12 +49,12 @@ Item {
             spacing: 5
 
             Text {
-                visible: root.modDisplay !== "text"
+                visible: root.isVertical || root.modDisplay !== "text"
                 text: "✦"
                 color: root.aiActive ? Theme.accentSecondary
                     : (aiMa.containsMouse ? Theme.accentSecondary : Theme.accent)
                 font.family: Theme.fontUi
-                font.pixelSize: Math.max(14, Math.round(root.h * 0.54))
+                font.pixelSize: Math.max(14, Math.round(root.btnH * 0.54))
                 rotation: aiMa.containsMouse || root.aiActive ? 15 : 0
                 Behavior on rotation {
                     NumberAnimation { duration: Theme.animNormal; easing.type: Theme.easingSpring }
@@ -60,7 +64,7 @@ Item {
             }
 
             Text {
-                visible: root.modDisplay !== "icon"
+                visible: !root.iconOnly
                 text: I18n.t(root.modSize === "expanded" ? "bar.barai.ai_assistant" : "bar.barai.ai_short")
                 color: root.aiActive ? Theme.accentSecondary : Theme.text
                 font.family: Theme.fontMono

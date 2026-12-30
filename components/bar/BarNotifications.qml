@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import ".."
 
@@ -7,11 +8,15 @@ Item {
 
     property var config: ({})
     property var barWindow: null
+    property bool isVertical: PanelController.isVertical
 
     readonly property string modSize: config && config.size ? config.size : "normal"
     readonly property string modDisplay: config && config.display ? config.display : "icon"
 
     readonly property int h: barWindow ? barWindow.btnSize : 28
+    readonly property int vMaxW: barWindow ? barWindow.maxModuleWidth : Math.max(28, PanelController.verticalBarThickness - 8)
+    readonly property int btnH: root.isVertical ? Math.min(root.h, root.vMaxW) : root.h
+    readonly property bool iconOnly: root.isVertical || modDisplay === "icon"
     readonly property int unread: NotificationService.unreadCount
     readonly property bool hasUnread: unread > 0
     readonly property bool sharingActive: !Config.videoShowcaseMode
@@ -25,8 +30,8 @@ Item {
         _prevUnread = unread
     }
 
-    implicitHeight: h
-    implicitWidth: modDisplay === "icon" ? h : (notifRow.implicitWidth + 14)
+    implicitHeight: root.btnH
+    implicitWidth: root.iconOnly ? root.btnH : (notifRow.implicitWidth + 14)
 
     Rectangle {
         id: bellBtn
@@ -92,8 +97,8 @@ Item {
             spacing: 5
 
             Item {
-                visible: root.modDisplay !== "text"
-                width: Math.max(12, Math.round(root.h * 0.53))
+                visible: root.isVertical || root.modDisplay !== "text"
+                width: Math.max(12, Math.round(root.btnH * 0.53))
                 height: width
                 Layout.alignment: Qt.AlignVCenter
 
@@ -108,7 +113,7 @@ Item {
 
                 // Unread badge for icon-only mode
                 Rectangle {
-                    visible: root.hasUnread && root.modDisplay === "icon"
+                    visible: root.hasUnread && root.iconOnly
                     anchors.top: parent.top
                     anchors.right: parent.right
                     anchors.topMargin: -2
@@ -133,7 +138,7 @@ Item {
             }
 
             Text {
-                visible: root.modDisplay !== "icon"
+                visible: !root.iconOnly
                 text: root.hasUnread ? I18n.plural("bar.barnotifications.new", root.unread) : "0"
                 color: root.hasUnread ? Theme.accent : Theme.textMuted
                 font.family: Theme.fontMono
@@ -153,6 +158,10 @@ Item {
                     barWindow.togglePopup("notifications")
             }
         }
+
+        ToolTip.visible: root.isVertical && bellMa.containsMouse && root.hasUnread
+        ToolTip.delay: 450
+        ToolTip.text: I18n.plural("bar.barnotifications.new", root.unread)
     }
 
     onBarWindowChanged: {

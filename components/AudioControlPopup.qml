@@ -21,8 +21,8 @@ import "."
 PopupWindow {
     id: root
 
-    implicitWidth: 430
-    implicitHeight: 620
+    implicitWidth: DisplayScaleService.clampPopupWidth(screen, 430)
+    implicitHeight: DisplayScaleService.clampPopupHeight(screen, 620)
     visible: false
     grabFocus: !Config.screenshotMode
     color: "transparent"
@@ -616,9 +616,19 @@ PopupWindow {
 
         opacity: root.visible ? 1 : 0
         scale: root.visible ? 1 : 0.97
+        transformOrigin: PanelController.barEdge === "bottom" ? Item.Bottom
+            : (PanelController.barEdge === "left" ? Item.Left
+                : (PanelController.barEdge === "right" ? Item.Right : Item.Top))
 
         transform: Translate {
-            y: root.visible ? 0 : -10
+            x: root.visible ? 0 : (PanelController.popupDirection === "right" ? -10 : (PanelController.popupDirection === "left" ? 10 : 0))
+            y: root.visible ? 0 : (PanelController.popupDirection === "down" ? -10 : (PanelController.popupDirection === "up" ? 10 : 0))
+            Behavior on x {
+                NumberAnimation {
+                    duration: Theme.animNormal
+                    easing.type: Theme.easingStandard
+                }
+            }
             Behavior on y {
                 NumberAnimation {
                     duration: Theme.animNormal
@@ -1005,6 +1015,7 @@ PopupWindow {
 
                     // Компактний швидкий еквалайзер PipeWire (Flat / Bass / Voice / Night)
                     Rectangle {
+                        visible: MediaAudioService.isPipeWire
                         Layout.fillWidth: true
                         Layout.preferredHeight: 38
                         radius: Theme.radiusMd
@@ -1483,6 +1494,7 @@ PopupWindow {
 
                     // Voice Check (тест голосу + шумоподавлення PipeWire/RNNoise)
                     Rectangle {
+                        visible: MediaAudioService.isPipeWire
                         Layout.fillWidth: true
                         Layout.preferredHeight: 40
                         radius: Theme.radiusMd

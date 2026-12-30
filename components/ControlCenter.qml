@@ -114,12 +114,13 @@ PanelWindow {
     // --- Основное окно ---
     Rectangle {
         id: ccPanel
-        // Центр экрана, поднятый на 40px — работает на любом разрешении
+        // Центроване у вільній області екрана (без перекриття панелі на top/bottom/left/right)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: -40
-        width: Math.min(1060, parent.width - 96)
-        height: Math.min(660, parent.height - 96)
+        anchors.horizontalCenterOffset: Math.round((PanelController.barClearanceLeft - PanelController.barClearanceRight) / 2)
+        anchors.verticalCenterOffset: Math.round((PanelController.barClearanceTop - PanelController.barClearanceBottom) / 2)
+        width: DisplayScaleService.clampPopupWidth(ccWindow.screen, 1060)
+        height: DisplayScaleService.clampPopupHeight(ccWindow.screen, 660)
         radius: Theme.radiusXl
         color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassPopupSolid
         border.color: Theme.glassBorder
