@@ -171,7 +171,6 @@ PanelWindow {
             ThemeEffectOverlay {
                 radius: card.radius
                 maxParticles: 10
-                showWinterCap: true
                 showBorder: false
                 visible: osdWindow._wantVisible
             }

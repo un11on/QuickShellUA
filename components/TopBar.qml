@@ -710,9 +710,12 @@ PanelWindow {
         opacity: barContent.opacity
         anchors.fill: parent
         radius: barWindow.isFlushSolidBar ? 0 : Math.min(Config.panelRadius, Math.min(barWindow.width, barWindow.height) / 2)
-        color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : Theme.glassBg
-        border.color: Theme.glassBorder
+        color: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg ? "transparent" : WallpaperPaletteService.barSurfaceColor
+        border.color: WallpaperPaletteService.barBorderColor
         border.width: barWindow.isFlushSolidBar ? 0 : 1
+
+        Behavior on color { ColorAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animNormal; easing.type: Theme.easingStandard } }
 
         GradientBg {
             anchors.fill: parent
@@ -720,7 +723,7 @@ PanelWindow {
             enabled: Theme.cfgGradientEnabled && Theme.cfgGradientApplyBg
             intensity: Theme.cfgGradientIntensity
             target: "bg"
-            solidColor: Theme.glassBg
+            solidColor: WallpaperPaletteService.barSurfaceColor
             radius: parent.radius
             clip: true
         }
@@ -729,15 +732,26 @@ PanelWindow {
             radius: parent.radius
             maxParticles: 12
             showParticles: false
+            showGarland: false
             allowPulse: false
-            showWinterCap: barWindow.isSolidBar
             showBorder: !barWindow.isFlushSolidBar
+        }
+
+        // Статичний (0.0% idle CPU) зимовий декор і гірлянда для суцільної панелі (solid)
+        WinterBarDecor {
+            radius: parent.radius
+            isIsland: false
+            panelPosition: PanelController.panelPosition
+            leftClearance: leftZone.visible ? leftZone.x : (centerZone.visible ? centerZone.x : barWindow.width * 0.5)
+            rightClearance: rightZone.visible
+                ? Math.max(0, barWindow.width - rightZone.x - rightZone.width)
+                : (centerZone.visible ? Math.max(0, barWindow.width - centerZone.x - centerZone.width) : barWindow.width * 0.5)
         }
 
         // Тонка межа на внутрішньому краї суцільної панелі, коли відступи = 0
         Rectangle {
             visible: barWindow.isFlushSolidBar
-            color: Theme.glassBorder
+            color: WallpaperPaletteService.barBorderColor
             anchors.left: PanelController.isHorizontal ? parent.left
                         : (PanelController.panelPosition === "right" ? parent.left : undefined)
             anchors.right: PanelController.isHorizontal ? parent.right

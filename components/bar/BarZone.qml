@@ -68,6 +68,7 @@ Item {
         id: island
         anchors.fill: parent
         direction: root.isVertical ? "column" : "row"
+        zoneName: root.zoneName
         visible: root.hasVisibleContent
         contentItem: zoneLoader.item
 

@@ -491,7 +491,9 @@ PopupWindow {
             anchors.margins: 1
             radius: Math.max(0, Theme.radiusXl - 1)
             maxParticles: 16
-            showSnowmen: false
+            showWinterBaubles: true
+            baublesPlacement: "right"
+            baublesRightInset: 88
             visible: history.visible
             suspended: !history.visible
         }

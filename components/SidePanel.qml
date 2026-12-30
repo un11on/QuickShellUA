@@ -36,6 +36,7 @@ ShellOverlayWindow {
 
     property string activeTab: (Config.settings && Config.settings.SidePanel && Config.settings.SidePanel.lastTab)
         ? String(Config.settings.SidePanel.lastTab) : "intelligence"
+    property string pendingQrMode: ""
 
     readonly property var tabsModel: [
         { id: "intelligence", icon: "✦",  label: I18n.t("sidepanel.tabs.intelligence") },
@@ -79,7 +80,14 @@ ShellOverlayWindow {
     }
 
     function selectTab(tabId) {
-        const id = String(tabId || "").trim().toLowerCase()
+        const raw = String(tabId || "").trim().toLowerCase()
+        let id = raw
+        if (raw.indexOf("qr:") === 0) {
+            id = "qr"
+            const sub = raw.slice(3).trim()
+            if (sub === "qr" || sub === "codec" || sub === "gen" || sub === "regex" || sub === "net")
+                root.pendingQrMode = sub
+        }
         let valid = false
         for (let i = 0; i < root.tabsModel.length; ++i) {
             if (root.tabsModel[i].id === id) {
@@ -90,6 +98,10 @@ ShellOverlayWindow {
         if (!valid)
             return
         root.activeTab = id
+        if (id === "qr" && root.pendingQrMode !== "" && qrTabLoader.item) {
+            qrTabLoader.item.activeMode = root.pendingQrMode
+            root.pendingQrMode = ""
+        }
         Config.setProp("SidePanel.lastTab", id)
     }
 
@@ -195,6 +207,9 @@ ShellOverlayWindow {
                     radius: Theme.radiusLg
                     showParticles: false
                     showBorder: false
+                    showWinterBaubles: true
+                    baublesPlacement: "right"
+                    baublesRightInset: 76
                     suspended: !root.opened
                 }
 
@@ -371,10 +386,17 @@ ShellOverlayWindow {
                         }
 
                         Loader {
+                            id: qrTabLoader
                             anchors.fill: parent
                             active: root.shown && root.activeTab === "qr"
                             visible: active
                             source: Qt.resolvedUrl("sidebar/QrTab.qml")
+                            onLoaded: {
+                                if (root.pendingQrMode !== "" && item) {
+                                    item.activeMode = root.pendingQrMode
+                                    root.pendingQrMode = ""
+                                }
+                            }
                         }
                     }
                 }

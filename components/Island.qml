@@ -5,6 +5,7 @@ import "."
 Rectangle {
     id: root
     property string direction: "row"   // "row" | "column"
+    property string zoneName: "center" // "left" | "center" | "right"
     property Item contentItem: null    // Set from TopBar.qml to the GridLayout inside
 
     // Висота і ширина залежно від напрямку панелі та вмісту.
@@ -20,8 +21,8 @@ Rectangle {
     clip: !flat
     radius: flat ? 0 : Math.min(Config.panelIslandRadius, Math.min(width, height) / 2)
 
-    color: flat ? "transparent" : (Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf ? "transparent" : Theme.glassBg)
-    border.color: flat ? "transparent" : Theme.glassBorder
+    color: flat ? "transparent" : (Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf ? "transparent" : WallpaperPaletteService.barSurfaceColor)
+    border.color: flat ? "transparent" : WallpaperPaletteService.barBorderColor
     border.width: flat ? 0 : 1
 
     GradientBg {
@@ -31,13 +32,22 @@ Rectangle {
         enabled: !root.flat && Theme.cfgGradientEnabled && Theme.cfgGradientApplySurf
         intensity: Theme.cfgGradientIntensity
         target: "surf"
-        solidColor: Theme.glassBg
+        solidColor: WallpaperPaletteService.barSurfaceColor
         clip: true
     }
 
     ThemeBorderGlow {
         radius: root.radius
         visible: !root.flat
+    }
+
+    // Статичний (0.0% idle CPU) зимовий декор і гірлянда всередині капсул-острівців (islands)
+    WinterBarDecor {
+        visible: !root.flat
+        radius: root.radius
+        isIsland: true
+        zoneName: root.zoneName
+        panelPosition: PanelController.panelPosition
     }
 
     Behavior on radius {

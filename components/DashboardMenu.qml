@@ -210,9 +210,11 @@ PopupWindow {
             z: 0
             radius: Math.max(0, Theme.radiusXl - 1)
             maxParticles: 20
-            showWinterCap: true
             showAurora: true
-            showSnowmen: false
+            showWinterBaubles: true
+            showFestiveDecor: true
+            baublesPlacement: "right"
+            baublesRightInset: 48
             visible: root.visible
             suspended: root.panelAnimating
         }

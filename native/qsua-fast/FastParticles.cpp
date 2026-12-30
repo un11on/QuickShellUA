@@ -106,7 +106,8 @@ FastParticles::Mode FastParticles::parseMode(const QString &m) {
 }
 
 bool FastParticles::shouldAnimate() const {
-    return m_running && !m_paused && isVisible() && m_count > 0 && width() > 0.5 && height() > 0.5;
+    const bool hasAny = (m_particlesEnabled && m_count > 0) || m_bokehEnabled;
+    return m_running && !m_paused && isVisible() && hasAny && width() > 0.5 && height() > 0.5;
 }
 
 float FastParticles::nextRand() {
@@ -181,6 +182,56 @@ void FastParticles::setSecondaryColor(const QColor &color) {
         update();
 }
 
+void FastParticles::setParticlesEnabled(bool enabled) {
+    if (m_particlesEnabled == enabled)
+        return;
+    m_particlesEnabled = enabled;
+    if (!shouldAnimate())
+        m_fpsTimer.stop();
+    emit particlesEnabledChanged();
+    update();
+}
+
+void FastParticles::setBokehEnabled(bool enabled) {
+    if (m_bokehEnabled == enabled)
+        return;
+    m_bokehEnabled = enabled;
+    if (m_bokehEnabled && m_bokehOrbs.empty())
+        m_bokehNeedsRespawn = true;
+    if (!shouldAnimate())
+        m_fpsTimer.stop();
+    emit bokehEnabledChanged();
+    update();
+}
+
+void FastParticles::setBokehIntensity(qreal intensity) {
+    const qreal clamped = std::clamp<qreal>(intensity, 0.1, 1.5);
+    if (qFuzzyCompare(m_bokehIntensity, clamped))
+        return;
+    m_bokehIntensity = clamped;
+    emit bokehIntensityChanged();
+    if (m_running && m_bokehEnabled && isVisible())
+        update();
+}
+
+void FastParticles::setBokehColor(const QColor &color) {
+    if (m_bokehColor == color)
+        return;
+    m_bokehColor = color;
+    emit bokehColorChanged();
+    if (m_running && m_bokehEnabled && isVisible())
+        update();
+}
+
+void FastParticles::setBokehSecondaryColor(const QColor &color) {
+    if (m_bokehSecondaryColor == color)
+        return;
+    m_bokehSecondaryColor = color;
+    emit bokehSecondaryColorChanged();
+    if (m_running && m_bokehEnabled && isVisible())
+        update();
+}
+
 void FastParticles::setRunning(bool running) {
     if (m_running == running)
         return;
@@ -246,15 +297,36 @@ void FastParticles::spawnParticle(Particle &p, float w, float h, bool randomY) {
     p.tumble = nextRand() * kTwoPi;
 
     switch (m_modeEnum) {
-    case Mode::Snow:
+    case Mode::Snow: {
+        // Explicit 3-layer atmospheric depth:
+        //   • 52% far mist-fine flakes (small, slow, low opacity)
+        //   • 34% mid flakes (balanced size & gentle wind sway)
+        //   • 14% rare soft foreground flakes (larger, softly diffused)
+        const float tier = nextRand();
+        if (tier < 0.52f) {
+            p.depth = 0.16f + 0.20f * nextRand();
+            p.size = 1.05f + nextRand() * 0.75f;
+            p.vxBias = (nextRand() - 0.5f) * 8.0f;
+            p.vyBias = 14.0f + nextRand() * 12.0f;
+            p.phaseSpeed = 0.55f + nextRand() * 0.7f;
+        } else if (tier < 0.86f) {
+            p.depth = 0.44f + 0.28f * nextRand();
+            p.size = 1.95f + nextRand() * 1.15f;
+            p.vxBias = (nextRand() - 0.5f) * 14.0f;
+            p.vyBias = 28.0f + nextRand() * 16.0f;
+            p.phaseSpeed = 0.75f + nextRand() * 0.9f;
+        } else {
+            p.depth = 0.80f + 0.20f * nextRand();
+            p.size = 3.5f + nextRand() * 1.6f;
+            p.vxBias = (nextRand() - 0.5f) * 18.0f;
+            p.vyBias = 40.0f + nextRand() * 18.0f;
+            p.phaseSpeed = 0.65f + nextRand() * 0.8f;
+        }
         p.x = nextRand() * w;
-        p.y = randomY ? (nextRand() * h) : (-12.0f - nextRand() * 32.0f);
-        p.size = 1.6f + p.depth * 3.4f;
-        p.phaseSpeed = 0.8f + nextRand() * 1.4f;
-        p.rotSpeed = (nextRand() - 0.5f) * 1.2f;
-        p.vxBias = (nextRand() - 0.5f) * 18.0f;
-        p.vyBias = 28.0f + p.depth * 56.0f;
+        p.y = randomY ? (nextRand() * h) : (-14.0f - nextRand() * 36.0f);
+        p.rotSpeed = (nextRand() - 0.5f) * 0.8f;
         break;
+    }
     case Mode::Rain:
         p.x = nextRand() * (w + 180.0f) - 90.0f;
         p.y = randomY ? (nextRand() * h) : (-20.0f - nextRand() * 80.0f);
@@ -316,6 +388,60 @@ void FastParticles::ensureParticles(float w, float h) {
     }
 }
 
+void FastParticles::ensureBokeh(float w, float h) {
+    constexpr size_t kOrbCount = 14;
+    constexpr size_t kSparkleCount = 22;
+
+    if (m_bokehNeedsRespawn || m_bokehOrbs.size() != kOrbCount || m_sparkles.size() != kSparkleCount) {
+        m_bokehOrbs.resize(kOrbCount);
+        const float minDim = std::min(w, h);
+        for (size_t i = 0; i < kOrbCount; ++i) {
+            BokehOrb &o = m_bokehOrbs[i];
+            o.x = nextRand() * w;
+            // Concentrate soft bokeh gently across the upper 65% and edges
+            o.y = (i < 10) ? (nextRand() * h * 0.58f) : (h * 0.30f + nextRand() * h * 0.65f);
+            o.radius = std::clamp(minDim * (0.042f + nextRand() * 0.052f), 32.0f, 92.0f);
+            o.phase = nextRand() * kTwoPi;
+            o.phaseSpeed = 0.16f + nextRand() * 0.24f;
+            o.vx = (nextRand() - 0.5f) * 5.0f;
+            o.vy = (nextRand() - 0.5f) * 3.0f;
+            o.alphaBase = 0.040f + nextRand() * 0.068f;
+            o.colorMix = nextRand();
+        }
+
+        m_sparkles.resize(kSparkleCount);
+        for (size_t i = 0; i < kSparkleCount; ++i) {
+            FrostSparkle &s = m_sparkles[i];
+            s.x = nextRand() * w;
+            // Rare diamond-dust frost sparkles near the upper portion of the screen
+            s.y = nextRand() * h * 0.44f;
+            s.size = 1.15f + nextRand() * 1.15f;
+            s.phase = nextRand() * kTwoPi;
+            s.phaseSpeed = 0.45f + nextRand() * 0.75f;
+            s.colorMix = nextRand();
+        }
+        m_bokehNeedsRespawn = false;
+        m_bokehW = w;
+        m_bokehH = h;
+        return;
+    }
+
+    if (m_bokehW > 0.5f && m_bokehH > 0.5f && (std::fabs(w - m_bokehW) > 1.0f || std::fabs(h - m_bokehH) > 1.0f)) {
+        const float sx = w / m_bokehW;
+        const float sy = h / m_bokehH;
+        for (auto &o : m_bokehOrbs) {
+            o.x *= sx;
+            o.y *= sy;
+        }
+        for (auto &s : m_sparkles) {
+            s.x *= sx;
+            s.y *= sy;
+        }
+        m_bokehW = w;
+        m_bokehH = h;
+    }
+}
+
 QSGNode *FastParticles::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
     auto *node = static_cast<QSGGeometryNode *>(oldNode);
     QSGGeometry *geometry = nullptr;
@@ -337,9 +463,11 @@ QSGNode *FastParticles::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
 
     const float w = static_cast<float>(width());
     const float h = static_cast<float>(height());
+    const bool wantParticles = m_particlesEnabled && m_count > 0;
+    const bool wantBokeh = m_bokehEnabled;
 
     // Strict idle discipline: clear vertices when stopped/hidden, freeze on pause, 0 update() calls.
-    if (!m_running || !isVisible() || m_count <= 0 || w <= 0.5f || h <= 0.5f) {
+    if (!m_running || !isVisible() || (!wantParticles && !wantBokeh) || w <= 0.5f || h <= 0.5f) {
         if (geometry->vertexCount() != 0) {
             geometry->allocate(0);
             node->markDirty(QSGNode::DirtyGeometry);
@@ -353,9 +481,12 @@ QSGNode *FastParticles::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         return node;
     }
 
-    ensureParticles(w, h);
+    if (wantParticles)
+        ensureParticles(w, h);
+    if (wantBokeh)
+        ensureBokeh(w, h);
 
-    float dt = 1.0f / 60.0f;
+    float dt = 1.0f / 30.0f;
     if (!m_timerActive || !m_frameTimer.isValid()) {
         m_frameTimer.start();
         m_timerActive = true;
@@ -367,45 +498,95 @@ QSGNode *FastParticles::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     const float spd = static_cast<float>(m_speed);
     const float windPx = static_cast<float>(m_wind) * 90.0f;
     const float turb = static_cast<float>(m_turbulence);
-    const size_t n = m_particles.size();
+    const size_t n = wantParticles ? m_particles.size() : 0;
 
-    if (m_modeEnum == Mode::Snow) {
-        // 6-sided soft crystal (6 triangles = 18 vertices per flake)
-        geometry->allocate(static_cast<int>(n) * 18);
-        auto *v = geometry->vertexDataAsColoredPoint2D();
+    // Compute total vertices in a single draw call (bokeh + frost sparkles + active particles)
+    int particleVerts = 0;
+    if (wantParticles && n > 0) {
+        if (m_modeEnum == Mode::Snow) particleVerts = static_cast<int>(n) * 18;
+        else if (m_modeEnum == Mode::Rain) particleVerts = static_cast<int>(n) * 6;
+        else if (m_modeEnum == Mode::Sakura) particleVerts = static_cast<int>(n) * 12;
+        else particleVerts = static_cast<int>(n) * 42;
+    }
+    // Bokeh: 14-sided soft disc (42 verts each); Sparkles: 6-sided halo (18) + 4-sided core (12) = 30 verts each
+    const int bokehVerts = wantBokeh
+        ? static_cast<int>(m_bokehOrbs.size()) * 42 + static_cast<int>(m_sparkles.size()) * 30
+        : 0;
 
+    geometry->allocate(bokehVerts + particleVerts);
+    auto *v = geometry->vertexDataAsColoredPoint2D();
+
+    // 1. Soft winter bokeh discs & rare upper-screen diamond-dust frost sparkles
+    if (wantBokeh) {
+        const float bScale = static_cast<float>(m_bokehIntensity);
+        for (auto &o : m_bokehOrbs) {
+            o.phase += o.phaseSpeed * dt;
+            o.x += (o.vx + windPx * 0.03f) * dt;
+            o.y += o.vy * dt;
+
+            if (o.x < -o.radius) o.x += w + o.radius * 2.0f;
+            else if (o.x > w + o.radius) o.x -= w + o.radius * 2.0f;
+            if (o.y < -o.radius) o.y += h * 0.72f + o.radius * 2.0f;
+            else if (o.y > h + o.radius) o.y -= h + o.radius * 2.0f;
+
+            const float breath = 0.72f + 0.28f * std::sin(o.phase);
+            const QColor c = mixColor(m_bokehColor, m_bokehSecondaryColor, o.colorMix);
+            const float a = std::clamp(o.alphaBase * breath * bScale, 0.0f, 0.14f);
+            const PremulRGBA centerC = toPremul(c, a);
+            const PremulRGBA edgeC = toPremul(c, 0.0f);
+            emitRadialPoly(v, o.x, o.y, o.radius, o.radius, 1.0f, 0.0f, 14, centerC, edgeC);
+        }
+
+        for (auto &s : m_sparkles) {
+            s.phase += s.phaseSpeed * dt;
+            const float wave = std::max(0.0f, std::sin(s.phase));
+            // Sharp rare twinkle: most sparkles rest dim while a few softly glint
+            const float twinkle = wave * wave * wave * wave * wave * wave;
+            const QColor c = mixColor(QColor(242, 250, 255), m_bokehColor, s.colorMix * 0.55f);
+            const float haloA = std::clamp(0.18f * twinkle * bScale, 0.0f, 0.22f);
+            const float coreA = std::clamp(0.52f * twinkle * bScale, 0.0f, 0.62f);
+
+            const float haloR = s.size * (2.8f + 1.2f * twinkle);
+            const float coreR = s.size * (0.75f + 0.35f * twinkle);
+            emitRadialPoly(v, s.x, s.y, haloR, haloR, 1.0f, 0.0f, 6, toPremul(c, haloA), toPremul(c, 0.0f));
+            emitRadialPoly(v, s.x, s.y, coreR, coreR, 0.7071f, 0.7071f, 4, toPremul(QColor(255, 255, 255), coreA), toPremul(c, coreA * 0.15f));
+        }
+    }
+
+    if (wantParticles && n > 0 && m_modeEnum == Mode::Snow) {
+        // 3-layer soft snow (6 triangles = 18 vertices per flake)
         for (size_t i = 0; i < n; ++i) {
             Particle &p = m_particles[i];
             p.phase += p.phaseSpeed * dt;
             p.rot += p.rotSpeed * dt;
 
-            const float sway = std::sin(p.phase + m_elapsed * 0.4f) * (24.0f * turb * p.depth);
-            const float vx = (windPx * (0.45f + 0.55f * p.depth) + sway + p.vxBias) * spd;
+            const float sway = std::sin(p.phase + m_elapsed * 0.32f) * (18.0f * turb * (0.35f + 0.65f * p.depth));
+            const float vx = (windPx * (0.35f + 0.65f * p.depth) + sway + p.vxBias) * spd;
             const float vy = p.vyBias * spd;
 
             p.x += vx * dt;
             p.y += vy * dt;
 
-            if (p.y > h + 16.0f) {
+            if (p.y > h + 18.0f) {
                 spawnParticle(p, w, h, false);
-            } else if (p.x < -16.0f) {
-                p.x += w + 32.0f;
-            } else if (p.x > w + 16.0f) {
-                p.x -= w + 32.0f;
+            } else if (p.x < -18.0f) {
+                p.x += w + 36.0f;
+            } else if (p.x > w + 18.0f) {
+                p.x -= w + 36.0f;
             }
 
-            const QColor baseC = mixColor(m_color, m_secondaryColor, p.colorMix * 0.45f);
-            const float alpha = 0.25f + 0.65f * p.depth;
+            const QColor baseC = mixColor(m_color, m_secondaryColor, p.colorMix * 0.42f);
+            // Soft foreground flakes have lower alpha so they feel gently defocused, not noisy
+            const float alpha = (p.depth >= 0.78f)
+                ? (0.24f + (p.depth - 0.78f) * 0.65f)
+                : (0.14f + 0.56f * p.depth);
             const PremulRGBA centerC = toPremul(baseC, alpha);
-            const PremulRGBA edgeC = toPremul(baseC, alpha * 0.14f);
+            const PremulRGBA edgeC = toPremul(baseC, p.depth >= 0.78f ? 0.0f : alpha * 0.06f);
             const float r = p.size;
             emitRadialPoly(v, p.x, p.y, r, r, std::cos(p.rot), std::sin(p.rot), 6, centerC, edgeC);
         }
-    } else if (m_modeEnum == Mode::Rain) {
+    } else if (wantParticles && n > 0 && m_modeEnum == Mode::Rain) {
         // Thin slanted raindrop streaks aligned with velocity (2 triangles = 6 vertices per drop)
-        geometry->allocate(static_cast<int>(n) * 6);
-        auto *v = geometry->vertexDataAsColoredPoint2D();
-
         for (size_t i = 0; i < n; ++i) {
             Particle &p = m_particles[i];
             const float vx = (windPx * 1.45f + p.vxBias) * spd;
@@ -454,11 +635,8 @@ QSGNode *FastParticles::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
             v->set(tRx, tRy, tailC.r, tailC.g, tailC.b, tailC.a); ++v;
             v->set(tLx, tLy, tailC.r, tailC.g, tailC.b, tailC.a); ++v;
         }
-    } else if (m_modeEnum == Mode::Sakura) {
+    } else if (wantParticles && n > 0 && m_modeEnum == Mode::Sakura) {
         // Rotating elongated petals with simulated 3D tumble (4 triangles = 12 vertices per petal)
-        geometry->allocate(static_cast<int>(n) * 12);
-        auto *v = geometry->vertexDataAsColoredPoint2D();
-
         for (size_t i = 0; i < n; ++i) {
             Particle &p = m_particles[i];
             p.phase += p.phaseSpeed * dt;
@@ -489,11 +667,8 @@ QSGNode *FastParticles::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
 
             emitRadialPoly(v, p.x, p.y, rx, ry, std::cos(p.rot), std::sin(p.rot), 4, centerC, edgeC);
         }
-    } else {
+    } else if (wantParticles && n > 0) {
         // Mode::Fireflies — wandering glowing orbs: outer 8-gon halo (24 verts) + inner 6-gon core (18 verts) = 42 verts
-        geometry->allocate(static_cast<int>(n) * 42);
-        auto *v = geometry->vertexDataAsColoredPoint2D();
-
         for (size_t i = 0; i < n; ++i) {
             Particle &p = m_particles[i];
             p.phase += p.phaseSpeed * dt;

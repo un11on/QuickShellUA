@@ -593,23 +593,18 @@ QtObject {
         return "frost"
     }
     readonly property real   winterIntensityScale: {
-        var lvl = Config.winterAtmosphereIntensity
-        if (lvl === "gentle") return 0.72
-        if (lvl === "max") return 1.38
-        return 1.05
+        // Плавний множник (0.30..1.20) зі слайдера «Насиченість» (0.20..1.00)
+        var s = Config.winterAtmosphereIntensityScale
+        return 0.18 + Math.max(0.20, Math.min(1.0, s)) * 1.02
     }
     readonly property bool   winterSnowfallActive: winterActive && (winterAtmosphereEnabled ? Config.winterAtmosphereSnowfall : true)
     readonly property real   winterSnowDensity: {
-        var lvl = Config.winterAtmosphereIntensity
-        if (lvl === "gentle") return 0.48
-        if (lvl === "max") return 1.25
-        return 0.85
+        var s = Config.winterAtmosphereIntensityScale
+        return 0.35 + Math.max(0.20, Math.min(1.0, s)) * 0.75
     }
     readonly property real   winterSnowSpeed: {
-        var lvl = Config.winterAtmosphereIntensity
-        if (lvl === "gentle") return 0.85
-        if (lvl === "max") return 1.20
-        return 1.0
+        var s = Config.winterAtmosphereIntensityScale
+        return 0.75 + Math.max(0.20, Math.min(1.0, s)) * 0.35
     }
     readonly property bool   winterGarlandActive: winterActive && (winterAtmosphereEnabled
         ? Config.winterAtmosphereGarland
@@ -675,17 +670,87 @@ QtObject {
         }
         return root.isLightTheme ? "rgba(38, 62, 52, 0.78)" : "rgba(180, 215, 200, 0.45)"
     }
-    readonly property bool   winterSnowmenActive: winterActive && (winterAtmosphereEnabled
-        ? Config.winterAtmosphereSnowmen
-        : (winterVariant === "garland"))
-    readonly property bool   winterFrostCapsActive: winterActive && (winterAtmosphereEnabled
-        ? Config.winterAtmosphereFrostCaps
+    // Єдина палітра святкового декору (кульки, банти, шарф, льодяники),
+    // синхронізована з вибором «Колір гірлянди» (classic / theme / icy).
+    function festiveDecorPalette() {
+        var pal = String(root.winterGarlandPalette || "classic").toLowerCase()
+        if (pal === "theme") {
+            var a1 = root._rgbTriplet(root.accent)
+            var a2 = root._rgbTriplet(root.accentSecondary)
+            var a3 = root._rgbTriplet(root._mix(root.accent, root.text, 0.42))
+            var rib = root._rgbTriplet(root._mix(root.text, "#ffffff", 0.35))
+            return {
+                baubles: [a1, a3, a2],
+                cap: [215, 224, 236],
+                scarf: a1,
+                gift1Box: a1,
+                gift1Ribbon: rib,
+                gift2Box: a2,
+                gift2Ribbon: a3,
+                candyStripe: a1
+            }
+        }
+        if (pal === "icy") {
+            return {
+                baubles: [
+                    [110, 198, 245], // icy sky blue
+                    [206, 222, 238], // frosted silver
+                    [78,  144, 218]  // crystal sapphire
+                ],
+                cap: [224, 236, 248],
+                scarf: [92, 178, 232],
+                gift1Box: [74, 134, 198],
+                gift1Ribbon: [228, 244, 255],
+                gift2Box: [174, 206, 232],
+                gift2Ribbon: [68, 132, 198],
+                candyStripe: [92, 180, 235]
+            }
+        }
+        return {
+            baubles: [
+                [202, 58,  74],  // deep festive crimson
+                [218, 168, 78],  // brushed warm gold
+                [48,  128, 98]   // deep pine emerald
+            ],
+            cap: [224, 192, 124],
+            scarf: [198, 56, 72],
+            gift1Box: [44, 118, 90],
+            gift1Ribbon: [228, 184, 96],
+            gift2Box: [188, 54, 70],
+            gift2Ribbon: [242, 220, 172],
+            candyStripe: [208, 58, 74]
+        }
+    }
+
+    readonly property bool   winterFrostGlassActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereFrostGlass
         : (winterVariant === "crystal" || winterVariant === "light_crystal" || winterVariant === "garland"))
+    readonly property bool   winterBokehActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereWinterBokeh
+        : (winterVariant === "starry" || winterVariant === "crystal" || winterVariant === "aurora"))
     readonly property bool   winterAuroraActive: winterActive && (winterAtmosphereEnabled
         ? Config.winterAtmosphereAurora
         : (winterVariant === "aurora"))
+    readonly property bool   winterMoodActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereWinterMood
+        : true)
+    readonly property string winterMoodPreset: Config.winterAtmosphereWinterMoodPreset
+    readonly property bool   winterBaublesActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereWinterBaubles
+        : (winterVariant === "garland"))
+    readonly property bool   winterFestiveDecorActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereWinterFestiveDecor
+        : (winterVariant === "garland"))
+    readonly property bool   winterBarDecorActive: winterActive && (winterAtmosphereEnabled
+        ? Config.winterAtmosphereWinterBarDecor
+        : (winterVariant === "garland" || winterVariant === "crystal" || winterVariant === "light_crystal"))
     readonly property bool   winterStarryActive: winterActive && (winterEffectivePreset === "polar" || winterVariant === "starry")
-    readonly property bool   desktopSnowfallActive: winterActive && (winterSnowfallActive || winterAuroraActive || winterSnowmenActive)
+    readonly property bool   winterWallpaperActive: winterActive && (winterSnowfallActive || winterBokehActive || winterMoodActive)
+    readonly property bool   winterAnyFeatureActive: winterActive && (winterSnowfallActive
+        || winterFrostGlassActive || winterBokehActive || winterAuroraActive
+        || winterGarlandActive || winterMoodActive || winterBaublesActive
+        || winterFestiveDecorActive || winterBarDecorActive)
+    readonly property bool   desktopSnowfallActive: winterWallpaperActive
     readonly property string effectTitle: activeEffect.title || I18n.t("theme.default_effect_title")
 
     // Display-only theme name; activeThemeName stays an internal lookup key.

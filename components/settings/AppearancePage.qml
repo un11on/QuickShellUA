@@ -553,12 +553,14 @@ Item {
             appearanceRoot.activeTab = 0
         else if (sid === "appearance.colors" || sid === "appearance.opacity"
                  || sid === "appearance.borders" || sid === "appearance.fonts"
-                 || sid === "appearance.reset")
+                 || sid === "appearance.reset" || sid === "appearance.wallpaper_palette")
             appearanceRoot.activeTab = 1
         else if (sid === "appearance.gradient")
             appearanceRoot.activeTab = 2
         else if (sid === "appearance.effects")
             appearanceRoot.activeTab = 3
+        else if (sid === "appearance.winter")
+            appearanceRoot.activeTab = 4
         appearanceRoot._syncSidebarSubItem()
     }
 
@@ -756,6 +758,10 @@ Item {
             spacing: Theme.spaceLg
 
             SettingsSearchAnchor { settingId: "appearance.colors,appearance.opacity,appearance.borders,appearance.fonts,appearance.reset" }
+
+            WallpaperPaletteCard {
+                Layout.fillWidth: true
+            }
 
             // Групи кольорів (заголовок 13px SemiBold над кожною групою, без декоративних точок і капслока)
             Repeater {

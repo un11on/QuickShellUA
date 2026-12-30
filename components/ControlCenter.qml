@@ -143,7 +143,10 @@ PanelWindow {
             radius: Math.max(0, ccPanel.radius - 1)
             maxParticles: 20
             showAurora: true
-            showSnowmen: false
+            showWinterBaubles: true
+            showFestiveDecor: true
+            baublesPlacement: "right"
+            baublesRightInset: 54
             visible: ccWindow.visible
             suspended: !ccWindow.visible || ccPanel.opacity < 0.99
         }

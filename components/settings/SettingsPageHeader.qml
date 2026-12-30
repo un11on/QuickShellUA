@@ -26,6 +26,7 @@ RowLayout {
 
     ColumnLayout {
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         spacing: 2
 
         Text {
@@ -53,8 +54,11 @@ RowLayout {
     Rectangle {
         visible: hdr.actionText.length > 0
         Layout.alignment: Qt.AlignVCenter
-        height: 30
-        width: actRow.implicitWidth + 18
+        Layout.preferredHeight: 30
+        Layout.preferredWidth: Math.ceil(actRow.implicitWidth) + 20
+        Layout.minimumWidth: Math.ceil(actRow.implicitWidth) + 20
+        implicitHeight: 30
+        implicitWidth: Math.ceil(actRow.implicitWidth) + 20
         radius: Theme.radiusSm
         opacity: hdr.actionEnabled ? 1.0 : 0.45
         color: actMa.containsMouse && hdr.actionEnabled

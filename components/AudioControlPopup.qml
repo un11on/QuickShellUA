@@ -665,7 +665,6 @@ PopupWindow {
             anchors.margins: 1
             radius: Math.max(0, Theme.radiusXl - 1)
             maxParticles: 18
-            showSnowmen: false
             visible: root.visible
             suspended: root.animating
         }

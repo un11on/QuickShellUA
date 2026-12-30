@@ -131,13 +131,11 @@ PopupWindow {
             }
         }
 
-        // Theme / Winter Atmosphere decorative overlay (pauses when hidden;
-        // snowmen disabled inside compact CapsulePopup so footer Power button stays clear)
+        // Theme / Winter Atmosphere decorative overlay (pauses when hidden)
         ThemeEffectOverlay {
             radius: cardBg.radius
             showParticles: false
             showBorder: false
-            showSnowmen: false
             suspended: !pop.visible
         }
 

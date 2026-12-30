@@ -89,7 +89,6 @@ Item {
         radius: Math.max(0, root.radius - 1)
         maxParticles: 15
         showBorder: false
-        showSnowmen: false
         visible: root.visible
         suspended: !root.visible
     }

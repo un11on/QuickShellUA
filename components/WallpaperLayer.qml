@@ -347,20 +347,19 @@ Scope {
                 }
             }
 
-            // Desktop winter fairytale (snowfall / snowmen / aurora):
+            // Winter atmosphere on wallpaper (3-layer snowfall / bokeh & sparkles / winter mood):
             // Lives on WlrLayer.Background (strictly UNDER all app windows).
-            // Pauses ONLY on real fullscreen (games/video) or during wallpaper transition,
-            // so snow stays visible on empty desktop, around floating windows, and through
-            // translucent terminals (kitty).
+            // Pauses on fullscreen or wallpaper transition; zero timers when disabled or mood-only.
             readonly property bool _fullscreenPaused: EffectGovernor.fullscreenActive || HyprService.fullscreen
 
             WinterBackdropEffect {
                 anchors.fill: parent
                 z: 5
-                active: Theme.winterSnowfallActive && !wallWin._fullscreenPaused && !wallWin.transitioning
+                active: Theme.winterWallpaperActive && !wallWin._fullscreenPaused && !wallWin.transitioning
                 showTopGarland: false
                 allowAurora: false
-                allowSnowmen: false
+                allowBokeh: true
+                allowMood: true
                 allowStars: false
             }
         }

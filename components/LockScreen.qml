@@ -219,17 +219,29 @@ Scope {
                     color: Qt.rgba(Theme.bgCrust.r, Theme.bgCrust.g, Theme.bgCrust.b, Theme.isLightTheme ? 0.36 : 0.48)
                 }
 
-                // Dynamic GPU theme shader overlay (auto-pauses when unlocked)
-                ThemeEffectOverlay {
-                    anchors.fill: parent
-                    suspended: !LockService.locked
-                }
-
-                // Winter fairytale snowfall / aurora / snowmen / festive garland behind lock clock
+                // Winter atmosphere (mood veil / 3-layer snow / bokeh & sparkles / aurora / micro-LED garland)
                 WinterBackdropEffect {
                     anchors.fill: parent
-                    active: LockService.locked && Theme.winterActive
+                    active: LockService.locked && Theme.winterAnyFeatureActive
                     showTopGarland: Theme.winterGarlandActive
+                    allowAurora: true
+                    allowBokeh: true
+                    allowMood: true
+                }
+
+                // Single-instance static frost glass rim & festive decor (baubles + snowman/gifts/candy canes)
+                ThemeEffectOverlay {
+                    anchors.fill: parent
+                    radius: 0
+                    showParticles: false
+                    showBorder: false
+                    showWinterBaubles: true
+                    showFestiveDecor: true
+                    baublesPlacement: "both"
+                    baublesLeftInset: 36
+                    baublesRightInset: 36
+                    festiveHeroScale: true
+                    suspended: !LockService.locked
                 }
 
                 // ---------------- Secondary Monitor Minimalist Clock ----------------

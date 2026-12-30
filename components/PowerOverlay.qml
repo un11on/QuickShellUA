@@ -287,8 +287,11 @@ ShellOverlayWindow {
                 radius: card.radius
                 showParticles: false
                 allowPulse: false
-                showWinterCap: false
                 showBorder: false
+                showWinterBaubles: true
+                showFestiveDecor: true
+                baublesPlacement: "right"
+                baublesRightInset: 50
                 visible: root.shown
             }
 
