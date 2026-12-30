@@ -35,9 +35,25 @@ pm_check_plan() {
         fi
     done
 
+    if !command -v dnf >/dev/null 2>&1 && command -v rpm-ostree >/dev/null 2>&1; then
+        PM_AUTO_INSTALL=0
+        PM_NOTES+=("Fedora Atomic (rpm-ostree) detected: layer packages with 'rpm-ostree install ${core_pkgs[*]}' and reboot, then re-run install.sh.")
+    fi
+
     if ! command -v quickshell >/dev/null 2>&1 && ! command -v qs >/dev/null 2>&1; then
         PM_EXTRA_MISSING+=("quickshell")
         PM_NOTES+=("quickshell on Fedora is installed from repo or COPR errornointernet/quickshell")
+    fi
+
+    local -a fast_missing=()
+    local fpkg=""
+    for fpkg in qt6-qtdeclarative-devel cmake; do
+        if ! rpm -q "$fpkg" >/dev/null 2>&1; then
+            fast_missing+=("$fpkg")
+        fi
+    done
+    if [ "${#fast_missing[@]}" -gt 0 ]; then
+        PM_NOTES+=("Optional for QsuaFast C++ Scene Graph plugin: sudo dnf install -y ${fast_missing[*]}")
     fi
 }
 
@@ -69,6 +85,13 @@ pm_install_quickshell() {
 
 pm_install_deps() {
     pm_check_plan
+    if ! command -v dnf >/dev/null 2>&1 && command -v rpm-ostree >/dev/null 2>&1; then
+        local note=""
+        for note in "${PM_NOTES[@]}"; do
+            warn "$note"
+        done
+        return 1
+    fi
     say "Dependency check (dnf): $PM_SKIPPED already installed (skipped)."
     if [ "${#PM_REPO_MISSING[@]}" -gt 0 ]; then
         say "Installing missing Fedora packages: ${PM_REPO_MISSING[*]}"
@@ -83,6 +106,19 @@ pm_install_deps() {
         fi
     else
         say "All required Fedora core packages are already installed."
+    fi
+
+    # Optional QsuaFast C++ Scene Graph build dependencies (non-fatal)
+    local -a fast_pkgs=()
+    local fpkg=""
+    for fpkg in qt6-qtdeclarative-devel cmake; do
+        if ! rpm -q "$fpkg" >/dev/null 2>&1; then
+            fast_pkgs+=("$fpkg")
+        fi
+    done
+    if [ "${#fast_pkgs[@]}" -gt 0 ]; then
+        sudo dnf install -y "${fast_pkgs[@]}" >/dev/null 2>&1 \
+            || warn "Optional QsuaFast build deps (${fast_pkgs[*]}) not installed; QML fallback will be used."
     fi
 
     # Optional Nerd Font / monospace fallback (non-fatal)

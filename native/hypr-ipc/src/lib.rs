@@ -4,6 +4,8 @@ use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 pub const BATCH_DELIMITER: &str = "\n\n\n";
@@ -270,6 +272,252 @@ pub fn apply_monitors_lua(rules: &[String]) -> Result<String, String> {
     eval(&lua_lines.join("\n"))
 }
 
+// ---------------------------------------------------------------------------
+// Config mode detection: Hyprland 0.57+ Lua config vs classic `hyprland.conf`
+// ---------------------------------------------------------------------------
+
+/// How the running Hyprland session is configured / controlled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigMode {
+    /// Hyprland 0.57+ with Lua config: `eval`, `hl.config`, `hl.monitor`, `hl.dispatch`.
+    Lua,
+    /// Hyprland 0.45–0.56 (or a 0.57+ session on `hyprland.conf`): `keyword`, `dispatch`.
+    Classic,
+}
+
+impl ConfigMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConfigMode::Lua => "lua",
+            ConfigMode::Classic => "classic",
+        }
+    }
+}
+
+/// Raw probe results used by [`decide_config_mode`] (pure, unit-testable).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ModeProbe {
+    /// `eval return 1` was accepted (Lua API present).
+    pub eval_ok: bool,
+    /// `keyword <unknown>` was answered with something other than `unknown request`.
+    pub keyword_supported: bool,
+    /// Parsed `(major, minor)` from `j/version`.
+    pub version: Option<(u32, u32)>,
+    pub has_lua_file: bool,
+    pub has_conf_file: bool,
+}
+
+/// Parse `v0.57.2` / `0.57.2` / `0.45.0-dirty` into `(major, minor)`.
+pub fn parse_version_tuple(s: &str) -> Option<(u32, u32)> {
+    let t = s.trim().trim_start_matches(['v', 'V']);
+    let mut it = t.split(|c: char| !c.is_ascii_digit());
+    let major = it.next()?.parse::<u32>().ok()?;
+    let minor = it.next()?.parse::<u32>().ok()?;
+    Some((major, minor))
+}
+
+/// Decide the config mode from probe data. Deterministic and side-effect free.
+pub fn decide_config_mode(p: &ModeProbe) -> ConfigMode {
+    match (p.eval_ok, p.keyword_supported) {
+        // Lua-only session: `eval` works, legacy `keyword` is gone.
+        (true, false) => return ConfigMode::Lua,
+        // Legacy session: no Lua API, `keyword` works.
+        (false, true) => return ConfigMode::Classic,
+        // 0.57+ that still accepts both: trust the user's config file.
+        (true, true) => {
+            return if p.has_conf_file && !p.has_lua_file {
+                ConfigMode::Classic
+            } else {
+                ConfigMode::Lua
+            };
+        }
+        (false, false) => {}
+    }
+    // Probes inconclusive (socket busy / unavailable): version, then files.
+    match p.version {
+        Some(v) if v >= (0, 57) => ConfigMode::Lua,
+        Some(_) => ConfigMode::Classic,
+        None => {
+            if p.has_conf_file && !p.has_lua_file {
+                ConfigMode::Classic
+            } else {
+                ConfigMode::Lua
+            }
+        }
+    }
+}
+
+/// `$XDG_CONFIG_HOME/hypr` (fallback `$HOME/.config/hypr`).
+pub fn hypr_config_dir() -> PathBuf {
+    let base = env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/tmp".to_string())).join(".config")
+        });
+    base.join("hypr")
+}
+
+// 0 = unknown, 1 = lua, 2 = classic
+static MODE_CACHE: AtomicU8 = AtomicU8::new(0);
+static VERSION_CACHE: Mutex<String> = Mutex::new(String::new());
+
+fn mode_from_u8(v: u8) -> Option<ConfigMode> {
+    match v {
+        1 => Some(ConfigMode::Lua),
+        2 => Some(ConfigMode::Classic),
+        _ => None,
+    }
+}
+
+fn read_version() -> (String, Option<(u32, u32)>) {
+    match request("j/version") {
+        Ok(raw) => {
+            let v: JsonValue = serde_json::from_str(&raw).unwrap_or(JsonValue::Null);
+            let text = v
+                .get("version")
+                .and_then(|x| x.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| v.get("tag").and_then(|x| x.as_str()))
+                .unwrap_or("")
+                .trim()
+                .trim_start_matches('v')
+                .to_string();
+            let tuple = parse_version_tuple(&text);
+            (text, tuple)
+        }
+        Err(_) => (String::new(), None),
+    }
+}
+
+/// Run the one-time probes against the live socket and cache the verdict
+/// (only when Hyprland is reachable). No polling: callers use [`config_mode`].
+pub fn detect_config_mode() -> ConfigMode {
+    let dir = hypr_config_dir();
+    let has_lua_file = dir.join("hyprland.lua").is_file();
+    let has_conf_file = dir.join("hyprland.conf").is_file();
+    let live = is_available();
+    let (version_text, version) = if live { read_version() } else { (String::new(), None) };
+    let eval_ok = live
+        && request("eval return 1")
+            .map(|r| !is_error_response(&r))
+            .unwrap_or(false);
+    let keyword_supported = live
+        && request("keyword qsua:mode_probe 1")
+            .map(|r| !r.trim().eq_ignore_ascii_case("unknown request"))
+            .unwrap_or(false);
+    let mode = decide_config_mode(&ModeProbe {
+        eval_ok,
+        keyword_supported,
+        version,
+        has_lua_file,
+        has_conf_file,
+    });
+    if live && (eval_ok || keyword_supported || version.is_some()) {
+        MODE_CACHE.store(if mode == ConfigMode::Lua { 1 } else { 2 }, Ordering::Relaxed);
+        if let Ok(mut g) = VERSION_CACHE.lock() {
+            *g = version_text;
+        }
+    }
+    mode
+}
+
+/// Cached config mode (detected once on first use, no polling).
+pub fn config_mode() -> ConfigMode {
+    mode_from_u8(MODE_CACHE.load(Ordering::Relaxed)).unwrap_or_else(detect_config_mode)
+}
+
+/// Hyprland version string (`0.57.2`) captured during detection; empty if unknown.
+pub fn hypr_version() -> String {
+    let _ = config_mode();
+    VERSION_CACHE.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// Forget the cached verdict (e.g. after a Hyprland restart).
+pub fn reset_config_mode_cache() {
+    MODE_CACHE.store(0, Ordering::Relaxed);
+    if let Ok(mut g) = VERSION_CACHE.lock() {
+        g.clear();
+    }
+}
+
+fn lua_field(src: &str, key: &str) -> Option<String> {
+    let bytes = src.as_bytes();
+    let mut from = 0usize;
+    while let Some(rel) = src[from..].find(key) {
+        let at = from + rel;
+        let before_ok = at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
+        let rest = src[at + key.len()..].trim_start();
+        if before_ok && rest.starts_with('=') {
+            let val = rest[1..].trim_start();
+            if let Some(q) = val.strip_prefix('"') {
+                return q.find('"').map(|e| q[..e].to_string());
+            }
+            let end = val.find([',', '}']).unwrap_or(val.len());
+            let tok = val[..end].trim();
+            return if tok.is_empty() { None } else { Some(tok.to_string()) };
+        }
+        from = at + key.len();
+    }
+    None
+}
+
+/// Convert a monitor rule (`NAME,WxH@R,XxY,S[,transform,T]`, `NAME,disable` or raw
+/// `hl.monitor({...})`) into the argument of classic `keyword monitor <arg>`.
+pub fn monitor_rule_to_classic(rule: &str) -> Option<String> {
+    let trimmed = rule.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if !trimmed.starts_with("hl.monitor(") {
+        return Some(trimmed.to_string());
+    }
+    let output = lua_field(trimmed, "output")?;
+    if lua_field(trimmed, "disabled").as_deref() == Some("true") {
+        return Some(format!("{output},disable"));
+    }
+    let mode = lua_field(trimmed, "mode").unwrap_or_else(|| "preferred".to_string());
+    let pos = lua_field(trimmed, "position").unwrap_or_else(|| "auto".to_string());
+    let scale = lua_field(trimmed, "scale").unwrap_or_else(|| "1".to_string());
+    let mut out = format!("{output},{mode},{pos},{scale}");
+    if let Some(t) = lua_field(trimmed, "transform").filter(|t| t.parse::<i64>().is_ok()) {
+        out.push_str(&format!(",transform,{t}"));
+    }
+    Some(out)
+}
+
+/// Build the `keyword monitor ...` batch commands for classic Hyprland.
+pub fn classic_monitor_commands(rules: &[String]) -> Vec<String> {
+    rules
+        .iter()
+        .filter_map(|r| monitor_rule_to_classic(r))
+        .map(|arg| format!("keyword monitor {arg}"))
+        .collect()
+}
+
+/// Apply monitor rules through `[[BATCH]] keyword monitor ...` (classic Hyprland).
+pub fn apply_monitors_classic(rules: &[String]) -> Result<String, String> {
+    let cmds = classic_monitor_commands(rules);
+    if cmds.is_empty() {
+        return Ok("ok".to_string());
+    }
+    let resp = batch(&cmds)?;
+    if is_error_response(&resp) {
+        Err(resp.trim().to_string())
+    } else {
+        Ok(resp)
+    }
+}
+
+/// Apply monitor rules using whichever API the running Hyprland supports.
+pub fn apply_monitors(rules: &[String]) -> Result<String, String> {
+    match config_mode() {
+        ConfigMode::Lua => apply_monitors_lua(rules),
+        ConfigMode::Classic => apply_monitors_classic(rules),
+    }
+}
+
 /// Set cursor theme and size via `setcursor <theme> <size>`.
 pub fn setcursor(theme: &str, size: u32) -> Result<String, String> {
     request(&format!("setcursor {theme} {size}"))
@@ -382,5 +630,100 @@ mod tests {
             monitor_rule_to_lua("hl.monitor({ output = \"eDP-1\" })").as_deref(),
             Some("hl.monitor({ output = \"eDP-1\" })")
         );
+    }
+
+    fn probe(eval_ok: bool, kw: bool, v: Option<(u32, u32)>, lua: bool, conf: bool) -> ModeProbe {
+        ModeProbe {
+            eval_ok,
+            keyword_supported: kw,
+            version: v,
+            has_lua_file: lua,
+            has_conf_file: conf,
+        }
+    }
+
+    #[test]
+    fn parses_hyprland_versions() {
+        assert_eq!(parse_version_tuple("v0.57.2"), Some((0, 57)));
+        assert_eq!(parse_version_tuple("0.45.0-dirty"), Some((0, 45)));
+        assert_eq!(parse_version_tuple(""), None);
+        assert_eq!(parse_version_tuple("garbage"), None);
+    }
+
+    #[test]
+    fn detects_lua_mode_on_modern_lua_only_hyprland() {
+        // 0.57.2 Lua-only: eval ok, `keyword` => unknown request.
+        assert_eq!(
+            decide_config_mode(&probe(true, false, Some((0, 57)), true, false)),
+            ConfigMode::Lua
+        );
+        // Probes failed but version/files say Lua.
+        assert_eq!(
+            decide_config_mode(&probe(false, false, Some((0, 58)), false, false)),
+            ConfigMode::Lua
+        );
+        assert_eq!(ConfigMode::Lua.as_str(), "lua");
+    }
+
+    #[test]
+    fn detects_classic_mode_on_legacy_hyprland() {
+        // 0.45–0.56: no eval, keyword works.
+        assert_eq!(
+            decide_config_mode(&probe(false, true, Some((0, 49)), false, true)),
+            ConfigMode::Classic
+        );
+        // Probes inconclusive: version < 0.57 or only hyprland.conf present.
+        assert_eq!(
+            decide_config_mode(&probe(false, false, Some((0, 54)), false, true)),
+            ConfigMode::Classic
+        );
+        assert_eq!(
+            decide_config_mode(&probe(false, false, None, false, true)),
+            ConfigMode::Classic
+        );
+        // 0.57+ running a classic hyprland.conf keeps `keyword`.
+        assert_eq!(
+            decide_config_mode(&probe(true, true, Some((0, 57)), false, true)),
+            ConfigMode::Classic
+        );
+        // 0.57+ accepting both but with hyprland.lua stays Lua.
+        assert_eq!(
+            decide_config_mode(&probe(true, true, Some((0, 57)), true, true)),
+            ConfigMode::Lua
+        );
+        assert_eq!(ConfigMode::Classic.as_str(), "classic");
+    }
+
+    #[test]
+    fn converts_monitor_rules_to_classic_keywords() {
+        assert_eq!(
+            monitor_rule_to_classic("eDP-1,2560x1600@240,0x0,1.6,transform,1").as_deref(),
+            Some("eDP-1,2560x1600@240,0x0,1.6,transform,1")
+        );
+        assert_eq!(
+            monitor_rule_to_classic("hl.monitor({ output = \"DP-1\", disabled = true })").as_deref(),
+            Some("DP-1,disable")
+        );
+        assert_eq!(
+            monitor_rule_to_classic(
+                "hl.monitor({ output = \"eDP-1\", mode = \"2560x1600@240\", position = \"0x0\", scale = 1.6, transform = 3 })"
+            )
+            .as_deref(),
+            Some("eDP-1,2560x1600@240,0x0,1.6,transform,3")
+        );
+        let cmds = classic_monitor_commands(&[
+            "DP-1,disable".to_string(),
+            "HDMI-A-1,preferred,auto,1".to_string(),
+            "".to_string(),
+        ]);
+        assert_eq!(
+            cmds,
+            vec![
+                "keyword monitor DP-1,disable".to_string(),
+                "keyword monitor HDMI-A-1,preferred,auto,1".to_string()
+            ]
+        );
+        // The classic batch survives `[[BATCH]]` framing (commas are not separators).
+        assert_eq!(escape_batch_cmd(&cmds[1]), cmds[1]);
     }
 }

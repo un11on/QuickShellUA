@@ -1709,9 +1709,17 @@ Item {
     }
 
     // ================= BIND CHECK (Native FileView, 0 sh/grep) =================
+    // Main Hyprland config chosen by the detected mode: hyprland.lua (0.57+ Lua)
+    // or hyprland.conf (classic 0.45–0.56); honours XDG_CONFIG_HOME.
+    readonly property string hyprConfigPath: {
+        var xdg = String(Quickshell.env("XDG_CONFIG_HOME") || "")
+        var base = xdg !== "" ? xdg : (Quickshell.env("HOME") + "/.config")
+        return base + "/hypr/" + (HyprService.configMode === "classic" ? "hyprland.conf" : "hyprland.lua")
+    }
+
     FileView {
         id: hyprLuaFile
-        path: Quickshell.env("HOME") + "/.config/hypr/hyprland.lua"
+        path: page.hyprConfigPath
         printErrors: false
         onLoaded: page._inspectHyprConfig(text())
         onLoadFailed: {
@@ -1722,11 +1730,16 @@ Item {
 
     function _inspectHyprConfig(raw) {
         var lines = String(raw || "").split("\n")
+        var classic = HyprService.configMode === "classic"
         for (var i = 0; i < lines.length; ++i) {
             var ln = lines[i]
-            if (ln.trim().indexOf("--") === 0)
+            var trimmed = ln.trim()
+            if (trimmed.indexOf(classic ? "#" : "--") === 0)
                 continue
-            if (ln.indexOf("SUPER + A") >= 0) {
+            var isSuperA = classic
+                ? /^bind[a-z]*\s*=\s*SUPER\s*,\s*A\s*,/i.test(trimmed)
+                : ln.indexOf("SUPER + A") >= 0
+            if (isSuperA) {
                 var snippet = lines.slice(i, Math.min(lines.length, i + 3)).join(" ")
                 if (snippet.indexOf("wallpaper toggle") >= 0 || snippet.indexOf("quickshell:wallpaper-picker") >= 0) {
                     page.bindingState = "ok"

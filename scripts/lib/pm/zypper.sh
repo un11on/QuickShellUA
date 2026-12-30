@@ -38,6 +38,21 @@ pm_check_plan() {
         fi
     done
 
+    if [ "${#PM_REPO_MISSING[@]}" -gt 0 ]; then
+        PM_NOTES+=("zypper: install missing Tumbleweed packages with: sudo zypper install -y ${PM_REPO_MISSING[*]}")
+    fi
+
+    local -a fast_missing=()
+    local fpkg=""
+    for fpkg in qt6-declarative-devel cmake; do
+        if ! (command -v rpm >/dev/null 2>&1 && rpm -q "$fpkg" >/dev/null 2>&1); then
+            fast_missing+=("$fpkg")
+        fi
+    done
+    if [ "${#fast_missing[@]}" -gt 0 ]; then
+        PM_NOTES+=("zypper (optional for QsuaFast plugin): sudo zypper install -y ${fast_missing[*]}")
+    fi
+
     local qs_ver="" hypr_ver="" qt_ver="" qt_num=""
     qs_ver=$(_zypper_repo_version quickshell)
     hypr_ver=$(_zypper_repo_version hyprland)

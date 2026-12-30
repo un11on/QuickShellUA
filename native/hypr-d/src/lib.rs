@@ -62,6 +62,9 @@ enum OutEvent {
         fullscreen_mode: i64,
         leds: LedsState,
         sharing: SharingState,
+        /// `"lua"` (Hyprland 0.57+ Lua config) or `"classic"` (hyprland.conf / 0.45–0.56).
+        config_mode: String,
+        hypr_version: String,
     },
     #[serde(rename_all = "camelCase")]
     Workspaces {
@@ -319,6 +322,8 @@ fn build_snapshot(sharing: &SharingState) -> OutEvent {
             fullscreen_mode: 0,
             leds: read_leds(),
             sharing: sharing.clone(),
+            config_mode: hypr_ipc::config_mode().as_str().to_string(),
+            hypr_version: hypr_ipc::hypr_version(),
         };
     }
 
@@ -365,6 +370,8 @@ fn build_snapshot(sharing: &SharingState) -> OutEvent {
         fullscreen_mode,
         leds,
         sharing: sharing.clone(),
+        config_mode: hypr_ipc::config_mode().as_str().to_string(),
+        hypr_version: hypr_ipc::hypr_version(),
     }
 }
 
@@ -798,7 +805,8 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                 }
             }
             "hypr.monitors.apply" => {
-                // Hyprland 0.57.2+ Lua-only: single multi-line `eval` with `hl.monitor({...})`
+                // Lua mode: one multi-line `eval` with `hl.monitor({...})`;
+                // classic mode: `[[BATCH]] keyword monitor ...`.
                 let rules: Vec<String> = args
                     .get("rules")
                     .and_then(|v| v.as_array())
@@ -808,7 +816,7 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
                             .collect()
                     })
                     .unwrap_or_default();
-                match hypr_ipc::apply_monitors_lua(&rules) {
+                match hypr_ipc::apply_monitors(&rules) {
                     Ok(_) => {
                         emitter.emit(&OutEvent::Monitors {
                             data: hypr_json("j/monitors all"),

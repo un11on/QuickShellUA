@@ -112,8 +112,13 @@ QtObject {
 
     // ---------------- Power Profiles state ----------------
     property bool powerAvailable: false
+    property bool hasPowerProfiles: false
     property string powerProfile: ""
     property var powerProfiles: []
+
+    // ---------------- Hardware capability convenience flags ----------------
+    readonly property bool hasBacklight: root.brightnessAvailable
+    readonly property bool hasBluetooth: root.btHasAdapter
 
     // ---------------- Brightness state ----------------
     property bool brightnessAvailable: false
@@ -204,6 +209,7 @@ QtObject {
         if (!p || typeof p !== "object")
             return
         root.powerAvailable = p.available === true
+        root.hasPowerProfiles = (p.hasPowerProfiles === true) || (p.available === true)
         root.powerProfile = String(p.activeProfile || "")
         root.powerProfiles = Array.isArray(p.profiles) ? p.profiles : []
         root.powerUpdated()
@@ -359,7 +365,14 @@ QtObject {
     function btPair(mac, cb) { return root.sendCommand("bt.pair", { mac: String(mac || "") }, cb) }
     function btRemove(mac, cb) { return root.sendCommand("bt.remove", { mac: String(mac || "") }, cb) }
 
-    function powerSet(profile, cb) { return root.sendCommand("power.set", { profile: String(profile || "") }, cb) }
+    function powerSet(profile, cb) {
+        if (!root.hasPowerProfiles) {
+            if (typeof cb === "function")
+                cb(false, "power profiles unavailable")
+            return false
+        }
+        return root.sendCommand("power.set", { profile: String(profile || "") }, cb)
+    }
     function setPowerProfile(profile, cb) { return root.powerSet(profile, cb) }
     function brightnessSet(args, cb) { return root.sendCommand("brightness.set", args || ({}), cb) }
     function brightnessList(cb) {

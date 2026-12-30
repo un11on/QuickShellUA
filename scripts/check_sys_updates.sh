@@ -32,6 +32,13 @@ elif command -v zypper >/dev/null 2>&1; then
     PM="opensuse"
     UPGRADE_CMD="sudo zypper dup"
     timeout 25 zypper -q list-updates 2>/dev/null | awk -F'|' 'NF >= 5 && $1 ~ /v/ { gsub(/ /, "", $3); gsub(/ /, "", $4); gsub(/ /, "", $5); print $3 " " $4 " -> " $5 }' >> "$TMP_LINES" || true
+elif command -v xbps-install >/dev/null 2>&1; then
+    PM="void"
+    UPGRADE_CMD="sudo xbps-install -Su"
+    timeout 25 xbps-install -Mun 2>/dev/null | awk 'NF >= 2 { print $1 " - -> " $2 }' >> "$TMP_LINES" || true
+elif [ -e /etc/NIXOS ] || command -v nixos-rebuild >/dev/null 2>&1; then
+    PM="nixos"
+    UPGRADE_CMD="sudo nixos-rebuild switch --upgrade"
 fi
 
 python3 - "$PM" "$UPGRADE_CMD" "$TMP_LINES" <<'PY'

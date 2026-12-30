@@ -37,13 +37,13 @@ QtObject {
         root._manualDismissedOnBattery = false
         if (root.ecoActive)
             return true
-        if (CtrlService.powerAvailable && CtrlService.powerProfile
+        if (CtrlService.hasPowerProfiles && CtrlService.powerProfile
                 && CtrlService.powerProfile !== "power-saver") {
             root._savedPowerProfile = CtrlService.powerProfile
         }
         root.ecoActive = true
         root.activatedByAuto = isAuto === true
-        if (CtrlService.powerAvailable && CtrlService.powerProfile !== "power-saver") {
+        if (CtrlService.hasPowerProfiles && CtrlService.powerProfile !== "power-saver") {
             CtrlService.setPowerProfile("power-saver")
         }
         if (isAuto) {
@@ -65,7 +65,7 @@ QtObject {
         root.ecoActive = false
         root.activatedByAuto = false
         if (root._savedPowerProfile && root._savedPowerProfile !== "power-saver"
-                && CtrlService.powerAvailable) {
+                && CtrlService.hasPowerProfiles) {
             CtrlService.setPowerProfile(root._savedPowerProfile)
         }
         root._savedPowerProfile = ""

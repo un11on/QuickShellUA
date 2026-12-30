@@ -35,7 +35,7 @@ QtObject {
     function _applyZoom(target) {
         var clamped = Math.max(1.0, Math.min(4.0, Number(target) || 1.0))
         root.zoomFactor = Math.round(clamped * 100) / 100
-        HyprService.evalLua("hl.config({ cursor = { zoom_factor = " + root.zoomFactor.toFixed(2) + " } })")
+        HyprService.keyword("cursor:zoom_factor", root.zoomFactor.toFixed(2))
         root.hudVisible = true
         _hudTimer.restart()
         return root.zoomFactor

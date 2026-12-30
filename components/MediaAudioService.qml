@@ -16,6 +16,8 @@ QtObject {
 
     // ---------------- Audio state ----------------
     property bool audioAvailable: false
+    property string audioBackend: "none" // "pipewire" | "pulseaudio" | "none"
+    readonly property bool isPipeWire: root.audioBackend === "pipewire"
     property string defaultSink: ""
     property string defaultSource: ""
     property real sinkVolume: 0.0
@@ -103,7 +105,7 @@ QtObject {
     }
 
     function _syncDspFromConfig() {
-        if (!root.active)
+        if (!root.active || !root.isPipeWire)
             return
         if (Config.audioEqPreset && Config.audioEqPreset !== "flat")
             root.setEqPreset(Config.audioEqPreset)
@@ -125,6 +127,8 @@ QtObject {
         if (!a || typeof a !== "object")
             return
         root.audioAvailable = a.available === true
+        var b = String(a.backend || "").trim().toLowerCase()
+        root.audioBackend = b !== "" ? b : (root.audioAvailable ? "pipewire" : "none")
         root.defaultSink = String(a.defaultSink || "")
         root.defaultSource = String(a.defaultSource || "")
         root.sinkVolume = Number(a.sinkVolume || 0)

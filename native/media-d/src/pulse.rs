@@ -70,6 +70,7 @@ pub struct AudioStream {
 #[serde(rename_all = "camelCase")]
 pub struct AudioState {
     pub available: bool,
+    pub backend: String,
     pub default_sink: String,
     pub default_source: String,
     pub sink_volume: f64,
@@ -85,6 +86,7 @@ impl Default for AudioState {
     fn default() -> Self {
         Self {
             available: false,
+            backend: "none".to_string(),
             default_sink: String::new(),
             default_source: String::new(),
             sink_volume: 0.0,
@@ -95,6 +97,18 @@ impl Default for AudioState {
             sources: Vec::new(),
             streams: Vec::new(),
         }
+    }
+}
+
+pub fn classify_audio_backend(server_name: &str) -> &'static str {
+    let low = server_name.trim().to_ascii_lowercase();
+    if low.is_empty() {
+        return "none";
+    }
+    if low.contains("pipewire") {
+        "pipewire"
+    } else {
+        "pulseaudio"
     }
 }
 
@@ -440,7 +454,8 @@ impl PulseClient {
     }
 
     pub fn read_state(&mut self) -> Result<AudioState, String> {
-        let (def_sink, def_source) = self.get_server_info()?;
+        let (server_pkg, def_sink, def_source) = self.get_server_info()?;
+        let backend = classify_audio_backend(&server_pkg).to_string();
         let mut sinks = self.get_sink_list(&def_sink).unwrap_or_default();
         let mut sources = self.get_source_list(&def_source).unwrap_or_default();
         let streams = self.get_sink_input_list().unwrap_or_default();
@@ -463,6 +478,7 @@ impl PulseClient {
 
         Ok(AudioState {
             available: true,
+            backend,
             default_sink: def_sink,
             default_source: def_source,
             sink_volume,
@@ -475,19 +491,19 @@ impl PulseClient {
         })
     }
 
-    fn get_server_info(&mut self) -> Result<(String, String), String> {
+    fn get_server_info(&mut self) -> Result<(String, String, String), String> {
         let body = self.call(PA_COMMAND_GET_SERVER_INFO, |_| {})?;
         let mut r = TagReader::new(&body);
         let _ = r.get_u32();
         let _ = r.get_u32();
-        let _pkg = r.get_string();
+        let pkg = r.get_string().flatten().unwrap_or_default();
         let _ver = r.get_string();
         let _user = r.get_string();
         let _host = r.get_string();
         let _ = r.skip_sample_spec();
         let def_sink = r.get_string().flatten().unwrap_or_default();
         let def_source = r.get_string().flatten().unwrap_or_default();
-        Ok((def_sink, def_source))
+        Ok((pkg, def_sink, def_source))
     }
 
     fn parse_device_entry(r: &mut TagReader<'_>, default_name: &str, is_source: bool) -> Option<AudioDevice> {
@@ -830,5 +846,12 @@ mod tests {
         assert_eq!(r2.get_u32(), Some(195));
         assert_eq!(r2.get_string(), Some(None));
         assert_eq!(r2.remaining(), 0);
+    }
+
+    #[test]
+    fn classifies_audio_backend_from_server_name() {
+        assert_eq!(classify_audio_backend("PulseAudio (on PipeWire 1.2.7)"), "pipewire");
+        assert_eq!(classify_audio_backend("pulseaudio"), "pulseaudio");
+        assert_eq!(classify_audio_backend(""), "none");
     }
 }

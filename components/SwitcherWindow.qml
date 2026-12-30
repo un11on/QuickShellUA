@@ -102,7 +102,7 @@ PanelWindow {
         if (target.toplevel && typeof target.toplevel.activate === "function") {
             target.toplevel.activate()
         } else if (target.address) {
-            HyprService.evalLua('hl.dispatch(hl.dsp.focus({window = "address:0x' + target.address + '"}))')
+            HyprService.dispatch("focuswindow", "address:0x" + target.address)
         }
     }
 

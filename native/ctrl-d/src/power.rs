@@ -7,9 +7,42 @@ use zbus::zvariant::OwnedValue;
 #[serde(rename_all = "camelCase")]
 pub struct PowerState {
     pub available: bool,
+    pub has_power_profiles: bool,
     pub active_profile: String,
     pub profiles: Vec<String>,
     pub backend: String,
+}
+
+/// Returns true only if `/sys/firmware/acpi/platform_profile` exists and is writable
+/// by the current user (prevents `Permission denied` errors on standard desktops).
+pub fn platform_profile_writable() -> bool {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open("/sys/firmware/acpi/platform_profile")
+        .is_ok()
+}
+
+fn read_acpi_platform_state() -> Option<PowerState> {
+    if !platform_profile_writable() {
+        return None;
+    }
+    let active = std::fs::read_to_string("/sys/firmware/acpi/platform_profile")
+        .ok()?
+        .trim()
+        .to_string();
+    if active.is_empty() {
+        return None;
+    }
+    let profiles: Vec<String> = std::fs::read_to_string("/sys/firmware/acpi/platform_profile_choices")
+        .map(|s| s.split_whitespace().map(String::from).collect())
+        .unwrap_or_default();
+    Some(PowerState {
+        available: true,
+        has_power_profiles: true,
+        active_profile: active,
+        profiles,
+        backend: "acpi-platform-profile".to_string(),
+    })
 }
 
 const BACKENDS: [(&str, &str, &str); 2] = [
@@ -62,13 +95,14 @@ pub fn read_state(conn: &Connection) -> PowerState {
         if !active.is_empty() || !profiles.is_empty() {
             return PowerState {
                 available: true,
+                has_power_profiles: true,
                 active_profile: active,
                 profiles,
                 backend: dest.to_string(),
             };
         }
     }
-    PowerState::default()
+    read_acpi_platform_state().unwrap_or_default()
 }
 
 pub fn set_profile(conn: &Connection, profile: &str) -> Result<PowerState, String> {

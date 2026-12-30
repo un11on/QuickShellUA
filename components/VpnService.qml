@@ -14,6 +14,8 @@ QtObject {
     id: root
 
     property var profiles: [] // [{ name, uuid, type: "WG"|"OVPN"|"VPN", rawType, active }]
+    property bool nmAvailable: true
+    property bool _nmChecked: false
     property bool tailscaleAvailable: false
     property bool tailscaleConnected: false
     property string tailscaleIp: ""
@@ -38,6 +40,20 @@ QtObject {
     property string _nmBuf: ""
     property string _tsBuf: ""
     property string _actErr: ""
+
+    // One-shot check for nmcli so iwd / systemd-networkd machines never spam spawn errors.
+    property Process _nmCheckProc: Process {
+        command: ["sh", "-c", "command -v nmcli >/dev/null 2>&1"]
+        onExited: function(code) {
+            root._nmChecked = true
+            root.nmAvailable = (code === 0)
+            if (root.nmAvailable) {
+                root.refreshNm()
+            } else {
+                root.profiles = []
+            }
+        }
+    }
 
     property Process _nmProc: Process {
         command: ["nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show"]
@@ -153,7 +169,12 @@ QtObject {
     }
 
     function refreshNm() {
-        if (_nmProc.running)
+        if (!root._nmChecked) {
+            if (!_nmCheckProc.running)
+                _nmCheckProc.running = true
+            return
+        }
+        if (!root.nmAvailable || _nmProc.running)
             return
         root._nmBuf = ""
         _nmProc.running = true
@@ -173,7 +194,7 @@ QtObject {
     }
 
     function toggleConnection(uuid) {
-        if (root.busy || !uuid)
+        if (root.busy || !uuid || !root.nmAvailable)
             return false
         var target = null
         for (var i = 0; i < root.profiles.length; ++i) {

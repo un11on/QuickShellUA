@@ -438,7 +438,7 @@ QtObject {
     }
 
     function _usingLua() {
-        return typeof Hyprland.usingLua !== "undefined" && Hyprland.usingLua === true
+        return HyprService.configMode === "lua"
     }
 
     function _monitorCommands(m) {
@@ -470,7 +470,7 @@ QtObject {
             return [{ type: "eval", code: clear + "; " + apply }]
         }
         return [{ type: "keyword", key: "monitor",
-                  value: m.name + "," + mode + "," + pos + "," + sc + "," + tr }]
+                  value: m.name + "," + mode + "," + pos + "," + sc + ",transform," + tr }]
     }
 
     property bool _cmdBusy: false

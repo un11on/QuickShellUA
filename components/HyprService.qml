@@ -13,6 +13,11 @@ QtObject {
     property bool active: false
     readonly property bool daemonRunning: DaemonService.running
     property bool available: false
+    // Hyprland control API detected once by hypr-d: "lua" (0.57+ Lua config) or
+    // "classic" (0.45–0.56 / hyprland.conf). Defaults to "lua" until the first snapshot.
+    property string configMode: "lua"
+    property string hyprVersion: ""
+    readonly property bool usingLua: configMode === "lua"
     property int _nextReqId: 1
     property var _callbacks: ({})
 
@@ -181,6 +186,10 @@ QtObject {
 
         if (msg.type === "snapshot") {
             root.available = msg.available === true
+            if (msg.configMode === "lua" || msg.configMode === "classic")
+                root.configMode = msg.configMode
+            if (msg.hyprVersion !== undefined)
+                root.hyprVersion = String(msg.hyprVersion || "")
             root.monitors = Array.isArray(msg.monitors) ? msg.monitors : []
             root.workspaces = Array.isArray(msg.workspaces) ? msg.workspaces : []
             root.activeWorkspace = msg.activeWorkspace || null
@@ -312,7 +321,25 @@ QtObject {
 
     function pollLeds(cb) { return root.sendCommand("leds.poll", {}, cb) }
     function query(q, cb) { return root.sendCommand("query", { query: String(q || "") }, cb) }
+    // Legacy dispatchers that Hyprland 0.57+ (Lua) no longer accepts through
+    // `dispatch <name> <arg>`; mapped to their `hl.dsp.*` equivalents.
+    function _luaDispatchExpr(dispatcher, arg) {
+        var d = String(dispatcher || "")
+        var a = String(arg || "")
+        if (d === "focuswindow" && a !== "")
+            return "hl.dsp.focus({window = " + root._luaEscape(a) + "})"
+        if (d === "workspace" && a !== "") {
+            var ws = /^-?\d+$/.test(a) ? a : root._luaEscape(a)
+            return "hl.dsp.focus({workspace = " + ws + "})"
+        }
+        return ""
+    }
     function dispatch(dispatcher, arg, cb) {
+        if (root.configMode === "lua") {
+            var expr = root._luaDispatchExpr(dispatcher, arg)
+            if (expr !== "")
+                return root.evalLua("hl.dispatch(" + expr + ")", cb)
+        }
         return root.sendCommand("dispatch", {
             dispatcher: String(dispatcher || ""),
             arg: String(arg || "")
@@ -346,6 +373,10 @@ QtObject {
             if (typeof cb === "function") cb(false, null, "empty keyword")
             return false
         }
+        // Classic Hyprland (0.45–0.56 / hyprland.conf): native `keyword <key> <value>`.
+        if (root.configMode === "classic")
+            return root.sendCommand("dispatch", { command: "keyword " + k + " " + v }, cb)
+
         // Hyprland 0.57+ Lua config: translate "section:opt" -> hl.config({section={opt=val}})
         if (k.indexOf(":") > 0) {
             var parts = k.split(":").filter(function(p) { return p.length > 0 })
