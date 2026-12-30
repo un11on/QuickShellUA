@@ -49,10 +49,10 @@ PATH_KEY_RE = re.compile(
     re.IGNORECASE,
 )
 SECRET_VAL_RE = re.compile(
-    r"(sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\s+[A-Za-z0-9._-]+|ai_secrets)",
+    r"(sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]+|ai_secrets)",
     re.IGNORECASE,
 )
-FORBIDDEN_PATH_PREFIXES = ("/home/", "/root/", "/Users/", "/run/user/", "~/")
+FORBIDDEN_PATH_PREFIXES = ("/home/", "/var/home/", "/root/", "/Users/", "/run/user/", "~/")
 
 VALID_FONT_PRESETS = {
     "clean",
@@ -167,6 +167,20 @@ ANIMATION_SPECS: dict[str, tuple[type, Any]] = {
     "panel": (float, (0.0, 4.0)),
 }
 
+DOCK_SCALAR_SPECS: dict[str, tuple[type, Any]] = {
+    "enabled": (bool, None),
+    "visibilityMode": (str, {"autohide", "dodge", "always"}),
+    "monitorMode": (str, {"active", "primary", "all"}),
+    "style": (str, {"floating", "attached"}),
+    "iconSize": (int, (32, 56)),
+    "bottomMargin": (int, (0, 20)),
+    "magnificationEnabled": (bool, None),
+    "magnificationScale": (float, (1.0, 1.45)),
+    "showRunningApps": (bool, None),
+    "showLauncherButton": (bool, None),
+    "showIndicators": (bool, None),
+}
+
 
 def emit_json(payload: dict[str, Any], exit_code: int = 0) -> None:
     print(json.dumps(payload, ensure_ascii=False))
@@ -273,6 +287,40 @@ def sanitize_panel_layout(layout: Any) -> dict[str, list[dict[str, Any]]]:
             zone_out.append(clean_mod)
         clean_layout[zone] = zone_out
     return clean_layout
+
+
+def sanitize_dock(raw_dock: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if not isinstance(raw_dock, dict):
+        return out
+    for k, spec in DOCK_SCALAR_SPECS.items():
+        if k in raw_dock:
+            sv = sanitize_scalar_by_spec(raw_dock[k], spec)
+            if sv is not None:
+                out[k] = sv
+    raw_pins = raw_dock.get("pinnedApps")
+    if isinstance(raw_pins, list):
+        clean_pins: list[str] = []
+        seen: set[str] = set()
+        for item in raw_pins[:32]:
+            if not isinstance(item, str):
+                continue
+            s = item.strip()
+            if s.lower().endswith(".desktop"):
+                s = s[:-8]
+            if not s or len(s) > 128:
+                continue
+            if "/" in s or "\\" in s or "~" in s:
+                continue
+            if contains_personal_path_or_secret(s):
+                continue
+            low = s.lower()
+            if low in seen:
+                continue
+            seen.add(low)
+            clean_pins.append(s)
+        out["pinnedApps"] = clean_pins
+    return out
 
 
 def sanitize_scratchpad(raw_sp: Any) -> dict[str, Any]:
@@ -536,7 +584,15 @@ def build_export_document() -> dict[str, Any]:
             if sv is not None:
                 anim_out[k] = sv
 
-    # 5. Desktop widgets
+    # 5. Dock
+    raw_dock = (
+        settings_data.get("Dock")
+        if isinstance(settings_data.get("Dock"), dict)
+        else {}
+    )
+    dock_out = sanitize_dock(raw_dock)
+
+    # 6. Desktop widgets
     raw_instances = widgets_data.get("instances") if isinstance(widgets_data, dict) else []
     widgets_out = sanitize_widgets(raw_instances)
 
@@ -546,6 +602,7 @@ def build_export_document() -> dict[str, Any]:
         "appVersion": read_app_version(),
         "exportedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "panel": panel_out,
+        "dock": dock_out,
         "theme": theme_out,
         "winterAtmosphere": winter_out,
         "typography": {"fontPreset": font_preset},
@@ -580,6 +637,7 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
         "appVersion",
         "exportedAt",
         "panel",
+        "dock",
         "theme",
         "winterAtmosphere",
         "typography",
@@ -590,7 +648,7 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
     if unknown_keys:
         raise ValueError(f"Невідомі секції у профілі: {', '.join(sorted(unknown_keys))}")
 
-    for dict_sec in ("panel", "theme", "typography", "animations"):
+    for dict_sec in ("panel", "dock", "theme", "typography", "animations"):
         if dict_sec in raw and not isinstance(raw[dict_sec], dict):
             raise ValueError(f"Секція '{dict_sec}' має бути об'єктом")
     if "winterAtmosphere" in raw and not isinstance(raw["winterAtmosphere"], dict):
@@ -682,11 +740,41 @@ def validate_and_extract_profile(path: Path) -> dict[str, Any]:
         else:
             raise ValueError(f"Невідоме поле animations.{k}")
 
+    raw_dock = raw.get("dock") or {}
+    clean_dock: dict[str, Any] = {}
+    for k, v in raw_dock.items():
+        if k == "pinnedApps":
+            if not isinstance(v, list):
+                raise ValueError("dock.pinnedApps має бути списком")
+            clean_pins: list[str] = []
+            seen_pins: set[str] = set()
+            for item in v[:32]:
+                if not isinstance(item, str):
+                    raise ValueError("dock.pinnedApps містить некоректний запис")
+                s = item.strip()
+                if s.lower().endswith(".desktop"):
+                    s = s[:-8]
+                if not s or len(s) > 128 or "/" in s or "\\" in s or "~" in s or contains_personal_path_or_secret(s):
+                    raise ValueError(f"Неприпустимий ідентифікатор у dock.pinnedApps: {item}")
+                low = s.lower()
+                if low not in seen_pins:
+                    seen_pins.add(low)
+                    clean_pins.append(s)
+            clean_dock["pinnedApps"] = clean_pins
+        elif k in DOCK_SCALAR_SPECS:
+            sv = sanitize_scalar_by_spec(v, DOCK_SCALAR_SPECS[k])
+            if sv is None:
+                raise ValueError(f"Некоректне значення dock.{k}")
+            clean_dock[k] = sv
+        else:
+            raise ValueError(f"Невідоме поле dock.{k}")
+
     raw_widgets = raw.get("widgets") if "widgets" in raw else None
     clean_widgets = sanitize_widgets(raw_widgets) if raw_widgets is not None else None
 
     return {
         "panel": clean_panel,
+        "dock": clean_dock,
         "scratchpad": clean_scratchpad,
         "workspaceProfiles": clean_workspace_profiles,
         "theme": clean_theme,
@@ -826,6 +914,7 @@ def cmd_import(in_path_str: str) -> None:
     # Merge strictly into allowed visual sections only; ai_secrets.json is NEVER touched
     for sec_key, extracted_key in (
         ("Panel", "panel"),
+        ("Dock", "dock"),
         ("Scratchpad", "scratchpad"),
         ("Typography", "typography"),
         ("Animations", "animations"),
@@ -837,6 +926,8 @@ def cmd_import(in_path_str: str) -> None:
             if not isinstance(dst, dict):
                 dst = {}
             dst.update(patch)
+            if sec_key == "Dock" and "pinnedApps" in patch:
+                dst["pinnedInitialized"] = True
             current_settings[sec_key] = dst
 
     wp_patch = extracted.get("workspaceProfiles")

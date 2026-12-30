@@ -94,6 +94,13 @@ Rectangle {
             },
             {
                 type: "leaf",
+                id: "dock",
+                pageId: "dock",
+                icon: "󰘔",
+                label: I18n.t("settingssidebar.dock")
+            },
+            {
+                type: "leaf",
                 id: "widgets",
                 pageId: "widgets",
                 icon: "󰕮",

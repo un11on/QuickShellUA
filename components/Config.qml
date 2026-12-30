@@ -224,12 +224,15 @@ QtObject {
             "showPowerProfile": true
         },
         "Updates": {
-            // Останній стан перевірки оновлень QuickShellUA (лише метадані,
-            // не налаштування користувача; використовується для інтервалу перевірок).
+            // Останній стан перевірки оновлень QuickShellUA (метадані)
+            // та налаштування UpdateMonitorService.
             "lastCheck": 0,
             "latestVersion": "",
             "releaseUrl": "",
-            "lastStatus": ""
+            "lastStatus": "",
+            "enabled": true,
+            "intervalHours": 72,
+            "quietWindowEnabled": true
         },
         "Cursor": {
             // Остання застосована тема/розмір. Порожній theme = ще не застосовували.
@@ -368,13 +371,23 @@ QtObject {
             "modelPath": "",
             "language": "auto"
         },
-        "Updates": {
-            "enabled": true,
-            "intervalHours": 72,
-            "quietWindowEnabled": true
-        },
         "Display": {
             "autoAdaptDpi": true
+        },
+        "Dock": {
+            "enabled": true,
+            "visibilityMode": "autohide",
+            "monitorMode": "active",
+            "style": "floating",
+            "iconSize": 42,
+            "bottomMargin": 8,
+            "magnificationEnabled": true,
+            "magnificationScale": 1.3,
+            "showRunningApps": true,
+            "showLauncherButton": true,
+            "showIndicators": true,
+            "pinnedApps": [],
+            "pinnedInitialized": false
         }
     })
 
@@ -1624,6 +1637,101 @@ QtObject {
     // Automatic DPI / font / hairline adaptation
     property bool   displayAutoAdaptDpi: (settings && settings.Display && settings.Display.autoAdaptDpi !== undefined)
         ? settings.Display.autoAdaptDpi !== false : true
+
+    // Native bottom AppDock (Config.Dock)
+    readonly property var dock: (settings && settings.Dock && typeof settings.Dock === "object")
+        ? settings.Dock : defaults.Dock
+    property bool   dockEnabled: (settings && settings.Dock && settings.Dock.enabled !== undefined)
+        ? settings.Dock.enabled === true : defaults.Dock.enabled
+    property string dockVisibilityMode: {
+        let m = (settings && settings.Dock && settings.Dock.visibilityMode !== undefined)
+            ? String(settings.Dock.visibilityMode) : defaults.Dock.visibilityMode
+        return (m === "autohide" || m === "dodge" || m === "always") ? m : "autohide"
+    }
+    property string dockMonitorMode: {
+        let m = (settings && settings.Dock && settings.Dock.monitorMode !== undefined)
+            ? String(settings.Dock.monitorMode) : defaults.Dock.monitorMode
+        return (m === "active" || m === "primary" || m === "all") ? m : "active"
+    }
+    property string dockStyle: {
+        let s = (settings && settings.Dock && settings.Dock.style !== undefined)
+            ? String(settings.Dock.style) : defaults.Dock.style
+        return (s === "floating" || s === "attached") ? s : "floating"
+    }
+    property int    dockIconSize: {
+        let n = Number(settings && settings.Dock && settings.Dock.iconSize !== undefined
+            ? settings.Dock.iconSize : defaults.Dock.iconSize)
+        if (isNaN(n)) return defaults.Dock.iconSize
+        return Math.max(32, Math.min(56, Math.round(n)))
+    }
+    property int    dockBottomMargin: {
+        let n = Number(settings && settings.Dock && settings.Dock.bottomMargin !== undefined
+            ? settings.Dock.bottomMargin : defaults.Dock.bottomMargin)
+        if (isNaN(n)) return defaults.Dock.bottomMargin
+        return Math.max(0, Math.min(20, Math.round(n)))
+    }
+    property bool   dockMagnificationEnabled: (settings && settings.Dock && settings.Dock.magnificationEnabled !== undefined)
+        ? settings.Dock.magnificationEnabled === true : defaults.Dock.magnificationEnabled
+    property real   dockMagnificationScale: {
+        let n = Number(settings && settings.Dock && settings.Dock.magnificationScale !== undefined
+            ? settings.Dock.magnificationScale : defaults.Dock.magnificationScale)
+        if (isNaN(n)) return defaults.Dock.magnificationScale
+        return Math.max(1.0, Math.min(1.45, Math.round(n * 100) / 100))
+    }
+    property bool   dockShowRunningApps: (settings && settings.Dock && settings.Dock.showRunningApps !== undefined)
+        ? settings.Dock.showRunningApps === true : defaults.Dock.showRunningApps
+    property bool   dockShowLauncherButton: (settings && settings.Dock && settings.Dock.showLauncherButton !== undefined)
+        ? settings.Dock.showLauncherButton === true : defaults.Dock.showLauncherButton
+    property bool   dockShowIndicators: (settings && settings.Dock && settings.Dock.showIndicators !== undefined)
+        ? settings.Dock.showIndicators === true : defaults.Dock.showIndicators
+    property var    dockPinnedApps: (settings && settings.Dock && Array.isArray(settings.Dock.pinnedApps))
+        ? settings.Dock.pinnedApps : defaults.Dock.pinnedApps
+    property bool   dockPinnedInitialized: (settings && settings.Dock && settings.Dock.pinnedInitialized === true)
+
+    function _sanitizeDockAppId(raw) {
+        let s = String(raw === undefined || raw === null ? "" : raw).trim()
+        if (s.length > 8 && s.slice(-8).toLowerCase() === ".desktop")
+            s = s.slice(0, -8)
+        if (s === "" || s.length > 128)
+            return ""
+        if (s.indexOf("/") !== -1 || s.indexOf("\\") !== -1 || s.indexOf("~") !== -1)
+            return ""
+        return s
+    }
+
+    function setDockPinnedApps(apps) {
+        let clean = []
+        let seen = ({})
+        if (Array.isArray(apps)) {
+            for (let i = 0; i < apps.length && clean.length < 32; ++i) {
+                let id = root._sanitizeDockAppId(apps[i])
+                if (id === "")
+                    continue
+                let low = id.toLowerCase()
+                if (seen[low])
+                    continue
+                seen[low] = true
+                clean.push(id)
+            }
+        }
+        let updated = JSON.parse(JSON.stringify(settings))
+        if (!updated.Dock || typeof updated.Dock !== "object")
+            updated.Dock = JSON.parse(JSON.stringify(defaults.Dock))
+        updated.Dock.pinnedApps = clean
+        updated.Dock.pinnedInitialized = true
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
+
+    function resetDock() {
+        let updated = JSON.parse(JSON.stringify(settings))
+        let fresh = JSON.parse(JSON.stringify(defaults.Dock))
+        updated.Dock = fresh
+        _dirty = true
+        settings = updated
+        saveTimer.restart()
+    }
     // Wallpaper Studio
     property string wallpaperFolder: (settings && settings.Wallpaper && settings.Wallpaper.folder !== undefined)
         ? String(settings.Wallpaper.folder) : defaults.Wallpaper.folder

@@ -223,7 +223,7 @@ PanelWindow {
                         spacing: 6
 
                     Rectangle {
-                        visible: navSidebar.breadcrumb.group.length > 0
+                        visible: navSidebar.breadcrumb.leaf.length > 0
                         Layout.alignment: Qt.AlignVCenter
                         implicitWidth: crumbRow.implicitWidth + (Theme.winterGarlandActive || Theme.winterAuroraActive ? 16 : 0)
                         implicitHeight: 24
@@ -238,6 +238,7 @@ PanelWindow {
                             spacing: 6
 
                             Text {
+                                visible: navSidebar.breadcrumb.group.length > 0
                                 text: navSidebar.breadcrumb.group
                                 color: Theme.textSub
                                 font.family: Theme.fontUi
@@ -247,6 +248,7 @@ PanelWindow {
                             }
 
                             Text {
+                                visible: navSidebar.breadcrumb.group.length > 0
                                 text: "›"
                                 color: Theme.textMuted
                                 font.family: Theme.fontUi
@@ -323,6 +325,7 @@ PanelWindow {
                                 case "monitoring": return "settings/SystemMonitorPage.qml"
                                 case "appearance": return "settings/AppearancePage.qml"
                                 case "panel":      return "settings/PanelPage.qml"
+                                case "dock":       return "settings/DockPage.qml"
                                 case "media":      return "settings/MediaPlayerPage.qml"
                                 case "profiles":   return "settings/WorkspaceProfilesPage.qml"
                                 case "notifications": return "settings/NotificationsPage.qml"

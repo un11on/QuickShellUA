@@ -25,6 +25,8 @@ singleton SafeModeService 1.0 SafeModeService.qml
 singleton VoiceDictationService 1.0 VoiceDictationService.qml
 singleton UpdateMonitorService 1.0 UpdateMonitorService.qml
 singleton DisplayScaleService 1.0 DisplayScaleService.qml
+singleton DockService 1.0 DockService.qml
+AppDock 1.0 AppDock.qml
 SafeModuleHost 1.0 SafeModuleHost.qml
 LockScreen 1.0 LockScreen.qml
 WallpaperLayer 1.0 WallpaperLayer.qml
@@ -47,7 +49,6 @@ IconBtn 1.0 IconBtn.qml
 Island 1.0 Island.qml
 AudioVisualizer 1.0 AudioVisualizer.qml
 SettingsSidebar 1.0 settings/SettingsSidebar.qml
-StatRow 1.0 StatRow.qml
 CalendarPage 1.0 CalendarPage.qml
 MonitorPage 1.0 MonitorPage.qml
 ToggleTile 1.0 ToggleTile.qml
@@ -96,3 +97,5 @@ ToolsTab 1.0 dashboard/ToolsTab.qml
 FirstRunOnboarding 1.0 FirstRunOnboarding.qml
 KeystrokeOverlay 1.0 KeystrokeOverlay.qml
 FastMagnifierOverlay 1.0 FastMagnifierOverlay.qml
+QuickTile 1.0 QuickTile.qml
+UpdatesPopup 1.0 UpdatesPopup.qml

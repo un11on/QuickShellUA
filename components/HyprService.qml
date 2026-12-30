@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 
 // ============================================================================
 // HyprService — клиент встроенного сервиса `hypr` внутри `bin/qsua daemon`.
@@ -18,6 +19,7 @@ QtObject {
     // ---------------- Live Hyprland state ----------------
     property var monitors: []
     property var workspaces: []
+    property var clients: []
     property var activeWorkspace: null
     property var activeWindow: ({ address: "", class: "", title: "", workspaceId: 0, fullscreen: false, fullscreenMode: 0 })
     property var layout: ({ keyboard: "", keymap: "", layoutString: "", activeIndex: 0 })
@@ -28,15 +30,112 @@ QtObject {
     property bool numLock: false
     property var sharing: ({ active: false, type: "", name: "" })
 
+    property int _clientsWatchers: 0
+    property bool _clientsRefreshing: false
+    property bool _clientsPending: false
+
     signal snapshotReceived()
     signal monitorsUpdated()
     signal workspacesUpdated()
+    signal clientsUpdated()
     signal activeWindowUpdated()
     signal layoutUpdated()
     signal fullscreenUpdated(bool active)
     signal ledsUpdated(bool capsLock, bool numLock)
     signal sharingUpdated(var sharing)
     signal edgeEvent(string event, var data)
+
+    property Timer _clientsDebounceTimer: Timer {
+        interval: 45
+        repeat: false
+        onTriggered: root.refreshClients()
+    }
+
+    property Connections _hyprRawEventsConn: Connections {
+        target: Hyprland
+        enabled: root.active && root._clientsWatchers > 0
+        function onRawEvent(event) {
+            if (!event || !event.name)
+                return
+            const name = String(event.name)
+            if (name === "openwindow"
+                    || name === "closewindow"
+                    || name === "movewindow"
+                    || name === "movewindowv2"
+                    || name === "windowtitle"
+                    || name === "windowtitlev2"
+                    || name === "changefloatingmode"
+                    || name === "fullscreen"
+                    || name === "workspace"
+                    || name === "workspacev2"
+                    || name === "focusedmon"
+                    || name === "focusedmonv2"
+                    || name === "activewindow"
+                    || name === "activewindowv2"
+                    || name === "activespecial"
+                    || name === "pin"
+                    || name === "moveintogroup"
+                    || name === "moveoutofgroup") {
+                root.scheduleClientsRefresh()
+            }
+        }
+    }
+
+    function retainClients() {
+        root._clientsWatchers++
+        if (root._clientsWatchers === 1 && root.active)
+            root.refreshClients()
+    }
+
+    function releaseClients() {
+        root._clientsWatchers = Math.max(0, root._clientsWatchers - 1)
+        if (root._clientsWatchers === 0) {
+            _clientsDebounceTimer.stop()
+            root._clientsPending = false
+        }
+    }
+
+    function scheduleClientsRefresh() {
+        if (!root.active || root._clientsWatchers <= 0)
+            return
+        _clientsDebounceTimer.restart()
+    }
+
+    function refreshClients(cb) {
+        if (!root.active) {
+            if (typeof cb === "function")
+                cb(false, root.clients)
+            return false
+        }
+        if (root._clientsRefreshing) {
+            root._clientsPending = true
+            return true
+        }
+        root._clientsRefreshing = true
+        root._clientsPending = false
+        return root.query("j/clients", function(ok, data) {
+            if (ok) {
+                let parsed = null
+                try {
+                    parsed = (typeof data === "string") ? JSON.parse(data) : data
+                } catch (e) {
+                    parsed = null
+                }
+                if (Array.isArray(parsed)) {
+                    root.clients = parsed
+                    root.clientsUpdated()
+                }
+            }
+            root._clientsRefreshing = false
+            if (typeof cb === "function") {
+                try { cb(ok, root.clients) } catch (err) {}
+            }
+            if (root._clientsPending && root._clientsWatchers > 0) {
+                root._clientsPending = false
+                root.scheduleClientsRefresh()
+            }
+        })
+    }
 
     function _handleMessage(msg) {
         if (!msg || typeof msg !== "object")
@@ -64,10 +163,12 @@ QtObject {
             }
             root.active = true
             root.snapshotReceived()
+            root.scheduleClientsRefresh()
         } else if (msg.type === "workspaces") {
             root.workspaces = Array.isArray(msg.workspaces) ? msg.workspaces : []
             root.activeWorkspace = msg.activeWorkspace || null
             root.workspacesUpdated()
+            root.scheduleClientsRefresh()
         } else if (msg.type === "activewindow") {
             if (msg.data) {
                 root.activeWindow = msg.data
@@ -75,18 +176,21 @@ QtObject {
                     root.fullscreenMode = Number(msg.data.fullscreenMode)
             }
             root.activeWindowUpdated()
+            root.scheduleClientsRefresh()
         } else if (msg.type === "layout") {
             if (msg.data) root.layout = msg.data
             root.layoutUpdated()
         } else if (msg.type === "monitors") {
             root.monitors = Array.isArray(msg.data) ? msg.data : []
             root.monitorsUpdated()
+            root.scheduleClientsRefresh()
         } else if (msg.type === "fullscreen") {
             root.fullscreen = msg.active === true
             root.fullscreenMode = msg.mode !== undefined
                 ? Number(msg.mode)
                 : (root.fullscreen ? 2 : 0)
             root.fullscreenUpdated(root.fullscreen)
+            root.scheduleClientsRefresh()
         } else if (msg.type === "leds") {
             if (msg.data) {
                 root.capsLock = msg.data.capsLock === true
@@ -154,6 +258,49 @@ QtObject {
     function evalDispatch(expr, cb) {
         return root.sendCommand("hypr.eval_dispatch", { expr: String(expr || "") }, cb)
     }
+    function _luaEscape(s) {
+        return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"'
+    }
+    function _luaValue(v) {
+        if (typeof v === "boolean")
+            return v ? "true" : "false"
+        if (typeof v === "number" && isFinite(v))
+            return String(v)
+        var s = String(v !== undefined && v !== null ? v : "").trim()
+        if (s === "true" || s === "false")
+            return s
+        if (/^-?\d+(\.\d+)?$/.test(s))
+            return s
+        return root._luaEscape(s)
+    }
+    function keyword(key, value, cb) {
+        var k = String(key || "").trim()
+        var v = value !== undefined && value !== null ? String(value) : ""
+        if (!k) {
+            if (typeof cb === "function") cb(false, null, "empty keyword")
+            return false
+        }
+        // Hyprland 0.57+ Lua config: translate "section:opt" -> hl.config({section={opt=val}})
+        if (k.indexOf(":") > 0) {
+            var parts = k.split(":").filter(function(p) { return p.length > 0 })
+            if (parts.length >= 2) {
+                var expr = root._luaValue(value)
+                for (var i = parts.length - 1; i >= 0; --i) {
+                    var seg = parts[i].replace(/[^A-Za-z0-9_]/g, "")
+                    if (!seg) { expr = ""; break }
+                    expr = "{" + seg + "=" + expr + "}"
+                }
+                if (expr)
+                    return root.evalLua("hl.config(" + expr + ")", cb)
+            }
+        }
+        if (k === "monitor") {
+            var mparts = v.split(",")
+            if (mparts.length >= 2 && mparts[1].trim() === "disable")
+                return root.evalLua("hl.monitor({output=" + root._luaEscape(mparts[0].trim()) + ",disabled=true})", cb)
+        }
+        return root.sendCommand("dispatch", { command: "keyword " + k + " " + v }, cb)
+    }
     function batch(commands, cb) {
         return root.sendCommand("batch", {
             commands: Array.isArray(commands) ? commands : []
@@ -193,8 +340,13 @@ QtObject {
         function onSnapshotReceived() {
             root.setVideoShowcase(Config.videoShowcaseMode)
         }
-        function onHyprEvent(name, data) {
-            if (name === "configreloaded")
+    }
+
+    property Connections _showcaseReloadConn: Connections {
+        target: Hyprland
+        enabled: root.active
+        function onRawEvent(event) {
+            if (event && String(event.name || "") === "configreloaded")
                 root.setVideoShowcase(Config.videoShowcaseMode)
         }
     }

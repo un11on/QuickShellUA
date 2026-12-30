@@ -12,6 +12,7 @@ var PAGE_META = {
     monitoring:    { en: "System",        uk: "Система",      icon: "󰐰" },
     appearance:    { en: "Appearance",    uk: "Вигляд",       icon: "󰏘" },
     panel:         { en: "Panel",         uk: "Панель",       icon: "󰠳" },
+    dock:          { en: "Dock",          uk: "Док",          icon: "󰘔" },
     media:         { en: "Media Player",  uk: "Медіаплеєр",   icon: "󰎆" },
     notifications: { en: "Notifications", uk: "Сповіщення",   icon: "󰂚" },
     keyboard:      { en: "Keyboard",      uk: "Клавіатура",   icon: "󰌌" },
@@ -293,6 +294,52 @@ var SETTINGS_CATALOG = [
         sectionUk: "Панель · Годинник",
         icon: "󰥔",
         keywords: ["clock", "time", "date", "24h", "12h", "seconds", "calendar", "годинник", "час", "дата", "календар"]
+    },
+
+    // ================= DOCK =================
+    {
+        id: "dock.general",
+        pageId: "dock",
+        subTab: "",
+        titleEn: "Bottom dock, auto-hide and smart dodge",
+        titleUk: "Нижній док, автоприховування та розумний режим",
+        sectionEn: "Dock · General",
+        sectionUk: "Док · Основне",
+        icon: "󰘔",
+        keywords: ["dock", "appdock", "autohide", "dodge", "always", "monitor", "bottom", "taskbar", "док", "нижній док", "автоприховування", "розумне", "монітор"]
+    },
+    {
+        id: "dock.appearance",
+        pageId: "dock",
+        subTab: "",
+        titleEn: "Dock style, icon size and hover magnification",
+        titleUk: "Стиль доку, розмір іконок та збільшення при наведенні",
+        sectionEn: "Dock · Appearance",
+        sectionUk: "Док · Вигляд і геометрія",
+        icon: "󰍉",
+        keywords: ["dock", "floating", "attached", "icon size", "margin", "magnification", "zoom", "hover", "плаваючий", "біля краю", "розмір іконок", "відступ", "збільшення"]
+    },
+    {
+        id: "dock.elements",
+        pageId: "dock",
+        subTab: "",
+        titleEn: "Running apps, window indicators and launcher button",
+        titleUk: "Відкриті програми, індикатори вікон і кнопка лаунчера",
+        sectionEn: "Dock · Elements",
+        sectionUk: "Док · Елементи",
+        icon: "󰀻",
+        keywords: ["dock", "running", "indicators", "launcher", "apps", "dots", "відкриті програми", "індикатори", "кнопка запуску", "лаунчер"]
+    },
+    {
+        id: "dock.pinned",
+        pageId: "dock",
+        subTab: "",
+        titleEn: "Pinned dock applications",
+        titleUk: "Закріплені програми на доці",
+        sectionEn: "Dock · Pinned apps",
+        sectionUk: "Док · Закріплені програми",
+        icon: "󰐃",
+        keywords: ["dock", "pinned", "pin", "apps", "reorder", "add app", "закріплені", "закріпити", "програми", "додати програму"]
     },
 
     // ================= MEDIA PLAYER =================

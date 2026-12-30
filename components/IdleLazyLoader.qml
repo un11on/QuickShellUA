@@ -128,6 +128,16 @@ Item {
             lazyRoot._scheduleUnload()
     }
 
+    onSourceUrlChanged: {
+        if (lazyRoot.wanted && !lazyRoot.loaded)
+            lazyRoot._ensureLoaded()
+    }
+
+    Component.onCompleted: {
+        if (lazyRoot.wanted && !lazyRoot.loaded)
+            lazyRoot._ensureLoaded()
+    }
+
     Loader {
         id: innerLoader
         active: false

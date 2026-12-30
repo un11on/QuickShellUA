@@ -685,7 +685,8 @@ ShellRoot {
                 }
             }
             var scr = PanelController.panelScreen
-            var barBw = topBar._backingWindow
+            var barBwProp = "_backingWindow"
+            var barBw = topBar ? topBar[barBwProp] : null
             return JSON.stringify({
                 position: PanelController.panelPosition,
                 screen: scr ? { name: scr.name, x: scr.x, y: scr.y,
@@ -1182,8 +1183,8 @@ ShellRoot {
     property bool _hyprAnimSyncedOnce: false
     Connections {
         target: DaemonService
-        function onConnectedChanged() {
-            if (DaemonService.connected && !root._hyprAnimSyncedOnce) {
+        function onReadyChanged() {
+            if (DaemonService.ready && !root._hyprAnimSyncedOnce) {
                 root._hyprAnimSyncedOnce = true
                 Config.scheduleHyprlandAnimationSync()
             }
@@ -1887,6 +1888,125 @@ ShellRoot {
     }
 
     // =========================================================================
+    // Native Bottom AppDock (IdleLazyLoader: 0 RAM / 0 CPU when disabled)
+    // =========================================================================
+    readonly property bool dockShouldLoad: Config.dockEnabled
+        && !SafeModeService.safeMode
+        && !SafeModeService.isModuleDisabled("dock")
+
+    IdleLazyLoader {
+        id: dockLoader
+        sourceUrl: "components/AppDock.qml"
+        wanted: root.dockShouldLoad
+        unloadDelay: 150
+        onStatusChanged: {
+            if (status === Loader.Error) {
+                SafeModeService.reportFailure("dock", "components/AppDock.qml", "Loader.Error", "dock")
+            } else if (status === Loader.Ready) {
+                SafeModeService.clearFailure("dock")
+            }
+        }
+    }
+
+    IpcHandler {
+        target: "dock"
+
+        function toggle(): string {
+            if (!Config.dockEnabled || !dockLoader.item) {
+                return JSON.stringify({
+                    ok: false,
+                    enabled: Config.dockEnabled,
+                    loaded: dockLoader.loaded
+                })
+            }
+            const revealed = dockLoader.item.toggle()
+            return JSON.stringify({
+                ok: true,
+                enabled: Config.dockEnabled,
+                loaded: dockLoader.loaded,
+                visible: revealed
+            })
+        }
+
+        function show(): string {
+            if (!Config.dockEnabled || !dockLoader.item) {
+                return JSON.stringify({
+                    ok: false,
+                    enabled: Config.dockEnabled,
+                    loaded: dockLoader.loaded
+                })
+            }
+            dockLoader.item.show()
+            return JSON.stringify({
+                ok: true,
+                enabled: Config.dockEnabled,
+                loaded: dockLoader.loaded,
+                visible: true
+            })
+        }
+
+        function hide(): string {
+            if (!Config.dockEnabled || !dockLoader.item) {
+                return JSON.stringify({
+                    ok: false,
+                    enabled: Config.dockEnabled,
+                    loaded: dockLoader.loaded
+                })
+            }
+            dockLoader.item.hide()
+            return JSON.stringify({
+                ok: true,
+                enabled: Config.dockEnabled,
+                loaded: dockLoader.loaded,
+                visible: false
+            })
+        }
+
+        function setEnabled(enabled: bool): string {
+            const next = enabled === true
+            Config.setProp("Dock.enabled", next)
+            return JSON.stringify({
+                ok: true,
+                enabled: next,
+                loaded: dockLoader.loaded
+            })
+        }
+
+        function setMode(mode: string): string {
+            const m = String(mode || "").trim()
+            if (m !== "autohide" && m !== "dodge" && m !== "always") {
+                return JSON.stringify({ ok: false, error: "invalid mode" })
+            }
+            Config.setProp("Dock.visibilityMode", m)
+            return JSON.stringify({
+                ok: true,
+                visibilityMode: Config.dockVisibilityMode,
+                shouldDodge: DockService.shouldDodge
+            })
+        }
+
+        function status(): string {
+            const it = dockLoader.item
+            return JSON.stringify({
+                ok: true,
+                enabled: Config.dockEnabled,
+                safeMode: SafeModeService.safeMode,
+                loaded: dockLoader.loaded,
+                visible: it ? it.anyRevealed : false,
+                visibilityMode: Config.dockVisibilityMode,
+                monitorMode: Config.dockMonitorMode,
+                style: Config.dockStyle,
+                shouldDodge: DockService.shouldDodge,
+                itemCount: DockService.items.length,
+                pinnedCount: DockService.pinnedItems.length,
+                runningCount: DockService.runningOnlyItems.length,
+                openWindows: DockService.totalWindowCount,
+                screens: it ? it.activeScreenNames : []
+            })
+        }
+    }
+
+    // =========================================================================
     // FastMagnifier (IdleLazyLoader: 0 RAM when zoom HUD hidden & loupe closed)
     // =========================================================================
     IdleLazyLoader {
@@ -2195,9 +2315,9 @@ ShellRoot {
                         gradC1: t.gradientColor1 || "#11111b",
                         gradC2: t.gradientColor2 || "#1e1e2e",
                         gradC3: t.gradientColor3 || "",
-                        gradAngle: Number(t.gradientAngle !== undefined ? t.gradientAngle : 135),
+                        gradDirection: String(t.gradientDirection || "horizontal"),
                         gradIntensity: Number(t.gradientIntensity !== undefined ? t.gradientIntensity : 0.72),
-                        gradSurface: t.gradientApplySurface === true
+                        gradSurface: t.gradientApplySurf === true
                     }
                 })
             }
@@ -2205,8 +2325,8 @@ ShellRoot {
         }
 
         function _currentThemeName() {
-            if (Config.settings && Config.settings.Theme && Config.settings.Theme.name)
-                return String(Config.settings.Theme.name)
+            if (Config.themeActiveTheme && Config.themeActiveTheme.length > 0)
+                return String(Config.themeActiveTheme)
             return "Custom"
         }
 
@@ -2217,7 +2337,7 @@ ShellRoot {
                 accent: Config.themeAccent,
                 background: Config.themeBackground,
                 gradientEnabled: Config.themeGradientEnabled,
-                blur: Config.themeBlur
+                blur: Config.panelBlur
             })
         }
 
@@ -2245,7 +2365,7 @@ ShellRoot {
             if (!hit)
                 return JSON.stringify({ ok: false, error: "theme not found: " + q })
 
-            Config.setProp("Theme.name", hit.name)
+            Config.setProp("Theme.activeTheme", hit.name)
             if (hit.bg)      Config.setProp("Theme.background", hit.bg)
             if (hit.surf)    Config.setProp("Theme.surface", hit.surf)
             if (hit.acc)     Config.setProp("Theme.accent", hit.acc)
@@ -2261,12 +2381,13 @@ ShellRoot {
                 if (hit.gradC1) Config.setProp("Theme.gradientColor1", hit.gradC1)
                 if (hit.gradC2) Config.setProp("Theme.gradientColor2", hit.gradC2)
                 if (hit.gradC3 !== undefined) Config.setProp("Theme.gradientColor3", hit.gradC3)
-                if (hit.gradAngle !== undefined) Config.setProp("Theme.gradientAngle", Number(hit.gradAngle))
+                if (hit.gradDirection) Config.setProp("Theme.gradientDirection", String(hit.gradDirection))
+                else if (hit.gradDir) Config.setProp("Theme.gradientDirection", String(hit.gradDir))
                 if (hit.gradIntensity !== undefined) Config.setProp("Theme.gradientIntensity", Number(hit.gradIntensity))
-                if (hit.gradSurface !== undefined) Config.setProp("Theme.gradientApplySurface", hit.gradSurface === true)
+                if (hit.gradSurface !== undefined) Config.setProp("Theme.gradientApplySurf", hit.gradSurface === true)
             }
             // Never enable blur when switching themes
-            Config.setProp("Theme.blur", false)
+            Config.setProp("Panel.blur", false)
             return JSON.stringify({ ok: true, name: hit.name, blur: false })
         }
     }
