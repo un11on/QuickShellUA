@@ -166,6 +166,57 @@ quickshellua-setup
 
 `quickshellua-setup` invokes `/usr/share/quickshellua/install.sh --no-deps "$@"` to deploy/update the per-user configuration in `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell` while preserving `settings.json`, widgets and AI keys. It verifies and copies the packaged `/usr/share/quickshellua/bin/qsua` into the target (SHA-256 + `--version` smoke test), so deployment works offline without downloading or compiling. QML runtime data stays per-user because the system tree is not writable and remains untouched. From a checkout you can build the package locally with `makepkg` after substituting the release archive SHA-256 (or use the `PKGBUILD` attached to the release).
 
+## NixOS / Home Manager (Flakes)
+
+QuickShellUA provides a declarative Nix flake (`x86_64-linux` and `aarch64-linux`) exporting `packages.{quickshellua,qsua,qsua-fast}`, `homeManagerModules.default`, and `nixosModules.default`. In immutable store mode, user config and state automatically live in `$XDG_CONFIG_HOME/quickshellua` and `$XDG_STATE_HOME/quickshellua` (with safe one-time migration from `~/.config/quickshell/settings.json`).
+
+Add the flake input and enable the Home Manager module (and optional NixOS hardware/D-Bus module):
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    quickshellua.url = "github:un11on/QuickShellUA";
+  };
+}
+```
+
+```nix
+# Home Manager configuration
+{ inputs, ... }: {
+  imports = [ inputs.quickshellua.homeManagerModules.default ];
+
+  programs.quickshellua = {
+    enable = true;
+    systemd.enable = true;
+    # Optional: written once only if settings.json does not exist yet
+    # initialSettings = { Interface.language = "en"; };
+  };
+}
+```
+
+```nix
+# Optional NixOS system configuration (i2c/DDC, input group, Polkit, UPower, power-profiles-daemon)
+{ inputs, ... }: {
+  imports = [ inputs.quickshellua.nixosModules.default ];
+
+  programs.quickshellua.systemSupport = {
+    enable = true;
+    users = [ "your-username" ];
+  };
+}
+```
+
+Use the stable `quickshellua-ctl` wrapper in compositor keybinds so bindings never break when `/nix/store` hashes change after upgrades:
+
+```conf
+bind = SUPER, D,      exec, quickshellua-ctl call palette toggle
+bind = SUPER, S,      exec, quickshellua-ctl call sidebar toggle
+bind = SUPER, F1,     exec, quickshellua-ctl call cheatsheet toggle
+bind = SUPER, Escape, exec, quickshellua-ctl call power toggle
+```
+
 ## Diagnostics (`qsua doctor`) & Terminal Visualizer (`wave`)
 
 Run the built-in environment doctor anytime (it also runs automatically at the end of `./install.sh`) to verify Quickshell/Qt6 ABI compatibility, Hyprland sockets, PipeWire-Pulse, System D-Bus services, conflicting daemons, fonts and shaders:
