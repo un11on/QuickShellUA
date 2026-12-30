@@ -572,7 +572,7 @@ Item {
                                     from: 0; to: 360
                                     duration: 1100
                                     loops: Animation.Infinite
-                                    running: WallpaperService.loading
+                                    running: page.visible && WallpaperService.loading
                                 }
                             }
                             Text {
@@ -1537,7 +1537,7 @@ Item {
                                 x: 0
 
                                 SequentialAnimation on x {
-                                    running: WallpaperService.downloadingPack
+                                    running: page.visible && WallpaperService.downloadingPack
                                     loops: Animation.Infinite
                                     NumberAnimation { from: -indBar.width; to: indBar.parent ? indBar.parent.width : 300; duration: 1200; easing.type: Easing.InOutSine }
                                 }

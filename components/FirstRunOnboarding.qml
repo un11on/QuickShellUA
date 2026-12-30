@@ -1,5 +1,7 @@
-import QtQuick 2.15
-import QtQuick.Layouts 1.15
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -23,6 +25,8 @@ PanelWindow {
     property var doctorRows: []
     property string copiedId: ""
 
+    readonly property int padH: 24
+    readonly property real hairline: DisplayScaleService.activeHairline
     readonly property color cardSurfaceColor: Qt.rgba(
         Theme.cfgBg.r,
         Theme.cfgBg.g,
@@ -93,8 +97,9 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.keyboardFocus: root.shown ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    implicitWidth: 560
-    implicitHeight: mainCard.implicitHeight + 24
+    // Єдина фіксована геометрія вікна для всіх 3 кроків (без стрибків висоти)
+    implicitWidth: 600
+    implicitHeight: 500
 
     function open() {
         root.closing = false
@@ -158,7 +163,7 @@ PanelWindow {
     }
 
     function copyFixCommand(rowId, cmd) {
-        var text = String(cmd || "").trim()
+        const text = String(cmd || "").trim()
         if (!text)
             return
         ClipboardService.setText(text)
@@ -207,9 +212,9 @@ PanelWindow {
         }
         onExited: function() {
             root.doctorRunning = false
-            var raw = doctorProc._buf
+            const raw = doctorProc._buf
             doctorProc._buf = ""
-            var parsed = null
+            let parsed = null
             try {
                 parsed = JSON.parse(raw)
             } catch (e) {
@@ -227,19 +232,19 @@ PanelWindow {
                 return
             }
 
-            var checks = (parsed.doctor && Array.isArray(parsed.doctor.checks))
+            const checks = (parsed.doctor && Array.isArray(parsed.doctor.checks))
                 ? parsed.doctor.checks : []
-            var byId = {}
-            for (var i = 0; i < checks.length; ++i) {
-                var c = checks[i]
+            const byId = ({})
+            for (let i = 0; i < checks.length; ++i) {
+                const c = checks[i]
                 if (c && c.id)
                     byId[String(c.id)] = c
             }
 
-            var rows = []
+            const rows = []
 
             // 1. Audio / PipeWire & daemon
-            var audioCheck = byId["pipewire"] || byId["audio"] || byId["daemon"] || null
+            const audioCheck = byId["pipewire"] || byId["audio"] || byId["daemon"] || null
             rows.push({
                 id: "audio",
                 status: audioCheck ? String(audioCheck.status || "OK") : "OK",
@@ -250,7 +255,7 @@ PanelWindow {
             })
 
             // 2. Brightness
-            var briCheck = byId["backlight"] || byId["brightness"] || null
+            const briCheck = byId["backlight"] || byId["brightness"] || null
             rows.push({
                 id: "brightness",
                 status: briCheck ? String(briCheck.status || "OK") : "OK",
@@ -263,7 +268,7 @@ PanelWindow {
             })
 
             // 3. Fonts
-            var fontCheck = byId["fonts"] || byId["nerd_font"] || null
+            const fontCheck = byId["fonts"] || byId["nerd_font"] || null
             rows.push({
                 id: "fonts",
                 status: fontCheck ? String(fontCheck.status || "OK") : "OK",
@@ -276,7 +281,7 @@ PanelWindow {
             })
 
             // 4. QsuaFast C++ Scene Graph plugin
-            var fastOk = parsed.fastOk === true
+            const fastOk = parsed.fastOk === true
             rows.push({
                 id: "qsuafast",
                 status: fastOk ? "OK" : "WARN",
@@ -289,8 +294,8 @@ PanelWindow {
             })
 
             // 5. Tesseract OCR (ukr + eng)
-            var ocrReady = parsed.ocrBin === true && (parsed.ocrUkr === true || parsed.ocrEng === true)
-            var ocrFull = parsed.ocrBin === true && parsed.ocrUkr === true && parsed.ocrEng === true
+            const ocrReady = parsed.ocrBin === true && (parsed.ocrUkr === true || parsed.ocrEng === true)
+            const ocrFull = parsed.ocrBin === true && parsed.ocrUkr === true && parsed.ocrEng === true
             rows.push({
                 id: "ocr",
                 status: ocrFull ? "OK" : (ocrReady ? "WARN" : "WARN"),
@@ -305,11 +310,11 @@ PanelWindow {
             })
 
             // 6. Surface any remaining FAIL checks from qsua doctor (e.g. Qt6 ABI mismatch)
-            for (var j = 0; j < checks.length; ++j) {
-                var chk = checks[j]
+            for (let j = 0; j < checks.length; ++j) {
+                const chk = checks[j]
                 if (!chk || chk.status !== "FAIL")
                     continue
-                var cid = String(chk.id || ("fail_" + j))
+                const cid = String(chk.id || ("fail_" + j))
                 if (cid === "pipewire" || cid === "audio" || cid === "backlight"
                         || cid === "brightness" || cid === "fonts" || cid === "nerd_font")
                     continue
@@ -333,47 +338,152 @@ PanelWindow {
         onActivated: root.finishOnboarding()
     }
 
+    // Компактна кнопка футера (36px висота, radius 10, рівні горизонтальні відступи 19px)
+    component FooterButton: Rectangle {
+        id: fbtn
+
+        property string label: ""
+        property bool primary: false
+        signal clicked()
+
+        implicitHeight: 36
+        Layout.preferredHeight: 36
+        implicitWidth: fbtnText.implicitWidth + 38
+        Layout.preferredWidth: implicitWidth
+        radius: 10
+        color: fbtn.primary
+            ? (fbtnMa.containsMouse ? Theme.accentHover : Theme.accent)
+            : (fbtnMa.containsMouse
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+                : Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.55))
+        border.width: root.hairline
+        border.color: fbtn.primary
+            ? Theme.accentHover
+            : (fbtnMa.containsMouse
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                : Theme.softBorder)
+        opacity: fbtn.enabled ? 1.0 : 0.42
+
+        Text {
+            id: fbtnText
+            anchors.centerIn: parent
+            text: fbtn.label
+            color: fbtn.primary ? Theme.textDark : Theme.text
+            font.family: Theme.fontUi
+            font.pixelSize: 12
+            font.weight: fbtn.primary ? Font.DemiBold : Theme.fontWeightMedium
+            renderType: Theme.textRenderType
+        }
+
+        MouseArea {
+            id: fbtnMa
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: fbtn.enabled
+            cursorShape: Qt.PointingHandCursor
+            onClicked: fbtn.clicked()
+        }
+    }
+
+    // Компактна кнопка дії для рядків перевірки (30px висота, вирівняна по центру)
+    component InlineActionButton: Rectangle {
+        id: ibtn
+
+        property string label: ""
+        property bool ghost: false
+        signal clicked()
+
+        implicitHeight: 30
+        Layout.preferredHeight: 30
+        implicitWidth: ibtnText.implicitWidth + 24
+        Layout.preferredWidth: implicitWidth
+        radius: 8
+        color: ibtn.ghost
+            ? (ibtnMa.containsMouse
+                ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+                : "transparent")
+            : (ibtnMa.containsMouse
+                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
+                : Qt.rgba(Theme.cfgSurface.r, Theme.cfgSurface.g, Theme.cfgSurface.b, 0.65))
+        border.width: root.hairline
+        border.color: ibtnMa.containsMouse
+            ? (ibtn.ghost ? Theme.softBorder : Theme.accent)
+            : (ibtn.ghost
+                ? Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.75)
+                : Theme.softBorder)
+        opacity: ibtn.enabled ? 1.0 : 0.45
+
+        Text {
+            id: ibtnText
+            anchors.centerIn: parent
+            text: ibtn.label
+            color: ibtn.ghost
+                ? (ibtnMa.containsMouse ? Theme.text : Theme.textSub)
+                : Theme.text
+            font.family: Theme.fontUi
+            font.pixelSize: 11
+            font.weight: Theme.fontWeightMedium
+            renderType: Theme.textRenderType
+        }
+
+        MouseArea {
+            id: ibtnMa
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: ibtn.enabled
+            cursorShape: Qt.PointingHandCursor
+            onClicked: ibtn.clicked()
+        }
+    }
+
     Rectangle {
         id: mainCard
-        anchors.centerIn: parent
-        width: 536
-        implicitHeight: cardCol.implicitHeight + 44
+        anchors.fill: parent
         radius: Theme.radiusLg
         color: root.cardSurfaceColor
-        border.width: 1
+        border.width: root.hairline
         border.color: Theme.softBorder
         clip: true
 
         ColumnLayout {
             id: cardCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 22
-            spacing: 18
+            anchors.fill: parent
+            spacing: 0
 
-            // ---- Header: Title + 1 / 3 counter + Skip ----
+            // =================================================================
+            // HEADER (симетричні поля 24px, заголовок + бейдж 1 / 3 + Пропустити)
+            // =================================================================
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                Layout.leftMargin: root.padH
+                Layout.rightMargin: root.padH
+                Layout.topMargin: 20
+                Layout.bottomMargin: 16
+                spacing: 12
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 3
+                    spacing: 4
 
                     RowLayout {
-                        spacing: 8
+                        Layout.fillWidth: true
+                        spacing: 10
 
                         Text {
                             text: I18n.t("onboarding.welcome_title")
                             color: Theme.text
                             font.family: Theme.fontUi
-                            font.pixelSize: 18
+                            font.pixelSize: 17
                             font.weight: Font.DemiBold
+                            renderType: Theme.textRenderType
+                            elide: Text.ElideRight
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.maximumWidth: 380
                         }
 
                         Rectangle {
-                            Layout.preferredHeight: 20
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredHeight: 22
                             Layout.preferredWidth: stepIndicatorText.implicitWidth + 14
                             radius: 6
                             color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
@@ -386,11 +496,15 @@ PanelWindow {
                                 font.family: Theme.fontMono
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
+                                renderType: Theme.textRenderType
                             }
                         }
+
+                        Item { Layout.fillWidth: true }
                     }
 
                     Text {
+                        Layout.fillWidth: true
                         text: root.currentStep === 0
                             ? I18n.t("onboarding.step1_subtitle")
                             : (root.currentStep === 1
@@ -399,16 +513,22 @@ PanelWindow {
                         color: Theme.textMuted
                         font.family: Theme.fontUi
                         font.pixelSize: 12
+                        font.weight: Theme.fontWeightRegular
+                        renderType: Theme.textRenderType
+                        elide: Text.ElideRight
                     }
                 }
 
                 Rectangle {
-                    Layout.preferredHeight: 28
-                    Layout.preferredWidth: skipLabel.implicitWidth + 18
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredHeight: 26
+                    Layout.preferredWidth: skipLabel.implicitWidth + 16
                     radius: 8
                     color: skipMa.containsMouse
-                        ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.07)
+                        ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
                         : "transparent"
+                    border.width: skipMa.containsMouse ? root.hairline : 0
+                    border.color: Theme.softBorder
 
                     Text {
                         id: skipLabel
@@ -417,6 +537,8 @@ PanelWindow {
                         color: skipMa.containsMouse ? Theme.text : Theme.textMuted
                         font.family: Theme.fontUi
                         font.pixelSize: 12
+                        font.weight: Theme.fontWeightMedium
+                        renderType: Theme.textRenderType
                     }
 
                     MouseArea {
@@ -429,409 +551,69 @@ PanelWindow {
                 }
             }
 
+            // 1px hairline-розділювач під шапкою
             Rectangle {
                 Layout.fillWidth: true
-                height: 1
+                Layout.preferredHeight: root.hairline
                 color: Theme.softBorder
                 opacity: 0.75
             }
 
-            // ================= STEP 1: LANGUAGE & STARTER THEME =================
-            ColumnLayout {
-                visible: root.currentStep === 0
+            // =================================================================
+            // СТАБІЛЬНА ОБЛАСТЬ КОНТЕНТУ (фіксована висота без стрибків кроків)
+            // =================================================================
+            Item {
                 Layout.fillWidth: true
-                spacing: 14
+                Layout.fillHeight: true
+                Layout.minimumHeight: 336
 
-                Text {
-                    text: I18n.t("onboarding.lang_label")
-                    color: Theme.textSub
-                    font.family: Theme.fontUi
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Repeater {
-                        model: [
-                            { code: "uk", tag: "UA", name: "Українська" },
-                            { code: "en", tag: "EN", name: "English" }
-                        ]
-
-                        delegate: Rectangle {
-                            id: langOpt
-                            required property var modelData
-                            readonly property bool active: Config.interfaceLanguage === modelData.code
-
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 44
-                            radius: Theme.radiusMd
-                            color: active
-                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
-                                : (langMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
-                            border.width: 1
-                            border.color: active ? Theme.accent : Theme.softBorder
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                spacing: 8
-
-                                Text {
-                                    text: langOpt.modelData.tag
-                                    color: langOpt.active ? Theme.accent : Theme.textMuted
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: langOpt.modelData.name
-                                    color: Theme.text
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 13
-                                    font.weight: langOpt.active ? Font.DemiBold : Font.Normal
-                                }
-
-                                Text {
-                                    visible: langOpt.active
-                                    text: "✓"
-                                    color: Theme.accent
-                                    font.pixelSize: 13
-                                    font.bold: true
-                                }
-                            }
-
-                            MouseArea {
-                                id: langMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: Config.setInterfaceLanguage(langOpt.modelData.code)
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    Layout.topMargin: 2
-                    text: I18n.t("onboarding.theme_label")
-                    color: Theme.textSub
-                    font.family: Theme.fontUi
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                }
-
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 2
-                    columnSpacing: 10
-                    rowSpacing: 10
-
-                    Repeater {
-                        model: root.starterThemes
-
-                        delegate: Rectangle {
-                            id: themeCard
-                            required property var modelData
-                            readonly property bool selected: Config.themeBackground.toLowerCase() === modelData.bg.toLowerCase()
-                                && !Config.themeGradientEnabled
-
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 54
-                            radius: Theme.radiusMd
-                            color: selected
-                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                : (themeMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
-                            border.width: 1
-                            border.color: selected ? Theme.accent : Theme.softBorder
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 10
-
-                                // Mini palette swatch
-                                Rectangle {
-                                    Layout.preferredWidth: 38
-                                    Layout.preferredHeight: 28
-                                    radius: 6
-                                    color: themeCard.modelData.bg
-                                    border.width: 1
-                                    border.color: themeCard.modelData.border
-
-                                    Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.leftMargin: 5
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 12
-                                        height: 12
-                                        radius: 6
-                                        color: themeCard.modelData.accent
-                                    }
-
-                                    Rectangle {
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: 5
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 10
-                                        height: 10
-                                        radius: 5
-                                        color: themeCard.modelData.surface
-                                    }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: I18n.t(themeCard.modelData.titleKey)
-                                    color: Theme.text
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 13
-                                    font.weight: themeCard.selected ? Font.DemiBold : Font.Normal
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    visible: themeCard.selected
-                                    text: "✓"
-                                    color: Theme.accent
-                                    font.pixelSize: 13
-                                    font.bold: true
-                                }
-                            }
-
-                            MouseArea {
-                                id: themeMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.applyStarterTheme(themeCard.modelData)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ================= STEP 2: PANEL STYLE (ISLANDS VS SOLID) =================
-            ColumnLayout {
-                visible: root.currentStep === 1
-                Layout.fillWidth: true
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
+                // ================= STEP 1: LANGUAGE & STARTER THEME =================
+                ColumnLayout {
+                    visible: root.currentStep === 0
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.leftMargin: root.padH
+                    anchors.rightMargin: root.padH
+                    anchors.topMargin: 20
                     spacing: 12
 
-                    Repeater {
-                        model: [
-                            {
-                                id: "islands",
-                                titleKey: "onboarding.bar_islands_title",
-                                descKey: "onboarding.bar_islands_desc"
-                            },
-                            {
-                                id: "solid",
-                                titleKey: "onboarding.bar_solid_title",
-                                descKey: "onboarding.bar_solid_desc"
-                            }
-                        ]
-
-                        delegate: Rectangle {
-                            id: barOpt
-                            required property var modelData
-                            readonly property bool selected: Config.panelBarStyle === modelData.id
-
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 158
-                            radius: Theme.radiusMd
-                            color: selected
-                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.13)
-                                : (barMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
-                            border.width: 1
-                            border.color: selected ? Theme.accent : Theme.softBorder
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                spacing: 10
-
-                                // Mini schematic preview of TopBar
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 62
-                                    radius: 8
-                                    color: Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b, 0.72)
-                                    border.width: 1
-                                    border.color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.65)
-
-                                    // Islands schematic
-                                    RowLayout {
-                                        visible: barOpt.modelData.id === "islands"
-                                        anchors.top: parent.top
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.margins: 8
-                                        height: 16
-                                        spacing: 8
-
-                                        Rectangle {
-                                            Layout.preferredWidth: 42
-                                            Layout.preferredHeight: 16
-                                            radius: 8
-                                            color: Theme.cfgSurface
-                                            border.width: 1
-                                            border.color: Theme.softBorder
-                                        }
-                                        Item { Layout.fillWidth: true }
-                                        Rectangle {
-                                            Layout.preferredWidth: 58
-                                            Layout.preferredHeight: 16
-                                            radius: 8
-                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
-                                            border.width: 1
-                                            border.color: Theme.accent
-                                        }
-                                        Item { Layout.fillWidth: true }
-                                        Rectangle {
-                                            Layout.preferredWidth: 48
-                                            Layout.preferredHeight: 16
-                                            radius: 8
-                                            color: Theme.cfgSurface
-                                            border.width: 1
-                                            border.color: Theme.softBorder
-                                        }
-                                    }
-
-                                    // Solid bar schematic
-                                    Rectangle {
-                                        visible: barOpt.modelData.id === "solid"
-                                        anchors.top: parent.top
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.margins: 8
-                                        height: 18
-                                        radius: 6
-                                        color: Theme.cfgSurface
-                                        border.width: 1
-                                        border.color: Theme.softBorder
-
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            Rectangle { width: 22; height: 6; radius: 3; color: Theme.accent }
-                                            Item { Layout.fillWidth: true }
-                                            Rectangle { width: 32; height: 6; radius: 3; color: Theme.textSub; opacity: 0.65 }
-                                            Item { Layout.fillWidth: true }
-                                            Rectangle { width: 24; height: 6; radius: 3; color: Theme.textMuted; opacity: 0.55 }
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: I18n.t(barOpt.modelData.titleKey)
-                                        color: Theme.text
-                                        font.family: Theme.fontUi
-                                        font.pixelSize: 13
-                                        font.weight: Font.DemiBold
-                                    }
-
-                                    Text {
-                                        visible: barOpt.selected
-                                        text: "✓"
-                                        color: Theme.accent
-                                        font.pixelSize: 13
-                                        font.bold: true
-                                    }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: I18n.t(barOpt.modelData.descKey)
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 11
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-
-                            MouseArea {
-                                id: barMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.applyBarStyleChoice(barOpt.modelData.id)
-                            }
-                        }
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.t("onboarding.lang_label")
+                        color: Theme.textSub
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        renderType: Theme.textRenderType
                     }
-                }
-            }
 
-            // ================= STEP 3: SYSTEM CHECK (qsua doctor) =================
-            ColumnLayout {
-                visible: root.currentStep === 2
-                Layout.fillWidth: true
-                spacing: 10
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: docListCol.implicitHeight
-                    radius: Theme.radiusMd
-                    color: Theme.glassCard
-                    border.width: 1
-                    border.color: Theme.softBorder
-                    clip: true
-
-                    ColumnLayout {
-                        id: docListCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        spacing: 0
-
-                        Rectangle {
-                            visible: root.doctorRunning && root.doctorRows.length === 0
-                            Layout.fillWidth: true
-                            implicitHeight: 52
-                            color: "transparent"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: I18n.t("onboarding.doc_checking")
-                                color: Theme.textMuted
-                                font.family: Theme.fontUi
-                                font.pixelSize: 12
-                            }
-                        }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 12
+                        rowSpacing: 10
+                        uniformCellWidths: true
 
                         Repeater {
-                            model: root.doctorRows
+                            model: [
+                                { code: "uk", tag: "UA", name: "Українська" },
+                                { code: "en", tag: "EN", name: "English" }
+                            ]
 
                             delegate: Rectangle {
-                                id: docRow
+                                id: langOpt
                                 required property var modelData
-                                required property int index
+                                readonly property bool active: Config.interfaceLanguage === langOpt.modelData.code
 
                                 Layout.fillWidth: true
-                                implicitHeight: 46
-                                color: "transparent"
-
-                                readonly property color dotColor: {
-                                    var st = String(modelData.status || "OK")
-                                    if (st === "OK") return Theme.accentGreen
-                                    if (st === "FAIL") return Theme.accentRed
-                                    return Theme.accentYellow
-                                }
+                                Layout.preferredHeight: 52
+                                radius: Theme.radiusMd
+                                color: langOpt.active
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
+                                    : (langMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
+                                border.width: root.hairline
+                                border.color: langOpt.active ? Theme.accent : Theme.softBorder
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -839,100 +621,546 @@ PanelWindow {
                                     anchors.rightMargin: 14
                                     spacing: 10
 
-                                    Rectangle {
-                                        width: 8
-                                        height: 8
-                                        radius: 4
-                                        color: docRow.dotColor
+                                    Text {
+                                        text: langOpt.modelData.tag
+                                        color: langOpt.active ? Theme.accent : Theme.textMuted
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        renderType: Theme.textRenderType
                                     }
 
-                                    ColumnLayout {
+                                    Text {
                                         Layout.fillWidth: true
-                                        spacing: 1
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: docRow.modelData.title
-                                            color: Theme.text
-                                            font.family: Theme.fontUi
-                                            font.pixelSize: 12
-                                            font.weight: Font.Medium
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Text {
-                                            visible: String(docRow.modelData.detail || "") !== ""
-                                            Layout.fillWidth: true
-                                            text: docRow.modelData.detail
-                                            color: Theme.textMuted
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: 10
-                                            elide: Text.ElideRight
-                                        }
+                                        text: langOpt.modelData.name
+                                        color: Theme.text
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 13
+                                        font.weight: langOpt.active ? Font.DemiBold : Theme.fontWeightRegular
+                                        renderType: Theme.textRenderType
+                                        elide: Text.ElideRight
                                     }
 
-                                    StudioButton {
-                                        visible: docRow.modelData.actionKind === "build_fast"
-                                        label: root.buildingFast
-                                            ? "…"
-                                            : I18n.t("onboarding.doc_build_btn")
-                                        primary: false
-                                        enabled: !root.buildingFast
-                                        onClicked: root.triggerBuildQsuaFast()
-                                    }
-
-                                    StudioButton {
-                                        visible: docRow.modelData.actionKind === "copy"
-                                        label: root.copiedId === docRow.modelData.id
-                                            ? I18n.t("onboarding.doc_copied")
-                                            : I18n.t("onboarding.doc_copy_fix")
-                                        primary: false
-                                        onClicked: root.copyFixCommand(docRow.modelData.id, docRow.modelData.fixCmd)
+                                    Text {
+                                        visible: langOpt.active
+                                        text: "✓"
+                                        color: Theme.accent
+                                        font.pixelSize: 13
+                                        font.bold: true
                                     }
                                 }
 
-                                Rectangle {
-                                    visible: docRow.index < root.doctorRows.length - 1
-                                    anchors.left: parent.left
+                                MouseArea {
+                                    id: langMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Config.setInterfaceLanguage(langOpt.modelData.code)
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 8
+                        text: I18n.t("onboarding.theme_label")
+                        color: Theme.textSub
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        renderType: Theme.textRenderType
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 12
+                        rowSpacing: 10
+                        uniformCellWidths: true
+
+                        Repeater {
+                            model: root.starterThemes
+
+                            delegate: Rectangle {
+                                id: themeCard
+                                required property var modelData
+                                readonly property bool selected: Config.themeBackground.toLowerCase() === themeCard.modelData.bg.toLowerCase()
+                                    && !Config.themeGradientEnabled
+
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 52
+                                radius: Theme.radiusMd
+                                color: themeCard.selected
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                    : (themeMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
+                                border.width: root.hairline
+                                border.color: themeCard.selected ? Theme.accent : Theme.softBorder
+
+                                RowLayout {
+                                    anchors.fill: parent
                                     anchors.leftMargin: 14
-                                    anchors.right: parent.right
-                                    anchors.bottom: parent.bottom
-                                    height: 1
-                                    color: Theme.softBorder
-                                    opacity: 0.65
+                                    anchors.rightMargin: 14
+                                    spacing: 10
+
+                                    // Міні-палітра теми
+                                    Rectangle {
+                                        Layout.preferredWidth: 38
+                                        Layout.preferredHeight: 26
+                                        radius: 6
+                                        color: themeCard.modelData.bg
+                                        border.width: root.hairline
+                                        border.color: themeCard.modelData.border
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 5
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 11
+                                            height: 11
+                                            radius: 5.5
+                                            color: themeCard.modelData.accent
+                                        }
+
+                                        Rectangle {
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 5
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 10
+                                            height: 10
+                                            radius: 5
+                                            color: themeCard.modelData.surface
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: I18n.t(themeCard.modelData.titleKey)
+                                        color: Theme.text
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 13
+                                        font.weight: themeCard.selected ? Font.DemiBold : Theme.fontWeightRegular
+                                        renderType: Theme.textRenderType
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        visible: themeCard.selected
+                                        text: "✓"
+                                        color: Theme.accent
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: themeMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.applyStarterTheme(themeCard.modelData)
                                 }
                             }
                         }
                     }
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    Item { Layout.fillWidth: true }
-                    StudioButton {
-                        label: root.doctorRunning
-                            ? I18n.t("onboarding.doc_checking")
-                            : I18n.t("onboarding.doc_recheck")
-                        primary: false
-                        enabled: !root.doctorRunning
-                        onClicked: root.runDoctorCheck()
+                // ================= STEP 2: PANEL STYLE (ISLANDS VS SOLID) =================
+                Item {
+                    visible: root.currentStep === 1
+                    anchors.fill: parent
+                    anchors.leftMargin: root.padH
+                    anchors.rightMargin: root.padH
+                    anchors.topMargin: 20
+                    anchors.bottomMargin: 20
+
+                    RowLayout {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 12
+
+                        Repeater {
+                            model: [
+                                {
+                                    id: "islands",
+                                    titleKey: "onboarding.bar_islands_title",
+                                    descKey: "onboarding.bar_islands_desc"
+                                },
+                                {
+                                    id: "solid",
+                                    titleKey: "onboarding.bar_solid_title",
+                                    descKey: "onboarding.bar_solid_desc"
+                                }
+                            ]
+
+                            delegate: Rectangle {
+                                id: barOpt
+                                required property var modelData
+                                readonly property bool selected: Config.panelBarStyle === barOpt.modelData.id
+
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                Layout.preferredHeight: 196
+                                radius: Theme.radiusMd
+                                color: barOpt.selected
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.13)
+                                    : (barMa.containsMouse ? Theme.glassBgHover : Theme.glassCard)
+                                border.width: root.hairline
+                                border.color: barOpt.selected ? Theme.accent : Theme.softBorder
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 16
+                                    spacing: 12
+
+                                    // Схематичне прев'ю верхньої панелі
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 84
+                                        radius: 8
+                                        color: Qt.rgba(Theme.cfgBg.r, Theme.cfgBg.g, Theme.cfgBg.b, 0.78)
+                                        border.width: root.hairline
+                                        border.color: Qt.rgba(Theme.softBorder.r, Theme.softBorder.g, Theme.softBorder.b, 0.65)
+
+                                        // Прев'ю «Острови»
+                                        RowLayout {
+                                            visible: barOpt.modelData.id === "islands"
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.margins: 10
+                                            height: 18
+                                            spacing: 8
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 44
+                                                Layout.preferredHeight: 16
+                                                radius: 8
+                                                color: Theme.cfgSurface
+                                                border.width: root.hairline
+                                                border.color: Theme.softBorder
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                            Rectangle {
+                                                Layout.preferredWidth: 60
+                                                Layout.preferredHeight: 16
+                                                radius: 8
+                                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                                                border.width: root.hairline
+                                                border.color: Theme.accent
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                            Rectangle {
+                                                Layout.preferredWidth: 44
+                                                Layout.preferredHeight: 16
+                                                radius: 8
+                                                color: Theme.cfgSurface
+                                                border.width: root.hairline
+                                                border.color: Theme.softBorder
+                                            }
+                                        }
+
+                                        // Прев'ю «Суцільна»
+                                        Rectangle {
+                                            visible: barOpt.modelData.id === "solid"
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.margins: 10
+                                            height: 18
+                                            radius: 6
+                                            color: Theme.cfgSurface
+                                            border.width: root.hairline
+                                            border.color: Theme.softBorder
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                spacing: 6
+
+                                                Rectangle {
+                                                    Layout.preferredWidth: 24
+                                                    Layout.preferredHeight: 6
+                                                    radius: 3
+                                                    color: Theme.accent
+                                                }
+                                                Item { Layout.fillWidth: true }
+                                                Rectangle {
+                                                    Layout.preferredWidth: 36
+                                                    Layout.preferredHeight: 6
+                                                    radius: 3
+                                                    color: Theme.textSub
+                                                    opacity: 0.65
+                                                }
+                                                Item { Layout.fillWidth: true }
+                                                Rectangle {
+                                                    Layout.preferredWidth: 24
+                                                    Layout.preferredHeight: 6
+                                                    radius: 3
+                                                    color: Theme.textMuted
+                                                    opacity: 0.55
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: I18n.t(barOpt.modelData.titleKey)
+                                            color: Theme.text
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            renderType: Theme.textRenderType
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            visible: barOpt.selected
+                                            text: "✓"
+                                            color: Theme.accent
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        text: I18n.t(barOpt.modelData.descKey)
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 11
+                                        font.weight: Theme.fontWeightRegular
+                                        renderType: Theme.textRenderType
+                                        wrapMode: Text.WordWrap
+                                        verticalAlignment: Text.AlignTop
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: barMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.applyBarStyleChoice(barOpt.modelData.id)
+                                }
+                            }
+                        }
                     }
+                }
+
+                // ================= STEP 3: SYSTEM CHECK (qsua doctor) =================
+                ColumnLayout {
+                    visible: root.currentStep === 2
+                    anchors.fill: parent
+                    anchors.leftMargin: root.padH
+                    anchors.rightMargin: root.padH
+                    anchors.topMargin: 16
+                    anchors.bottomMargin: 16
+                    spacing: 10
+
+                    // Верхня компактна панель над списком: заголовок + «Перевірити знову»
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            text: I18n.t("onboarding.doc_components")
+                            color: Theme.textSub
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                            renderType: Theme.textRenderType
+                        }
+
+                        InlineActionButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            ghost: true
+                            label: root.doctorRunning
+                                ? I18n.t("onboarding.doc_checking")
+                                : I18n.t("onboarding.doc_recheck")
+                            enabled: !root.doctorRunning
+                            onClicked: root.runDoctorCheck()
+                        }
+                    }
+
+                    // Список перевірок із рівномірним ритмом 12px 16px (54px на рядок)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(276, Math.max(56, docListCol.implicitHeight + 2))
+                        radius: Theme.radiusMd
+                        color: Theme.glassCard
+                        border.width: root.hairline
+                        border.color: Theme.softBorder
+                        clip: true
+
+                        Flickable {
+                            id: docFlick
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            contentWidth: width
+                            contentHeight: docListCol.implicitHeight
+                            clip: true
+                            interactive: contentHeight > height
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar {
+                                policy: docFlick.contentHeight > docFlick.height
+                                    ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                                width: 4
+                            }
+
+                            ColumnLayout {
+                                id: docListCol
+                                width: docFlick.width
+                                spacing: 0
+
+                                Item {
+                                    visible: root.doctorRunning && root.doctorRows.length === 0
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 54
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: I18n.t("onboarding.doc_checking")
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 12
+                                        renderType: Theme.textRenderType
+                                    }
+                                }
+
+                                Repeater {
+                                    model: root.doctorRows
+
+                                    delegate: Rectangle {
+                                        id: docRow
+                                        required property var modelData
+                                        required property int index
+
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 54
+                                        color: "transparent"
+
+                                        readonly property color dotColor: {
+                                            const st = String(docRow.modelData.status || "OK")
+                                            if (st === "OK") return Theme.accentGreen
+                                            if (st === "FAIL") return Theme.accentRed
+                                            return Theme.accentYellow
+                                        }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 16
+                                            anchors.rightMargin: 16
+                                            anchors.topMargin: 12
+                                            anchors.bottomMargin: 12
+                                            spacing: 12
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 8
+                                                Layout.preferredHeight: 8
+                                                Layout.alignment: Qt.AlignVCenter
+                                                radius: 4
+                                                color: docRow.dotColor
+                                            }
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                spacing: 2
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: docRow.modelData.title
+                                                    color: Theme.text
+                                                    font.family: Theme.fontUi
+                                                    font.pixelSize: 12
+                                                    font.weight: Theme.fontWeightMedium
+                                                    renderType: Theme.textRenderType
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                Text {
+                                                    visible: String(docRow.modelData.detail || "") !== ""
+                                                    Layout.fillWidth: true
+                                                    text: docRow.modelData.detail
+                                                    color: Theme.textMuted
+                                                    font.family: Theme.fontMono
+                                                    font.pixelSize: 10
+                                                    renderType: Theme.textRenderType
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            InlineActionButton {
+                                                visible: docRow.modelData.actionKind === "build_fast"
+                                                Layout.alignment: Qt.AlignVCenter
+                                                label: root.buildingFast
+                                                    ? "…"
+                                                    : I18n.t("onboarding.doc_build_btn")
+                                                enabled: !root.buildingFast
+                                                onClicked: root.triggerBuildQsuaFast()
+                                            }
+
+                                            InlineActionButton {
+                                                visible: docRow.modelData.actionKind === "copy"
+                                                Layout.alignment: Qt.AlignVCenter
+                                                label: root.copiedId === docRow.modelData.id
+                                                    ? I18n.t("onboarding.doc_copied")
+                                                    : I18n.t("onboarding.doc_copy_fix")
+                                                onClicked: root.copyFixCommand(docRow.modelData.id, docRow.modelData.fixCmd)
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            visible: docRow.index < root.doctorRows.length - 1
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 16
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: root.hairline
+                                            color: Theme.softBorder
+                                            opacity: 0.65
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillHeight: true }
                 }
             }
 
+            // 1px hairline-розділювач над футером
             Rectangle {
                 Layout.fillWidth: true
-                height: 1
+                Layout.preferredHeight: root.hairline
                 color: Theme.softBorder
                 opacity: 0.75
             }
 
-            // ---- Footer: Back / Next / Finish ----
+            // =================================================================
+            // FOOTER (Назад / Далі / Готово — 24px по краях, висота кнопок 36px)
+            // =================================================================
             RowLayout {
                 Layout.fillWidth: true
+                Layout.leftMargin: root.padH
+                Layout.rightMargin: root.padH
+                Layout.topMargin: 14
+                Layout.bottomMargin: 16
                 spacing: 10
 
-                StudioButton {
+                FooterButton {
                     visible: root.currentStep > 0
                     label: I18n.t("onboarding.back")
                     primary: false
@@ -941,14 +1169,14 @@ PanelWindow {
 
                 Item { Layout.fillWidth: true }
 
-                StudioButton {
+                FooterButton {
                     visible: root.currentStep < 2
                     label: I18n.t("onboarding.next")
                     primary: true
                     onClicked: root.currentStep = Math.min(2, root.currentStep + 1)
                 }
 
-                StudioButton {
+                FooterButton {
                     visible: root.currentStep === 2
                     label: I18n.t("onboarding.finish")
                     primary: true

@@ -217,7 +217,7 @@ Item {
                                 RotationAnimation on rotation {
                                     from: 0; to: 360; duration: 900
                                     loops: Animation.Infinite
-                                    running: WeatherForecastService.loading
+                                    running: tab.visible && WeatherForecastService.loading
                                 }
                             }
                             MouseArea {

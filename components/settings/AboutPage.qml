@@ -16,7 +16,7 @@ Item {
     readonly property string profileIoScript: Quickshell.shellDir + "/scripts/profile_io.py"
     readonly property double autoCheckIntervalMs: 24 * 60 * 60 * 1000 // 24 hours
 
-    property string state: "idle" // idle | checking | up_to_date | update_available | error
+    property string updateState: "idle" // idle | checking | up_to_date | update_available | error
     property string latestVersion: ""
     property string latestTag: ""
     property string releaseUrl: ""
@@ -48,7 +48,7 @@ Item {
     readonly property string lastCheckText: root.lastCheck > 0
         ? Qt.formatDateTime(new Date(root.lastCheck), "yyyy-MM-dd HH:mm")
         : "—"
-    readonly property bool hasUpdate: root.state === "update_available" && root.latestVersion !== ""
+    readonly property bool hasUpdate: root.updateState === "update_available" && root.latestVersion !== ""
 
     readonly property string updateStageText: {
         switch (root.updateStage) {
@@ -61,7 +61,7 @@ Item {
     }
 
     readonly property string statusText: {
-        switch (root.state) {
+        switch (root.updateState) {
         case "checking": return I18n.t("settings.aboutpage.status_checking")
         case "up_to_date": return I18n.t("settings.aboutpage.status_up_to_date")
         case "update_available": return I18n.t("settings.aboutpage.status_update_available")
@@ -71,7 +71,7 @@ Item {
     }
 
     readonly property color statusColor: {
-        switch (root.state) {
+        switch (root.updateState) {
         case "checking": return Theme.accentYellow
         case "up_to_date": return Theme.accentGreen
         case "update_available": return Theme.accent
@@ -94,7 +94,7 @@ Item {
         root.releaseUrl = String(Config.updatesReleaseUrl || "")
         var storedStatus = String(Config.updatesLastStatus || "")
         if (storedStatus === "error") {
-            root.state = "error"
+            root.updateState = "error"
             root.errorDetail = ""
             return
         }
@@ -102,7 +102,7 @@ Item {
             root.checkForUpdates(false)
             return
         }
-        root.state = VersionUtil.isNewer(root.latestVersion, AppVersion.version)
+        root.updateState = VersionUtil.isNewer(root.latestVersion, AppVersion.version)
             ? "update_available" : "up_to_date"
     }
 
@@ -110,7 +110,7 @@ Item {
         if (!AppVersion.loaded || root.checking)
             return
         if (AppVersion.version === "") {
-            root.state = "error"
+            root.updateState = "error"
             root.errorDetail = I18n.t("settings.aboutpage.error_version")
             return
         }
@@ -126,7 +126,7 @@ Item {
 
     function _finishError(detail) {
         root.checking = false
-        root.state = "error"
+        root.updateState = "error"
         root.errorDetail = detail
         var now = Date.now()
         root.lastCheck = now
@@ -148,7 +148,7 @@ Item {
         root.hasManifest = latest.hasManifest !== false
         var nextState = VersionUtil.isNewer(normVer, AppVersion.version)
             ? "update_available" : "up_to_date"
-        root.state = nextState
+        root.updateState = nextState
         var now = Date.now()
         root.lastCheck = now
         root._setStoredResult({
@@ -168,12 +168,12 @@ Item {
         if (root.checking || root.updating || root.rollingBack)
             return
         if (AppVersion.version === "") {
-            root.state = "error"
+            root.updateState = "error"
             root.errorDetail = I18n.t("settings.aboutpage.error_version")
             return
         }
         root.checking = true
-        root.state = "checking"
+        root.updateState = "checking"
         root.errorDetail = ""
         if (manual)
             root.updateFeedback = ""
@@ -360,7 +360,7 @@ Item {
                                     version: res.version ? ("v" + res.version) : ""
                                 })
                                 if (root.latestVersion !== "" && res.version) {
-                                    root.state = VersionUtil.isNewer(root.latestVersion, String(res.version))
+                                    root.updateState = VersionUtil.isNewer(root.latestVersion, String(res.version))
                                         ? "update_available" : "up_to_date"
                                 }
                             } else {
@@ -368,7 +368,7 @@ Item {
                                 root.updateFeedback = I18n.t("settings.aboutpage.update_done_msg", {
                                     version: "v" + String(res.version || root.latestVersion)
                                 })
-                                root.state = "up_to_date"
+                                root.updateState = "up_to_date"
                                 Config.setProp("Updates.lastStatus", "up_to_date")
                             }
                         }
@@ -470,15 +470,15 @@ Item {
     Connections {
         target: AppVersion
         function onLoadedChanged() {
-            if (AppVersion.loaded && root.state === "idle")
+            if (AppVersion.loaded && root.updateState === "idle")
                 root._maybeAutoCheck()
         }
         function onVersionChanged() {
             if (AppVersion.loaded) {
-                if (root.state === "idle")
+                if (root.updateState === "idle")
                     root._maybeAutoCheck()
                 else if (root.latestVersion !== "")
-                    root.state = VersionUtil.isNewer(root.latestVersion, AppVersion.version)
+                    root.updateState = VersionUtil.isNewer(root.latestVersion, AppVersion.version)
                         ? "update_available" : "up_to_date"
             }
         }

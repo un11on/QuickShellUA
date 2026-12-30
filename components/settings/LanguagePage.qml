@@ -93,7 +93,7 @@ Item {
                                 radius: 9
                                 color: optionCard.selected
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                                    : Theme.glassSurface
+                                    : Theme.bgSurface
                                 border.color: optionCard.selected ? Theme.accent : Theme.softBorder
                                 border.width: 1
 

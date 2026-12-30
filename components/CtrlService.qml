@@ -360,6 +360,7 @@ QtObject {
     function btRemove(mac, cb) { return root.sendCommand("bt.remove", { mac: String(mac || "") }, cb) }
 
     function powerSet(profile, cb) { return root.sendCommand("power.set", { profile: String(profile || "") }, cb) }
+    function setPowerProfile(profile, cb) { return root.powerSet(profile, cb) }
     function brightnessSet(args, cb) { return root.sendCommand("brightness.set", args || ({}), cb) }
     function brightnessList(cb) {
         return root.sendCommand("brightness.list", {}, function(ok, err, data) {

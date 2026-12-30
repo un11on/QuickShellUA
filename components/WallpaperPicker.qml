@@ -1588,7 +1588,7 @@ PanelWindow {
                                     to: 360
                                     duration: 1000
                                     loops: Animation.Infinite
-                                    running: WallpaperService.loading
+                                    running: picker.visible && WallpaperService.loading
                                 }
                             }
                             Text {

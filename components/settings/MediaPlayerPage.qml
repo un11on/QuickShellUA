@@ -222,7 +222,7 @@ Item {
         property string prop: ""
         property real step: 1
         property var format: null
-        property bool enabled: true
+        enabled: true
 
         signal edited(real value)
 
@@ -266,7 +266,7 @@ Item {
         property string label: ""
         property string hint: ""
         property bool value: false
-        property bool enabled: true
+        enabled: true
 
         signal toggled()
 
@@ -1105,7 +1105,7 @@ Item {
                         label: I18n.t("settings.mediaplayerpage.visualizer_enabled")
                         hint: I18n.t("settings.mediaplayerpage.visualizer_enabled_hint")
                         value: Config.mediaPlayerVisualizerEnabled
-                        onToggled: v => Config.setProp("MediaPlayer.visualizerEnabled", v)
+                        onToggled: Config.setProp("MediaPlayer.visualizerEnabled", !Config.mediaPlayerVisualizerEnabled)
                     }
 
                     RowLayout {

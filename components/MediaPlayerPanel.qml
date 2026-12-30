@@ -1020,7 +1020,7 @@ PopupWindow {
                         cache: false
                         opacity: status === Image.Ready ? 1 : 0
                         onStatusChanged: {
-                            if (status === Image.Error && source != "")
+                            if (status === Image.Error && String(source) !== "")
                                 MediaService.reportArtError(source)
                         }
 

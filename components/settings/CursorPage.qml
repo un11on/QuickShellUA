@@ -690,11 +690,11 @@ Item {
                         delegate: Rectangle {
                             id: collectionRow
                             required property var modelData
-                            readonly property var state: root.collectionState(modelData)
-                            readonly property color stateColor: root.collectionStatusColor(state)
+                            readonly property var itemState: root.collectionState(modelData)
+                            readonly property color stateColor: root.collectionStatusColor(itemState)
                             readonly property bool activeDownload: !CursorManager.isCollectionInstalled(modelData)
-                                && state && (state.status === "downloading" || state.status === "checking"
-                                             || state.status === "verifying" || state.status === "installing")
+                                && itemState && (itemState.status === "downloading" || itemState.status === "checking"
+                                             || itemState.status === "verifying" || itemState.status === "installing")
 
                             Layout.fillWidth: true
                             implicitHeight: collectionCol.implicitHeight + 12
@@ -725,7 +725,7 @@ Item {
                                         elide: Text.ElideRight
                                     }
                                     Text {
-                                        text: root.collectionStatusText(collectionRow.state)
+                                        text: root.collectionStatusText(collectionRow.itemState)
                                         color: collectionRow.stateColor
                                         font.family: Theme.fontMono
                                         font.pixelSize: 9
@@ -741,7 +741,7 @@ Item {
                                     radius: 1.5
                                     color: Theme.bgMantle
                                     Rectangle {
-                                        width: Math.max(0, Math.min(1, Number(collectionRow.state.progress) || 0)) * parent.width
+                                        width: Math.max(0, Math.min(1, Number(collectionRow.itemState.progress) || 0)) * parent.width
                                         height: parent.height
                                         radius: parent.radius
                                         color: collectionRow.stateColor
@@ -750,9 +750,9 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    visible: collectionRow.state && collectionRow.state.status === "failed"
-                                            && String(collectionRow.state.message || "") !== ""
-                                    text: collectionRow.state && collectionRow.state.message ? String(collectionRow.state.message) : ""
+                                    visible: collectionRow.itemState && collectionRow.itemState.status === "failed"
+                                            && String(collectionRow.itemState.message || "") !== ""
+                                    text: collectionRow.itemState && collectionRow.itemState.message ? String(collectionRow.itemState.message) : ""
                                     color: Theme.accentRed
                                     font.family: Theme.fontUi
                                     font.weight: Theme.fontWeightRegular

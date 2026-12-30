@@ -39,11 +39,11 @@ Rectangle {
         return out
     }
     readonly property var b: MonitorLayout.bounds(monitors)
-    readonly property real scale: _fitScale * zoom
+    readonly property real canvasScale: _fitScale * zoom
 
-    readonly property real logicalPad: scale > 0 ? padPx / scale : 0
-    readonly property real sceneW: (b.width + logicalPad * 2) * scale
-    readonly property real sceneH: (b.height + logicalPad * 2) * scale
+    readonly property real logicalPad: canvasScale > 0 ? padPx / canvasScale : 0
+    readonly property real sceneW: (b.width + logicalPad * 2) * canvasScale
+    readonly property real sceneH: (b.height + logicalPad * 2) * canvasScale
     readonly property real originX: Math.max(0, (flick.width - sceneW) / 2) + padPx
     readonly property real originY: Math.max(0, (flick.height - sceneH) / 2) + padPx
 
@@ -69,19 +69,19 @@ Rectangle {
 
     function monitorSceneX(m) {
         if (m.name === _dragName && _dragName !== "") return _dragSceneX
-        return originX + (Number(m.x) - b.minX) * scale
+        return originX + (Number(m.x) - b.minX) * canvasScale
     }
     function monitorSceneY(m) {
         if (m.name === _dragName && _dragName !== "") return _dragSceneY
-        return originY + (Number(m.y) - b.minY) * scale
+        return originY + (Number(m.y) - b.minY) * canvasScale
     }
     function monitorSceneW(m) {
         var sz = MonitorLayout.logicalSize(m)
-        return Math.max(18, sz.width * scale)
+        return Math.max(18, sz.width * canvasScale)
     }
     function monitorSceneH(m) {
         var sz = MonitorLayout.logicalSize(m)
-        return Math.max(18, sz.height * scale)
+        return Math.max(18, sz.height * canvasScale)
     }
 
     function beginDrag(m, mx, my, sx, sy) {
@@ -101,8 +101,8 @@ Rectangle {
     function endDrag() {
         if (_dragName === "" || !manager) { _dragName = ""; return }
         var name = _dragName
-        var lx = Math.round(b.minX + (_dragSceneX - originX) / Math.max(0.0001, scale))
-        var ly = Math.round(b.minY + (_dragSceneY - originY) / Math.max(0.0001, scale))
+        var lx = Math.round(b.minX + (_dragSceneX - originX) / Math.max(0.0001, canvasScale))
+        var ly = Math.round(b.minY + (_dragSceneY - originY) / Math.max(0.0001, canvasScale))
         _dragName = ""
         manager.updateDraft(name, { x: lx, y: ly })
     }
@@ -283,9 +283,9 @@ Rectangle {
                     id: dragTxt
                     anchors.centerIn: parent
                     text: root._dragName + "  ·  "
-                        + Math.round(root.b.minX + (root._dragSceneX - root.originX) / Math.max(0.0001, root.scale))
+                        + Math.round(root.b.minX + (root._dragSceneX - root.originX) / Math.max(0.0001, root.canvasScale))
                         + ", "
-                        + Math.round(root.b.minY + (root._dragSceneY - root.originY) / Math.max(0.0001, root.scale))
+                        + Math.round(root.b.minY + (root._dragSceneY - root.originY) / Math.max(0.0001, root.canvasScale))
                     color: Theme.text
                     font.family: Theme.fontMono
                     font.pixelSize: 9
@@ -321,7 +321,7 @@ Rectangle {
             Layout.fillWidth: true
         }
         Text {
-            text: Math.round(root.scale * 100) + "%"
+            text: Math.round(root.canvasScale * 100) + "%"
             color: Theme.textSub
             font.family: Theme.fontMono
             font.pixelSize: 10

@@ -61,7 +61,7 @@ Item {
             radius: 3.5
             color: Theme.accentRed
             border.width: 1
-            border.color: Theme.bg
+            border.color: Theme.bgBase
             z: 5
         }
 

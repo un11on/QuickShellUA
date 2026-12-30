@@ -582,6 +582,7 @@ QtObject {
 
     // Independent Winter Atmosphere (works over ANY Standard/Gradient/Custom/Wallpaper theme)
     readonly property bool   winterAtmosphereEnabled: Config.winterAtmosphereEnabled === true
+    readonly property bool   winterFromTheme: !winterAtmosphereEnabled && effectsEnabled && isWinterTheme
     readonly property bool   winterActive: winterAtmosphereEnabled || (effectsEnabled && isWinterTheme)
     readonly property string winterEffectivePreset: {
         if (winterAtmosphereEnabled)

@@ -30,7 +30,7 @@ Item {
         property string subKey: ""
         property real step: 1
         property var format: null
-        property bool enabled: true
+        enabled: true
 
         Layout.fillWidth: true
         Layout.minimumHeight: 36

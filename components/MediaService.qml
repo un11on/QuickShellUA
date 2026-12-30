@@ -198,6 +198,11 @@ QtObject {
             return root.normalizedArtUrl
         return root._fallbackArtUrl
     }
+    readonly property string artUrl: root.resolvedArtUrl
+    readonly property string title: (root.hasPlayer && root.player && root.player.trackTitle)
+        ? String(root.player.trackTitle) : ""
+    readonly property string artist: (root.hasPlayer && root.player && root.player.trackArtist)
+        ? String(root.player.trackArtist) : ""
 
     function normalizeArtUrl(raw) {
         var u = String(raw || "").trim()
@@ -388,6 +393,7 @@ QtObject {
             else if (root.player.canTogglePlaying) root.player.togglePlaying()
         }
     }
+    function playPause() { root.togglePlayback() }
     function next() {
         if (MediaAudioService.active && MediaAudioService.mediaAvailable && MediaAudioService.activeBus.length > 0) {
             MediaAudioService.next()

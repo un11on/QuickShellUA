@@ -21,7 +21,7 @@ Item {
         property string icon: ""
         property bool primary: false
         property bool danger: false
-        property bool enabled: true
+        enabled: true
         signal clicked()
         implicitWidth: abRow.implicitWidth + 22
         implicitHeight: 32

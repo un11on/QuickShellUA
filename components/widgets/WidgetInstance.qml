@@ -44,7 +44,7 @@ Item {
     readonly property real _parallaxStrength: Number((Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallaxStrength !== undefined) ? Config.settings.Wallpaper.parallaxStrength : 1.0)
     readonly property real _parallaxTarget: {
         if (!_parallaxOn) return 0
-        var ws = Math.max(1, Number(HyprService.activeWorkspaceId || 1))
+        var ws = Math.max(1, Number((HyprService.activeWorkspace && HyprService.activeWorkspace.id !== undefined) ? HyprService.activeWorkspace.id : (HyprService.activeWorkspace || 1)))
         var norm = Math.max(-1.0, Math.min(1.0, (((ws - 1) % 7) - 3) / 3.0))
         return Math.round(-norm * 10.0 * Math.max(0.0, Math.min(1.5, _parallaxStrength)))
     }

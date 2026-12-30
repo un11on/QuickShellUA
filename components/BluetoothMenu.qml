@@ -898,7 +898,7 @@ PopupWindow {
                         color: root.connectedCount > 0 ? Theme.solarGlowOn : Theme.solarGlow
 
                         SequentialAnimation on scale {
-                            running: root.isBtOn && Theme.animEnabled
+                            running: root.visible && root.isBtOn && Theme.animEnabled
                             loops: Animation.Infinite
                             NumberAnimation { to: 1.12; duration: 2200; easing.type: Easing.InOutQuad }
                             NumberAnimation { to: 1.0; duration: 2200; easing.type: Easing.InOutQuad }

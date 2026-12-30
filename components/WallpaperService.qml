@@ -1726,6 +1726,5 @@ QtObject {
     Component.onCompleted: {
         // Lazy: initialize() викликається з shell.qml, щоб не сканувати
         // колекцію під час старту без потреби.
-        root._detectAvif()
     }
 }

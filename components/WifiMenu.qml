@@ -136,11 +136,13 @@ PopupWindow {
     }
 
     function _securityLabel(sec) {
-        if (sec === WifiSecurityType.Open) return ""
-        if (sec === WifiSecurityType.Wpa3 || sec === WifiSecurityType.Wpa2Wpa3) return "WPA3"
-        if (sec === WifiSecurityType.Wpa2 || sec === WifiSecurityType.Wpa) return "WPA2"
-        if (sec === WifiSecurityType.Wep) return "WEP"
-        return "WPA2"
+        if (sec === WifiSecurityType.Open || sec === WifiSecurityType.Unknown) return ""
+        if (sec === WifiSecurityType.Owe) return "OWE"
+        if (sec === WifiSecurityType.Wpa3SuiteB192 || sec === WifiSecurityType.Sae) return "WPA3"
+        if (sec === WifiSecurityType.Wpa2Eap || sec === WifiSecurityType.Wpa2Psk) return "WPA2"
+        if (sec === WifiSecurityType.WpaEap || sec === WifiSecurityType.WpaPsk) return "WPA"
+        if (sec === WifiSecurityType.StaticWep || sec === WifiSecurityType.DynamicWep || sec === WifiSecurityType.Leap) return "WEP"
+        return ""
     }
 
     function syncFromNative() {

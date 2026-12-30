@@ -136,10 +136,10 @@ Scope {
                     return
                 if (newImg.status !== Image.Ready)
                     return
-                if (oldImg.source != "" && oldImg.status === Image.Loading)
+                if (String(oldImg.source) !== "" && oldImg.status === Image.Loading)
                     return
                 wallWin.waitingForNew = false
-                if (Config.wallpaperTransitionDuration <= 0 || oldImg.source == "") {
+                if (Config.wallpaperTransitionDuration <= 0 || String(oldImg.source) === "") {
                     wallWin._finishTransition()
                     return
                 }
@@ -237,7 +237,7 @@ Scope {
             readonly property bool parallaxEnabled: !!(Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallax !== false)
             readonly property real parallaxStrength: Number((Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallaxStrength !== undefined) ? Config.settings.Wallpaper.parallaxStrength : 1.0)
             readonly property real parallaxNorm: {
-                var ws = Math.max(1, Number(HyprService.activeWorkspaceId || 1))
+                var ws = Math.max(1, Number((HyprService.activeWorkspace && HyprService.activeWorkspace.id !== undefined) ? HyprService.activeWorkspace.id : (HyprService.activeWorkspace || 1)))
                 return Math.max(-1.0, Math.min(1.0, (((ws - 1) % 7) - 3) / 3.0))
             }
             readonly property real parallaxMaxPx: Math.round(wallWin.effW * 0.025 * Math.max(0.0, Math.min(1.5, parallaxStrength)))
@@ -271,7 +271,7 @@ Scope {
                     smooth: true
                     fillMode: wallWin.imgFillMode
                     sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                    visible: source != "" && !(wallWin.transitioning && !wallWin.usingFastReveal && wallWin.shaderOk)
+                    visible: String(source) !== "" && !(wallWin.transitioning && !wallWin.usingFastReveal && wallWin.shaderOk)
                     opacity: wallWin.usingFastReveal
                         ? 1.0
                         : (wallWin.waitingForNew
@@ -302,7 +302,7 @@ Scope {
                     smooth: true
                     fillMode: wallWin.imgFillMode
                     sourceSize: Qt.size(wallWin.decodedW, wallWin.decodedH)
-                    visible: source != "" && (wallWin.waitingForNew
+                    visible: String(source) !== "" && (wallWin.waitingForNew
                         || (wallWin.transitioning && (wallWin.usingFastReveal || !wallWin.shaderOk)))
                     layer.enabled: wallWin.transitioning && !wallWin.usingFastReveal && wallWin.shaderOk
                     layer.smooth: true

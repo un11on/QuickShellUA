@@ -23,7 +23,7 @@ Item {
         || (root.hideWhenIdle && !root.isPlaying)
 
     readonly property int targetWidth: Math.max(60, Math.min(220, Config.barVisualizerWidth))
-    readonly property int barH: Math.max(20, Config.panelHeight - (Config.panelStyle === "solid" ? 10 : 8))
+    readonly property int barH: Math.max(20, Config.panelHeight - (Config.panelBarStyle === "solid" ? 10 : 8))
 
     implicitWidth: root.moduleHidden ? 0 : (root.isVertical ? root.barH : root.targetWidth)
     implicitHeight: root.moduleHidden ? 0 : (root.isVertical ? Math.min(120, Math.max(48, Math.round(root.targetWidth * 0.65))) : root.barH)

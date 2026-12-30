@@ -14,7 +14,7 @@ Rectangle {
     border.width: 0
     border.color: "transparent"
 
-    property bool enabled: false
+    enabled: false
     property real intensity: 1.0
     property string target: "bg"
     property color solidColor: Theme.glassCard

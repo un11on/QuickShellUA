@@ -225,11 +225,12 @@ Item {
         }
 
         AudioSlider {
+            id: streamSlider
             Layout.fillWidth: true
             external: root.volume
             trackDim: root.muted
-            onMoved: function(v) {
-                root._pendingVolume = v
+            onMoved: {
+                root._pendingVolume = streamSlider.value
                 volDebounce.restart()
             }
         }
