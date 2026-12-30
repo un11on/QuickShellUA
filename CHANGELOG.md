@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-30
+
+### Added
+
+- **Radial Cursor Pie Menu (`RadialPieMenu`)** — lazy-loaded (`IdleLazyLoader`) cursor-centered
+  radial menu with configurable sectors (Apps, Screen Record, Screenshot by default), dead-zone
+  detection, and IPC target `pie`.
+- **Reliable Screen Recording (`ScreenRecordService` + `scripts/screen_record.sh` + Settings Card)** —
+  fail-fast Wayland screen recorder (`gpu-screen-recorder` → `wf-recorder` with PipeWire monitor
+  audio, optional mic, region/screen mode, clean `SIGINT` MP4 finalization, and Smart Capsule
+  timer/toast) plus a dedicated **Screen Recording** card in `AboutPage` with custom output folder
+  picker (normalized out of `.qsua-profile` exports).
+- **Offline Dev/Sec Toolbox (`DevToolbox`) & Interactive Hotkey Cheatsheet (`HotkeyCheatsheet`, `Super+F1`)** —
+  local Base64/URL/JWT/JSON/Hash/UUID/Regex utilities inside the `Super+S` QR tab and a searchable
+  `Super+F1` keybinds cheatsheet parsing `hyprland.lua` / `hyprland.conf` via `scripts/parse_keybinds.py`.
+- **Native 4-Harmony Wallpaper Palette Engine & 5-Region Auto-Contrast (`qsua palette` & `qsua wallpaper-luma`)** —
+  single-pass OKLab/OKLCH palette extractor (`calm`, `vibrant`, `monochrome`, `contrast`) with
+  optional Kitty/GTK include-file sync and adaptive WCAG contrast for translucent `TopBar` and `AppDock`.
+- **Interactive Desktop Icons (`DesktopIconsLayer` + `qsua desktop`) with Full Drag-and-Drop** —
+  event-driven (`inotify`, `0.0%` idle CPU) desktop grid with Freedesktop Trash, Wayland URI
+  clipboard copy/cut/paste, folder/file templates, right-click menu, external Drag-and-Drop from
+  file managers and `CommandPalette`, and internal Drag-and-Drop of single/multi-selected icons
+  directly into desktop folders (`Ctrl` = copy, collision suffixing, self-nesting guard).
+- **Winter Atmosphere Overhaul & Static `TopBar` Winter Decor** — removed cartoonish icicles and
+  snow caps, added static `0%` CPU **Frost Glass**, **Winter Mood** (3 presets), 3-layer C++
+  `FastParticles` snowfall + winter bokeh & diamond sparkles (`WallpaperLayer` & `LockScreen` only),
+  minimalist micro-LED garland, opt-in single-instance **Festive Decor** (glass baubles + snowman,
+  gifts & candy canes), and static **Panel Decor** (`WinterBarDecor`) across `solid`, `islands`,
+  and all 4 bar orientations (`top`, `bottom`, `left`, `right`).
+- **Declarative / Immutable Path Separation (`Paths.qml` + `native/qsua/src/paths.rs`) & Nix Flake** —
+  clean separation of read-only `shellDir` from XDG `configDir`/`stateDir`/`dataDir`/`cacheDir`
+  with one-time safe migration, `qsua doctor` layout reporting, immutable self-update/QsuaFast/Whisper
+  gating, plus `flake.nix` (`qsua`, `qsua-fast`, `quickshellua`, `quickshellua-ctl`), Home Manager
+  module (`nix/hm-module.nix`), optional NixOS hardware/D-Bus module (`nix/nixos-module.nix`), and
+  a dedicated `nix` build job in GitHub Actions CI.
+
+### Fixed
+
+- **ControlCenter Header Reset Button Clipping** — fixed `SettingsPageHeader.qml` button sizing
+  inside `RowLayout` (`Layout.preferredWidth` / `Layout.minimumWidth`) so the **Reset** action
+  never clips on the right edge.
+
 ## [2.9.0] - 2026-12-30
 
 ### Added
