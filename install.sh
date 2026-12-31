@@ -20,6 +20,7 @@ NO_DEPS=0
 NO_NATIVE=0
 BUILD_FROM_SOURCE=0
 NO_AUTOSTART=0
+NO_HYPR_BINDS=0
 NO_LAUNCH=0
 NO_CONFLICTS=0
 AUTO_YES=0
@@ -129,6 +130,7 @@ Options:
   --no-native            Skip installing/downloading/building the native Rust binary (bin/qsua)
   --build-from-source    Compile bin/qsua locally via cargo instead of downloading release
   --no-autostart         Skip Hyprland config setup (quickshellua.lua / quickshellua.conf)
+  --skip-hypr-binds      Skip automatic Super+1..9/0 workspace keybind setup
   --no-launch            Do not launch QuickShellUA at the end of installation
   --no-conflicts         Do not stop or disable conflicting shells, services, or autostart entries
   --keep-existing-shell  Alias for preserving existing shell services and autostart entries
@@ -153,6 +155,7 @@ while [ $# -gt 0 ]; do
         --no-native) NO_NATIVE=1; shift ;;
         --build-from-source) BUILD_FROM_SOURCE=1; shift ;;
         --no-autostart) NO_AUTOSTART=1; shift ;;
+        --skip-hypr-binds) NO_HYPR_BINDS=1; shift ;;
         --no-launch) NO_LAUNCH=1; shift ;;
         --no-conflicts) NO_CONFLICTS=1; shift ;;
         --keep-existing-shell) NO_CONFLICTS=1; shift ;;
@@ -653,6 +656,15 @@ if [ "$DRY" -eq 1 ]; then
                 printf '  Hyprland      : no hyprland.lua or hyprland.conf found in %s (skipped)\n' "$HYPR_DIR"
                 ;;
         esac
+        if [ "$NO_HYPR_BINDS" -eq 1 ]; then
+            printf '  Workspace binds: skipped (--skip-hypr-binds)\n'
+        elif [ "$HYPR_MODE" = "lua" ]; then
+            printf '  Workspace binds: append Super+1..9/0 and Super+Shift+1..9/0 to %s if no user workspace binds exist\n' "$HYPR_MAIN_LUA"
+        elif [ "$HYPR_MODE" = "conf" ]; then
+            printf '  Workspace binds: append Super+1..9/0 and Super+Shift+1..9/0 to %s if no user workspace binds exist\n' "$HYPR_MAIN_CONF"
+        else
+            printf '  Workspace binds: no Hyprland config found (would print setup hint)\n'
+        fi
     fi
     if [ "${#PREFLIGHT_MISSING[@]}" -gt 0 ]; then
         printf '  Preflight gaps:\n'
@@ -1287,6 +1299,316 @@ stop_conflicting_processes() {
     fi
 }
 
+ensure_hypr_workspace_binds() {
+    local hypr_dir="$HYPR_DIR"
+    local main_lua="$HYPR_MAIN_LUA"
+    local main_conf="$HYPR_MAIN_CONF"
+    local target="" kind=""
+
+    if [ "$NO_HYPR_BINDS" -eq 1 ]; then
+        say "Skipping Hyprland workspace keybinds (--skip-hypr-binds)."
+        return 0
+    fi
+
+    if [ -n "${XDG_CURRENT_DESKTOP:-}" ]; then
+        case "${XDG_CURRENT_DESKTOP,,}" in
+            *hyprland*) ;;
+            *)
+                say "Skipping Hyprland workspace keybinds (current desktop: $XDG_CURRENT_DESKTOP)."
+                return 0
+                ;;
+        esac
+    fi
+
+    if [ -f "$main_lua" ]; then
+        target="$main_lua"
+        kind="lua"
+    elif [ -f "$main_conf" ]; then
+        target="$main_conf"
+        kind="conf"
+    else
+        say "No hyprland.lua or hyprland.conf found in $hypr_dir — skipping workspace keybinds."
+        say "Create one of those files and re-run install.sh to add Super+1..9/0 workspace binds."
+        return 0
+    fi
+
+    if ! command -v python3 >/dev/null 2>&1; then
+        warn "python3 not found; skipping automatic Hyprland workspace keybinds."
+        say "Add Super+1..9/0 workspace binds manually (see docs/quickshellua.lua)."
+        return 0
+    fi
+
+    local result=""
+    if ! result=$(python3 - "$hypr_dir" "$target" "$kind" "$XDG_CONFIG_CANON" "$HOME_CANON" <<'PYEOF'
+import glob
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+hypr_dir = os.path.abspath(sys.argv[1])
+target = os.path.abspath(sys.argv[2])
+kind = sys.argv[3]
+config_home = os.path.abspath(sys.argv[4])
+home_dir = os.path.abspath(sys.argv[5])
+
+MARKER = "QuickShellUA workspace binds"
+
+LUA_BLOCK = """-- >>> QuickShellUA workspace binds >>>
+for i = 1, 9 do
+    hl.bind("SUPER + " .. i, hl.dsp.focus({ workspace = i }))
+    hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
+end
+hl.bind("SUPER + 0", hl.dsp.focus({ workspace = 10 }))
+hl.bind("SUPER + SHIFT + 0", hl.dsp.window.move({ workspace = 10 }))
+-- <<< QuickShellUA workspace binds <<<
+"""
+
+CONF_BLOCK = """# >>> QuickShellUA workspace binds >>>
+""" + "".join(
+    "bind = SUPER, %s, workspace, %s\n" % (k, w)
+    for k, w in [(str(i), str(i)) for i in range(1, 10)] + [("0", "10")]
+) + "".join(
+    "bind = SUPER SHIFT, %s, movetoworkspace, %s\n" % (k, w)
+    for k, w in [(str(i), str(i)) for i in range(1, 10)] + [("0", "10")]
+) + "# <<< QuickShellUA workspace binds <<<\n"
+
+
+def strip_lua_comments(text):
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            if j == -1:
+                break
+            i = j
+            continue
+        if text.startswith("[[", i):
+            j = text.find("]]", i + 2)
+            if j == -1:
+                out.append(text[i:])
+                break
+            out.append(text[i:j + 2])
+            i = j + 2
+            continue
+        ch = text[i]
+        if ch in ("\"", "'"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            while i < n:
+                cur = text[i]
+                out.append(cur)
+                i += 1
+                if cur == "\\" and i < n:
+                    out.append(text[i])
+                    i += 1
+                elif cur == quote:
+                    break
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def resolve_candidates(ref, base_file):
+    value = ref.strip()
+    if not value:
+        return []
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("\"", "'"):
+        value = value[1:-1]
+    value = value.replace("${HOME}", home_dir).replace("$HOME", home_dir)
+    value = value.replace("${XDG_CONFIG_HOME}", config_home).replace("$XDG_CONFIG_HOME", config_home)
+    if value == "~":
+        value = home_dir
+    elif value.startswith("~/"):
+        value = os.path.join(home_dir, value[2:])
+
+    base_dir = os.path.dirname(base_file)
+    candidates = []
+    if os.path.isabs(value):
+        candidates.append(value)
+        # Handle concatenation suffixes such as cfg .. "/hypr/file.lua".
+        stripped = value.lstrip("/")
+        candidates.append(os.path.join(config_home, stripped))
+        candidates.append(os.path.join(home_dir, stripped))
+        candidates.append(os.path.join(home_dir, ".config", stripped))
+    else:
+        candidates.append(os.path.join(base_dir, value))
+        candidates.append(os.path.join(hypr_dir, value))
+
+    resolved = []
+    for candidate in candidates:
+        candidate = os.path.expanduser(candidate)
+        matches = glob.glob(candidate) if any(ch in candidate for ch in "*?[") else [candidate]
+        for match in matches:
+            if os.path.isfile(match) and os.access(match, os.R_OK):
+                real = os.path.realpath(match)
+                if real not in resolved:
+                    resolved.append(real)
+    return resolved
+
+
+def included_files(path, text, is_lua):
+    refs = []
+    if is_lua:
+        code = strip_lua_comments(text)
+        for match in re.finditer(r"(?:pcall\s*\(\s*)?dofile\s*(?:\(\s*|,\s*)([^\n;]+)", code):
+            expr = match.group(1)
+            for literal in re.finditer(r'"((?:\\.|[^"\\])*)"|\'((?:\\.|[^\'\\])*)\'|\[\[([^\]]*)\]\]', expr):
+                refs.extend(g for g in literal.groups() if g is not None)
+    else:
+        for line in text.splitlines():
+            code = line.split("#", 1)[0]
+            match = re.match(r"^\s*source\s*=\s*(.+?)\s*$", code, re.IGNORECASE)
+            if match:
+                refs.append(match.group(1))
+
+    found = []
+    for ref in refs:
+        for item in resolve_candidates(ref, path):
+            if item not in found:
+                found.append(item)
+    return found
+
+
+def has_lua_workspace_bind(text):
+    code = strip_lua_comments(text)
+    if re.search(r"\bworkspace\s*=\s*([\"']1[\"']|1\b)", code):
+        return True
+    if re.search(r"[\"']workspace[\"'][^\n]*[\"']1[\"']", code):
+        return True
+    for loop in re.finditer(r"\bfor\s+\w+\s*=\s*1\s*,\s*(?:9|10)\b", code):
+        body = code[loop.start():loop.start() + 800]
+        if re.search(r"workspace|hl\.dsp\.(?:focus|window\.move)|hl\.bind", body):
+            return True
+    return False
+
+
+def has_conf_workspace_bind(text):
+    for line in text.splitlines():
+        code = line.split("#", 1)[0]
+        if not re.match(r"^\s*bind[a-z]*\s*=", code, re.IGNORECASE):
+            continue
+        if re.search(r"\b(?:workspace|movetoworkspace)\b[^\n]*\b1\b", code, re.IGNORECASE):
+            return True
+    return False
+
+
+queue = [(target, kind == "lua")]
+visited = set()
+found_user_file = None
+found_marker_file = None
+
+while queue and found_user_file is None and found_marker_file is None:
+    path, is_lua = queue.pop(0)
+    real = os.path.realpath(path)
+    if real in visited:
+        continue
+    visited.add(real)
+    if len(visited) > 128:
+        break
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        continue
+
+    if MARKER in text:
+        found_marker_file = path
+        break
+    if (has_lua_workspace_bind(text) if is_lua else has_conf_workspace_bind(text)):
+        found_user_file = path
+        break
+    for item in included_files(path, text, is_lua):
+        queue.append((item, is_lua))
+
+if found_marker_file:
+    print("ALREADY\t%s" % found_marker_file)
+    sys.exit(0)
+if found_user_file:
+    print("USER\t%s" % found_user_file)
+    sys.exit(0)
+if os.path.islink(target):
+    print("SYMLINK\t%s" % target)
+    sys.exit(0)
+if not os.access(target, os.W_OK):
+    print("READONLY\t%s" % target)
+    sys.exit(0)
+
+try:
+    with open(target, "r", encoding="utf-8", errors="replace") as handle:
+        original = handle.read()
+except OSError as exc:
+    sys.stderr.write("Could not read %s: %s\n" % (target, exc))
+    sys.exit(1)
+
+block = LUA_BLOCK if kind == "lua" else CONF_BLOCK
+updated = original
+if updated and not updated.endswith("\n"):
+    updated += "\n"
+updated += block
+
+tmp_path = None
+try:
+    fd, tmp_path = tempfile.mkstemp(prefix=".qsua-ws-", dir=os.path.dirname(target))
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(updated)
+    os.chmod(tmp_path, stat.S_IMODE(os.stat(target).st_mode))
+    if kind == "lua":
+        luac = shutil.which("luac")
+        if luac:
+            check = subprocess.run([luac, "-p", tmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if check.returncode != 0:
+                sys.stderr.write("Lua syntax check failed for updated %s\n" % target)
+                sys.exit(1)
+    backup = target + ".qsua-ws.bak"
+    if not os.path.exists(backup):
+        shutil.copy2(target, backup)
+    os.replace(tmp_path, target)
+    tmp_path = None
+finally:
+    if tmp_path and os.path.exists(tmp_path):
+        os.unlink(tmp_path)
+
+print("ADDED\t%s\t%s" % (target, backup))
+PYEOF
+    ); then
+        warn "Failed to configure Hyprland workspace keybinds in $target."
+        return 0
+    fi
+
+    local status="" file="" backup=""
+    IFS=$'\t' read -r status file backup <<< "$result"
+    case "$status" in
+        ADDED)
+            say "Added Super+1..9/0 workspace binds to $file (backup: $backup)"
+            ;;
+        ALREADY)
+            say "QuickShellUA workspace binds already present in $file — skipping"
+            ;;
+        USER)
+            say "Workspace keybinds already configured — skipping ($file)"
+            ;;
+        READONLY)
+            warn "$file is not writable; skipping workspace keybinds."
+            say "Add Super+1..9/0 workspace binds manually (see docs/quickshellua.lua)."
+            ;;
+        SYMLINK)
+            warn "$file is a symlink; skipping workspace keybinds."
+            say "Add Super+1..9/0 workspace binds manually (see docs/quickshellua.lua)."
+            ;;
+        *)
+            warn "Unexpected workspace keybind setup result for $target: $result"
+            ;;
+    esac
+}
+
 configure_hyprland_lua() {
     local hypr_dir="$HYPR_DIR"
     local main_lua="$HYPR_MAIN_LUA"
@@ -1433,6 +1755,12 @@ configure_hyprland_autostart() {
 
     if [ ! -f "$main_conf" ]; then
         say "No $main_lua or $main_conf found; skipping Hyprland config setup."
+        return 0
+    fi
+
+    if [ -e "$main_conf" ] && [ ! -w "$main_conf" ]; then
+        warn "$main_conf is not writable; skipping automatic include."
+        say "Add this line manually to $main_conf: source = $qsua_conf"
         return 0
     fi
 
@@ -1734,6 +2062,11 @@ if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ]; then
     if ask_yes_no "Configure QuickShellUA in Hyprland ($HYPR_DIR: autostart, keybinds, OSD)?"; then
         disable_conflicting_user_services
         disable_conflicting_xdg_autostart
+        if [ "$NO_HYPR_BINDS" -eq 1 ]; then
+            say "Skipping Hyprland workspace keybinds (--skip-hypr-binds)."
+        else
+            ensure_hypr_workspace_binds
+        fi
         while IFS= read -r line; do
             case "$line" in
                 GENERATED:*)
@@ -1756,6 +2089,8 @@ if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ]; then
             esac
         done < <(configure_hyprland_autostart)
     fi
+elif [ "$NO_AUTOSTART" -eq 0 ]; then
+    ensure_hypr_workspace_binds
 fi
 
 if [ "$NO_LAUNCH" -eq 0 ]; then

@@ -268,8 +268,14 @@ restore_hyprland_config_awk() {
                     { lines[NR] = $0 }
                     END {
                         n = 0
+                        skipws = 0
                         for (i = 1; i <= NR; i++) {
                             line = lines[i]
+                            if (line ~ /^[[:space:]]*--[[:space:]]*>>>[[:space:]]*QuickShellUA workspace binds[[:space:]]*>>>[[:space:]]*$/) { skipws = 1; continue }
+                            if (skipws == 1) {
+                                if (line ~ /^[[:space:]]*--[[:space:]]*<<<[[:space:]]*QuickShellUA workspace binds[[:space:]]*<<<[[:space:]]*$/) skipws = 0
+                                continue
+                            }
                             if (is_main == 1 && line ~ /^[[:space:]]*(pcall[[:space:]]*\([[:space:]]*require[[:space:]]*,[[:space:]]*["'\'']quickshellua["'\''][[:space:]]*\)|require[[:space:]]*\(?[[:space:]]*["'\'']quickshellua["'\''][[:space:]]*\)?)[[:space:]]*(--.*)?$/) {
                                 if (n > 0 && out[n] ~ /^[[:space:]]*--[[:space:]]*QuickShellUA/) n--
                                 while (n > 0 && out[n] ~ /^[[:space:]]*$/) n--
@@ -288,9 +294,15 @@ restore_hyprland_config_awk() {
                     { lines[NR] = $0 }
                     END {
                         n = 0
+                        skipws = 0
                         for (i = 1; i <= NR; i++) {
                             line = lines[i]
                             low = tolower(line)
+                            if (line ~ /^[[:space:]]*#[[:space:]]*>>>[[:space:]]*QuickShellUA workspace binds[[:space:]]*>>>[[:space:]]*$/) { skipws = 1; continue }
+                            if (skipws == 1) {
+                                if (line ~ /^[[:space:]]*#[[:space:]]*<<<[[:space:]]*QuickShellUA workspace binds[[:space:]]*<<<[[:space:]]*$/) skipws = 0
+                                continue
+                            }
                             if (is_main == 1 && low ~ /^[[:space:]]*source[[:space:]]*=.*quickshellua\.conf[[:space:]]*(#.*)?$/) {
                                 if (n > 0 && out[n] ~ /^[[:space:]]*#[[:space:]]*QuickShellUA/) n--
                                 while (n > 0 && out[n] ~ /^[[:space:]]*$/) n--
@@ -360,10 +372,14 @@ lua_require_re = re.compile(
     r"^\s*(?:pcall\s*\(\s*require\s*,\s*[\"']quickshellua[\"']\s*\)|require\s*\(?\s*[\"']quickshellua[\"']\s*\)?)\s*(?:--.*)?$"
 )
 lua_header_re = re.compile(r"^\s*--\s*QuickShellUA\b")
+lua_ws_start_re = re.compile(r"^\s*--\s*>>>\s*QuickShellUA workspace binds\s*>>>\s*$")
+lua_ws_end_re = re.compile(r"^\s*--\s*<<<\s*QuickShellUA workspace binds\s*<<<\s*$")
 
 conf_disabled_re = re.compile(r"^#\s*(?:\[disabled by QuickShellUA\]|disabled by QuickShellUA:)\s?")
 conf_source_re = re.compile(r"^\s*source\s*=\s*.*quickshellua\.conf\s*(?:#.*)?$", re.IGNORECASE)
 conf_header_re = re.compile(r"^\s*#\s*QuickShellUA\b")
+conf_ws_start_re = re.compile(r"^\s*#\s*>>>\s*QuickShellUA workspace binds\s*>>>\s*$")
+conf_ws_end_re = re.compile(r"^\s*#\s*<<<\s*QuickShellUA workspace binds\s*<<<\s*$")
 
 restored_files = []
 for root_dir, _dirs, files in os.walk(hypr_dir):
@@ -381,8 +397,18 @@ for root_dir, _dirs, files in os.walk(hypr_dir):
 
         new_lines = []
         changed = False
+        in_ws_block = False
         for line in lines:
             if is_lua:
+                if lua_ws_start_re.match(line):
+                    in_ws_block = True
+                    changed = True
+                    continue
+                if in_ws_block:
+                    if lua_ws_end_re.match(line):
+                        in_ws_block = False
+                    changed = True
+                    continue
                 if fp == main_lua and lua_require_re.match(line):
                     if new_lines and lua_header_re.match(new_lines[-1]):
                         new_lines.pop()
@@ -397,6 +423,15 @@ for root_dir, _dirs, files in os.walk(hypr_dir):
                 else:
                     new_lines.append(line)
             else:
+                if conf_ws_start_re.match(line):
+                    in_ws_block = True
+                    changed = True
+                    continue
+                if in_ws_block:
+                    if conf_ws_end_re.match(line):
+                        in_ws_block = False
+                    changed = True
+                    continue
                 if fp == main_conf and conf_source_re.match(line):
                     if new_lines and conf_header_re.match(new_lines[-1]):
                         new_lines.pop()

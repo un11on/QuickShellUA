@@ -61,6 +61,16 @@ qsua_bind_global("SUPER + F1",   "cheatsheet-toggle", ipc .. "cheatsheet toggle"
 -- Optional radial pie menu under cursor (uncomment or remap to your preferred trigger):
 -- qsua_bind_global("SUPER + R", "pie-toggle",        ipc .. "pie toggle")
 
+-- --- Workspace Keybinds (Super + 1..9/0, Super + Shift + 1..9/0) ---
+-- install.sh appends an equivalent marked block to hyprland.lua automatically.
+-- Uncomment this block for manual setups where install.sh did not add it:
+-- for i = 1, 9 do
+--     hl.bind("SUPER + " .. i, hl.dsp.focus({ workspace = i }))
+--     hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
+-- end
+-- hl.bind("SUPER + 0", hl.dsp.focus({ workspace = 10 }))
+-- hl.bind("SUPER + SHIFT + 0", hl.dsp.window.move({ workspace = 10 }))
+
 -- --- Native Screenshot Studio (`qsua shot`: region, screen, color picker, QR) ---
 qsua_bind_global("Print",             "shot-region", ipc .. "shot open region")
 qsua_bind_global("SHIFT + Print",     "shot-screen", ipc .. "shot open screen")

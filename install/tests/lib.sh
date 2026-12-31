@@ -291,3 +291,32 @@ cp -- "$src" "$out"
 EOF
     chmod 755 -- "$path"
 }
+
+qsua_setup_install_fixture() {
+    local tool_path=""
+    qsua_make_tools_bin "$TMP_ROOT/tools"
+    qsua_make_tools_bin "$TMP_ROOT/tools-nopy" python3
+    qsua_init_fake_tools "$TMP_ROOT/fake"
+    qsua_write_mock_release "$TMP_ROOT/release" "$REPO_VERSION"
+    qsua_write_mock_curl "$TMP_ROOT/fake/curl"
+    tool_path=$(command -v luac 2>/dev/null || true)
+    if [ -n "$tool_path" ]; then
+        ln -s -- "$tool_path" "$TMP_ROOT/tools/luac"
+    fi
+    export PATH="$TMP_ROOT/fake:$TMP_ROOT/tools"
+    export MOCK_RELEASE_DIR="$TMP_ROOT/release"
+    export OS_RELEASE_FILE="$TMP_ROOT/os-arch"
+    cat > "$OS_RELEASE_FILE" <<'EOF'
+NAME="Arch Linux"
+PRETTY_NAME="Arch Linux"
+ID=arch
+ID_LIKE=arch
+VERSION_ID="rolling"
+EOF
+}
+
+qsua_run_install() {
+    local log=$1
+    shift
+    bash "$INSTALL_SH" --no-deps --yes --no-launch "$@" >"$log" 2>&1
+}
