@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-31
+
+### Added
+
+- **Multi-Compositor Architecture (`CompositorService` + `native/compositor`)** — compositor-agnostic
+  Wayland abstraction backed by a new zero-extra-dependency Rust crate (`native/compositor`) with
+  native backends for **Hyprland (`0.45–0.56` Classic & `0.57+` Lua)**, **Sway (binary i3-IPC over
+  `$SWAYSOCK`)**, **Niri (line-delimited JSON IPC + `EventStream` over `$NIRI_SOCKET`)**, and a
+  safe `GenericBackend` fallback, complete with one-shot startup autodetect (`QSUA_COMPOSITOR`
+  override + `3 × 300 ms` retry), live daemon event streaming (`comp::run_embedded_service`),
+  `comp.*` RPC (`comp.snapshot`, `comp.capabilities`, `comp.action`, `comp.raw`), CLI
+  `qsua comp <focused-output|snapshot|capabilities>`, and fixture-backed unit tests for all 3
+  backends.
+- **Adapter Isolation (`FocusGrabAdapter` & `CompositorShortcuts`)** — isolated all direct
+  `import Quickshell.Hyprland` usages into strictly 3 QML adapters (`CompositorService.qml`,
+  `FocusGrabAdapter.qml`, `CompositorShortcuts.qml`) with a z-order-safe click-outside overlay on
+  non-Hyprland compositors, migrated all consumer QML modules onto semantic `CompositorService`
+  APIs, kept `HyprService.qml` as a thin compatibility shim, and eliminated direct `hyprctl` calls
+  from QML.
+- **Dynamic UI Capability Gating** — runtime capability flags adapt UI cleanly per compositor:
+  `AppDock` Smart Dodge geometry fallback (`windowGeometry`), `WorkspaceOverview` clean tiles when
+  screencopy thumbnails are unavailable (`windowThumbnails`), read-only `MonitorsPage` banner
+  (`monitorApply`), and automatic gating for GPU cursor zoom (`cursorZoom`), Hyprland animation
+  sync (`animSync`), special workspaces (`specialWorkspaces`), and screencast indicators
+  (`screencastEvent`).
+- **Multi-Compositor Scripts, Diagnostics & Docs** — extended `scripts/parse_keybinds.py` (with
+  unit tests) to parse `~/.config/niri/config.kdl` (`binds { ... }`) and `~/.config/sway/config`
+  (`set $var`, `include`, `bindsym`), switched `scripts/screen_record.sh` to
+  `qsua comp focused-output`, expanded `WallpaperPage` keybind checks across all 4 compositor
+  config formats, upgraded `qsua doctor` to report the active compositor backend, version, and
+  capabilities, and added ready-to-use keybind configs in `docs/niri.kdl` and `docs/sway.conf`
+  (including NixOS `quickshellua-ctl` instructions).
+
 ## [2.10.0] - 2026-12-30
 
 ### Added
