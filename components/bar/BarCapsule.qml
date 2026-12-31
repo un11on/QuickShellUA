@@ -31,8 +31,8 @@ Item {
     readonly property int totalCount: LiveActivityService.activeCount
 
     // True fullscreen check (mode 2 / 3 only; NEVER hides over maximized mode 1 windows like OpenCode)
-    readonly property bool isFullscreen: HyprService.active
-        ? HyprService.trueFullscreen
+    readonly property bool isFullscreen: CompositorService.active
+        ? CompositorService.trueFullscreen
         : EffectGovernor.fullscreenActive
     readonly property bool animAllowed: Theme.animEnabled && !root.isFullscreen && !EffectGovernor.paused
     readonly property bool hiddenByFullscreen: Config.capsuleHideInFullscreen && root.isFullscreen
@@ -57,10 +57,10 @@ Item {
         return t + WeatherForecastService.unitSymbol
     }
 
-    // Active workspace ID (event-driven from HyprService)
+    // Active workspace ID (event-driven from CompositorService)
     readonly property string activeWsLabel: {
-        if (!Config.capsuleShowWorkspace || !HyprService.activeWorkspace) return ""
-        var ws = HyprService.activeWorkspace
+        if (!Config.capsuleShowWorkspace || !CompositorService.activeWorkspace) return ""
+        var ws = CompositorService.activeWorkspace
         return ws.id !== undefined ? String(ws.id) : String(ws.name || "")
     }
 

@@ -4,7 +4,6 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import "."
 
 // ============================================================================
@@ -55,12 +54,7 @@ ShellOverlayWindow {
         // Оновлюємо дані безпосередньо перед відкриттям: за час, поки
         // Overview був закритий, Hyprland міг створити/знищити столи або
         // змінити набір моніторів. Це лише read-only IPC-запити.
-        if (Hyprland.monitors)
-            Hyprland.refreshMonitors()
-        if (Hyprland.workspaces)
-            Hyprland.refreshWorkspaces()
-        if (Hyprland.toplevels)
-            Hyprland.refreshToplevels()
+        CompositorService.refreshNativeState()
 
         var scr = root._pickScreen()
         if (scr)
@@ -76,10 +70,10 @@ ShellOverlayWindow {
         // Запам'ятовуємо початковий контекст. Він не використовується для
         // примусового відновлення фокусу: Hyprland сам повертає попереднє
         // вікно, коли layer-surface втрачає клавіатурний фокус.
-        root.sessionWorkspace = Hyprland.focusedWorkspace
-            ? String(Hyprland.focusedWorkspace.name || "") : ""
-        root.sessionWindow = Hyprland.activeToplevel
-            ? String(Hyprland.activeToplevel.address || "") : ""
+        root.sessionWorkspace = CompositorService.focusedWorkspaceObj
+            ? String(CompositorService.focusedWorkspaceObj.name || "") : ""
+        root.sessionWindow = CompositorService.activeToplevelObj
+            ? String(CompositorService.activeToplevelObj.address || "") : ""
 
         root._resetDrag()
         root.pendingFocusAddress = ""
@@ -186,14 +180,13 @@ ShellOverlayWindow {
             var silentSuffix = (j === 0 && a.silent === false) ? "" : (j === 0 ? "" : " silent")
             cmds.push("dispatch exec [workspace " + ws + silentSuffix + "] " + cmd)
         }
-        if (HyprService.active && cmds.length > 0) {
-            HyprService.batch(cmds)
+        if (CompositorService.active && CompositorService.backend === "hyprland" && cmds.length > 0) {
+            CompositorService.batch(cmds)
         } else {
             for (var k = 0; k < validApps.length; ++k) {
                 var ak = validApps[k]
                 var wsk = Math.max(1, Math.min(10, Math.round(Number(ak.workspace) || 1)))
-                var sfx = k === 0 ? "" : " silent"
-                Hyprland.dispatch("exec [workspace " + wsk + sfx + "] " + String(ak.cmd).trim())
+                CompositorService.execOnWorkspace(wsk, String(ak.cmd).trim(), k !== 0)
             }
         }
         root.profileToastNeedsSettings = false
@@ -269,14 +262,14 @@ ShellOverlayWindow {
             root._runFocusGuardQueue()
         }
         if (op.type === "eval") {
-            HyprService.evalLua(op.code, done)
+            CompositorService.evalLua(op.code, done)
         } else {
-            HyprService.keyword(op.key, op.value, done)
+            CompositorService.keyword(op.key, op.value, done)
         }
     }
 
     function _focusGuardEngageCommand() {
-        if (Hyprland.usingLua) {
+        if (CompositorService.usingLua) {
             return {
                 type: "eval",
                 code: "if hl._qsOverviewHogSaved == nil then "
@@ -290,7 +283,7 @@ ShellOverlayWindow {
     }
 
     function _focusGuardReleaseCommand() {
-        if (Hyprland.usingLua) {
+        if (CompositorService.usingLua) {
             return {
                 type: "eval",
                 code: "if hl._qsOverviewHogSaved then "
@@ -308,14 +301,16 @@ ShellOverlayWindow {
     }
 
     function _engageFocusGuard() {
+        if (!CompositorService.hasCapability("runtimeKeyword"))
+            return
         if (root._focusGuardActive)
             return
         root._focusGuardActive = true
         root._focusGuardTouched = false
-        if (Hyprland.usingLua) {
+        if (CompositorService.usingLua) {
             root._enqueueFocusGuard(root._focusGuardEngageCommand())
         } else {
-            HyprService.query("j/getoption misc:layers_hog_keyboard_focus", function(ok, data) {
+            CompositorService.query("j/getoption misc:layers_hog_keyboard_focus", function(ok, data) {
                 if (!ok)
                     return
                 var parsed = root._parseHogBool(data)
@@ -336,7 +331,7 @@ ShellOverlayWindow {
         root._focusGuardActive = false
         // На не-Lua хостах не відновлюємо, якщо в цій сесії відключення не
         // було видано: тоді значення не змінювалося і «відновлення» шкодить.
-        if (!Hyprland.usingLua && !root._focusGuardTouched)
+        if (!CompositorService.usingLua && !root._focusGuardTouched)
             return
         root._focusGuardTouched = false
         root._enqueueFocusGuard(root._focusGuardReleaseCommand())
@@ -451,7 +446,8 @@ ShellOverlayWindow {
     // вимкнені виходи не пропонуємо.
     readonly property var monitorList: {
         root.monitorRevision
-        var vals = Hyprland.monitors ? Hyprland.monitors.values : []
+        var vals = (CompositorService.nativeMonitors && CompositorService.nativeMonitors.values)
+            ? CompositorService.nativeMonitors.values : []
         var out = []
         for (var i = 0; i < vals.length; ++i) {
             var m = vals[i]
@@ -501,7 +497,7 @@ ShellOverlayWindow {
     }
 
     function _focusedMonitorId() {
-        var m = Hyprland.focusedMonitor
+        var m = CompositorService.focusedMonitorObj
         return m ? root._validMonitorId(m.id) : -1
     }
 
@@ -513,7 +509,7 @@ ShellOverlayWindow {
     function _monitorIdForScreen(scr) {
         if (!scr)
             return -1
-        var m = Hyprland.monitorFor(scr)
+        var m = CompositorService.monitorForScreen(scr)
         return m ? root._validMonitorId(m.id) : -1
     }
 
@@ -619,7 +615,8 @@ ShellOverlayWindow {
         root.workspaceRevision
         root.monitorRevision
 
-        var vals = Hyprland.workspaces ? Hyprland.workspaces.values : []
+        var vals = (CompositorService.nativeWorkspaces && CompositorService.nativeWorkspaces.values)
+            ? CompositorService.nativeWorkspaces.values : []
         var out = []
         for (var i = 0; i < vals.length; ++i) {
             var ws = vals[i]
@@ -690,7 +687,7 @@ ShellOverlayWindow {
     readonly property string focusedWorkspaceLabel: {
         var fw = null
         if (root.scopeShowsAll) {
-            fw = Hyprland.focusedWorkspace
+            fw = CompositorService.focusedWorkspaceObj
         } else {
             var m = root.scopeMonitor
             fw = m ? m.activeWorkspace : null
@@ -767,15 +764,11 @@ ShellOverlayWindow {
     }
 
     function _pickScreen() {
-        var monitorName = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name) : ""
-        var screens = Quickshell.screens || []
-        for (var i = 0; i < screens.length; ++i) {
-            if (monitorName !== "" && screens[i].name === monitorName)
-                return screens[i]
-        }
-        if (PanelController.panelScreen)
-            return PanelController.panelScreen
-        return screens.length > 0 ? screens[0] : null
+        return CompositorService.focusedScreen(
+            PanelController.panelScreen
+                ? PanelController.panelScreen
+                : ((Quickshell.screens && Quickshell.screens.length > 0) ? Quickshell.screens[0] : null)
+        )
     }
 
     function _workspaceFocused(ws) {
@@ -784,7 +777,7 @@ ShellOverlayWindow {
         if (ws.focused === true)
             return true
 
-        var fw = Hyprland.focusedWorkspace
+        var fw = CompositorService.focusedWorkspaceObj
         if (!fw)
             return false
         if (fw === ws)
@@ -883,39 +876,24 @@ ShellOverlayWindow {
         var addr = root._normAddress(address)
         if (addr === "")
             return false
-        if (Hyprland.usingLua) {
-            Hyprland.dispatch(
-                "hl.dsp.focus({window = hl.get_window(\"address:" + addr + "\")})")
-        } else {
-            Hyprland.dispatch("focuswindow address:" + addr)
-        }
+        CompositorService.focusWindow(addr)
         return true
     }
 
     function _activateWorkspace(ws) {
         if (!ws)
             return
-        // HyprlandWorkspace.activate() — C++-метод, який коректно працює
-        // і з Lua-конфігом Hyprland 0.57, і з класичним конфігом.
         if (typeof ws.activate === "function")
             ws.activate()
         else
-            Hyprland.dispatch("workspace " + String(ws.name))
+            CompositorService.focusWorkspace(String(ws.name))
     }
 
     function _moveWindowToWorkspace(address, wsName) {
         var addr = root._normAddress(address)
         if (addr === "" || wsName === "")
             return
-        if (Hyprland.usingLua) {
-            Hyprland.dispatch(
-                "hl.dsp.window.move({window = hl.get_window(\"address:" + addr
-                + "\"), workspace = " + root._luaWorkspaceValue(wsName)
-                + ", follow = false})")
-        } else {
-            Hyprland.dispatch("movetoworkspacesilent " + wsName
-                + ",address:" + addr)
-        }
+        CompositorService.moveWindowToWorkspaceSilent(addr, wsName)
     }
 
     function activateWindow(toplevel) {
@@ -2050,52 +2028,43 @@ ShellOverlayWindow {
         id: toplevelRefreshTimer
         interval: 180
         onTriggered: {
-            if (root.shown && Hyprland.toplevels) {
-                Hyprland.refreshToplevels()
+            if (root.shown) {
+                CompositorService.refreshNativeToplevels()
                 root.windowRevision++
             }
         }
     }
 
     Connections {
-        target: Hyprland
+        target: CompositorService
 
-        function onRawEvent(event) {
-            var name = event ? String(event.name) : ""
+        function onWorkspacesUpdated() {
+            root.workspaceRevision++
+        }
 
-            if (name === "createworkspacev2" || name === "destroyworkspacev2"
-                    || name === "createworkspace" || name === "destroyworkspace"
-                    || name === "renameworkspace" || name === "moveworkspacev2"
-                    || name === "moveworkspace") {
-                root.workspaceRevision++
+        function onMonitorsUpdated() {
+            root.monitorRevision++
+            if (root.shown) {
+                CompositorService.refreshNativeMonitors()
+                CompositorService.refreshNativeWorkspaces()
             }
+        }
 
-            // Підключення/від'єднання монітора або перезавантаження конфігу:
-            // оновлюємо реальні моделі Hyprland лише поки Overview відкритий.
-            if (name === "monitoradded" || name === "monitoraddedv2"
-                    || name === "monitorremoved" || name === "monitorremovedv2"
-                    || name === "configreloaded") {
-                root.monitorRevision++
-                if (root.shown) {
-                    if (Hyprland.monitors)
-                        Hyprland.refreshMonitors()
-                    if (Hyprland.workspaces)
-                        Hyprland.refreshWorkspaces()
-                }
-            }
+        function onClientsUpdated() {
+            root.windowRevision++
+            if (root.shown)
+                toplevelRefreshTimer.restart()
+        }
 
-            if (name === "openwindow" || name === "closewindow"
-                    || name === "movewindowv2" || name === "movewindow"
-                    || name === "windowtitlev2" || name === "windowtitle") {
-                root.windowRevision++
-                if (root.shown)
-                    toplevelRefreshTimer.restart()
-            }
+        function onActiveWindowUpdated() {
+            root.windowRevision++
+            if (root.shown)
+                toplevelRefreshTimer.restart()
         }
     }
 
     Connections {
-        target: Hyprland.monitors
+        target: CompositorService.nativeMonitors
         function onValuesChanged() {
             root.monitorRevision++
             if (root.shown)
@@ -2104,14 +2073,14 @@ ShellOverlayWindow {
     }
 
     Connections {
-        target: Hyprland.workspaces
+        target: CompositorService.nativeWorkspaces
         function onValuesChanged() {
             root.workspaceRevision++
         }
     }
 
     Connections {
-        target: Hyprland.toplevels
+        target: CompositorService.nativeToplevels
         function onValuesChanged() {
             root.windowRevision++
         }
@@ -2143,12 +2112,7 @@ ShellOverlayWindow {
     }
 
     Component.onCompleted: {
-        if (Hyprland.monitors)
-            Hyprland.refreshMonitors()
-        if (Hyprland.workspaces)
-            Hyprland.refreshWorkspaces()
-        if (Hyprland.toplevels)
-            Hyprland.refreshToplevels()
+        CompositorService.refreshNativeState()
     }
 
     function _pluralWindows(n) {

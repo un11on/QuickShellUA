@@ -23,7 +23,7 @@ Item {
     readonly property bool vizActive: root.visible
         && !root.previewMode
         && root.isPlaying
-        && !HyprService.trueFullscreen
+        && !CompositorService.trueFullscreen
         && !EffectGovernor.paused
 
     readonly property string trackSummary: {

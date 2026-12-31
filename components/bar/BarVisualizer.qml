@@ -19,7 +19,7 @@ Item {
 
     // Declarative hidden flag consumed by BarZone.qml (prevents empty-pill deadlock)
     readonly property bool moduleHidden:
-        (root.hideInFullscreen && HyprService.trueFullscreen)
+        (root.hideInFullscreen && CompositorService.trueFullscreen)
         || (root.hideWhenIdle && !root.isPlaying)
 
     readonly property int targetWidth: Math.max(60, Math.min(220, Config.barVisualizerWidth))
@@ -32,7 +32,7 @@ Item {
     readonly property bool vizActive: !root.moduleHidden
         && root.visible
         && root.isPlaying
-        && !HyprService.trueFullscreen
+        && !CompositorService.trueFullscreen
         && !EffectGovernor.paused
 
     Rectangle {

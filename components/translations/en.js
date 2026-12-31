@@ -1512,6 +1512,7 @@ var dict = {
             "display_active": "Display active"
         },
         "monitorspage": {
+            "readonly_compositor_hint": "Read-only mode: edit display layout in your compositor config.",
             "loading_display_data": "Loading display data…",
             "active": " active · ",
             "detected_primary": " detected · primary: ",

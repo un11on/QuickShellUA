@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import ".."
 import "ClipboardFormat.js" as ClipboardFormat
 
@@ -193,17 +192,11 @@ ShellOverlayWindow {
     // Open / close / lifecycle
     // ========================================================================
     function focusedScreen() {
-        var monitor = Hyprland.focusedMonitor
-        if (monitor) {
-            var screens = Quickshell.screens
-            for (var i = 0; i < screens.length; ++i) {
-                if (screens[i] && screens[i].name === monitor.name)
-                    return screens[i]
-            }
-        }
-        if (PanelController.panelScreen)
-            return PanelController.panelScreen
-        return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        return CompositorService.focusedScreen(
+            PanelController.panelScreen
+                ? PanelController.panelScreen
+                : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+        )
     }
 
     function open() {

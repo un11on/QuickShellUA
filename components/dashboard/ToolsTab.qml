@@ -391,6 +391,7 @@ Item {
 
                             Text {
                                 Layout.fillWidth: true
+                                visible: CompositorService.hasCapability("cursorZoom")
                                 text: I18n.t("magnifier.zoom_status", {
                                     zoom: MagnifierService.zoomFactor.toFixed(MagnifierService.zoomFactor % 1 === 0 ? 1 : 2) + "×"
                                 })
@@ -407,11 +408,13 @@ Item {
                         spacing: 6
 
                         Repeater {
-                            model: [
-                                { id: "out",   label: "−" },
-                                { id: "reset", label: "1.0×" },
-                                { id: "in",    label: "+" }
-                            ]
+                            model: CompositorService.hasCapability("cursorZoom")
+                                ? [
+                                    { id: "out",   label: "−" },
+                                    { id: "reset", label: "1.0×" },
+                                    { id: "in",    label: "+" }
+                                ]
+                                : []
 
                             delegate: Rectangle {
                                 id: zBtn

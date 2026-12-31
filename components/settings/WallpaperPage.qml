@@ -1714,7 +1714,7 @@ Item {
     readonly property string hyprConfigPath: {
         var xdg = String(Quickshell.env("XDG_CONFIG_HOME") || "")
         var base = xdg !== "" ? xdg : (Quickshell.env("HOME") + "/.config")
-        return base + "/hypr/" + (HyprService.configMode === "classic" ? "hyprland.conf" : "hyprland.lua")
+        return base + "/hypr/" + (CompositorService.configMode === "classic" ? "hyprland.conf" : "hyprland.lua")
     }
 
     FileView {
@@ -1730,7 +1730,7 @@ Item {
 
     function _inspectHyprConfig(raw) {
         var lines = String(raw || "").split("\n")
-        var classic = HyprService.configMode === "classic"
+        var classic = CompositorService.configMode === "classic"
         for (var i = 0; i < lines.length; ++i) {
             var ln = lines[i]
             var trimmed = ln.trim()

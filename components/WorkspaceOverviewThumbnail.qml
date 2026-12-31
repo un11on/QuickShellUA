@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import "."
 
 // ============================================================================
@@ -45,7 +44,8 @@ Item {
 
     readonly property string address: root.toplevel
         ? String(root.toplevel.address || "") : ""
-    readonly property var captureSource: root.toplevel && root.toplevel.wayland
+    readonly property var captureSource: (CompositorService.hasCapability("windowThumbnails")
+        && root.toplevel && root.toplevel.wayland)
         ? root.toplevel.wayland : null
     readonly property string title: root.toplevel
         ? String(root.toplevel.title || "") : ""

@@ -72,7 +72,7 @@ QtObject {
     }
 
     function _startLockRead(kind) {
-        HyprService.pollLeds(function(ok, data) {
+        CompositorService.pollLeds(function(ok, data) {
             if (ok && data) {
                 var isOn = (kind === "capslock") ? (data.capsLock === true) : (data.numLock === true)
                 root.presentLockKey(kind, isOn)

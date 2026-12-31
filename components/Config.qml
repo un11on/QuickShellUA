@@ -1682,7 +1682,7 @@ QtObject {
     }
 
     function _pushHyprlandAnimationsNow() {
-        if (!root.animationsSyncHyprland)
+        if (!root.animationsSyncHyprland || !CompositorService.hasCapability("animSync"))
             return
         DaemonService.request("hypr", "animations.apply", {
             enabled: root.animationsEnabled,

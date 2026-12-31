@@ -19,8 +19,9 @@ Item {
     readonly property bool iconOnly: root.isVertical || modDisplay === "icon"
     readonly property int unread: NotificationService.unreadCount
     readonly property bool hasUnread: unread > 0
-    readonly property bool sharingActive: !Config.videoShowcaseMode
-        && !!(HyprService.sharing && HyprService.sharing.active)
+    readonly property bool sharingActive: CompositorService.hasCapability("screencastEvent")
+        && !Config.videoShowcaseMode
+        && !!(CompositorService.sharing && CompositorService.sharing.active)
 
     property int _prevUnread: 0
     onUnreadChanged: {

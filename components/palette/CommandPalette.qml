@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import Quickshell.Io
 import ".."
 import "."
@@ -235,17 +234,11 @@ ShellOverlayWindow {
     // Open / close
     // ========================================================================
     function focusedScreen() {
-        var monitor = Hyprland.focusedMonitor
-        if (monitor) {
-            var screens = Quickshell.screens
-            for (var i = 0; i < screens.length; ++i) {
-                if (screens[i] && screens[i].name === monitor.name)
-                    return screens[i]
-            }
-        }
-        if (PanelController.panelScreen)
-            return PanelController.panelScreen
-        return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        return CompositorService.focusedScreen(
+            PanelController.panelScreen
+                ? PanelController.panelScreen
+                : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+        )
     }
 
     function open() {
@@ -1010,7 +1003,8 @@ ShellOverlayWindow {
     // ========================================================================
     function buildWindowItems() {
         var out = []
-        var values = Hyprland.toplevels ? Hyprland.toplevels.values : []
+        var values = (CompositorService.nativeToplevels && CompositorService.nativeToplevels.values)
+            ? CompositorService.nativeToplevels.values : []
         var seen = ({})
         for (var i = 0; i < values.length; ++i) {
             var toplevel = values[i]
@@ -1074,7 +1068,8 @@ ShellOverlayWindow {
 
     function buildWorkspaceItems() {
         var out = []
-        var values = Hyprland.workspaces ? Hyprland.workspaces.values : []
+        var values = (CompositorService.nativeWorkspaces && CompositorService.nativeWorkspaces.values)
+            ? CompositorService.nativeWorkspaces.values : []
         for (var i = 0; i < values.length; ++i) {
             var workspace = values[i]
             if (!workspace)
@@ -1144,10 +1139,8 @@ ShellOverlayWindow {
     }
 
     function refreshSnapshots() {
-        if (typeof Hyprland.refreshToplevels === "function")
-            Hyprland.refreshToplevels()
-        if (typeof Hyprland.refreshWorkspaces === "function")
-            Hyprland.refreshWorkspaces()
+        CompositorService.refreshNativeToplevels()
+        CompositorService.refreshNativeWorkspaces()
         paletteRoot._windows = paletteRoot.buildWindowItems()
         paletteRoot._workspaces = paletteRoot.buildWorkspaceItems()
         paletteRoot._instances = paletteRoot.buildInstances()
@@ -2202,7 +2195,8 @@ ShellOverlayWindow {
     }
 
     function findWorkspaceByKey(key) {
-        var values = Hyprland.workspaces ? Hyprland.workspaces.values : []
+        var values = (CompositorService.nativeWorkspaces && CompositorService.nativeWorkspaces.values)
+            ? CompositorService.nativeWorkspaces.values : []
         for (var i = 0; i < values.length; ++i) {
             var workspace = values[i]
             if (!workspace)
@@ -2220,10 +2214,7 @@ ShellOverlayWindow {
         var value = paletteRoot._normAddress(address)
         if (value === "")
             return
-        if (Hyprland.usingLua)
-            Hyprland.dispatch("hl.dsp.focus({window = hl.get_window(\"address:" + value + "\")})")
-        else
-            Hyprland.dispatch("focuswindow address:" + value)
+        CompositorService.focusWindow(value)
     }
 
     function activateWorkspaceKey(key) {
@@ -2233,7 +2224,7 @@ ShellOverlayWindow {
         if (typeof workspace.activate === "function")
             workspace.activate()
         else
-            Hyprland.dispatch("workspace " + String(workspace.name || key))
+            CompositorService.focusWorkspace(String(workspace.name || key))
     }
 
     function addWidgetNow(typeId) {

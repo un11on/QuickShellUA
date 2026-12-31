@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 
 // ============================================================================
 // SwitcherWindow — Native MRU Alt+Tab live window switcher with single
@@ -33,7 +32,8 @@ PanelWindow {
 
     function _buildItems() {
         var list = []
-        var toplevels = Hyprland.toplevels && Hyprland.toplevels.values ? Hyprland.toplevels.values : []
+        var toplevels = CompositorService.nativeToplevels && CompositorService.nativeToplevels.values
+            ? CompositorService.nativeToplevels.values : []
         var orderMap = ({})
         for (var m = 0; m < mruOrder.length; ++m)
             orderMap[String(mruOrder[m])] = m
@@ -102,7 +102,7 @@ PanelWindow {
         if (target.toplevel && typeof target.toplevel.activate === "function") {
             target.toplevel.activate()
         } else if (target.address) {
-            HyprService.dispatch("focuswindow", "address:0x" + target.address)
+            CompositorService.focusWindow(target.address)
         }
     }
 
@@ -113,9 +113,10 @@ PanelWindow {
         root.switcherClosed()
     }
 
-    HyprlandFocusGrab {
+    FocusGrabAdapter {
         active: root.isOpen
         windows: [root]
+        screen: root.screen
         onCleared: root.cancel()
     }
 

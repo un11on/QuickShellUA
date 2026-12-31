@@ -1538,6 +1538,7 @@ var dict = {
             "display_active": "Дисплей активний"
         },
         "monitorspage": {
+            "readonly_compositor_hint": "Режим лише для читання: змініть розташування моніторів у конфігу композитора.",
             "loading_display_data": "Завантаження даних про дисплеї…",
             "active": " активн. · ",
             "detected_primary": " виявлено · основний: ",

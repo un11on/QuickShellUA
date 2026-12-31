@@ -7,7 +7,7 @@ import "."
 // DisplayScaleService — автоматична адаптація шрифтів, рендера тексту,
 // 1px-ліній та габаритів/радіусів попапів при зміні DPI або монітора.
 // 0.0% idle CPU: реагує виключно подієво на Quickshell.screens,
-// HyprService.monitors та PanelController.panelScreen.
+// CompositorService.monitors та PanelController.panelScreen.
 // ============================================================================
 QtObject {
     id: root
@@ -19,7 +19,7 @@ QtObject {
         : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
 
     property Connections _hyprConn: Connections {
-        target: HyprService
+        target: CompositorService
         function onMonitorsUpdated() { root.revision++ }
     }
 
@@ -27,7 +27,7 @@ QtObject {
         var _r = root.revision
         if (!screen || !screen.name)
             return null
-        var mons = HyprService.monitors || []
+        var mons = CompositorService.monitors || []
         for (var i = 0; i < mons.length; ++i) {
             if (mons[i] && String(mons[i].name || "") === String(screen.name))
                 return mons[i]

@@ -39,7 +39,7 @@ Item {
         && root._windowVisible
         && root.running
         && !EffectGovernor.fullscreenActive
-        && !HyprService.trueFullscreen
+        && !CompositorService.trueFullscreen
         && !EcoModeService.ecoActive
         && MediaAudioService.active
         && root.externalBars === null

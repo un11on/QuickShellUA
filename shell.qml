@@ -1,7 +1,6 @@
 //@ pragma UseQApplication
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.SystemTray
 import "./components"
@@ -54,8 +53,8 @@ ShellRoot {
     }
 
     function focusedAvailableScreen() {
-        var focused = Hyprland.focusedMonitor
-        return focused ? root.screenByName(focused.name) : null
+        var name = CompositorService.focusedMonitorName
+        return name !== "" ? root.screenByName(name) : null
     }
 
     function geometricFallbackScreen() {
@@ -701,7 +700,7 @@ ShellRoot {
             DaemonService.requestStatus()
             var snap = DaemonService.statusSnapshot()
             snap.polkitRegistered = polkitPrompt.isRegistered
-            snap.sharing = HyprService.sharing
+            snap.sharing = CompositorService.sharing
             return JSON.stringify(snap)
         }
 
@@ -744,7 +743,7 @@ ShellRoot {
                        x: barBw ? barBw.x : -1, y: barBw ? barBw.y : -1,
                        w: topBar.width, h: topBar.height },
                 zones: topBar.zoneMetrics ? topBar.zoneMetrics() : null,
-                hypr: { configMode: HyprService.configMode, version: HyprService.hyprVersion },
+                hypr: { configMode: CompositorService.configMode, version: CompositorService.hyprVersion },
                 active: topBar.activePopup,
                 popups: popups
             })
@@ -1651,11 +1650,13 @@ ShellRoot {
     // MRU-трекер активних вікон для Alt+Tab Switcher (0% CPU у простої)
     property var _mruWindows: []
     Connections {
-        target: Hyprland
-        function onActiveToplevelChanged() {
-            var tl = Hyprland.activeToplevel
-            if (!tl || !tl.address) return
-            var addr = String(tl.address)
+        target: CompositorService
+        function onActiveWindowUpdated() {
+            var aw = CompositorService.activeWindow
+            var addr = (aw && aw.address) ? String(aw.address) : ""
+            if (addr === "" && CompositorService.activeToplevelObj && CompositorService.activeToplevelObj.address)
+                addr = String(CompositorService.activeToplevelObj.address)
+            if (addr === "") return
             var next = [addr]
             for (var i = 0; i < root._mruWindows.length && next.length < 32; ++i) {
                 if (root._mruWindows[i] !== addr)
@@ -1724,13 +1725,13 @@ ShellRoot {
         function cancel(): string { switcherController._dispatch("cancel"); return "ok" }
     }
 
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "switcher-next"
         description: "Window Switcher: Next (MRU)"
         onPressed: switcherController._dispatch("next")
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "switcher-prev"
         description: "Window Switcher: Previous (MRU)"
@@ -1739,7 +1740,7 @@ ShellRoot {
 
     // Нативні GlobalShortcut (Hyprland 0.57.2+ `hl.dsp.global("quickshell:<name>")`)
     // Працюють без спавну `quickshell ipc call` / `wpctl` / `brightnessctl` на кожне натискання!
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "volume-up"
         description: "Increase output volume"
@@ -1748,7 +1749,7 @@ ShellRoot {
             OsdService.showVolume()
         }
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "volume-down"
         description: "Decrease output volume"
@@ -1757,7 +1758,7 @@ ShellRoot {
             OsdService.showVolume()
         }
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "volume-mute"
         description: "Toggle output mute"
@@ -1766,7 +1767,7 @@ ShellRoot {
             OsdService.showVolume()
         }
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "mic-mute"
         description: "Toggle microphone mute"
@@ -1775,7 +1776,7 @@ ShellRoot {
             OsdService.showMic()
         }
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "brightness-up"
         description: "Increase display brightness"
@@ -1784,7 +1785,7 @@ ShellRoot {
             OsdService.showBrightness()
         }
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "brightness-down"
         description: "Decrease display brightness"
@@ -1793,43 +1794,43 @@ ShellRoot {
             OsdService.showBrightness()
         }
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "palette-toggle"
         description: "Toggle Command Palette"
         onPressed: commandPalette.toggle()
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "dashboard-toggle"
         description: "Toggle Control Center Dashboard"
         onPressed: topBar.togglePopup("dashboard")
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "shot-region"
         description: "Shot Studio: Region"
         onPressed: shotStudio.open("region")
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "shot-screen"
         description: "Shot Studio: Screen"
         onPressed: shotStudio.open("screen")
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "shot-picker"
         description: "Shot Studio: Color Picker"
         onPressed: shotStudio.open("picker")
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "shot-qr"
         description: "Shot Studio: QR Scanner"
         onPressed: shotStudio.open("qr")
     }
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "wallpaper-picker"
         description: "Toggle Wallpaper Picker"
@@ -1893,7 +1894,7 @@ ShellRoot {
     // Keystroke Visualizer (IdleLazyLoader: 0 RAM / 0 evdev fds when disabled)
     // =========================================================================
     readonly property bool keystrokeShouldRun: Config.keystrokeEnabled
-        || (Config.keystrokeAutoOnRecord && HyprService.sharing && HyprService.sharing.active === true)
+        || (Config.keystrokeAutoOnRecord && CompositorService.sharing && CompositorService.sharing.active === true)
         || (Config.screenRecordShowKeystrokes && ScreenRecordService.recording)
 
     IdleLazyLoader {
@@ -2806,7 +2807,7 @@ ShellRoot {
             } else if (act.indexOf("exec:") === 0) {
                 var cmd = act.slice(5).trim()
                 if (cmd.length > 0)
-                    HyprService.dispatch("exec", cmd)
+                    CompositorService.exec(cmd)
             }
         }
     }
@@ -2876,7 +2877,7 @@ ShellRoot {
         }
     }
 
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "pie-toggle"
         description: "Toggle Radial Pie Menu"
@@ -2982,7 +2983,7 @@ ShellRoot {
         }
     }
 
-    GlobalShortcut {
+    CompositorShortcuts {
         appid: "quickshell"
         name: "cheatsheet-toggle"
         description: "Toggle Hotkey Cheatsheet"

@@ -45,12 +45,13 @@ Item {
     readonly property int stashedCount: (ScratchpadService.stashedClients || []).length
     readonly property bool anySpecialOpen: ScratchpadService.activeSpecial !== ""
 
-    implicitWidth: root.styleMode === "compact"
-        ? compactPill.implicitWidth
-        : iconsContainer.implicitWidth
-    implicitHeight: root.styleMode === "compact"
-        ? compactPill.implicitHeight
-        : iconsContainer.implicitHeight
+    visible: CompositorService.hasCapability("specialWorkspaces")
+    implicitWidth: visible
+        ? (root.styleMode === "compact" ? compactPill.implicitWidth : iconsContainer.implicitWidth)
+        : 0
+    implicitHeight: visible
+        ? (root.styleMode === "compact" ? compactPill.implicitHeight : iconsContainer.implicitHeight)
+        : 0
 
     Component.onCompleted: {
         if (barWindow) barWindow.scratchpadAnchorItem = root

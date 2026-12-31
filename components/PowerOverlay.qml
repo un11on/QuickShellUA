@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import Quickshell.Io
 import "."
 
@@ -83,18 +82,17 @@ ShellOverlayWindow {
 
     screen: PanelController.panelScreen
         ? PanelController.panelScreen
-        : (Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor
-            ? Hyprland.focusedMonitor.name : ""))
-           || Quickshell.screens[0])
+        : CompositorService.focusedScreen(Quickshell.screens[0])
 
     implicitWidth: 620
     implicitHeight: contentCol.implicitHeight + 36
 
     WlrLayershell.namespace: "quickshell-power"
 
-    HyprlandFocusGrab {
+    FocusGrabAdapter {
         id: focusGrab
         windows: [root]
+        screen: root.screen
         active: root.shown && !root.closing && !Config.screenshotMode
         onCleared: {
             if (root.shown && !root.closing && !Config.screenshotMode)
@@ -164,7 +162,7 @@ ShellOverlayWindow {
             return
         }
         if (act.hyprExit) {
-            HyprService.evalDispatch("hl.dsp.exit()")
+            CompositorService.evalDispatch("hl.dsp.exit()")
             return
         }
     }

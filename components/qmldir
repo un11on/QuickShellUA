@@ -9,6 +9,8 @@ singleton CtrlService 1.0 CtrlService.qml
 singleton EffectGovernor 1.0 EffectGovernor.qml
 singleton MediaAudioService 1.0 MediaAudioService.qml
 singleton CompositorService 1.0 CompositorService.qml
+FocusGrabAdapter 1.0 FocusGrabAdapter.qml
+CompositorShortcuts 1.0 CompositorShortcuts.qml
 singleton HyprService 1.0 HyprService.qml
 singleton AudioService 1.0 AudioService.qml
 singleton MediaService 1.0 MediaService.qml

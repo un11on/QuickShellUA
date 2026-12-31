@@ -33,9 +33,11 @@ QtObject {
     }
 
     function _applyZoom(target) {
+        if (!CompositorService.hasCapability("cursorZoom"))
+            return 1.0
         var clamped = Math.max(1.0, Math.min(4.0, Number(target) || 1.0))
         root.zoomFactor = Math.round(clamped * 100) / 100
-        HyprService.keyword("cursor:zoom_factor", root.zoomFactor.toFixed(2))
+        CompositorService.cursorZoom(root.zoomFactor)
         root.hudVisible = true
         _hudTimer.restart()
         return root.zoomFactor

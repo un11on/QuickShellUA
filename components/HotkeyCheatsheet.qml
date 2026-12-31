@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import "."
 
 // ============================================================================
@@ -81,14 +80,9 @@ ShellOverlayWindow {
     }
 
     function _resolveScreen() {
-        var focused = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
-        if (focused !== "") {
-            for (var i = 0; i < Quickshell.screens.length; ++i) {
-                if (Quickshell.screens[i] && Quickshell.screens[i].name === focused)
-                    return Quickshell.screens[i]
-            }
-        }
-        return PanelController.panelScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+        return CompositorService.focusedScreen(
+            PanelController.panelScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+        )
     }
 
     function loadKeybinds() {

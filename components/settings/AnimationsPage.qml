@@ -185,6 +185,7 @@ Item {
 
                     // Hyprland Sync toggle card
                     Rectangle {
+                        visible: CompositorService.hasCapability("animSync")
                         Layout.preferredHeight: 40
                         Layout.preferredWidth: 230
                         radius: Theme.radiusSm

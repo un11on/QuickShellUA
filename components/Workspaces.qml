@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 Item {
     id: root
@@ -435,29 +434,18 @@ Item {
         interval: 60
         repeat: false
         onTriggered: {
-            Hyprland.refreshToplevels();
-            Hyprland.refreshWorkspaces();
+            CompositorService.refreshNativeToplevels();
+            CompositorService.refreshNativeWorkspaces();
             root.windowsRevision++;
         }
     }
 
     Connections {
-        target: Hyprland
+        target: CompositorService
 
-        function onRawEvent(event) {
-            var name = event.name;
-
-            if (
-                name === "openwindow"
-                || name === "closewindow"
-                || name === "movewindow"
-                || name === "movewindowv2"
-                || name === "windowtitle"
-                || name === "windowtitlev2"
-            ) {
-                hyprRefreshDebounce.restart();
-            }
-        }
+        function onClientsUpdated() { hyprRefreshDebounce.restart(); }
+        function onWorkspacesUpdated() { hyprRefreshDebounce.restart(); }
+        function onActiveWindowUpdated() { hyprRefreshDebounce.restart(); }
     }
 
     // Separate RowLayout / ColumnLayout avoids Qt6 GridLayout stale implicitWidth
@@ -477,7 +465,7 @@ Item {
         RowLayout {
             spacing: root.workspaceSpacing
             Repeater {
-                model: Hyprland.workspaces
+                model: CompositorService.nativeWorkspaces || CompositorService.workspaces
                 delegate: wsDelegateComp
             }
         }
@@ -488,7 +476,7 @@ Item {
         ColumnLayout {
             spacing: 4
             Repeater {
-                model: Hyprland.workspaces
+                model: CompositorService.nativeWorkspaces || CompositorService.workspaces
                 delegate: wsDelegateComp
             }
         }
@@ -516,7 +504,9 @@ Item {
                     // в іншому місцях. Порівняння лише .id зводить усі
                     // special/іменовані столи (id=-1) в одну купу та змішує їхні вікна.
                     var myKey = root.workspaceKey(modelData);
-                    return Hyprland.toplevels.values.filter(
+                    var vals = (CompositorService.nativeToplevels && CompositorService.nativeToplevels.values)
+                        ? CompositorService.nativeToplevels.values : [];
+                    return vals.filter(
                         w => w.workspace
                             && root.workspaceKey(w.workspace) === myKey
                     );
@@ -526,8 +516,8 @@ Item {
                 // порівнянні .id усі special/іменовані столи (id=-1) одночасно
                 // виглядають сфокусованими.
                 property bool isFocused:
-                    Hyprland.focusedWorkspace
-                    && root.workspaceKey(Hyprland.focusedWorkspace)
+                    CompositorService.focusedWorkspaceObj
+                    && root.workspaceKey(CompositorService.focusedWorkspaceObj)
                         === root.workspaceKey(modelData)
 
                 readonly property int vBtnSize: Math.max(28, Math.min(34, root.maxSlotWidth))

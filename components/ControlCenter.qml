@@ -3,7 +3,6 @@ import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 
 PanelWindow {
     id: ccWindow
@@ -61,8 +60,7 @@ PanelWindow {
     // Фолбек нужен только до готовности host-экрана.
     screen: PanelController.panelScreen
         ? PanelController.panelScreen
-        : (Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""))
-           || Quickshell.screens[0])
+        : CompositorService.focusedScreen(Quickshell.screens[0])
 
     anchors {
         top: true

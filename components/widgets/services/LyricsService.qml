@@ -230,7 +230,7 @@ QtObject {
         interval: 250
         repeat: true
         running: root.subscriberCount > 0 && root.playing && root.timed
-            && !HyprService.trueFullscreen && !EffectGovernor.paused
+            && !CompositorService.trueFullscreen && !EffectGovernor.paused
         onTriggered: root._syncPosition()
     }
 }

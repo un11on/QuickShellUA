@@ -531,8 +531,8 @@ Scope {
                                             id: layoutLabel
                                             anchors.centerIn: parent
                                             text: {
-                                                var l = HyprService.layout && HyprService.layout.layoutString
-                                                    ? String(HyprService.layout.layoutString) : ""
+                                                var l = CompositorService.layout && CompositorService.layout.layoutString
+                                                    ? String(CompositorService.layout.layoutString) : ""
                                                 return l.length > 18 ? l.slice(0, 18) : l
                                             }
                                             color: Theme.textSub
@@ -544,7 +544,7 @@ Scope {
 
                                     // CapsLock warning pill
                                     Rectangle {
-                                        visible: HyprService.capsLock
+                                        visible: CompositorService.capsLock
                                         height: 24
                                         width: capsRow.implicitWidth + 16
                                         radius: 12

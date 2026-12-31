@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Hyprland
 
 // ============================================================================
 // LockService — центральний сервіс екрана блокування QuickShellUA.
@@ -26,8 +25,8 @@ QtObject {
     readonly property string idleBackend: "Wayland IdleMonitor (ext-idle-notify-v1)"
 
     function _resolveFocusedScreenName() {
-        if (Hyprland.focusedMonitor && Hyprland.focusedMonitor.name)
-            return String(Hyprland.focusedMonitor.name)
+        if (CompositorService.focusedMonitorName !== "")
+            return CompositorService.focusedMonitorName
         if (Quickshell.screens && Quickshell.screens.length > 0 && Quickshell.screens[0])
             return String(Quickshell.screens[0].name || "")
         return ""
@@ -125,7 +124,7 @@ QtObject {
         onIsIdleChanged: {
             if (!isIdle || root.locked || !Config.lockScreenEnabled)
                 return
-            if (Config.lockScreenInhibitFullscreen && HyprService.fullscreen)
+            if (Config.lockScreenInhibitFullscreen && CompositorService.fullscreen)
                 return
             root.lock()
         }
@@ -140,7 +139,7 @@ QtObject {
 
         onIsIdleChanged: {
             if (isIdle) {
-                if (Config.lockScreenInhibitFullscreen && HyprService.fullscreen)
+                if (Config.lockScreenInhibitFullscreen && CompositorService.fullscreen)
                     return
                 CtrlService.dpmsSet(false)
             } else {

@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import "."
 
 // ============================================================================
@@ -9,9 +8,9 @@ import "."
 //
 // Бюджет продуктивності:
 //   • 0.0% idle CPU/GPU: жодного фонового polling'а.
-//   • Коли Config.dockEnabled === false, підписки вимкнені, HyprService.clients
+//   • Коли Config.dockEnabled === false, підписки вимкнені, CompositorService.clients
 //     не опитується, жодні таймери не працюють.
-//   • Групує відкриті вікна HyprService.clients із Config.dockPinnedApps за
+//   • Групує відкриті вікна CompositorService.clients із Config.dockPinnedApps за
 //     канонічним appId/class (без дублювання закріплених програм).
 // ============================================================================
 QtObject {
@@ -35,7 +34,7 @@ QtObject {
 
     // --- Event-driven connections (strictly disabled when dock is off) ---
     property Connections _hyprConn: Connections {
-        target: HyprService
+        target: CompositorService
         enabled: Config.dockEnabled
         function onClientsUpdated() { root.rebuild() }
         function onActiveWindowUpdated() { root.rebuild() }
@@ -81,14 +80,14 @@ QtObject {
         if (Config.dockEnabled) {
             if (!root._watching) {
                 root._watching = true
-                HyprService.retainClients()
+                CompositorService.retainClients()
             }
             root._maybeSeedDefaultPins()
             root.rebuild()
         } else {
             if (root._watching) {
                 root._watching = false
-                HyprService.releaseClients()
+                CompositorService.releaseClients()
             }
             root.items = []
             root.pinnedItems = []
@@ -581,8 +580,8 @@ QtObject {
         if (!Config.dockEnabled)
             return
 
-        const activeAddr = (HyprService.activeWindow && HyprService.activeWindow.address)
-            ? String(HyprService.activeWindow.address) : ""
+        const activeAddr = (CompositorService.activeWindow && CompositorService.activeWindow.address)
+            ? String(CompositorService.activeWindow.address) : ""
 
         const byKey = ({})
         const pinnedOrder = []
@@ -615,8 +614,8 @@ QtObject {
             pinnedOrder.push(item)
         }
 
-        // 2. Відкриті вікна з HyprService.clients (без special:* кишень та невідображених)
-        const rawClients = Array.isArray(HyprService.clients) ? HyprService.clients : []
+        // 2. Відкриті вікна з CompositorService.clients (без special:* кишень та невідображених)
+        const rawClients = Array.isArray(CompositorService.clients) ? CompositorService.clients : []
         let totalWins = 0
         for (let c = 0; c < rawClients.length; ++c) {
             const cl = rawClients[c]
@@ -727,10 +726,10 @@ QtObject {
             if (PanelController.panelScreen)
                 return PanelController.panelScreen
         } else {
-            const focused = Hyprland.focusedMonitor
-            if (focused && focused.name) {
+            const focusedName = CompositorService.focusedMonitorName
+            if (focusedName !== "") {
                 for (let i = 0; i < screens.length; ++i) {
-                    if (screens[i] && screens[i].name === focused.name)
+                    if (screens[i] && screens[i].name === focusedName)
                         return screens[i]
                 }
             }
@@ -750,7 +749,7 @@ QtObject {
 
     function _hyprMonitorForScreen(screenOrName) {
         const targetName = root._screenNameOf(screenOrName)
-        const mons = Array.isArray(HyprService.monitors) ? HyprService.monitors : []
+        const mons = Array.isArray(CompositorService.monitors) ? CompositorService.monitors : []
         if (targetName !== "") {
             for (let i = 0; i < mons.length; ++i) {
                 if (mons[i] && String(mons[i].name || "") === targetName)
@@ -763,19 +762,20 @@ QtObject {
     }
 
     function _liveActiveWorkspaceIdForScreen(screenName, mon) {
-        // 1. Живий HyprService.activeWorkspace, якщо належить цьому монітору (0ms затримки)
-        const aw = HyprService.activeWorkspace
+        // 1. Живий CompositorService.activeWorkspace, якщо належить цьому монітору (0ms затримки)
+        const aw = CompositorService.activeWorkspace
         if (aw && aw.id !== undefined) {
             const awMon = String(aw.monitor || "")
             const awMonId = aw.monitorID !== undefined ? Number(aw.monitorID) : -1
             if ((screenName !== "" && awMon === screenName)
                     || (mon && mon.id !== undefined && awMonId >= 0 && Number(mon.id) === awMonId)
-                    || (Array.isArray(HyprService.monitors) && HyprService.monitors.length <= 1)) {
+                    || (Array.isArray(CompositorService.monitors) && CompositorService.monitors.length <= 1)) {
                 return Number(aw.id)
             }
         }
-        // 2. Реактивний Hyprland.monitors із Quickshell.Hyprland (для нефокусних моніторів)
-        const qMons = Hyprland.monitors && Hyprland.monitors.values ? Hyprland.monitors.values : []
+        // 2. Реактивний nativeMonitors (для нефокусних моніторів)
+        const qMons = CompositorService.nativeMonitors && CompositorService.nativeMonitors.values
+            ? CompositorService.nativeMonitors.values : []
         if (screenName !== "" && qMons.length > 0) {
             for (let i = 0; i < qMons.length; ++i) {
                 const qm = qMons[i]
@@ -785,7 +785,7 @@ QtObject {
                 }
             }
         }
-        // 3. Патчений/свіжий HyprService.monitors
+        // 3. Патчений/свіжий CompositorService.monitors
         if (mon && mon.activeWorkspace && mon.activeWorkspace.id !== undefined)
             return Number(mon.activeWorkspace.id)
         if (aw && aw.id !== undefined)
@@ -794,13 +794,13 @@ QtObject {
     }
 
     function _evaluateDodgeForScreen(screenOrName, dockWidthPx, dockHeightPx) {
-        // Явна прив'язка до всіх реактивних джерел HyprService для миттєвого перерахунку
+        // Явна прив'язка до всіх реактивних джерел CompositorService для миттєвого перерахунку
         const _rev = root.revision
-        const clients = Array.isArray(HyprService.clients) ? HyprService.clients : []
-        const _mons = HyprService.monitors
-        const _aw = HyprService.activeWorkspace
-        const _awin = HyprService.activeWindow
-        const _fs = HyprService.fullscreen
+        const clients = Array.isArray(CompositorService.clients) ? CompositorService.clients : []
+        const _mons = CompositorService.monitors
+        const _aw = CompositorService.activeWorkspace
+        const _awin = CompositorService.activeWindow
+        const _fs = CompositorService.fullscreen
         void _rev; void _mons; void _aw; void _awin; void _fs
 
         const screenName = root._screenNameOf(screenOrName)
@@ -842,7 +842,7 @@ QtObject {
         let activeCount = 0
         let dodge = false
 
-        if (dodgeMode && mon && mon.focused === true && HyprService.fullscreen)
+        if (dodgeMode && mon && mon.focused === true && CompositorService.fullscreen)
             dodge = true
 
         for (let i = 0; i < clients.length; ++i) {
@@ -880,7 +880,10 @@ QtObject {
             }
 
             // 3. Плаваюче вікно: перевіряємо перетин нижнього краю із зоною доку
-            if (floatThreshold >= 0
+            // (лише якщо композитор надає геометрію вікон; інакше — спрощений режим
+            // ховання за наявності тайлового чи повноекранного вікна).
+            if (CompositorService.hasCapability("windowGeometry")
+                    && floatThreshold >= 0
                     && Array.isArray(c.at) && Array.isArray(c.size)
                     && c.at.length >= 2 && c.size.length >= 2) {
                 const wy = Number(c.at[1])
@@ -911,14 +914,14 @@ QtObject {
             return root.launchNewInstance(item)
 
         if (wins.length === 1) {
-            return HyprService.dispatch("focuswindow", "address:" + wins[0].address, function() {
-                HyprService.scheduleClientsRefresh()
+            return CompositorService.focusWindow(wins[0].address, function() {
+                CompositorService.scheduleClientsRefresh()
             })
         }
 
         // Кілька вікон: циклічно перемикаємо наступне вікно додатку
-        const activeAddr = (HyprService.activeWindow && HyprService.activeWindow.address)
-            ? String(HyprService.activeWindow.address) : ""
+        const activeAddr = (CompositorService.activeWindow && CompositorService.activeWindow.address)
+            ? String(CompositorService.activeWindow.address) : ""
         let curIdx = -1
         for (let i = 0; i < wins.length; ++i) {
             if (wins[i].address === activeAddr) {
@@ -939,8 +942,8 @@ QtObject {
         }
         if (!nextWin || !nextWin.address)
             return false
-        return HyprService.dispatch("focuswindow", "address:" + nextWin.address, function() {
-            HyprService.scheduleClientsRefresh()
+        return CompositorService.focusWindow(nextWin.address, function() {
+            CompositorService.scheduleClientsRefresh()
         })
     }
 
@@ -958,7 +961,7 @@ QtObject {
         }
         const fallbackCmd = root._cleanStr(item.appId)
         if (fallbackCmd !== "" && fallbackCmd.indexOf("/") === -1 && fallbackCmd.indexOf(";") === -1) {
-            return HyprService.dispatch("exec", fallbackCmd)
+            return CompositorService.exec(fallbackCmd)
         }
         return false
     }
@@ -1043,9 +1046,9 @@ QtObject {
         }
         if (cmds.length === 0)
             return false
-        return HyprService.batch(cmds, function() {
+        return CompositorService.batch(cmds, function() {
             ScratchpadService.scheduleRefresh()
-            HyprService.scheduleClientsRefresh()
+            CompositorService.scheduleClientsRefresh()
         })
     }
 
@@ -1060,8 +1063,8 @@ QtObject {
         }
         if (cmds.length === 0)
             return false
-        return HyprService.batch(cmds, function() {
-            HyprService.scheduleClientsRefresh()
+        return CompositorService.batch(cmds, function() {
+            CompositorService.scheduleClientsRefresh()
         })
     }
 

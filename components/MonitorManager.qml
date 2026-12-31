@@ -1,7 +1,6 @@
 import QtQuick 2.15
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import "system/MonitorLayout.js" as Layout
 
 QtObject {
@@ -14,6 +13,7 @@ QtObject {
     property string draftPrimary: ""
     property bool dirty: false
     property bool loading: true
+    readonly property bool canApply: CompositorService.hasCapability("monitorApply")
     property string errorMessageKey: ""
     property var errorMessageParams: ({})
     property string errorMessageRaw: ""
@@ -119,7 +119,7 @@ QtObject {
     }
 
     property Connections monitorConnections: Connections {
-        target: Hyprland
+        target: CompositorService
         function onRawEvent(event) {
             if (!event) return
             var name = String(event.name || "")
@@ -138,11 +138,11 @@ QtObject {
     }
 
     property Connections hyprServiceConn: Connections {
-        target: HyprService
+        target: CompositorService
         function onMonitorsUpdated() {
             if (!root.applying && !root.rollbackActive && !root._verifyPhase) {
-                if (Array.isArray(HyprService.monitors)) {
-                    root._ingestAll(HyprService.monitors)
+                if (Array.isArray(CompositorService.monitors)) {
+                    root._ingestAll(CompositorService.monitors)
                     root._allLoaded = true
                     root.loading = false
                     root._rebuildLive()
@@ -152,11 +152,11 @@ QtObject {
     }
 
     function _refreshAll() {
-        HyprService.query("j/monitors all", function(ok, data) {
+        CompositorService.query("j/monitors all", function(ok, data) {
             if (ok && Array.isArray(data)) {
                 root._ingestAll(data)
-            } else if (Array.isArray(HyprService.monitors) && HyprService.monitors.length > 0) {
-                root._ingestAll(HyprService.monitors)
+            } else if (Array.isArray(CompositorService.monitors) && CompositorService.monitors.length > 0) {
+                root._ingestAll(CompositorService.monitors)
             }
             root._allLoaded = true
             root.loading = false
@@ -438,7 +438,7 @@ QtObject {
     }
 
     function _usingLua() {
-        return HyprService.configMode === "lua"
+        return CompositorService.configMode === "lua"
     }
 
     function _monitorCommands(m) {
@@ -518,9 +518,9 @@ QtObject {
             }
         }
         if (op.type === "eval") {
-            HyprService.evalLua(op.code, done)
+            CompositorService.evalLua(op.code, done)
         } else {
-            HyprService.keyword(op.key, op.value, done)
+            CompositorService.keyword(op.key, op.value, done)
         }
     }
 
@@ -541,6 +541,7 @@ QtObject {
     }
 
     function applyDraft() {
+        if (!root.canApply) return false
         if (root.pendingConfirm || root.applying || root.rollbackActive || root._verifyPhase) return false
         if (!root._validateNow()) return false
         root._beforeApply = root._copyConfig(root.monitors, Config.monitorsPrimary || "")

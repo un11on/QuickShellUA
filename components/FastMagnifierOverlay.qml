@@ -32,7 +32,7 @@ PanelWindow {
     property string copiedBadge: ""
 
     function _pickTargetScreen() {
-        var mons = HyprService.monitors || []
+        var mons = CompositorService.monitors || []
         var focusedName = ""
         for (var i = 0; i < mons.length; ++i) {
             if (mons[i] && mons[i].focused) {

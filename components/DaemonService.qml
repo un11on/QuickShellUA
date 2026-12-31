@@ -273,7 +273,7 @@ QtObject {
             restartAttempts: root._restartAttempts,
             services: root.servicesStatus || ({}),
             clients: {
-                hypr: HyprService.active,
+                hypr: CompositorService.active,
                 ctrl: CtrlService.active,
                 media: MediaAudioService.active,
                 clip: ClipboardService.ready,

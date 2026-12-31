@@ -1,7 +1,6 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
-import Quickshell.Hyprland
 import ".."
 
 // ============================================================================
@@ -46,14 +45,13 @@ Item {
             var silentSuffix = a.silent === false ? "" : " silent"
             cmds.push("dispatch exec [workspace " + ws + silentSuffix + "] " + cmd)
         }
-        if (HyprService.active && cmds.length > 0) {
-            HyprService.batch(cmds)
+        if (CompositorService.active && CompositorService.backend === "hyprland" && cmds.length > 0) {
+            CompositorService.batch(cmds)
         } else {
             for (var k = 0; k < validApps.length; ++k) {
                 var ak = validApps[k]
                 var wsk = Math.max(1, Math.min(10, Math.round(Number(ak.workspace) || 1)))
-                var sfx = ak.silent === false ? "" : " silent"
-                Hyprland.dispatch("exec [workspace " + wsk + sfx + "] " + String(ak.cmd).trim())
+                CompositorService.execOnWorkspace(wsk, String(ak.cmd).trim(), ak.silent !== false)
             }
         }
         profilesRoot.launchStatusOk = true

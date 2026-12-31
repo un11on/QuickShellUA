@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import "."
 
 // ============================================================================
@@ -69,9 +68,10 @@ ShellOverlayWindow {
 
     WlrLayershell.namespace: "quickshell-sidebar"
 
-    HyprlandFocusGrab {
+    FocusGrabAdapter {
         id: focusGrab
         windows: [root]
+        screen: root.screen
         active: root.opened && !root.pinned && !Config.screenshotMode
         onCleared: {
             if (root.opened && !root.pinned && !Config.screenshotMode)

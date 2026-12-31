@@ -24,7 +24,7 @@ PanelWindow {
     property string permHint: ""
 
     readonly property bool isPasswordWindow: {
-        var aw = HyprService.activeWindow
+        var aw = CompositorService.activeWindow
         if (!aw) return false
         var hay = (String(aw["class"] || "") + " " + String(aw.title || "")).toLowerCase()
         return hay.indexOf("keepass") !== -1

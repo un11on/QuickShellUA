@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 
 // ============================================================================
 // WallpaperLayer — нативний рендеринг шпалер на шарі `WlrLayer.Background`
@@ -237,7 +236,7 @@ Scope {
             readonly property bool parallaxEnabled: !!(Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallax !== false)
             readonly property real parallaxStrength: Number((Config.settings && Config.settings.Wallpaper && Config.settings.Wallpaper.parallaxStrength !== undefined) ? Config.settings.Wallpaper.parallaxStrength : 1.0)
             readonly property real parallaxNorm: {
-                var ws = Math.max(1, Number((HyprService.activeWorkspace && HyprService.activeWorkspace.id !== undefined) ? HyprService.activeWorkspace.id : (HyprService.activeWorkspace || 1)))
+                var ws = Math.max(1, Number((CompositorService.activeWorkspace && CompositorService.activeWorkspace.id !== undefined) ? CompositorService.activeWorkspace.id : (CompositorService.activeWorkspace || 1)))
                 return Math.max(-1.0, Math.min(1.0, (((ws - 1) % 7) - 3) / 3.0))
             }
             readonly property real parallaxMaxPx: Math.round(wallWin.effW * 0.025 * Math.max(0.0, Math.min(1.5, parallaxStrength)))
@@ -350,7 +349,7 @@ Scope {
             // Winter atmosphere on wallpaper (3-layer snowfall / bokeh & sparkles / winter mood):
             // Lives on WlrLayer.Background (strictly UNDER all app windows).
             // Pauses on fullscreen or wallpaper transition; zero timers when disabled or mood-only.
-            readonly property bool _fullscreenPaused: EffectGovernor.fullscreenActive || HyprService.fullscreen
+            readonly property bool _fullscreenPaused: EffectGovernor.fullscreenActive || CompositorService.fullscreen
 
             WinterBackdropEffect {
                 anchors.fill: parent

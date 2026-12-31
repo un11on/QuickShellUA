@@ -31,10 +31,10 @@ QtObject {
 
     // Подієвий прапор «Тихого вікна»: відкладає показ у Smart Capsule, коли користувач зайнятий
     readonly property bool quietWindowBlocked: Config.updatesQuietWindowEnabled && (
-        HyprService.trueFullscreen
+        CompositorService.trueFullscreen
         || NotificationService.dnd
         || EcoModeService.ecoActive
-        || (HyprService.sharing && HyprService.sharing.active === true)
+        || (CompositorService.sharing && CompositorService.sharing.active === true)
         || VoiceDictationService.busy
         || MediaAudioService.voiceCheckState !== "idle"
     )

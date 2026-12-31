@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import Quickshell.Io
 import "."
 
@@ -152,9 +151,7 @@ PanelWindow {
 
     screen: PanelController.panelScreen
             ? PanelController.panelScreen
-            : (Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor
-                ? Hyprland.focusedMonitor.name : ""))
-               || Quickshell.screens[0])
+            : CompositorService.focusedScreen(Quickshell.screens[0])
 
     readonly property int _screenW: picker.screen && picker.screen.width > 0 ? picker.screen.width : 1440
     readonly property int _screenH: picker.screen && picker.screen.height > 0 ? picker.screen.height : 900
@@ -169,9 +166,10 @@ PanelWindow {
     WlrLayershell.keyboardFocus: picker.shown
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    HyprlandFocusGrab {
+    FocusGrabAdapter {
         id: focusGrab
         windows: [picker]
+        screen: picker.screen
         active: picker.shown && !picker.closing && !Config.screenshotMode
         onCleared: {
             if (picker.shown && !picker.closing && !Config.screenshotMode)
@@ -884,7 +882,7 @@ PanelWindow {
                     return screens[i]
             }
         }
-        var focused = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+        var focused = CompositorService.focusedMonitorName
         for (var j = 0; j < screens.length; ++j) {
             if (screens[j] && screens[j].name === focused)
                 return screens[j]
@@ -911,11 +909,11 @@ PanelWindow {
     }
 
     function refreshMonitorGeometry() {
-        if (Array.isArray(HyprService.monitors) && HyprService.monitors.length > 0) {
-            picker._applyMonitorsArray(HyprService.monitors)
+        if (Array.isArray(CompositorService.monitors) && CompositorService.monitors.length > 0) {
+            picker._applyMonitorsArray(CompositorService.monitors)
         }
-        if (HyprService.active) {
-            HyprService.query("j/monitors", function(ok, data) {
+        if (CompositorService.active) {
+            CompositorService.query("j/monitors", function(ok, data) {
                 if (ok && Array.isArray(data))
                     picker._applyMonitorsArray(data)
             })

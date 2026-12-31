@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 
 // ============================================================================
 // ShellOverlayWindow — єдина база для модальних і висувних оверлей-вікон
@@ -57,10 +56,11 @@ PanelWindow {
             : overlayWin.height
     }
 
-    HyprlandFocusGrab {
+    FocusGrabAdapter {
         id: nativeFocusGrab
         active: overlayWin.overlayOpen && overlayWin.exclusiveFocus && overlayWin.keyboardFocusActive && !overlayWin.passThroughInput
         windows: [overlayWin]
+        screen: overlayWin.screen
         onCleared: {
             if (overlayWin.overlayOpen && !overlayWin.passThroughInput && !Config.screenshotMode)
                 overlayWin.requestClose()

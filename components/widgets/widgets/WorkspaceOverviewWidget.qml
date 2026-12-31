@@ -37,7 +37,7 @@ Item {
     }
 
     function _syncFromHypr() {
-        var parsed = Array.isArray(HyprService.workspaces) ? HyprService.workspaces : []
+        var parsed = Array.isArray(CompositorService.workspaces) ? CompositorService.workspaces : []
         var result = []
         for (var i = 0; i < parsed.length; i++) {
             var entry = {
@@ -64,8 +64,8 @@ Item {
             return String(a.key).localeCompare(String(b.key))
         })
         root.workspaces = result
-        if (HyprService.activeWorkspace)
-            root.activeWorkspaceKey = root.workspaceKey(HyprService.activeWorkspace)
+        if (CompositorService.activeWorkspace)
+            root.activeWorkspaceKey = root.workspaceKey(CompositorService.activeWorkspace)
     }
 
     function refresh() {
@@ -76,11 +76,11 @@ Item {
         var k = String(wsKey !== undefined && wsKey !== null ? wsKey : "")
         if (k === "")
             return
-        HyprService.dispatch("workspace", k)
+        CompositorService.focusWorkspace(k)
     }
 
     Connections {
-        target: HyprService
+        target: CompositorService
         enabled: !root.previewMode
         function onSnapshotReceived() { root._syncFromHypr() }
         function onWorkspacesUpdated() { root._syncFromHypr() }

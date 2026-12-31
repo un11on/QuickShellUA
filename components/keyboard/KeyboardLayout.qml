@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import ".."
 import "KeyboardLayoutLogic.js" as Logic
@@ -176,7 +175,7 @@ QtObject {
     // Події Hyprland (без polling)
     // ========================================================================
     property Connections _hyprEvents: Connections {
-        target: Hyprland
+        target: CompositorService
         function onRawEvent(event) {
             var name = event ? String(event.name || "") : ""
             if (name === "activelayout") {
@@ -223,7 +222,7 @@ QtObject {
     }
 
     // ========================================================================
-    // Черга коротких IPC-команд через нативний HyprService (прямий UNIX-сокет)
+    // Черга коротких IPC-команд через нативний CompositorService (прямий UNIX-сокет)
     // ========================================================================
     function runCommand(op, onDone) {
         root._cmdQueue.push({ op: op, onDone: onDone })
@@ -249,13 +248,13 @@ QtObject {
             root._runNextCommand()
         }
         if (op.type === "eval") {
-            HyprService.evalLua(op.code, finish)
+            CompositorService.evalLua(op.code, finish)
         } else if (op.type === "keyword") {
-            HyprService.keyword(op.key, op.value, finish)
+            CompositorService.keyword(op.key, op.value, finish)
         } else if (op.type === "query") {
-            HyprService.query(op.query, finish)
+            CompositorService.query(op.query, finish)
         } else if (op.type === "batch") {
-            HyprService.batch(op.commands, finish)
+            CompositorService.batch(op.commands, finish)
         } else {
             finish(false, null, "unsupported op")
         }
@@ -272,7 +271,7 @@ QtObject {
             return
         }
         root._devicesRunning = true
-        HyprService.query("j/devices", function(ok, data) {
+        CompositorService.query("j/devices", function(ok, data) {
             root._devicesRunning = false
             if (ok && data)
                 root.ingestDevices(typeof data === "string" ? data : JSON.stringify(data))
@@ -388,7 +387,7 @@ QtObject {
             return
         }
         root._bindsRunning = true
-        HyprService.query("j/binds", function(ok, data) {
+        CompositorService.query("j/binds", function(ok, data) {
             root._bindsRunning = false
             if (ok && data)
                 root.ingestBinds(typeof data === "string" ? data : JSON.stringify(data))
@@ -587,7 +586,7 @@ QtObject {
             onDone()
             return
         }
-        if (Hyprland.usingLua) {
+        if (CompositorService.usingLua) {
             var lua = "pcall(function() hl.unbind(" + root._luaQuote(combo) + ") end)"
             root.runCommand({ type: "eval", code: lua }, function(code, out, err) {
                 onDone()
@@ -610,7 +609,7 @@ QtObject {
     }
 
     function _bindManaged(combo, onDone) {
-        if (Hyprland.usingLua) {
+        if (CompositorService.usingLua) {
             var lua = "hl.bind(" + root._luaQuote(combo)
                 + ", hl.dsp.exec_cmd(" + root._luaQuote(root.managedBindCommand)
                 + "), {description=" + root._luaQuote(root.managedBindDescription) + "})"
@@ -711,7 +710,7 @@ QtObject {
         var bindCombo = v.hotkey.bindCombo || ""
 
         root._setApplyStage("keyboard.keyboardlayout.applying_layouts")
-        root._applyKbRaw(layoutStr, optStr, Hyprland.usingLua === true, function(ok, err) {
+        root._applyKbRaw(layoutStr, optStr, CompositorService.usingLua === true, function(ok, err) {
             if (!ok) {
                 root._finishApply(false,
                     "keyboard.keyboardlayout.hyprland_rejected_keyboard_options_value",
@@ -723,7 +722,7 @@ QtObject {
             root.verifyKb(layoutStr, optStr, function(res) {
                 if (!res.ok) {
                     // Якщо Lua-шлях не застосував зміни до клавіатур — пробуємо keyword.
-                    if (Hyprland.usingLua === true) {
+                    if (CompositorService.usingLua === true) {
                         root._applyKbRaw(layoutStr, optStr, false, function(ok2, err2) {
                             if (!ok2) {
                                 var dk = err2 ? "" : String(res.errorKey || "")

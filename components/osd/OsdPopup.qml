@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import "."
 import ".."
@@ -27,20 +26,11 @@ PanelWindow {
     readonly property int panelInsetRight: panelPos === "right"
         ? (PanelController.panelWindowWidth + Config.panelMarginRight) : 0
 
-    readonly property var focusedScreen: {
-        var focused = Hyprland.focusedMonitor
-        if (focused && focused.name) {
-            var screens = Quickshell.screens
-            for (var i = 0; i < screens.length; ++i) {
-                var cand = screens[i]
-                if (cand && cand.name === focused.name)
-                    return cand
-            }
-        }
-        return PanelController.panelScreen
+    readonly property var focusedScreen: CompositorService.focusedScreen(
+        PanelController.panelScreen
             ? PanelController.panelScreen
             : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
-    }
+    )
 
     screen: focusedScreen
 

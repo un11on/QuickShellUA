@@ -11,7 +11,7 @@ QtObject {
     readonly property bool dnd: Config.notificationsDnd
     readonly property bool sharingSuppressed: Config.notificationsPrivacyAutoDnd
         && !Config.videoShowcaseMode
-        && !!(HyprService.sharing && HyprService.sharing.active)
+        && !!(CompositorService.sharing && CompositorService.sharing.active)
     property var notifTimes: ({})
     property int notifRevision: 0
     property int unreadCount: 0

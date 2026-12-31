@@ -2,7 +2,6 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import Quickshell
-import Quickshell.Hyprland
 import ".."
 
 Item {
@@ -16,18 +15,22 @@ Item {
     readonly property string modDisplay: config && config.display ? config.display : "both"
 
     readonly property string winTitle: {
-        if (Hyprland.activeToplevel && Hyprland.activeToplevel.title)
-            return Hyprland.activeToplevel.title
+        if (CompositorService.activeWindow && CompositorService.activeWindow.title)
+            return String(CompositorService.activeWindow.title)
+        if (CompositorService.activeToplevelObj && CompositorService.activeToplevelObj.title)
+            return String(CompositorService.activeToplevelObj.title)
         return ""
     }
 
     readonly property string winAppId: {
-        if (Hyprland.activeToplevel && Hyprland.activeToplevel.appId)
-            return Hyprland.activeToplevel.appId
+        if (CompositorService.activeWindow && CompositorService.activeWindow["class"])
+            return String(CompositorService.activeWindow["class"])
+        if (CompositorService.activeToplevelObj && CompositorService.activeToplevelObj.appId)
+            return String(CompositorService.activeToplevelObj.appId)
         return ""
     }
 
-    readonly property string displayTitle: winTitle.length > 0 ? winTitle : (winAppId.length > 0 ? winAppId : "Hyprland")
+    readonly property string displayTitle: winTitle.length > 0 ? winTitle : (winAppId.length > 0 ? winAppId : CompositorService.backend)
 
     readonly property int maxW: {
         if (modSize === "compact") return 120
@@ -97,22 +100,5 @@ Item {
         ToolTip.visible: root.isVertical && winMa.containsMouse
         ToolTip.delay: 400
         ToolTip.text: root.displayTitle
-    }
-
-    Timer {
-        id: refreshDebounce
-        interval: 60
-        repeat: false
-        onTriggered: Hyprland.refreshToplevels()
-    }
-
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            var name = event ? event.name : ""
-            if (name === "activewindow" || name === "activewindowv2" || name === "windowtitle" || name === "windowtitlev2") {
-                refreshDebounce.restart()
-            }
-        }
     }
 }

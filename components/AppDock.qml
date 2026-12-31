@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import "."
 
 // ============================================================================
@@ -10,7 +9,7 @@ import "."
 //
 // Бюджет продуктивності (0.0% idle CPU/GPU):
 //   • Завантажується лише через IdleLazyLoader при Config.dockEnabled === true.
-//   • Модель елементів оновлюється строго подієво через DockService/HyprService.
+//   • Модель елементів оновлюється строго подієво через DockService/CompositorService.
 //   • Анімація збільшення іконок активна лише поки курсор усередині доку.
 //   • У прихованому стані й у простої: 0 активних анімацій і 0 таймерів.
 //   • Чесна непрозорість (Theme.glassPopupSolid, alpha = 1.0 при 1.00),
@@ -49,10 +48,10 @@ Item {
         }
 
         // "active" (за замовчуванням)
-        const focused = Hyprland.focusedMonitor
-        if (focused && focused.name) {
+        const focusedName = CompositorService.focusedMonitorName
+        if (focusedName !== "") {
             for (let j = 0; j < screens.length; ++j) {
-                if (screens[j] && screens[j].name === focused.name)
+                if (screens[j] && screens[j].name === focusedName)
                     return [screens[j]]
             }
         }
@@ -282,7 +281,7 @@ Item {
             // Якщо користувач переключився на вікно браузера/терміналу, а Wayland не доставив
             // hover-exit при швидкому виведенні курсора — гарантовано скидаємо залиплий hover.
             Connections {
-                target: HyprService
+                target: CompositorService
                 function onActiveWindowUpdated() {
                     if (dockWin.screenShouldDodge && !dockWin.baseVisible)
                         dockWin._clearStuckHover()

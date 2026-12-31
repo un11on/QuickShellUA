@@ -46,6 +46,75 @@ QtObject {
     property int _nextReqId: 1
     property var _callbacks: ({})
 
+    // Reactive bridges isolating `Quickshell.Hyprland` inside CompositorService
+    readonly property var nativeMonitors: backend === "hyprland" ? Hyprland.monitors : null
+    readonly property var nativeWorkspaces: backend === "hyprland" ? Hyprland.workspaces : null
+    readonly property var nativeToplevels: backend === "hyprland" ? Hyprland.toplevels : null
+    readonly property var focusedMonitorObj: backend === "hyprland" ? Hyprland.focusedMonitor : null
+    readonly property var focusedWorkspaceObj: backend === "hyprland" ? Hyprland.focusedWorkspace : root.activeWorkspace
+    readonly property var activeToplevelObj: backend === "hyprland" ? Hyprland.activeToplevel : null
+    readonly property string focusedMonitorName: {
+        if (backend === "hyprland" && Hyprland.focusedMonitor && Hyprland.focusedMonitor.name)
+            return String(Hyprland.focusedMonitor.name)
+        if (Array.isArray(root.monitors)) {
+            for (var i = 0; i < root.monitors.length; ++i) {
+                var m = root.monitors[i]
+                if (m && m.focused && m.name)
+                    return String(m.name)
+            }
+            if (root.monitors.length > 0 && root.monitors[0] && root.monitors[0].name)
+                return String(root.monitors[0].name)
+        }
+        return ""
+    }
+
+    function focusedScreen(fallbackScreen) {
+        var name = root.focusedMonitorName
+        if (name !== "" && Quickshell.screens) {
+            for (var i = 0; i < Quickshell.screens.length; ++i) {
+                var s = Quickshell.screens[i]
+                if (s && String(s.name || "") === name)
+                    return s
+            }
+        }
+        if (fallbackScreen)
+            return fallbackScreen
+        return (Quickshell.screens && Quickshell.screens.length > 0) ? Quickshell.screens[0] : null
+    }
+
+    function monitorForScreen(scr) {
+        if (!scr)
+            return null
+        if (root.backend === "hyprland" && typeof Hyprland.monitorFor === "function")
+            return Hyprland.monitorFor(scr)
+        var sName = String(scr.name || "")
+        if (sName !== "" && Array.isArray(root.monitors)) {
+            for (var i = 0; i < root.monitors.length; ++i) {
+                if (root.monitors[i] && String(root.monitors[i].name || "") === sName)
+                    return root.monitors[i]
+            }
+        }
+        return null
+    }
+
+    function refreshNativeMonitors() {
+        if (root.backend === "hyprland" && Hyprland.monitors && typeof Hyprland.refreshMonitors === "function")
+            Hyprland.refreshMonitors()
+    }
+    function refreshNativeWorkspaces() {
+        if (root.backend === "hyprland" && Hyprland.workspaces && typeof Hyprland.refreshWorkspaces === "function")
+            Hyprland.refreshWorkspaces()
+    }
+    function refreshNativeToplevels() {
+        if (root.backend === "hyprland" && Hyprland.toplevels && typeof Hyprland.refreshToplevels === "function")
+            Hyprland.refreshToplevels()
+    }
+    function refreshNativeState() {
+        root.refreshNativeMonitors()
+        root.refreshNativeWorkspaces()
+        root.refreshNativeToplevels()
+    }
+
     // ---------------- Live compositor state ----------------
     property var monitors: []
     property var workspaces: []
@@ -76,6 +145,7 @@ QtObject {
     signal sharingUpdated(var sharing)
     signal edgeEvent(string event, var data)
     signal capabilitiesUpdated()
+    signal rawEvent(var event)
 
     function hasCapability(name) {
         return Boolean(root.capabilities && root.capabilities[String(name || "")] === true)
@@ -115,6 +185,14 @@ QtObject {
         }
         function onReconnected() {
             root.refreshCapabilities()
+        }
+    }
+
+    property Connections _hyprRawRelayConn: Connections {
+        target: Hyprland
+        enabled: root.backend === "hyprland"
+        function onRawEvent(event) {
+            root.rawEvent(event)
         }
     }
 
@@ -618,6 +696,39 @@ QtObject {
         if (root.backend === "hyprland")
             return root.keyword("cursor:zoom_factor", f.toFixed(3), cb)
         return root._sendCompAction({ kind: "cursorZoom", factor: f }, cb)
+    }
+
+    function moveWindowToWorkspaceSilent(id, ws, cb) {
+        var winId = String(id || "")
+        var wsId = String(ws !== undefined && ws !== null ? ws : "")
+        if (root.backend === "hyprland") {
+            var addr = winId.indexOf("address:") === 0 ? winId
+                : (winId.indexOf("0x") === 0 ? ("address:" + winId) : ("address:0x" + winId))
+            if (root.configMode === "lua") {
+                return root.evalLua(
+                    "hl.dispatch(hl.dsp.move_window_to_workspace({workspace = "
+                    + root._luaEscape(wsId) + ", window = " + root._luaEscape(addr)
+                    + ", silent = true}))",
+                    cb
+                )
+            }
+            return root.dispatch("movetoworkspacesilent", wsId + "," + addr, cb)
+        }
+        return root.moveWindowToWorkspace(winId, wsId, cb)
+    }
+
+    function execOnWorkspace(wsKey, cmd, silent, cb) {
+        var c = String(cmd || "").trim()
+        if (c === "") {
+            if (typeof cb === "function") cb(false, null, "empty command")
+            return false
+        }
+        var ws = String(wsKey !== undefined && wsKey !== null ? wsKey : "").trim()
+        if (root.backend === "hyprland" && ws !== "") {
+            var sfx = silent ? " silent" : ""
+            return root.dispatch("exec", "[workspace " + ws + sfx + "] " + c, cb)
+        }
+        return root.exec(c, cb)
     }
 
     function exec(cmd, cb) {

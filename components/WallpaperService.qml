@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import "."
 
 QtObject {
@@ -656,7 +655,7 @@ QtObject {
             root.activePaths = map
             return
         }
-        HyprService.query("hyprpaper listactive", function(ok, data, err) {
+        CompositorService.query("hyprpaper listactive", function(ok, data, err) {
             if (!ok) {
                 root.backendReady = false
                 root.backendErrorKey = "wallpaperservice.hyprpaper_unavailable_detail"
@@ -674,7 +673,7 @@ QtObject {
         var map = root._parseActiveMap(text)
         root.activePaths = map
 
-        var focused = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+        var focused = CompositorService.focusedMonitorName
         var candidate = map[focused] || ""
         if (!candidate) {
             var keys = Object.keys(map)
@@ -832,7 +831,7 @@ QtObject {
 
     function _fetchMonitorSizes() {
         var gen = root.applyGeneration
-        HyprService.query("j/monitors", function(ok, data) {
+        CompositorService.query("j/monitors", function(ok, data) {
             if (!root.applying || !root.pendingApply
                     || gen !== root.applyGeneration
                     || (root.pendingApply.mode !== "center"
@@ -1011,7 +1010,7 @@ QtObject {
     }
 
     function _runVerifyQuery(gen) {
-        HyprService.query("hyprpaper listactive", function(ok, data) {
+        CompositorService.query("hyprpaper listactive", function(ok, data) {
             if (!root.applying || !root.pendingApply || gen !== root.applyGeneration)
                 return
             if (!ok) {
@@ -1741,7 +1740,7 @@ QtObject {
     }
 
     property Connections _monitorsColdStartConn: Connections {
-        target: HyprService
+        target: CompositorService
         function onMonitorsChanged() {
             if (Config._initialLoadComplete && (root.currentPath !== "" || (root.monitorPaths && Object.keys(root.monitorPaths).length > 0)))
                 root.wallpaperRevision++

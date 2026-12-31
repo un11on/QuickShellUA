@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import "."
 
 // ============================================================================
@@ -51,14 +50,9 @@ ShellOverlayWindow {
     }
 
     function _resolveActiveScreen() {
-        var focused = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
-        if (focused !== "") {
-            for (var i = 0; i < Quickshell.screens.length; ++i) {
-                if (Quickshell.screens[i] && Quickshell.screens[i].name === focused)
-                    return Quickshell.screens[i]
-            }
-        }
-        return PanelController.panelScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+        return CompositorService.focusedScreen(
+            PanelController.panelScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+        )
     }
 
     function _clampCenter(lx, ly) {
@@ -89,8 +83,8 @@ ShellOverlayWindow {
         var fallbackX = (scr && scr.width > 0) ? (scr.width / 2) : 960
         var fallbackY = (scr && scr.height > 0) ? (scr.height / 2) : 540
 
-        if (HyprService.active) {
-            var queried = HyprService.query("j/cursorpos", function(ok, data) {
+        if (CompositorService.active) {
+            var queried = CompositorService.query("j/cursorpos", function(ok, data) {
                 if (ok && data && typeof data === "object"
                         && data.x !== undefined && data.y !== undefined) {
                     var gx = Number(data.x)

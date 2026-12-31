@@ -130,6 +130,40 @@ Item {
                 }
             }
 
+            // Read-only compositor hint when runtime monitor apply is unsupported
+            Rectangle {
+                Layout.fillWidth: true
+                visible: root.manager && !root.manager.canApply
+                implicitHeight: roRow.implicitHeight + 18
+                radius: Theme.radiusMd
+                color: Theme.bgSurface
+                border.color: Theme.softBorder
+                border.width: 1
+
+                RowLayout {
+                    id: roRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 9
+                    spacing: 8
+                    Text {
+                        text: "󰋼"
+                        color: Theme.accent
+                        font.family: Theme.fontMono
+                        font.pixelSize: 15
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.t("settings.monitorspage.readonly_compositor_hint")
+                        color: Theme.textSub
+                        font.family: Theme.fontUi
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
             // Confirmation banner
             Rectangle {
                 Layout.fillWidth: true
@@ -219,7 +253,8 @@ Item {
                         label: I18n.t("settings.colorpickerpopup.apply")
                         icon: "󰄬"
                         primary: true
-                        enabled: root.manager.dirty && !root.manager.pendingConfirm
+                        enabled: root.manager.canApply
+                                 && root.manager.dirty && !root.manager.pendingConfirm
                                  && !root.manager.applying && !root.manager.rollbackActive
                                  && root.manager.validationError.length === 0
                         onClicked: root.manager.applyDraft()

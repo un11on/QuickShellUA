@@ -40,7 +40,7 @@ QtObject {
 
     // Прив'язка до подійного потоку hypr-d (0 polling)
     property Connections _hyprConn: Connections {
-        target: HyprService
+        target: CompositorService
         function onSnapshotReceived() { root.scheduleRefresh() }
         function onWorkspacesUpdated() { root.scheduleRefresh() }
         function onActiveWindowUpdated() { root.scheduleRefresh() }
@@ -76,7 +76,7 @@ QtObject {
                 var resolvedCmd = raw.slice(6).trim()
                 if (resolvedCmd !== "" && sid !== "") {
                     root.lastNotice = ""
-                    HyprService.dispatch("exec", "[workspace special:" + sid + "] " + resolvedCmd, function() {
+                    CompositorService.execOnWorkspace("special:" + sid, resolvedCmd, false, function() {
                         root.scheduleRefresh()
                     })
                     return
@@ -96,7 +96,7 @@ QtObject {
     }
 
     function scheduleRefresh() {
-        if (!HyprService.active)
+        if (!CompositorService.active)
             return
         _debounceTimer.restart()
     }
@@ -109,7 +109,7 @@ QtObject {
     }
 
     function refreshNow() {
-        if (!HyprService.active)
+        if (!CompositorService.active)
             return
         if (root._refreshing) {
             root._pendingRefresh = true
@@ -118,7 +118,7 @@ QtObject {
         root._refreshing = true
         root._pendingRefresh = false
 
-        HyprService.query("j/monitors", function(okMon, monData) {
+        CompositorService.query("j/monitors", function(okMon, monData) {
             var activeSpec = ""
             if (okMon) {
                 var mons = null
@@ -141,7 +141,7 @@ QtObject {
                 }
             }
 
-            HyprService.query("j/clients", function(okCli, cliData) {
+            CompositorService.query("j/clients", function(okCli, cliData) {
                 var map = {}
                 var all = []
                 if (okCli) {
@@ -234,9 +234,11 @@ QtObject {
     }
 
     function toggleSpecial(name) {
+        if (!CompositorService.hasCapability("specialWorkspaces"))
+            return false
         var clean = root._stripSpecialPrefix(name)
         if (!clean) return false
-        return HyprService.dispatch("togglespecialworkspace", clean, function() {
+        return CompositorService.focusWorkspace("special:" + clean, function() {
             root.scheduleRefresh()
         })
     }
@@ -315,7 +317,9 @@ QtObject {
     }
 
     function stashActiveWindow() {
-        var aw = HyprService.activeWindow
+        if (!CompositorService.hasCapability("specialWorkspaces"))
+            return false
+        var aw = CompositorService.activeWindow
         var addr = aw && aw.address ? String(aw.address).trim() : ""
         if (addr === "" || addr === "0x0")
             return false
@@ -327,35 +331,36 @@ QtObject {
                 return false
         }
 
-        return HyprService.dispatch("movetoworkspacesilent", "special:stash,address:" + addr, function() {
+        return CompositorService.moveWindowToWorkspaceSilent(addr, "special:stash", function() {
             root.scheduleRefresh()
         })
     }
 
     function unstashWindow(address) {
+        if (!CompositorService.hasCapability("specialWorkspaces"))
+            return false
         var addr = String(address || "").trim()
         if (!addr) return false
-        var wsId = (HyprService.activeWorkspace && Number(HyprService.activeWorkspace.id) > 0)
-            ? String(HyprService.activeWorkspace.id)
+        var wsId = (CompositorService.activeWorkspace && Number(CompositorService.activeWorkspace.id) > 0)
+            ? String(CompositorService.activeWorkspace.id)
             : "1"
-        return HyprService.batch([
-            "dispatch movetoworkspace " + wsId + ",address:" + addr,
-            "dispatch focuswindow address:" + addr
-        ], function() {
-            root.scheduleRefresh()
+        return CompositorService.moveWindowToWorkspace(addr, wsId, function() {
+            CompositorService.focusWindow(addr, function() {
+                root.scheduleRefresh()
+            })
         })
     }
 
     function closeWindow(address) {
         var addr = String(address || "").trim()
         if (!addr) return false
-        return HyprService.dispatch("closewindow", "address:" + addr, function() {
+        return CompositorService.closeWindow(addr, function() {
             root.scheduleRefresh()
         })
     }
 
     Component.onCompleted: {
-        if (HyprService.active)
+        if (CompositorService.active)
             root.scheduleRefresh()
     }
 }

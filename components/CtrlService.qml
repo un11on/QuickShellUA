@@ -143,9 +143,9 @@ QtObject {
     }
 
     property Connections _hyprMonConn: Connections {
-        target: HyprService
+        target: CompositorService
         function onMonitorsUpdated() {
-            var cnt = Array.isArray(HyprService.monitors) ? HyprService.monitors.length : 0
+            var cnt = Array.isArray(CompositorService.monitors) ? CompositorService.monitors.length : 0
             if (root._lastMonitorCount >= 0 && cnt !== root._lastMonitorCount) {
                 root._ddcMonitorDebounce.restart()
             }
@@ -424,10 +424,10 @@ QtObject {
     }
 
     property Connections _fsConn: Connections {
-        target: HyprService
+        target: CompositorService
         function onFullscreenChanged() {
             if (root.active && root.nightLightEnabled) {
-                root.nightLightSet({ fullscreenActive: HyprService.fullscreen === true })
+                root.nightLightSet({ fullscreenActive: CompositorService.fullscreen === true })
             }
         }
     }
