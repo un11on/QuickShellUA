@@ -79,8 +79,58 @@ detect_focused_output() {
         printf '%s\n' "$QSUA_REC_OUTPUT"
         return 0
     fi
+    # Primary: compositor-agnostic native `qsua comp focused-output` (Hyprland / Niri / Sway)
+    local script_dir qsua_bin="" mon=""
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+    if [ -n "${QSUA_BIN:-}" ] && [ -x "${QSUA_BIN}" ]; then
+        qsua_bin="$QSUA_BIN"
+    elif [ -x "$script_dir/../bin/qsua" ]; then
+        qsua_bin="$script_dir/../bin/qsua"
+    elif command -v qsua >/dev/null 2>&1; then
+        qsua_bin="$(command -v qsua)"
+    fi
+    if [ -n "$qsua_bin" ]; then
+        mon="$("$qsua_bin" comp focused-output 2>/dev/null | head -n1 | tr -d '\r' || true)"
+        if [ -n "$mon" ]; then
+            printf '%s\n' "$mon"
+            return 0
+        fi
+    fi
+    # Fallback for environments where `qsua` is unavailable
+    if command -v niri >/dev/null 2>&1 && [ -n "${NIRI_SOCKET:-}" ] && command -v python3 >/dev/null 2>&1; then
+        mon="$(niri msg -j focused-output 2>/dev/null | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    if isinstance(d, dict) and d.get("name"):
+        print(d["name"])
+except Exception:
+    pass
+' 2>/dev/null || true)"
+        if [ -n "$mon" ]; then
+            printf '%s\n' "$mon"
+            return 0
+        fi
+    fi
+    if command -v swaymsg >/dev/null 2>&1 && [ -n "${SWAYSOCK:-}" ] && command -v python3 >/dev/null 2>&1; then
+        mon="$(swaymsg -t get_outputs 2>/dev/null | python3 -c '
+import sys, json
+try:
+    ms = json.load(sys.stdin)
+    f = [m.get("name", "") for m in ms if m.get("focused") and m.get("name")]
+    if f:
+        print(f[0])
+    elif ms and ms[0].get("name"):
+        print(ms[0]["name"])
+except Exception:
+    pass
+' 2>/dev/null || true)"
+        if [ -n "$mon" ]; then
+            printf '%s\n' "$mon"
+            return 0
+        fi
+    fi
     if command -v hyprctl >/dev/null 2>&1; then
-        local mon=""
         if command -v python3 >/dev/null 2>&1; then
             mon="$(hyprctl -j monitors 2>/dev/null | python3 -c '
 import sys, json

@@ -1709,11 +1709,17 @@ Item {
     }
 
     // ================= BIND CHECK (Native FileView, 0 sh/grep) =================
-    // Main Hyprland config chosen by the detected mode: hyprland.lua (0.57+ Lua)
-    // or hyprland.conf (classic 0.45–0.56); honours XDG_CONFIG_HOME.
+    // Main compositor config chosen by CompositorService.backend:
+    //   • hyprland: hyprland.lua (0.57+ Lua) or hyprland.conf (classic)
+    //   • niri:     niri/config.kdl
+    //   • sway:     sway/config
     readonly property string hyprConfigPath: {
         var xdg = String(Quickshell.env("XDG_CONFIG_HOME") || "")
         var base = xdg !== "" ? xdg : (Quickshell.env("HOME") + "/.config")
+        if (CompositorService.backend === "niri")
+            return base + "/niri/config.kdl"
+        if (CompositorService.backend === "sway")
+            return base + "/sway/config"
         return base + "/hypr/" + (CompositorService.configMode === "classic" ? "hyprland.conf" : "hyprland.lua")
     }
 
@@ -1730,10 +1736,42 @@ Item {
 
     function _inspectHyprConfig(raw) {
         var lines = String(raw || "").split("\n")
+        var backend = CompositorService.backend
         var classic = CompositorService.configMode === "classic"
         for (var i = 0; i < lines.length; ++i) {
             var ln = lines[i]
             var trimmed = ln.trim()
+            if (trimmed === "")
+                continue
+            if (backend === "niri") {
+                if (trimmed.indexOf("//") === 0) continue
+                if (/^(Mod|Super)\s*\+\s*A\b/i.test(trimmed)) {
+                    var niriSnippet = lines.slice(i, Math.min(lines.length, i + 4)).join(" ")
+                    if (niriSnippet.indexOf("wallpaper") >= 0) {
+                        page.bindingState = "ok"
+                        page.setBindingDetailRaw("Super + A → Wallpaper Picker")
+                    } else {
+                        page.bindingState = "conflict"
+                        page.setBindingDetail("settings.wallpaperpage.super_a_bound_to_value", { action: trimmed })
+                    }
+                    return
+                }
+                continue
+            }
+            if (backend === "sway") {
+                if (trimmed.indexOf("#") === 0) continue
+                if (/^bindsym\b.*(?:\$mod|Mod4|Super)\+a\b/i.test(trimmed)) {
+                    if (trimmed.indexOf("wallpaper") >= 0) {
+                        page.bindingState = "ok"
+                        page.setBindingDetailRaw("Super + A → Wallpaper Picker")
+                    } else {
+                        page.bindingState = "conflict"
+                        page.setBindingDetail("settings.wallpaperpage.super_a_bound_to_value", { action: trimmed })
+                    }
+                    return
+                }
+                continue
+            }
             if (trimmed.indexOf(classic ? "#" : "--") === 0)
                 continue
             var isSuperA = classic

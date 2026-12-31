@@ -1,0 +1,91 @@
+// ============================================================================
+// QuickShellUA v3 — Niri Keybinds & Autostart Snippet (`~/.config/niri/config.kdl`)
+// ============================================================================
+// Paste the blocks below into your `~/.config/niri/config.kdl`.
+//
+// NixOS / Home Manager note:
+//   Replace `spawn "quickshell" "ipc" "call" ...` with:
+//     spawn "quickshellua-ctl" "call" ...
+//   and autostart with:
+//     spawn-at-startup "quickshellua"
+//   (or enable `programs.quickshellua.enable = true` in Home Manager).
+// ============================================================================
+
+// Start QuickShellUA once on Niri startup (skipped if systemd user unit runs)
+spawn-at-startup "sh" "-c" "systemctl --user is-active --quiet quickshellua.service 2>/dev/null || pgrep -x quickshell >/dev/null || quickshell -p \"$HOME/.config/quickshell/shell.qml\""
+
+binds {
+    // --- Shell Overlays & Navigation ---
+    Mod+D hotkey-overlay-title="Command Palette / Launcher" {
+        spawn "quickshell" "ipc" "call" "palette" "toggle";
+    }
+    Mod+C hotkey-overlay-title="Control Center Dashboard" {
+        spawn "quickshell" "ipc" "call" "dashboard" "toggle";
+    }
+    Mod+S hotkey-overlay-title="Side Panel (AI, Weather, Notes, Timer, Dev/QR)" {
+        spawn "quickshell" "ipc" "call" "sidebar" "toggle";
+    }
+    Mod+V hotkey-overlay-title="Clipboard Manager" {
+        spawn "quickshell" "ipc" "call" "clipboard" "toggle";
+    }
+    Mod+A hotkey-overlay-title="Wallpaper Picker" {
+        spawn "quickshell" "ipc" "call" "wallpaper" "toggle";
+    }
+    Mod+Escape hotkey-overlay-title="Power Overlay" {
+        spawn "quickshell" "ipc" "call" "power" "toggle";
+    }
+    Mod+L hotkey-overlay-title="Lock Screen" {
+        spawn "quickshell" "ipc" "call" "lock" "lock";
+    }
+    Mod+F1 hotkey-overlay-title="Hotkey Cheatsheet" {
+        spawn "quickshell" "ipc" "call" "cheatsheet" "toggle";
+    }
+    Mod+R hotkey-overlay-title="Radial Pie Menu" {
+        spawn "quickshell" "ipc" "call" "pie" "toggle";
+    }
+    Mod+Tab hotkey-overlay-title="Workspace Overview" {
+        spawn "quickshell" "ipc" "call" "workspaceoverview" "toggle";
+    }
+
+    // --- Native Screenshot Studio (`qsua shot`) ---
+    Print hotkey-overlay-title="Screenshot Region" {
+        spawn "quickshell" "ipc" "call" "shot" "open" "region";
+    }
+    Shift+Print hotkey-overlay-title="Screenshot Full Screen" {
+        spawn "quickshell" "ipc" "call" "shot" "open" "screen";
+    }
+    Mod+Shift+S hotkey-overlay-title="Screenshot Region" {
+        spawn "quickshell" "ipc" "call" "shot" "open" "region";
+    }
+    Mod+Shift+C hotkey-overlay-title="Color Picker" {
+        spawn "quickshell" "ipc" "call" "shot" "open" "picker";
+    }
+    Mod+Shift+Q hotkey-overlay-title="QR Code Scanner" {
+        spawn "quickshell" "ipc" "call" "shot" "open" "qr";
+    }
+
+    // --- Screen Recording ---
+    Mod+Shift+R hotkey-overlay-title="Toggle Screen Recording" {
+        spawn "quickshell" "ipc" "call" "record" "toggle";
+    }
+
+    // --- Media & Brightness with Native OSD ---
+    XF86AudioRaiseVolume allow-when-locked=true {
+        spawn "sh" "-c" "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && quickshell ipc call osd showVolume";
+    }
+    XF86AudioLowerVolume allow-when-locked=true {
+        spawn "sh" "-c" "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && quickshell ipc call osd showVolume";
+    }
+    XF86AudioMute allow-when-locked=true {
+        spawn "sh" "-c" "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && quickshell ipc call osd showVolume";
+    }
+    XF86AudioMicMute allow-when-locked=true {
+        spawn "sh" "-c" "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && quickshell ipc call osd showMic";
+    }
+    XF86MonBrightnessUp allow-when-locked=true {
+        spawn "sh" "-c" "brightnessctl set 5%+ && quickshell ipc call osd showBrightness";
+    }
+    XF86MonBrightnessDown allow-when-locked=true {
+        spawn "sh" "-c" "brightnessctl set 5%- && quickshell ipc call osd showBrightness";
+    }
+}

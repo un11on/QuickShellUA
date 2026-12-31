@@ -1,0 +1,13 @@
+[
+  {
+    "identifier": "1:1:AT_Translated_Set_2_keyboard",
+    "type": "keyboard",
+    "xkb_layout_names": ["English (US)", "Ukrainian"],
+    "xkb_active_layout_index": 1,
+    "xkb_active_layout_name": "Ukrainian"
+  },
+  {
+    "identifier": "2:7:Logitech_G_Pro",
+    "type": "pointer"
+  }
+]

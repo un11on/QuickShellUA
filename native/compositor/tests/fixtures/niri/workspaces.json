@@ -1,0 +1,33 @@
+{
+  "Ok": {
+    "Workspaces": [
+      {
+        "id": 10,
+        "idx": 1,
+        "name": null,
+        "output": "DP-1",
+        "is_active": true,
+        "is_focused": true,
+        "active_window_id": 42
+      },
+      {
+        "id": 11,
+        "idx": 2,
+        "name": "code",
+        "output": "DP-1",
+        "is_active": false,
+        "is_focused": false,
+        "active_window_id": null
+      },
+      {
+        "id": 20,
+        "idx": 1,
+        "name": null,
+        "output": "HDMI-A-1",
+        "is_active": true,
+        "is_focused": false,
+        "active_window_id": 43
+      }
+    ]
+  }
+}

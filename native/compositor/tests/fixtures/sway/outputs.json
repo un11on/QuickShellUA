@@ -1,0 +1,29 @@
+[
+  {
+    "name": "DP-1",
+    "active": true,
+    "focused": true,
+    "scale": 1.25,
+    "transform": "normal",
+    "current_workspace": "1:term",
+    "rect": { "x": 0, "y": 0, "width": 2560, "height": 1440 }
+  },
+  {
+    "name": "HDMI-A-1",
+    "active": true,
+    "focused": false,
+    "scale": 1.0,
+    "transform": "90",
+    "current_workspace": "web",
+    "rect": { "x": 2560, "y": 0, "width": 1080, "height": 1920 }
+  },
+  {
+    "name": "DP-2",
+    "active": false,
+    "focused": false,
+    "scale": 1.0,
+    "transform": "normal",
+    "current_workspace": null,
+    "rect": { "x": 0, "y": 0, "width": 0, "height": 0 }
+  }
+]

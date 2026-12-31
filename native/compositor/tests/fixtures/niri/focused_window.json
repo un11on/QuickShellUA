@@ -1,0 +1,14 @@
+{
+  "Ok": {
+    "FocusedWindow": {
+      "id": 42,
+      "title": "QuickShellUA — Neovim",
+      "app_id": "kitty",
+      "pid": 8100,
+      "workspace_id": 10,
+      "is_focused": true,
+      "is_floating": false,
+      "is_fullscreen": true
+    }
+  }
+}

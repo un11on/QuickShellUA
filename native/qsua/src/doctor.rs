@@ -270,59 +270,203 @@ fn find_latest_qs_qt_warning() -> Option<String> {
     None
 }
 
-fn check_hyprland(checks: &mut Vec<CheckItem>, running: &HashSet<String>) {
-    let wayland = env::var("WAYLAND_DISPLAY").ok().filter(|s| !s.is_empty());
-    let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
-        .ok()
-        .filter(|s| !s.is_empty());
+fn format_capabilities_summary(caps: &compositor::Capabilities) -> String {
+    let mut enabled = Vec::new();
+    if caps.workspaces {
+        enabled.push("workspaces");
+    }
+    if caps.special_workspaces {
+        enabled.push("specialWorkspaces");
+    }
+    if caps.window_geometry {
+        enabled.push("windowGeometry");
+    }
+    if caps.fullscreen_state {
+        enabled.push("fullscreenState");
+    }
+    if caps.screencast_event {
+        enabled.push("screencastEvent");
+    }
+    if caps.monitor_apply {
+        enabled.push("monitorApply");
+    }
+    if caps.cursor_zoom {
+        enabled.push("cursorZoom");
+    }
+    if caps.anim_sync {
+        enabled.push("animSync");
+    }
+    if caps.window_thumbnails {
+        enabled.push("windowThumbnails");
+    }
+    if caps.global_shortcuts {
+        enabled.push("globalShortcuts");
+    }
+    if enabled.is_empty() {
+        "none".to_string()
+    } else {
+        enabled.join(", ")
+    }
+}
 
-    if let (Some(wd), Some(ref s)) = (wayland, &sig) {
-        let rt = env::var("XDG_RUNTIME_DIR")
-            .ok()
-            .filter(|x| !x.is_empty())
-            .unwrap_or_else(|| format!("/run/user/{}", unsafe { libc::getuid() }));
-        let dir = PathBuf::from(&rt).join("hypr").join(s);
-        let s1 = UnixStream::connect(dir.join(".socket.sock")).is_ok();
-        let s2 = UnixStream::connect(dir.join(".socket2.sock")).is_ok();
-        if s1 && s2 {
-            checks.push(CheckItem {
-                id: "hyprland.ipc".into(),
-                category: "Hyprland & Wayland".into(),
-                status: Status::Ok,
-                title: "Hyprland IPC sockets".into(),
-                detail: format!("WAYLAND_DISPLAY={wd}, .socket.sock & .socket2.sock reachable"),
-                fix: None,
-            });
+fn check_hyprland(checks: &mut Vec<CheckItem>, running: &HashSet<String>) {
+    let backend = compositor::shared_backend();
+    let backend_name = backend.name();
+    let snap = backend.snapshot().ok();
+    let caps = snap
+        .as_ref()
+        .map(|s| s.capabilities)
+        .unwrap_or_else(|| backend.capabilities());
+    let ver = snap
+        .as_ref()
+        .map(|s| s.version.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("unknown");
+    let cfg_mode = snap
+        .as_ref()
+        .map(|s| s.config_mode.as_str())
+        .unwrap_or("none");
+
+    checks.push(CheckItem {
+        id: "compositor.backend".into(),
+        category: "Compositor & Wayland".into(),
+        status: if backend_name == "generic" {
+            Status::Warn
         } else {
+            Status::Ok
+        },
+        title: "Compositor backend".into(),
+        detail: format!(
+            "{backend_name} (version: {ver}, mode: {cfg_mode}) — capabilities: [{}]",
+            format_capabilities_summary(&caps)
+        ),
+        fix: if backend_name == "generic" {
+            Some("Run inside Hyprland, Niri, or Sway for full workspace & window features".into())
+        } else {
+            None
+        },
+    });
+
+    let wayland = env::var("WAYLAND_DISPLAY").ok().filter(|s| !s.is_empty());
+    match backend_name {
+        "hyprland" => {
+            let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
+                .ok()
+                .filter(|s| !s.is_empty());
+            if let (Some(wd), Some(ref s)) = (wayland, &sig) {
+                let rt = env::var("XDG_RUNTIME_DIR")
+                    .ok()
+                    .filter(|x| !x.is_empty())
+                    .unwrap_or_else(|| format!("/run/user/{}", unsafe { libc::getuid() }));
+                let dir = PathBuf::from(&rt).join("hypr").join(s);
+                let s1 = UnixStream::connect(dir.join(".socket.sock")).is_ok();
+                let s2 = UnixStream::connect(dir.join(".socket2.sock")).is_ok();
+                if s1 && s2 {
+                    checks.push(CheckItem {
+                        id: "hyprland.ipc".into(),
+                        category: "Compositor & Wayland".into(),
+                        status: Status::Ok,
+                        title: "Hyprland IPC sockets".into(),
+                        detail: format!("WAYLAND_DISPLAY={wd}, .socket.sock & .socket2.sock reachable"),
+                        fix: None,
+                    });
+                } else {
+                    checks.push(CheckItem {
+                        id: "hyprland.ipc".into(),
+                        category: "Compositor & Wayland".into(),
+                        status: Status::Fail,
+                        title: "Hyprland IPC sockets".into(),
+                        detail: format!(
+                            "Socket connect failed (sock1={}, sock2={}) in {}",
+                            s1,
+                            s2,
+                            dir.display()
+                        ),
+                        fix: Some("Run inside an active Hyprland session".into()),
+                    });
+                }
+            } else {
+                checks.push(CheckItem {
+                    id: "hyprland.ipc".into(),
+                    category: "Compositor & Wayland".into(),
+                    status: Status::Fail,
+                    title: "Hyprland IPC sockets".into(),
+                    detail: "WAYLAND_DISPLAY or HYPRLAND_INSTANCE_SIGNATURE is not set".into(),
+                    fix: Some("Launch QuickShellUA inside a Hyprland Wayland session".into()),
+                });
+            }
+        }
+        "niri" => {
+            let sock = env::var("NIRI_SOCKET").ok().filter(|s| !s.is_empty());
+            let ok = sock
+                .as_ref()
+                .map(|p| UnixStream::connect(p).is_ok())
+                .unwrap_or(false);
             checks.push(CheckItem {
-                id: "hyprland.ipc".into(),
-                category: "Hyprland & Wayland".into(),
-                status: Status::Fail,
-                title: "Hyprland IPC sockets".into(),
+                id: "compositor.ipc".into(),
+                category: "Compositor & Wayland".into(),
+                status: if ok { Status::Ok } else { Status::Fail },
+                title: "Niri IPC socket".into(),
                 detail: format!(
-                    "Socket connect failed (sock1={}, sock2={}) in {}",
-                    s1,
-                    s2,
-                    dir.display()
+                    "WAYLAND_DISPLAY={}, NIRI_SOCKET={} ({})",
+                    wayland.as_deref().unwrap_or("unset"),
+                    sock.as_deref().unwrap_or("unset"),
+                    if ok { "reachable" } else { "unreachable" }
                 ),
-                fix: Some("Run inside an active Hyprland session".into()),
+                fix: if ok {
+                    None
+                } else {
+                    Some("Run inside an active Niri session with NIRI_SOCKET set".into())
+                },
             });
         }
-    } else {
-        checks.push(CheckItem {
-            id: "hyprland.ipc".into(),
-            category: "Hyprland & Wayland".into(),
-            status: Status::Fail,
-            title: "Hyprland IPC sockets".into(),
-            detail: "WAYLAND_DISPLAY or HYPRLAND_INSTANCE_SIGNATURE is not set".into(),
-            fix: Some("Launch QuickShellUA inside a Hyprland Wayland session".into()),
-        });
+        "sway" => {
+            let sock = env::var("SWAYSOCK").ok().filter(|s| !s.is_empty());
+            let ok = sock
+                .as_ref()
+                .map(|p| UnixStream::connect(p).is_ok())
+                .unwrap_or(false);
+            checks.push(CheckItem {
+                id: "compositor.ipc".into(),
+                category: "Compositor & Wayland".into(),
+                status: if ok { Status::Ok } else { Status::Fail },
+                title: "Sway IPC socket".into(),
+                detail: format!(
+                    "WAYLAND_DISPLAY={}, SWAYSOCK={} ({})",
+                    wayland.as_deref().unwrap_or("unset"),
+                    sock.as_deref().unwrap_or("unset"),
+                    if ok { "reachable" } else { "unreachable" }
+                ),
+                fix: if ok {
+                    None
+                } else {
+                    Some("Run inside an active Sway session with SWAYSOCK set".into())
+                },
+            });
+        }
+        _ => {
+            checks.push(CheckItem {
+                id: "compositor.ipc".into(),
+                category: "Compositor & Wayland".into(),
+                status: if wayland.is_some() {
+                    Status::Warn
+                } else {
+                    Status::Fail
+                },
+                title: "Wayland session".into(),
+                detail: format!(
+                    "WAYLAND_DISPLAY={}, no supported compositor IPC socket detected",
+                    wayland.as_deref().unwrap_or("unset")
+                ),
+                fix: Some("Use Hyprland, Niri, or Sway for full compositor integration".into()),
+            });
+        }
     }
 
     if running.contains("hyprpaper") {
         checks.push(CheckItem {
             id: "hyprland.wallpaper".into(),
-            category: "Hyprland & Wayland".into(),
+            category: "Compositor & Wayland".into(),
             status: Status::Warn,
             title: "Wallpaper backend".into(),
             detail: "hyprpaper is running in background alongside native QuickShell wallpapers, using extra RAM".into(),
@@ -331,7 +475,7 @@ fn check_hyprland(checks: &mut Vec<CheckItem>, running: &HashSet<String>) {
     } else {
         checks.push(CheckItem {
             id: "hyprland.wallpaper".into(),
-            category: "Hyprland & Wayland".into(),
+            category: "Compositor & Wayland".into(),
             status: Status::Ok,
             title: "Wallpaper backend".into(),
             detail: "Native QuickShell wallpaper layer active (hyprpaper not required)".into(),

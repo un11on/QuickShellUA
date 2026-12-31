@@ -1,0 +1,109 @@
+{
+  "id": 1,
+  "type": "root",
+  "name": "root",
+  "nodes": [
+    {
+      "id": 2,
+      "type": "output",
+      "name": "__i3",
+      "nodes": [
+        {
+          "id": 3,
+          "type": "workspace",
+          "name": "__i3_scratch",
+          "nodes": [],
+          "floating_nodes": [
+            {
+              "id": 99,
+              "type": "floating_con",
+              "name": "Scratchpad Terminal",
+              "app_id": "foot",
+              "pid": 7777,
+              "focused": false,
+              "fullscreen_mode": 0,
+              "rect": { "x": 400, "y": 300, "width": 800, "height": 500 },
+              "nodes": [],
+              "floating_nodes": []
+            }
+          ]
+        }
+      ],
+      "floating_nodes": []
+    },
+    {
+      "id": 10,
+      "type": "output",
+      "name": "DP-1",
+      "nodes": [
+        {
+          "id": 11,
+          "type": "workspace",
+          "name": "1:term",
+          "nodes": [
+            {
+              "id": 101,
+              "type": "con",
+              "name": "zsh — kitty",
+              "app_id": "kitty",
+              "pid": 2001,
+              "focused": true,
+              "fullscreen_mode": 1,
+              "rect": { "x": 0, "y": 0, "width": 2560, "height": 1440 },
+              "nodes": [],
+              "floating_nodes": []
+            }
+          ],
+          "floating_nodes": [
+            {
+              "id": 102,
+              "type": "floating_con",
+              "name": "Steam",
+              "app_id": null,
+              "pid": 2002,
+              "focused": false,
+              "fullscreen_mode": 0,
+              "window_properties": {
+                "class": "steam",
+                "instance": "steamwebhelper"
+              },
+              "rect": { "x": 120, "y": 140, "width": 1024, "height": 720 },
+              "nodes": [],
+              "floating_nodes": []
+            }
+          ]
+        }
+      ],
+      "floating_nodes": []
+    },
+    {
+      "id": 20,
+      "type": "output",
+      "name": "HDMI-A-1",
+      "nodes": [
+        {
+          "id": 21,
+          "type": "workspace",
+          "name": "web",
+          "nodes": [
+            {
+              "id": 201,
+              "type": "con",
+              "name": "Mozilla Firefox",
+              "app_id": "firefox",
+              "pid": 3001,
+              "focused": false,
+              "fullscreen_mode": 0,
+              "rect": { "x": 2560, "y": 32, "width": 1080, "height": 1888 },
+              "nodes": [],
+              "floating_nodes": []
+            }
+          ],
+          "floating_nodes": []
+        }
+      ],
+      "floating_nodes": []
+    }
+  ],
+  "floating_nodes": []
+}

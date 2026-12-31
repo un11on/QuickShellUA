@@ -20,12 +20,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 KEY_ALIASES: dict[str, str] = {
     "SUPER": "Super",
     "SUPER_L": "Super",
     "SUPER_R": "Super",
+    "MOD": "Super",
     "MOD4": "Super",
     "SHIFT": "Shift",
     "SHIFT_L": "Shift",
@@ -83,11 +84,23 @@ BUILTIN_QSUA_BINDS: list[dict[str, Any]] = [
 ]
 
 
-def hypr_config_dir() -> Path:
+def xdg_config_root() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     if xdg:
-        return Path(xdg) / "hypr"
-    return Path.home() / ".config" / "hypr"
+        return Path(xdg)
+    return Path.home() / ".config"
+
+
+def hypr_config_dir() -> Path:
+    return xdg_config_root() / "hypr"
+
+
+def niri_config_file() -> Path:
+    return xdg_config_root() / "niri" / "config.kdl"
+
+
+def sway_config_file() -> Path:
+    return xdg_config_root() / "sway" / "config"
 
 
 def cache_file_path() -> Path:
@@ -132,7 +145,7 @@ def classify_bind(keys: list[str], cmd: str) -> tuple[str, str]:
     low = cmd.lower()
     combo_low = " ".join(keys).lower()
 
-    if any(k in low for k in ("shot-", "grim", "slurp", "screenshot", "shot-picker", "shot-qr", "color-picker")):
+    if any(k in low for k in ("shot-", "shot open", "grim", "slurp", "screenshot", "shot-picker", "shot-qr", "color-picker")):
         return "screenshots", describe_cmd(cmd)
     if any(k in low for k in ("quickshell", "qsua", "palette", "clipboard", "sidebar", "wallpaper", "magnifier", "cheatsheet", "pie", "osd", "scratchpad", "dock")):
         return "quickshell", describe_cmd(cmd)
@@ -433,23 +446,230 @@ def parse_conf_binds(files: list[Path]) -> list[dict[str, Any]]:
     return binds
 
 
-def build_result() -> dict[str, Any]:
+def parse_niri_binds(files: list[Path]) -> list[dict[str, Any]]:
+    """Parse `binds { ... }` entries from Niri KDL configs."""
+    binds: list[dict[str, Any]] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        lines = text.splitlines()
+        in_binds = False
+        brace_depth = 0
+        i = 0
+        while i < len(lines):
+            raw_line = lines[i]
+            # Strip // line comments outside quotes
+            clean = re.sub(r'//.*$', '', raw_line).strip()
+            if not clean:
+                i += 1
+                continue
+            if not in_binds:
+                if re.match(r'^binds\s*\{', clean):
+                    in_binds = True
+                    brace_depth = clean.count("{") - clean.count("}")
+                    if brace_depth <= 0:
+                        in_binds = False
+                i += 1
+                continue
+
+            # Track closing of binds { ... }
+            opens = clean.count("{")
+            closes = clean.count("}")
+            if brace_depth + opens - closes <= 0 and not re.match(r'^[A-Za-z0-9_+:-]+\b', clean):
+                in_binds = False
+                brace_depth = 0
+                i += 1
+                continue
+
+            # Match binding line: `Mod+D hotkey-overlay-title="..." { spawn ...; }`
+            m = re.match(r'^([A-Za-z0-9_+-]+)\b(.*?)\{(.*)$', clean)
+            if m:
+                combo_raw = m.group(1)
+                attrs = m.group(2)
+                body_parts = [m.group(3)]
+                entry_depth = 1 + m.group(3).count("{") - m.group(3).count("}")
+                while entry_depth > 0 and i + 1 < len(lines):
+                    i += 1
+                    nxt = re.sub(r'//.*$', '', lines[i]).strip()
+                    body_parts.append(nxt)
+                    entry_depth += nxt.count("{") - nxt.count("}")
+                body = " ".join(body_parts)
+                # Strip trailing closing brace
+                body = re.sub(r'\}\s*$', '', body).strip().rstrip(";").strip()
+                desc_m = re.search(r'hotkey-overlay-title\s*=\s*"([^"]*)"', attrs)
+                explicit_desc = desc_m.group(1).strip() if desc_m else ""
+                # Normalize `spawn "a" "b"` to readable command string
+                cmd = body
+                spawn_m = re.match(r'^spawn(?:-sh)?\s+(.*)$', body)
+                if spawn_m:
+                    tokens = re.findall(r'"([^"]*)"', spawn_m.group(1))
+                    if tokens:
+                        cmd = " ".join(tokens)
+                keys = split_combo(combo_raw)
+                if keys:
+                    cat, auto_desc = classify_bind(keys, cmd)
+                    binds.append({
+                        "keys": keys,
+                        "desc": explicit_desc or auto_desc,
+                        "cmd": cmd[:120],
+                        "category": cat,
+                    })
+            else:
+                brace_depth += opens - closes
+                if brace_depth <= 0:
+                    in_binds = False
+            i += 1
+    return binds
+
+
+def collect_sway_files(main_file: Path) -> list[Path]:
+    """Collect sway config and all `include` files (supports globs)."""
+    result: list[Path] = []
+    seen: set[Path] = set()
+
+    def walk(path: Path) -> None:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return
+        if resolved in seen or not resolved.is_file():
+            return
+        seen.add(resolved)
+        result.append(resolved)
+        try:
+            text = resolved.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            m = re.match(r'^include\s+(.+)$', stripped)
+            if not m:
+                continue
+            pat = m.group(1).strip().strip('"').strip("'")
+            pat = os.path.expandvars(os.path.expanduser(pat))
+            if not os.path.isabs(pat):
+                pat = str(resolved.parent / pat)
+            for matched in sorted(glob.glob(pat)):
+                walk(Path(matched))
+
+    walk(main_file)
+    return result
+
+
+def parse_sway_binds(files: list[Path]) -> list[dict[str, Any]]:
+    """Parse `set $var ...` and `bindsym` directives from Sway configs."""
+    variables: dict[str, str] = {}
+    raw_lines: list[str] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            m_set = re.match(r'^set\s+(\$[A-Za-z0-9_]+)\s+(.+)$', stripped)
+            if m_set:
+                variables[m_set.group(1)] = m_set.group(2).strip()
+            else:
+                raw_lines.append(stripped)
+
+    def expand_vars(s: str) -> str:
+        # Sort longest variable names first to avoid prefix collisions
+        for k in sorted(variables.keys(), key=len, reverse=True):
+            s = s.replace(k, variables[k])
+        return s
+
+    binds: list[dict[str, Any]] = []
+    for line in raw_lines:
+        m = re.match(r'^bindsym\s+(.+)$', line)
+        if not m:
+            continue
+        rest = m.group(1).strip()
+        # Strip optional flags like --locked, --release, --to-code, --no-repeat, --inhibited
+        while rest.startswith("--"):
+            parts = rest.split(None, 1)
+            if len(parts) < 2:
+                rest = ""
+                break
+            rest = parts[1].strip()
+        if not rest:
+            continue
+        parts = rest.split(None, 1)
+        if len(parts) < 2:
+            continue
+        combo_raw = expand_vars(parts[0])
+        cmd = expand_vars(parts[1]).strip()
+        keys = split_combo(combo_raw)
+        if not keys:
+            continue
+        cat, auto_desc = classify_bind(keys, cmd)
+        binds.append({
+            "keys": keys,
+            "desc": auto_desc,
+            "cmd": cmd[:120],
+            "category": cat,
+        })
+    return binds
+
+
+def _detect_active_config() -> tuple[str, list[Path], str]:
+    override = os.environ.get("QSUA_COMPOSITOR", "").strip().lower()
+    has_hypr = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "").strip())
+    has_niri = bool(os.environ.get("NIRI_SOCKET", "").strip())
+    has_sway = bool(os.environ.get("SWAYSOCK", "").strip())
+
     cfg_dir = hypr_config_dir()
     lua_main = cfg_dir / "hyprland.lua"
     conf_main = cfg_dir / "hyprland.conf"
+    niri_main = niri_config_file()
+    sway_main = sway_config_file()
 
-    if lua_main.is_file():
-        mode = "lua"
-        files = collect_lua_files(lua_main)
-        main_name = lua_main.name
-    elif conf_main.is_file():
-        mode = "classic"
-        files = collect_conf_files(conf_main)
-        main_name = conf_main.name
+    def try_hypr() -> tuple[str, list[Path], str] | None:
+        if lua_main.is_file():
+            return ("lua", collect_lua_files(lua_main), lua_main.name)
+        if conf_main.is_file():
+            return ("classic", collect_conf_files(conf_main), conf_main.name)
+        return None
+
+    def try_niri() -> tuple[str, list[Path], str] | None:
+        if niri_main.is_file():
+            return ("niri", [niri_main.resolve()], "niri/config.kdl")
+        return None
+
+    def try_sway() -> tuple[str, list[Path], str] | None:
+        if sway_main.is_file():
+            return ("sway", collect_sway_files(sway_main), "sway/config")
+        return None
+
+    order = []
+    if override in ("niri",):
+        order = [try_niri, try_hypr, try_sway]
+    elif override in ("sway",):
+        order = [try_sway, try_hypr, try_niri]
+    elif override in ("hyprland", "hypr"):
+        order = [try_hypr, try_niri, try_sway]
+    elif has_niri and not has_hypr:
+        order = [try_niri, try_sway, try_hypr]
+    elif has_sway and not has_hypr:
+        order = [try_sway, try_niri, try_hypr]
     else:
-        mode = "none"
-        files = []
-        main_name = ""
+        order = [try_hypr, try_niri, try_sway]
+
+    for fn in order:
+        res = fn()
+        if res is not None:
+            return res
+    return ("none", [], "")
+
+
+def build_result() -> dict[str, Any]:
+    mode, files, main_name = _detect_active_config()
 
     sig = []
     for f in files:
@@ -470,7 +690,16 @@ def build_result() -> dict[str, Any]:
     except (OSError, ValueError, KeyError, TypeError):
         pass
 
-    parsed = parse_lua_binds(files) if mode == "lua" else (parse_conf_binds(files) if mode == "classic" else [])
+    if mode == "lua":
+        parsed = parse_lua_binds(files)
+    elif mode == "classic":
+        parsed = parse_conf_binds(files)
+    elif mode == "niri":
+        parsed = parse_niri_binds(files)
+    elif mode == "sway":
+        parsed = parse_sway_binds(files)
+    else:
+        parsed = []
 
     # Merge parsed binds + built-in QuickShellUA binds (dedup by combo)
     merged: list[dict[str, Any]] = []

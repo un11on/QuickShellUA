@@ -1,0 +1,28 @@
+{
+  "Ok": {
+    "Outputs": {
+      "DP-1": {
+        "name": "DP-1",
+        "logical": {
+          "x": 0,
+          "y": 0,
+          "width": 2560,
+          "height": 1440,
+          "scale": 1.25,
+          "transform": "Normal"
+        }
+      },
+      "HDMI-A-1": {
+        "name": "HDMI-A-1",
+        "logical": {
+          "x": 2560,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "scale": 1.0,
+          "transform": "_90"
+        }
+      }
+    }
+  }
+}

@@ -6,6 +6,8 @@
 
 pub mod generic;
 pub mod hyprland;
+pub mod niri;
+pub mod sway;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
@@ -300,10 +302,9 @@ pub fn detect_backend() -> Box<dyn CompositorBackend> {
     }
     match kind {
         DetectedKind::Hyprland => Box::new(hyprland::HyprlandBackend::new()),
-        // Niri and Sway backends are planned for Phase 3; degrade cleanly to GenericBackend for now.
-        DetectedKind::Niri | DetectedKind::Sway | DetectedKind::Generic => {
-            Box::new(generic::GenericBackend::new())
-        }
+        DetectedKind::Niri => Box::new(niri::NiriBackend::new()),
+        DetectedKind::Sway => Box::new(sway::SwayBackend::new()),
+        DetectedKind::Generic => Box::new(generic::GenericBackend::new()),
     }
 }
 

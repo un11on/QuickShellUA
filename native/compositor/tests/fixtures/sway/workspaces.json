@@ -1,0 +1,16 @@
+[
+  {
+    "num": 1,
+    "name": "1:term",
+    "visible": true,
+    "focused": true,
+    "output": "DP-1"
+  },
+  {
+    "num": -1,
+    "name": "web",
+    "visible": true,
+    "focused": false,
+    "output": "HDMI-A-1"
+  }
+]
