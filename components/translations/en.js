@@ -179,7 +179,20 @@ var dict = {
         "player": "Player: ",
         "hide_lyrics": "Hide lyrics",
         "lyrics": "Lyrics",
-        "player_value": "Player: {player}"
+        "player_value": "Player: {player}",
+        "search_manually": "Search manually",
+        "wrong_lyrics": "Wrong lyrics?",
+        "variants": "Variants",
+        "search_placeholder": "Artist — title",
+        "search_btn": "Search",
+        "reset_offset": "Reset offset to 0",
+        "reset_binding": "Auto match",
+        "badge_lrc": "LRC",
+        "badge_plain": "Plain",
+        "view_full": "Full lyrics",
+        "view_compact": "Context view",
+        "no_candidates_hint": "Enter artist and track title to search manually",
+        "not_found_manual_hint": "Lyrics not found — try manual search"
     },
     "monitormanager": {
         "failed_to_parse_hyprctl_response": "Failed to parse hyprctl response",

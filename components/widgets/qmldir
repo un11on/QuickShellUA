@@ -26,6 +26,7 @@ LyricsWidget 1.0 widgets/LyricsWidget.qml
 CrossfadeText 1.0 widgets/lyrics/CrossfadeText.qml
 StatusView 1.0 widgets/lyrics/StatusView.qml
 PlainLyricsScroll 1.0 widgets/lyrics/PlainLyricsScroll.qml
+LyricsControlOverlay 1.0 widgets/lyrics/LyricsControlOverlay.qml
 MinimalStyle 1.0 widgets/lyrics/MinimalStyle.qml
 KaraokeStyle 1.0 widgets/lyrics/KaraokeStyle.qml
 ImmersiveStyle 1.0 widgets/lyrics/ImmersiveStyle.qml

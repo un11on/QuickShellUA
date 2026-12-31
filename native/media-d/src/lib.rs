@@ -1269,6 +1269,7 @@ fn run_core(emitter: Emitter, rx: mpsc::Receiver<String>, shutdown: Arc<AtomicBo
             "media.lyrics" => {
                 let q = lyrics::LyricsQuery {
                     key: args.get("key").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    player: args.get("player").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                     title: args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                     artist: args.get("artist").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                     album: args.get("album").and_then(|v| v.as_str()).unwrap_or("").to_string(),

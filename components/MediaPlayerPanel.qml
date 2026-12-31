@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import "."
+import "./widgets"
 
 // ============================================================================
 // MediaPlayerPanel — повноцінна панель керування активним MPRIS-плеєром.
@@ -241,10 +242,8 @@ PopupWindow {
         ignoreUnknownSignals: true
 
         function onTrackChanged() {
-            root.resetLyrics()
-            if (root.lyricsOpen && root.lyricsAvailable
-                    && Config.mediaPlayerLyricsAutoFetch)
-                root.requestLyrics()
+            if (root.lyricsOpen && root.lyricsAvailable && Config.mediaPlayerLyricsAutoFetch)
+                root._syncLyricsSub()
         }
         function onPlayingChanged() {
             if (root.player)
@@ -333,24 +332,43 @@ PopupWindow {
     readonly property int drawerTargetHeight: Math.max(180, Math.min(320, root.cfgLyricsHeight < 160 ? 220 : root.cfgLyricsHeight))
 
     // ------------------------------------------------------------------
-    // Lyrics: Hover-to-peek + Click-to-pin drawer (єдиний RPC media.lyrics.get)
+    // Lyrics: Hover-to-peek + Click-to-pin drawer (єдиний спільний LyricsService)
     // ------------------------------------------------------------------
     property bool lyricsPinned: false
     property bool lyricsHovered: false
     property bool _suppressHoverUntilExit: false
+    property bool _lyricsSubAcquired: false
+    property bool _manualFetchRequested: false
     readonly property bool lyricsExpanded: root.lyricsAvailable && (root.lyricsPinned || root.lyricsHovered)
     readonly property bool lyricsOpen: root.lyricsExpanded
-    property string lyricsState: "idle" // idle | loading | ready | unavailable | error
-    property bool lyricsTimed: false
-    property var lyricsLines: []
-    property var lyricsRequest: null
+    readonly property string lyricsState: (root._lyricsSubAcquired && LyricsService.eligible)
+        ? LyricsService.state
+        : "idle"
+    readonly property bool lyricsTimed: root._lyricsSubAcquired && LyricsService.timed
+    readonly property var lyricsLines: root._lyricsSubAcquired ? LyricsService.lines : []
+
+    function _syncLyricsSub() {
+        var want = root.visible && root.lyricsExpanded && root.lyricsAvailable && root.hasPlayer
+            && (Config.mediaPlayerLyricsAutoFetch || root._manualFetchRequested)
+        if (want && !root._lyricsSubAcquired) {
+            root._lyricsSubAcquired = true
+            LyricsService.acquire()
+        } else if (!want && root._lyricsSubAcquired) {
+            root._lyricsSubAcquired = false
+            LyricsService.release()
+        }
+    }
 
     onLyricsExpandedChanged: {
-        if (root.lyricsExpanded) {
-            if (root.hasPlayer && root.lyricsState !== "ready" && root.lyricsState !== "loading")
-                root.requestLyrics(false)
-        } else {
-            root.abortLyricsRequest()
+        if (!root.lyricsExpanded)
+            root._manualFetchRequested = false
+        root._syncLyricsSub()
+    }
+
+    Component.onDestruction: {
+        if (root._lyricsSubAcquired) {
+            root._lyricsSubAcquired = false
+            LyricsService.release()
         }
     }
 
@@ -396,23 +414,7 @@ PopupWindow {
         return out.join("\n")
     }
 
-    readonly property int activeLyricIndex: {
-        if (!root.lyricsTimed || root.lyricsLines.length === 0 || !root.hasPlayer)
-            return -1
-        if (!root.player.positionSupported)
-            return -1
-        var pos = root.trackPosition
-        if (!isFinite(pos))
-            pos = 0
-        var idx = 0
-        for (var i = 0; i < root.lyricsLines.length; ++i) {
-            if (root.lyricsLines[i].time <= pos + 0.08)
-                idx = i
-            else
-                break
-        }
-        return idx
-    }
+    readonly property int activeLyricIndex: root.lyricsTimed ? LyricsService.activeIndex : -1
 
     function lyricWindowLine(offset) {
         if (root.lyricsLines.length === 0)
@@ -425,111 +427,13 @@ PopupWindow {
             ? root.lyricsLines[i].text : ""
     }
 
-    function lyricKey() {
-        if (!root.hasPlayer)
-            return ""
-        return [
-            String(root.player.trackArtist || ""),
-            String(root.player.trackTitle || ""),
-            String(root.player.trackAlbum || ""),
-            String(root.trackLength)
-        ].join("|")
-    }
-
-    function localLyricsPath() {
-        if (!root.hasPlayer)
-            return ""
-        var meta = root.player.metadata || ({})
-        var url = String(meta["xesam:url"] || "")
-        if (url.indexOf("file://") !== 0)
-            return ""
-        var path = url.substring(7)
-        try {
-            path = decodeURIComponent(path)
-        } catch (e) {}
-        if (path.length === 0)
-            return ""
-        var slash = path.lastIndexOf("/")
-        var dot = path.lastIndexOf(".")
-        if (dot > slash)
-            path = path.substring(0, dot)
-        return path + ".lrc"
-    }
-
-    property int lyricsRequestId: 0
-
-    Timer {
-        id: lyricsWatchdogTimer
-        interval: 9000
-        repeat: false
-        onTriggered: {
-            if (root.lyricsState === "loading") {
-                root.abortLyricsRequest()
-                root.lyricsState = "error"
-            }
-        }
-    }
-
-    function cleanMetaText(raw) {
-        var s = String(raw || "").trim()
-        if (s === "")
-            return ""
-        // Strip <...> (e.g. Spotify JP remaster tags like id<2016デジタル・リマスター>)
-        s = s.replace(/<[^>]*>/g, " ")
-        // Strip bracketed noise like (Remastered 2016), [Live], 【Official】
-        s = s.replace(/[\(\[【][^\)\]】]*(remaster|live|edit|version|audio|video|official|explicit|clean|bonus|acoustic|mix|feat\.?|ft\.?|リマスター|デジタル|ベスト)[^\)\]】]*[\)\]】]/gi, " ")
-        // Strip trailing "- Remastered ..." or "feat. ..."
-        s = s.replace(/\s*[-–—]\s*(remaster(ed)?|radio edit|live|acoustic|bonus track|deluxe).*$/i, "")
-        s = s.replace(/\s+(feat\.?|ft\.?)\s+.*$/i, "")
-        return s.replace(/\s+/g, " ").trim()
-    }
-
-    function _pickBestLrclibCandidate(list, targetDur) {
-        if (!Array.isArray(list) || list.length === 0)
-            return null
-        var best = null
-        var bestScore = -1e9
-        for (var i = 0; i < list.length; ++i) {
-            var item = list[i]
-            if (!item) continue
-            var hasSynced = String(item.syncedLyrics || "").trim().length > 0
-            var hasPlain = String(item.plainLyrics || "").trim().length > 0
-            if (!hasSynced && !hasPlain)
-                continue
-            var score = hasSynced ? 100.0 : 40.0
-            var dur = Number(item.duration) || 0
-            if (targetDur > 0 && dur > 0) {
-                var diff = Math.abs(dur - targetDur)
-                if (diff <= 3.0) score += 40.0
-                else if (diff <= 8.0) score += 20.0 - diff
-                else score -= Math.min(60.0, diff)
-            }
-            if (score > bestScore) {
-                bestScore = score
-                best = item
-            }
-        }
-        return best
-    }
-
     function resetLyrics() {
-        root.abortLyricsRequest()
-        root.lyricsState = "idle"
-        root.lyricsTimed = false
-        root.lyricsLines = []
+        root._syncLyricsSub()
     }
 
     function abortLyricsRequest() {
-        root.lyricsRequestId++
-        lyricsWatchdogTimer.stop()
-        if (root.lyricsRequest) {
-            try {
-                root.lyricsRequest.abort()
-            } catch (e) {}
-            root.lyricsRequest = null
-        }
-        if (root.lyricsState === "loading")
-            root.lyricsState = "idle"
+        root._manualFetchRequested = false
+        root._syncLyricsSub()
     }
 
     function toggleLyrics() {
@@ -548,266 +452,19 @@ PopupWindow {
         root._suppressHoverUntilExit = false
     }
 
+    function requestLyrics(forceRefresh) {
+        if (!root.hasPlayer || root.isVideo || !Config.mediaPlayerLyricsEnabled)
+            return
+        root._manualFetchRequested = true
+        root._syncLyricsSub()
+        if (forceRefresh)
+            LyricsService.retry()
+    }
+
     // Повторний пошук без кешу — для кнопки у вкладці «Медіаплеєр» та
     // кнопки «Спробувати ще» у самій панелі.
     function refreshLyrics() {
-        if (!root.hasPlayer || root.isVideo || !Config.mediaPlayerLyricsEnabled)
-            return
-        root.lyricsState = "idle"
-        root.lyricsTimed = false
-        root.lyricsLines = []
         root.requestLyrics(true)
-    }
-
-    function requestLyrics(forceRefresh) {
-        if (!root.hasPlayer)
-            return
-        root.abortLyricsRequest()
-        var reqId = root.lyricsRequestId
-        var p = root.player
-        var meta = p ? (p.metadata || ({})) : ({})
-        var url = String(meta["xesam:url"] || "")
-
-        root.lyricsState = "loading"
-        root.lyricsTimed = false
-        root.lyricsLines = []
-        lyricsWatchdogTimer.restart()
-
-        DaemonService.request("media", "lyrics.get", {
-            artist: root.trackArtist,
-            title: root.trackTitle,
-            album: root.trackAlbum,
-            duration: root.trackLength,
-            url: url,
-            force: !!forceRefresh
-        }, function(ok, data) {
-            if (reqId !== root.lyricsRequestId)
-                return
-            lyricsWatchdogTimer.stop()
-            if (!ok || !data) {
-                root.lyricsState = "error"
-                return
-            }
-            if (!data.found) {
-                root.lyricsState = "unavailable"
-                return
-            }
-            if (data.hasSynced && data.synced && data.synced.length > 0) {
-                var lines = []
-                for (var i = 0; i < data.synced.length; ++i) {
-                    var item = data.synced[i]
-                    lines.push({ time: Number(item.timeMs || 0) / 1000.0, text: String(item.text || "") })
-                }
-                root.lyricsTimed = true
-                root.lyricsLines = lines
-                root.lyricsState = "ready"
-            } else if (data.plain && String(data.plain).trim().length > 0) {
-                root.applyLyrics(String(data.plain))
-            } else {
-                root.lyricsState = "unavailable"
-            }
-        })
-    }
-
-    // 4-stage LRCLIB + lyrics.ovh fallback:
-    //   stage 0: /api/get (exact artist, title, album, duration)
-    //   stage 1: /api/search?track_name=<clean>&artist_name=<artist> (duration-scored, synced priority)
-    //   stage 2: /api/search?q=<artist> <cleanTitle> (rescues JP/alt releases)
-    //   stage 3: lyrics.ovh fallback
-    function fetchNetworkLyrics(key, reqId, stage) {
-        if (reqId !== root.lyricsRequestId || root.lyricKey() !== key)
-            return
-        var artist = root.hasPlayer ? String(root.player.trackArtist || "").trim() : ""
-        if (artist.length === 0 && root.hasPlayer)
-            artist = String(root.player.trackAlbumArtist || "").trim()
-        var rawTitle = root.hasPlayer ? String(root.player.trackTitle || "").trim() : ""
-        var cleanTitle = root.cleanMetaText(rawTitle)
-        if (cleanTitle === "") cleanTitle = rawTitle
-        var cleanAlbum = root.cleanMetaText(root.hasPlayer ? String(root.player.trackAlbum || "") : "")
-
-        if (artist.length === 0 || rawTitle.length === 0) {
-            lyricsWatchdogTimer.stop()
-            root.lyricsState = "unavailable"
-            return
-        }
-
-        if (stage >= 3) {
-            root.fetchLyricsOvh(key, reqId)
-            return
-        }
-
-        var url = ""
-        if (stage === 0) {
-            url = "https://lrclib.net/api/get?artist_name=" + encodeURIComponent(artist)
-                + "&track_name=" + encodeURIComponent(rawTitle)
-            if (cleanAlbum.length > 0)
-                url += "&album_name=" + encodeURIComponent(cleanAlbum)
-            if (root.trackLength > 0)
-                url += "&duration=" + String(Math.round(root.trackLength))
-        } else if (stage === 1) {
-            url = "https://lrclib.net/api/search?track_name=" + encodeURIComponent(cleanTitle)
-                + "&artist_name=" + encodeURIComponent(artist)
-        } else {
-            url = "https://lrclib.net/api/search?q=" + encodeURIComponent(artist + " " + cleanTitle)
-        }
-
-        var req = HttpClient.get(url, { timeout: 8 }, function(res) {
-            if (root.lyricsRequest !== req || reqId !== root.lyricsRequestId)
-                return
-            root.lyricsRequest = null
-            if (root.lyricKey() !== key)
-                return
-
-            if (res.ok && res.status === 200) {
-                var data = null
-                try {
-                    data = JSON.parse(res.body)
-                } catch (e) {
-                    data = null
-                }
-                if (stage === 0) {
-                    var synced0 = data ? String(data.syncedLyrics || "") : ""
-                    var plain0 = data ? String(data.plainLyrics || "") : ""
-                    if (synced0.length > 0) {
-                        lyricsWatchdogTimer.stop()
-                        root.applyLyrics(synced0)
-                        return
-                    }
-                    if (plain0.length > 0) {
-                        lyricsWatchdogTimer.stop()
-                        root.applyLyrics(plain0)
-                        return
-                    }
-                } else {
-                    var best = root._pickBestLrclibCandidate(data, root.trackLength)
-                    if (best) {
-                        var s1 = String(best.syncedLyrics || "")
-                        var p1 = String(best.plainLyrics || "")
-                        lyricsWatchdogTimer.stop()
-                        root.applyLyrics(s1.length > 0 ? s1 : p1)
-                        return
-                    }
-                }
-            }
-            // Advance to next fallback stage
-            root.fetchNetworkLyrics(key, reqId, stage + 1)
-        })
-        root.lyricsRequest = req
-    }
-
-    function fetchLyricsOvh(key, reqId) {
-        if (!root.hasPlayer || reqId !== root.lyricsRequestId)
-            return
-        var artist = String(root.player.trackArtist || "").trim()
-        if (artist.length === 0)
-            artist = String(root.player.trackAlbumArtist || "").trim()
-        var title = root.cleanMetaText(root.player.trackTitle)
-        if (title.length === 0)
-            title = String(root.player.trackTitle || "").trim()
-
-        if (artist.length === 0 || title.length === 0) {
-            lyricsWatchdogTimer.stop()
-            root.lyricsState = "unavailable"
-            return
-        }
-
-        var url = "https://api.lyrics.ovh/v1/"
-            + encodeURIComponent(artist) + "/"
-            + encodeURIComponent(title)
-
-        var req = HttpClient.get(url, { timeout: 8 }, function(res) {
-            if (root.lyricsRequest !== req || reqId !== root.lyricsRequestId)
-                return
-            root.lyricsRequest = null
-            lyricsWatchdogTimer.stop()
-            if (root.lyricKey() !== key)
-                return
-
-            if (res.ok && res.status === 200) {
-                var data = null
-                try {
-                    data = JSON.parse(res.body)
-                } catch (e) {
-                    data = null
-                }
-                var text = data && String(data.lyrics || "")
-                if (text.trim().length > 0)
-                    root.applyLyrics(text)
-                else
-                    root.lyricsState = "unavailable"
-            } else if (res.status === 404) {
-                root.lyricsState = "unavailable"
-            } else {
-                root.lyricsState = "error"
-            }
-        })
-        root.lyricsRequest = req
-    }
-
-    function parseLyrics(raw) {
-        var text = String(raw || "")
-        var rows = text.split(/\r?\n/)
-        var out = []
-        var timed = false
-        var re = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g
-
-        for (var i = 0; i < rows.length; ++i) {
-            var line = rows[i]
-            var times = []
-            var m
-            re.lastIndex = 0
-            while ((m = re.exec(line)) !== null) {
-                var min = parseInt(m[1], 10)
-                var sec = parseInt(m[2], 10)
-                var frac = m[3] || ""
-                var ms = 0
-                if (frac.length === 1)
-                    ms = parseInt(frac, 10) * 100
-                else if (frac.length === 2)
-                    ms = parseInt(frac, 10) * 10
-                else if (frac.length >= 3)
-                    ms = parseInt(frac.slice(0, 3), 10)
-                times.push(min * 60 + sec + ms / 1000)
-            }
-
-            if (times.length > 0) {
-                timed = true
-                var content = line.replace(re, "").trim()
-                for (var j = 0; j < times.length; ++j)
-                    out.push({ time: times[j], text: content })
-            } else if (line.trim().length > 0) {
-                out.push({ time: -1, text: line.trim() })
-            }
-        }
-
-        if (timed) {
-            var synced = []
-            for (var k = 0; k < out.length; ++k) {
-                if (out[k].time >= 0)
-                    synced.push(out[k])
-            }
-            synced.sort(function(a, b) { return a.time - b.time })
-            return { timed: true, lines: synced }
-        }
-        return { timed: false, lines: out }
-    }
-
-    function applyLyrics(raw) {
-        var parsed = root.parseLyrics(raw)
-        if (!parsed.lines || parsed.lines.length === 0) {
-            root.lyricsState = "unavailable"
-            return
-        }
-        root.lyricsTimed = parsed.timed
-        root.lyricsLines = parsed.lines
-        root.lyricsState = "ready"
-    }
-
-    FileView {
-        id: localLyricsFile
-        path: ""
-        blockLoading: true
-        printErrors: false
     }
 
     // ------------------------------------------------------------------
@@ -1346,14 +1003,19 @@ PopupWindow {
                         active: root.lyricsExpanded || lyricsDrawerZone.drawerHeight > 1
                         sourceComponent: Component {
                             Item {
+                                id: drawerInner
                                 anchors.fill: parent
+
+                                HoverHandler {
+                                    id: drawerInnerHover
+                                }
 
                                 // Стани без готового тексту (завантаження / не знайдено / помилка)
                                 ColumnLayout {
                                     anchors.centerIn: parent
                                     width: parent.width - 24
                                     spacing: 6
-                                    visible: root.lyricsState !== "ready"
+                                    visible: root.lyricsState !== "ready" && !drawerControls.pickerOpen
 
                                     Text {
                                         Layout.fillWidth: true
@@ -1366,31 +1028,71 @@ PopupWindow {
                                         wrapMode: Text.WordWrap
                                     }
 
-                                    Rectangle {
+                                    RowLayout {
                                         Layout.alignment: Qt.AlignHCenter
-                                        implicitWidth: 108
-                                        implicitHeight: 26
-                                        radius: 8
+                                        spacing: 6
                                         visible: root.lyricsActionVisible
-                                        color: retryMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
-                                        border.color: retryMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
-                                        border.width: 1
 
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: root.lyricsActionText
-                                            color: retryMa.containsMouse ? Theme.accent : Theme.textSub
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 10
-                                            font.weight: Theme.fontWeightBold
+                                        Rectangle {
+                                            visible: root.lyricsState === "unavailable" || root.lyricsState === "error"
+                                            implicitWidth: manualSearchTxt.implicitWidth + 16
+                                            implicitHeight: 26
+                                            radius: 8
+                                            color: manualSearchMa.containsMouse
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                                : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+                                            border.color: Theme.accent
+                                            border.width: DisplayScaleService.hairline
+
+                                            Text {
+                                                id: manualSearchTxt
+                                                anchors.centerIn: parent
+                                                text: I18n.t("mediaplayerpanel.search_manually")
+                                                color: Theme.accent
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 10
+                                                font.weight: Theme.fontWeightBold
+                                            }
+
+                                            MouseArea {
+                                                id: manualSearchMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    root.lyricsPinned = true
+                                                    root._manualFetchRequested = true
+                                                    root._syncLyricsSub()
+                                                    drawerControls.openPicker(true)
+                                                }
+                                            }
                                         }
 
-                                        MouseArea {
-                                            id: retryMa
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.refreshLyrics()
+                                        Rectangle {
+                                            implicitWidth: retryTxt.implicitWidth + 18
+                                            implicitHeight: 26
+                                            radius: 8
+                                            color: retryMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
+                                            border.color: retryMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
+                                            border.width: DisplayScaleService.hairline
+
+                                            Text {
+                                                id: retryTxt
+                                                anchors.centerIn: parent
+                                                text: root.lyricsActionText
+                                                color: retryMa.containsMouse ? Theme.accent : Theme.textSub
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 10
+                                                font.weight: Theme.fontWeightBold
+                                            }
+
+                                            MouseArea {
+                                                id: retryMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.requestLyrics(root.lyricsState !== "idle")
+                                            }
                                         }
                                     }
                                 }
@@ -1400,6 +1102,7 @@ PopupWindow {
                                     anchors.centerIn: parent
                                     width: parent.width - 16
                                     visible: root.lyricsState === "ready" && root.lyricsTimed
+                                        && !drawerControls.expandedTranscript && !drawerControls.pickerOpen
                                     spacing: Math.max(2, Math.round((root.cfgLyricsLineSpacing - 1.0) * 10))
 
                                     Repeater {
@@ -1435,7 +1138,9 @@ PopupWindow {
                                 Flickable {
                                     anchors.fill: parent
                                     anchors.margins: 10
+                                    anchors.topMargin: 28
                                     visible: root.lyricsState === "ready" && !root.lyricsTimed
+                                        && !drawerControls.expandedTranscript && !drawerControls.pickerOpen
                                     contentWidth: width
                                     contentHeight: plainText.implicitHeight
                                     clip: true
@@ -1455,6 +1160,21 @@ PopupWindow {
                                         horizontalAlignment: root.cfgLyricsAlignLeft
                                             ? Text.AlignLeft : Text.AlignHCenter
                                         wrapMode: Text.WordWrap
+                                    }
+                                }
+
+                                LyricsControlOverlay {
+                                    id: drawerControls
+                                    anchors.fill: parent
+                                    compactMode: true
+                                    parentHovered: drawerInnerHover.hovered
+                                    activeColor: root.cfgLyricsActive
+                                    textColor: root.cfgLyricsText
+                                    fontFamily: Theme.fontFamily
+                                    baseFontSize: root.cfgLyricsFontSize
+                                    onPickerOpenChanged: {
+                                        if (pickerOpen && !root.lyricsPinned)
+                                            root.lyricsPinned = true
                                     }
                                 }
                             }

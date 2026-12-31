@@ -494,7 +494,15 @@ pub fn try_handle(
                 | "systemd.cancel"
                 | "systemd.status"
         ),
-        "media" => matches!(cmd, "lyrics.probe" | "lyrics.get"),
+        "media" => matches!(
+            cmd,
+            "lyrics.probe"
+                | "lyrics.get"
+                | "lyrics.search"
+                | "lyrics.select"
+                | "lyrics.setOffset"
+                | "lyrics.clearBinding"
+        ),
         _ => false,
     };
     if !is_rpc {
@@ -706,6 +714,8 @@ pub fn try_handle(
                 }
             }
             ("media", "lyrics.get") => {
+                let track_key = args.get("trackKey").and_then(|v| v.as_str()).unwrap_or("");
+                let player = args.get("player").and_then(|v| v.as_str()).unwrap_or("");
                 let artist = args.get("artist").and_then(|v| v.as_str()).unwrap_or("");
                 let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
                 let album = args.get("album").and_then(|v| v.as_str()).unwrap_or("");
@@ -713,8 +723,27 @@ pub fn try_handle(
                 let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
                 let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
                 Ok(media_d::lyrics::get_lyrics_unified(
-                    artist, title, album, duration, url, force,
+                    track_key, player, artist, title, album, duration, url, force,
                 ))
+            }
+            ("media", "lyrics.search") => {
+                let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+                let duration = args.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                Ok(media_d::lyrics::search_lyrics_manual(query, duration))
+            }
+            ("media", "lyrics.select") => {
+                let track_key = args.get("trackKey").and_then(|v| v.as_str()).unwrap_or("");
+                let cand = args.get("candidate").cloned().unwrap_or(JsonValue::Null);
+                media_d::lyrics::select_lyrics_candidate(track_key, &cand)
+            }
+            ("media", "lyrics.setOffset") => {
+                let track_key = args.get("trackKey").and_then(|v| v.as_str()).unwrap_or("");
+                let offset_ms = args.get("offsetMs").and_then(|v| v.as_i64()).unwrap_or(0);
+                media_d::lyrics::set_lyrics_offset(track_key, offset_ms)
+            }
+            ("media", "lyrics.clearBinding") => {
+                let track_key = args.get("trackKey").and_then(|v| v.as_str()).unwrap_or("");
+                media_d::lyrics::clear_lyrics_binding(track_key)
             }
             ("wall", "analyze") => {
                 let p = args.get("path").and_then(|v| v.as_str()).unwrap_or("");

@@ -185,7 +185,20 @@ var dict = {
         "player": "Плеєр: ",
         "hide_lyrics": "Сховати текст",
         "lyrics": "Текст пісні",
-        "player_value": "Плеєр: {player}"
+        "player_value": "Плеєр: {player}",
+        "search_manually": "Знайти вручну",
+        "wrong_lyrics": "Не той текст?",
+        "variants": "Варіанти",
+        "search_placeholder": "Виконавець — назва",
+        "search_btn": "Знайти",
+        "reset_offset": "Скинути зсув у 0",
+        "reset_binding": "Автовибір",
+        "badge_lrc": "LRC",
+        "badge_plain": "Plain",
+        "view_full": "Весь текст",
+        "view_compact": "Контекст",
+        "no_candidates_hint": "Введіть виконавця і назву пісні для ручного пошуку",
+        "not_found_manual_hint": "Текст не знайдено — спробуйте ручний пошук"
     },
     "monitormanager": {
         "failed_to_parse_hyprctl_response": "Не вдалося розібрати відповідь hyprctl",

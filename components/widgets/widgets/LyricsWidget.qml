@@ -97,16 +97,7 @@ Item {
     readonly property int activeIndex: {
         if (!root.useSynced || root.lineCount === 0)
             return -1
-        var pos = root.position + 0.08
-        var idx = 0
-        for (var i = 0; i < root.lines.length; ++i) {
-            var t = Number(root.lines[i].time)
-            if (isFinite(t) && t <= pos)
-                idx = i
-            else if (isFinite(t))
-                break
-        }
-        return idx
+        return LyricsService.activeIndex
     }
 
     readonly property int activeWordIndex: {
@@ -183,6 +174,10 @@ Item {
         LyricsService.retry()
     }
 
+    function openManualSearch() {
+        controlOverlay.openPicker(true)
+    }
+
     function parseColor(value, fallback) {
         if (value === undefined || value === null)
             return fallback
@@ -227,14 +222,20 @@ Item {
         }
     }
 
-    // --- Підписка на спільний сервіс лише поки віджет існує ---
+    // --- Підписка на спільний сервіс лише поки віджет видимий ---
     property bool _acquired: false
-    Component.onCompleted: {
-        if (!root.previewMode) {
-            LyricsService.acquire()
+    function _syncSubscription() {
+        var want = !root.previewMode && root.visible
+        if (want && !root._acquired) {
             root._acquired = true
+            LyricsService.acquire()
+        } else if (!want && root._acquired) {
+            root._acquired = false
+            LyricsService.release()
         }
     }
+    onVisibleChanged: root._syncSubscription()
+    Component.onCompleted: root._syncSubscription()
     Component.onDestruction: {
         if (root._acquired) {
             root._acquired = false
@@ -242,12 +243,30 @@ Item {
         }
     }
 
+    HoverHandler {
+        id: widgetHover
+        enabled: !root.previewMode
+    }
+
     Loader {
         id: styleLoader
         anchors.fill: parent
+        visible: !controlOverlay.expandedTranscript && !controlOverlay.pickerOpen
         sourceComponent: root.styleComponentFor(root.styleKey)
         onLoaded: if (item)
                       item.host = root
+    }
+
+    LyricsControlOverlay {
+        id: controlOverlay
+        anchors.fill: parent
+        visible: !root.previewMode
+        parentHovered: widgetHover.hovered
+        compactMode: root.width < 340 || root.height < 210
+        activeColor: root.activeColor
+        textColor: root.textColor
+        fontFamily: root.fontFamily
+        baseFontSize: Math.round(root.baseFontSize)
     }
 
     Component { id: minimalComponent; MinimalStyle { } }
