@@ -1,11 +1,11 @@
 # QuickShellUA
 
-**A customizable desktop shell for Hyprland, built with Quickshell.**
+**A customizable desktop shell for Hyprland, Sway, and Niri on Wayland, built with Quickshell.**
 
 [![CI](https://github.com/un11on/QuickShellUA/actions/workflows/ci.yml/badge.svg)](https://github.com/un11on/QuickShellUA/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/un11on/QuickShellUA?style=flat-square&color=0891b2)](https://github.com/un11on/QuickShellUA/releases/latest)
 ![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20QML-ea580c?style=flat-square)
-![Platform](https://img.shields.io/badge/platform-Hyprland%20%2F%20Wayland-111827?style=flat-square)
+![Platform](https://img.shields.io/badge/compositors-Hyprland%20%7C%20Sway%20%7C%20Niri-111827?style=flat-square)
 ![Languages](https://img.shields.io/badge/interface-English%20%7C%20Ukrainian-0ea5e9?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0--only-blue?style=flat-square)
 
@@ -232,6 +232,19 @@ Launch the built-in terminal audio spectrum visualizer from any terminal (automa
 wave
 wave --style mirror --fps 60
 ```
+
+## Multi-Compositor Support (`CompositorService`)
+
+QuickShellUA v3 uses a compositor-agnostic `CompositorService` + native Rust `compositor` crate that automatically detects your running Wayland compositor (`QSUA_COMPOSITOR` override → `HYPRLAND_INSTANCE_SIGNATURE` → `NIRI_SOCKET` → `SWAYSOCK` → safe `GenericBackend`) and adapts UI controls via runtime capability flags:
+
+- **Hyprland (`0.45–0.56` Classic & `0.57+` Lua)** — full native integration (`docs/quickshellua.lua`): Lua/classic autodetect, `GlobalShortcut`, `HyprlandFocusGrab`, window screencopy thumbnails, special workspaces, GPU cursor zoom, animation sync, and runtime monitor apply.
+- **Sway (`i3-IPC`)** — native binary i3-IPC over `$SWAYSOCK` (`docs/sway.conf`): workspaces (including named), XWayland `window_properties.class` fallback, window geometry for Smart Dodge, fullscreen state, keyboard layouts, and runtime `output` apply.
+- **Niri (`JSON IPC + EventStream`)** — native line-delimited JSON over `$NIRI_SOCKET` (`docs/niri.kdl`): stable workspace IDs + per-monitor indices, dynamic capability probing, keyboard layouts, and `config.kdl` keybind cheatsheet parsing.
+
+Ready-to-use keybind configs:
+- [docs/quickshellua.lua](docs/quickshellua.lua) — Hyprland 0.57+ Lua module
+- [docs/niri.kdl](docs/niri.kdl) — Niri `config.kdl` binds & autostart (with NixOS `quickshellua-ctl` note)
+- [docs/sway.conf](docs/sway.conf) — Sway `bindsym` & autostart include (with NixOS `quickshellua-ctl` note)
 
 ## Hyprland Keybinds (Shell & Native OSD)
 

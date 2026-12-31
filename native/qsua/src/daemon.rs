@@ -611,7 +611,7 @@ fn spawn_all_services(
         emitter.clone(),
         Arc::clone(shutdown),
         None,
-        hypr_d::run_embedded,
+        crate::comp::run_embedded_service,
     ));
     handles.push(spawn_supervised(
         "ctrl",

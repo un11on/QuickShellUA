@@ -325,17 +325,26 @@ QtObject {
 
         if (msg.type === "snapshot") {
             root.available = msg.available === true
-            if (msg.available === true) {
+            if (msg.backend) {
+                root.backend = String(msg.backend)
+            } else if (msg.available === true) {
                 root.backend = "hyprland"
             } else if (!root._capsFetched) {
                 root.backend = "generic"
             }
-            if (msg.configMode === "lua" || msg.configMode === "classic")
+            if (msg.capabilities && typeof msg.capabilities === "object") {
+                root.capabilities = msg.capabilities
+                root._capsFetched = true
+                root.capabilitiesUpdated()
+            }
+            if (msg.configMode === "lua" || msg.configMode === "classic" || msg.configMode === "kdl" || msg.configMode === "sway" || msg.configMode === "none")
                 root.configMode = msg.configMode
             if (msg.hyprVersion !== undefined)
                 root.version = String(msg.hyprVersion || "")
             root.monitors = Array.isArray(msg.monitors) ? msg.monitors : []
             root.workspaces = Array.isArray(msg.workspaces) ? msg.workspaces : []
+            if (Array.isArray(msg.clients))
+                root.clients = msg.clients
             root.activeWorkspace = msg.activeWorkspace || null
             if (msg.activeWindow) root.activeWindow = msg.activeWindow
             if (msg.layout) root.layout = msg.layout
@@ -404,6 +413,9 @@ QtObject {
             root.monitors = Array.isArray(msg.data) ? msg.data : []
             root.monitorsUpdated()
             root.scheduleClientsRefresh()
+        } else if (msg.type === "clients") {
+            root.clients = Array.isArray(msg.data) ? msg.data : []
+            root.clientsUpdated()
         } else if (msg.type === "fullscreen") {
             root.fullscreen = msg.active === true
             root.fullscreenMode = msg.mode !== undefined
