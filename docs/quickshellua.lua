@@ -14,6 +14,7 @@ if not xdg_config or xdg_config == "" then
     xdg_config = home .. "/.config"
 end
 local shell_path = xdg_config .. "/quickshell/shell.qml"
+local launcher_path = xdg_config .. "/quickshell/scripts/obriy-launch.sh"
 local plugins_path = xdg_config .. "/quickshell/plugins"
 local ipc = 'quickshell ipc -p "' .. shell_path .. '" call '
 local env_prefix = "QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 QML_IMPORT_PATH=" .. plugins_path
@@ -40,9 +41,9 @@ local function qsua_bind_global(key, shortcut_name, fallback_cmd, opts)
     end
 end
 
--- --- Autostart (once on Hyprland start; skipped if systemd user unit is active) ---
+-- --- Autostart (single compositor-driven launch via obriy-launch.sh: flock + WAYLAND_DISPLAY wait + conflict cleanup) ---
 hl.on("hyprland.start", function()
-    hl.exec_cmd('systemctl --user is-active --quiet quickshellua.service 2>/dev/null || pgrep -f "' .. shell_path .. '" >/dev/null || env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"')
+    hl.exec_cmd('if [ -x "' .. launcher_path .. '" ]; then exec "' .. launcher_path .. '"; else exec env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"; fi')
 end)
 
 -- --- Shell Keybinds (Obriy canonical layout; Zero-CLI GlobalShortcuts with IPC fallback) ---

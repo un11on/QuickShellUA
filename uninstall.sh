@@ -309,7 +309,7 @@ restore_hyprland_config_awk() {
                                 continue
                             }
                             if (is_main == 1 && line ~ /^[[:space:]]*#[[:space:]]*(QuickShellUA|Obriy)/ && i < NR && tolower(lines[i + 1]) ~ /^[[:space:]]*source[[:space:]]*=.*(quickshellua|obriy-binds)\.conf/) continue
-                            sub(/^#[[:space:]]*(\[disabled by (QuickShellUA|Obriy)\]|disabled by (QuickShellUA|Obriy):)[[:space:]]?/, "", line)
+                            sub(/^#[[:space:]]*(\[obriy-disabled\]|\[disabled by (QuickShellUA|Obriy)\]|disabled by (QuickShellUA|Obriy):)[[:space:]]?/, "", line)
                             out[++n] = line
                         }
                         for (i = 1; i <= n; i++) print out[i]
@@ -340,6 +340,30 @@ restore_hyprland_config() {
     local main_conf="$hypr_dir/hyprland.conf"
     local obriy_conf="$hypr_dir/obriy-binds.conf"
     local qsua_conf="$hypr_dir/quickshellua.conf"
+
+    local sway_dropin="$XDG_CONFIG_CANON/sway/config.d/90-obriy-autostart.conf"
+    if [ -f "$sway_dropin" ]; then
+        if [ "$DRY" -eq 1 ]; then
+            say "Dry run: would remove $sway_dropin"
+        else
+            rm -f -- "$sway_dropin"
+            say "Removed $sway_dropin"
+        fi
+    fi
+
+    local niri_conf="$XDG_CONFIG_CANON/niri/config.kdl"
+    if [ -f "$niri_conf" ] && grep -q '\[obriy-autostart\]' "$niri_conf" 2>/dev/null; then
+        if [ "$DRY" -eq 1 ]; then
+            say "Dry run: would remove Obriy autostart entry from $niri_conf"
+        else
+            local tmp_niri=""
+            tmp_niri=$(mktemp "$XDG_CONFIG_CANON/niri/.obriy-restore.XXXXXX")
+            grep -v '\[obriy-autostart\]' "$niri_conf" > "$tmp_niri" || true
+            mv -- "$tmp_niri" "$niri_conf"
+            say "Removed Obriy autostart entry from $niri_conf"
+        fi
+    fi
+
     [ -d "$hypr_dir" ] || return 0
 
     if [ "$DRY" -eq 1 ]; then
@@ -381,7 +405,7 @@ lua_header_re = re.compile(r"^\s*--\s*QuickShellUA\b")
 lua_ws_start_re = re.compile(r"^\s*--\s*>>>\s*QuickShellUA workspace binds\s*>>>\s*$")
 lua_ws_end_re = re.compile(r"^\s*--\s*<<<\s*QuickShellUA workspace binds\s*<<<\s*$")
 
-conf_disabled_re = re.compile(r"^#\s*(?:\[disabled by (?:QuickShellUA|Obriy)\]|disabled by (?:QuickShellUA|Obriy):)\s?")
+conf_disabled_re = re.compile(r"^#\s*(?:\[obriy-disabled\]|\[disabled by (?:QuickShellUA|Obriy)\]|disabled by (?:QuickShellUA|Obriy):)\s?")
 conf_source_re = re.compile(r"^\s*source\s*=\s*.*(?:quickshellua|obriy-binds)\.conf\s*(?:#.*)?$", re.IGNORECASE)
 conf_header_re = re.compile(r"^\s*#\s*(?:QuickShellUA|Obriy)\b")
 conf_ws_start_re = re.compile(r"^\s*#\s*>>>\s*(?:QuickShellUA|Obriy) workspace binds\s*>>>\s*$")
@@ -527,18 +551,20 @@ if [ "$PURGE" -eq 1 ] && [ "$YES" -eq 0 ]; then
     read -r answer; [ "$answer" = "PURGE" ] || die "Cancelled."
 fi
 
-# Stop and remove optional systemd user unit (quickshellua.service)
-SYSTEMD_UNIT="$XDG_CONFIG_CANON/systemd/user/quickshellua.service"
-if [ -f "$SYSTEMD_UNIT" ]; then
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl --user disable --now quickshellua.service >/dev/null 2>&1 || true
+# Stop and remove optional systemd user units (quickshellua.service / obriy.service)
+for unit_name in quickshellua.service obriy.service; do
+    SYSTEMD_UNIT="$XDG_CONFIG_CANON/systemd/user/$unit_name"
+    if [ -f "$SYSTEMD_UNIT" ]; then
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user disable --now "$unit_name" >/dev/null 2>&1 || true
+        fi
+        rm -f -- "$SYSTEMD_UNIT"
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user daemon-reload >/dev/null 2>&1 || true
+        fi
+        say "Removed systemd user unit: $SYSTEMD_UNIT"
     fi
-    rm -f -- "$SYSTEMD_UNIT"
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl --user daemon-reload >/dev/null 2>&1 || true
-    fi
-    say "Removed systemd user unit: $SYSTEMD_UNIT"
-fi
+done
 
 # Stop own processes strictly belonging to $TARGET before removing files.
 stop_own_processes

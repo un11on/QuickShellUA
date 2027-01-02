@@ -133,6 +133,7 @@ Options:
   --skip-hypr-binds      Skip automatic Super+1..9/0 workspace keybind setup
   --no-launch            Do not launch QuickShellUA at the end of installation
   --no-conflicts         Do not stop or disable conflicting shells, services, or autostart entries
+  --keep-other-shells    Alias for --no-conflicts (do not disable other shells/bars/daemons)
   --keep-existing-shell  Alias for preserving existing shell services and autostart entries
   -y, --yes              Accept interactive prompts automatically
   --rollback             Restore previous QuickShellUA code/binaries from .previous snapshot
@@ -158,6 +159,7 @@ while [ $# -gt 0 ]; do
         --skip-hypr-binds) NO_HYPR_BINDS=1; shift ;;
         --no-launch) NO_LAUNCH=1; shift ;;
         --no-conflicts) NO_CONFLICTS=1; shift ;;
+        --keep-other-shells) NO_CONFLICTS=1; shift ;;
         --keep-existing-shell) NO_CONFLICTS=1; shift ;;
         --rollback) ROLLBACK=1; shift ;;
         -y|--yes) AUTO_YES=1; shift ;;
@@ -418,7 +420,7 @@ fi
 list_files() {
     ( cd "$SRC_DIR" && find . \( -path './.git' -o -path './.git/*' \) -prune -o -type f -print | sed 's|^\./||' | sort | while IFS= read -r f; do
         case "$f" in
-            scripts/self_update.sh|scripts/profile_io.py|scripts/build_qsuafast.sh|scripts/palette_power.py|scripts/check_sys_updates.sh|scripts/install_whisper.sh|scripts/screen_record.sh|scripts/parse_keybinds.py) printf '%s\n' "$f" ;;
+            scripts/self_update.sh|scripts/profile_io.py|scripts/build_qsuafast.sh|scripts/palette_power.py|scripts/check_sys_updates.sh|scripts/install_whisper.sh|scripts/screen_record.sh|scripts/parse_keybinds.py|scripts/obriy-launch.sh) printf '%s\n' "$f" ;;
             docs/quickshellua.lua|docs/niri.kdl|docs/sway.conf) printf '%s\n' "$f" ;;
             assets/obriy-wallpaper.jpg) printf '%s\n' "$f" ;;
             install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*|site/*|FUTURE/*|.p0-baseline/*|qithub-realese/*) ;;
@@ -488,11 +490,11 @@ scan_conflicts() {
     FOREIGN_QS_FOUND=()
 
     if [ "$INIT_SYSTEM" = "systemd" ] && command -v systemctl >/dev/null 2>&1; then
-        local pattern='(caelestia|noctalia|dms|waybar|ags|hyprpanel|swaync|dunst|mako|fnott|hyprpaper|awww-daemon|hypridle|hyprsunset|hyprpolkitagent|polkit-kde-agent-1|polkit-gnome-authentication-agent-1|swayosd-server)'
+        local pattern='(caelestia|noctalia|dms|waybar|ags|eww|hyprpanel|ashell|ironbar|yambar|swaync|dunst|mako|fnott|hyprpaper|swaybg|wpaperd|awww-daemon|hypridle|hyprsunset|hyprpolkitagent|polkit-kde-agent-1|polkit-gnome-authentication-agent-1|swayosd-server|quickshellua)'
         local unit=""
         while IFS= read -r unit; do
             [ -n "$unit" ] || continue
-            case "$unit" in *@.service|quickshellua.service) continue ;; esac
+            case "$unit" in *@.service) continue ;; esac
             if systemctl --user is-active --quiet "$unit" 2>/dev/null \
                     || systemctl --user is-enabled --quiet "$unit" 2>/dev/null; then
                 CONFLICT_UNITS+=("$unit")
@@ -522,7 +524,8 @@ scan_conflicts() {
 
     local -a bar_procs=(
         caelestia dms noctalia-shell noctalia waybar ags astal hyprpanel
-        swaync dunst mako eww hyprpaper swww-daemon ironbar ashell swaybar yambar fnott
+        swaync dunst mako eww hyprpaper swaybg wpaperd mpvpaper
+        swww-daemon ironbar ashell swaybar yambar fnott nwg-dock-hyprland
     )
     local proc=""
     for proc in "${bar_procs[@]}"; do
@@ -1627,6 +1630,7 @@ configure_hyprland_lua() {
             local escaped_target=""
             escaped_target=$(printf '%s' "$TARGET" | sed 's/\\/\\\\/g; s/"/\\"/g')
             sed -i "s|^local shell_path = .*|local shell_path = \"${escaped_target}/shell.qml\"|" "$qsua_lua"
+            sed -i "s|^local launcher_path = .*|local launcher_path = \"${escaped_target}/scripts/obriy-launch.sh\"|" "$qsua_lua"
         fi
         sed -i "s|^local env_prefix = .*|local env_prefix = \"${env_prefix}\"|" "$qsua_lua"
     fi
@@ -1767,8 +1771,11 @@ configure_hyprland_autostart() {
     fi
 
     local abs_exec_path="$TARGET/shell.qml"
-    local env_prefix=""
-    env_prefix=$(build_quickshell_env_prefix)
+    local launcher_path="$TARGET/scripts/obriy-launch.sh"
+    local launcher_cmd="\"$launcher_path\""
+    if [ "$NO_CONFLICTS" -eq 1 ]; then
+        launcher_cmd="\"$launcher_path\" --keep-other-shells"
+    fi
 
     mkdir -p -- "$hypr_dir"
 
@@ -1782,8 +1789,8 @@ configure_hyprland_autostart() {
 
 \$obriy_ipc = quickshell ipc -p "$abs_exec_path" call
 
-# --- Autostart ---
-exec-once = env $env_prefix quickshell -p "$abs_exec_path"
+# --- Autostart (single compositor-driven launch via flock-guarded obriy-launch.sh) ---
+exec-once = $launcher_cmd
 
 # --- Obriy Core Keybinds (explicit modifiers, no user variable dependency) ---
 unbind = SUPER, C
@@ -1937,10 +1944,15 @@ keep_existing = sys.argv[5] == "1"
 conflict_re = re.compile(
     r"^\s*exec(?:-once)?\s*=.*(?:"
     r"\b(?:caelestia|waybar|ags|astal|hyprpanel|swaync|dunst|mako|eww|"
-    r"hyprpaper|swww-daemon|ironbar|ashell|swaybar|yambar|fnott|noctalia|dms)\b"
+    r"hyprpaper|swaybg|wpaperd|mpvpaper|swww-daemon|nwg-dock-hyprland|"
+    r"ironbar|ashell|swaybar|yambar|fnott|noctalia|dms)\b"
     r"|\bqs\s+-c\s+\S+"
     r"|\bquickshell\s+-c\s+\S+"
     r")",
+    re.IGNORECASE,
+)
+legacy_qsua_exec_re = re.compile(
+    r"^\s*exec(?:-once)?\s*=.*(?:\bqsua\b|\bobriy-launch\.sh\b|\bquickshell\b.*shell\.qml)",
     re.IGNORECASE,
 )
 source_obriy_re = re.compile(
@@ -1963,7 +1975,6 @@ legacy_qsua_bind_re = re.compile(
     r"^\s*(?:bind[a-z]*|unbind)\s*=.*(?:\$qsua_ipc|\bqsua\s+ipc\b|quickshellua\.conf)",
     re.IGNORECASE,
 )
-legacy_qs_re = re.compile(r"^\s*exec(?:-once)?\s*=.*\bquickshell\b.*shell\.qml", re.IGNORECASE)
 
 conf_files = []
 for root_dir, _dirs, files in os.walk(hypr_dir):
@@ -1990,8 +2001,8 @@ if not keep_existing:
         changed = False
         for line in orig_lines:
             stripped = line.lstrip()
-            if not stripped.startswith("#") and (conflict_re.match(line) or legacy_qs_re.match(line)):
-                new_lines.append("# [disabled by Obriy] " + line)
+            if not stripped.startswith("#") and conflict_re.match(line):
+                new_lines.append("# [obriy-disabled] " + line)
                 commented_items.append((p, line.strip()))
                 changed = True
             else:
@@ -2022,6 +2033,8 @@ for line in main_lines:
             in_legacy_ws_block = False
         continue
     if source_obriy_re.match(line) or tail_header_re.match(line) or legacy_qsua_bind_re.match(line):
+        continue
+    if not line.lstrip().startswith("#") and legacy_qsua_exec_re.match(line):
         continue
     cleaned.append(line)
 
@@ -2063,25 +2076,75 @@ reload_hyprland_if_running() {
     fi
 }
 
+configure_sway_and_niri_autostart() {
+    local launcher_path="$TARGET/scripts/obriy-launch.sh"
+    local launcher_flag=""
+    [ "$NO_CONFLICTS" -eq 1 ] && launcher_flag=" --keep-other-shells"
+
+    # Sway drop-in (`~/.config/sway/config.d/90-obriy-autostart.conf`) when Sway config exists
+    local sway_dir="$XDG_CONFIG_CANON/sway"
+    local sway_conf="$sway_dir/config"
+    if [ -f "$sway_conf" ] && [ -w "$sway_dir" ]; then
+        mkdir -p -- "$sway_dir/config.d"
+        local sway_dropin="$sway_dir/config.d/90-obriy-autostart.conf"
+        cat > "$sway_dropin" <<EOF
+# Obriy — Sway Autostart (generated by Obriy install.sh)
+exec "$launcher_path"$launcher_flag
+EOF
+        say "Generated Sway autostart drop-in: $sway_dropin"
+    fi
+
+    # Niri (`~/.config/niri/config.kdl`) idempotent `spawn-at-startup` entry
+    local niri_conf="$XDG_CONFIG_CANON/niri/config.kdl"
+    if [ -f "$niri_conf" ] && [ -w "$niri_conf" ] && command -v python3 >/dev/null 2>&1; then
+        python3 - "$niri_conf" "$launcher_path" "$NO_CONFLICTS" <<'PYEOF'
+import os, re, shutil, sys
+conf_path, launcher, keep_other = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+with open(conf_path, "r", encoding="utf-8", errors="replace") as f:
+    lines = f.readlines()
+
+marker_re = re.compile(r"obriy-launch\.sh|\[obriy-autostart\]", re.IGNORECASE)
+cleaned = [l for l in lines if not marker_re.search(l)]
+while cleaned and cleaned[-1].strip() == "":
+    cleaned.pop()
+if cleaned and not cleaned[-1].endswith("\n"):
+    cleaned[-1] += "\n"
+
+if keep_other:
+    entry = f'spawn-at-startup "{launcher}" "--keep-other-shells" // [obriy-autostart]\n'
+else:
+    entry = f'spawn-at-startup "{launcher}" // [obriy-autostart]\n'
+
+final_lines = cleaned + ["\n", entry]
+if final_lines != lines:
+    bak = conf_path + ".obriy.bak"
+    if not os.path.exists(bak):
+        shutil.copy2(conf_path, bak)
+    with open(conf_path, "w", encoding="utf-8") as f:
+        f.writelines(final_lines)
+PYEOF
+        say "Updated Niri autostart in: $niri_conf"
+    fi
+}
+
 install_systemd_user_unit() {
     if [ "$INIT_SYSTEM" != "systemd" ] || ! command -v systemctl >/dev/null 2>&1; then
-        say "Init system is '$INIT_SYSTEM': skipping systemd user unit (Hyprland autostart handles launch)."
+        say "Init system is '$INIT_SYSTEM': skipping systemd user unit (compositor autostart handles launch)."
         return 0
     fi
     local unit_dir="$XDG_CONFIG_CANON/systemd/user"
-    local unit_file="$unit_dir/quickshellua.service"
-    local env_prefix=""
-    env_prefix=$(build_quickshell_env_prefix)
+    local unit_file="$unit_dir/obriy.service"
     mkdir -p -- "$unit_dir"
     cat > "$unit_file" <<EOF
 [Unit]
-Description=QuickShellUA Desktop Shell
+Description=Obriy Wayland Desktop Shell
 PartOf=graphical-session.target
 After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/env $env_prefix quickshell -p "$TARGET/shell.qml"
+ExecStart="$TARGET/scripts/obriy-launch.sh"
 Restart=on-failure
 RestartSec=2
 
@@ -2089,15 +2152,18 @@ RestartSec=2
 WantedBy=graphical-session.target
 EOF
     systemctl --user daemon-reload >/dev/null 2>&1 || true
-    say "Installed systemd user unit: $unit_file"
+    say "Installed optional systemd user unit (disabled by default to avoid double-launch): $unit_file"
 }
 
 _start_quickshell_process() {
     local env_prefix=$1
-    local unit_file="$XDG_CONFIG_CANON/systemd/user/quickshellua.service"
-    if [ "$INIT_SYSTEM" = "systemd" ] && [ -f "$unit_file" ] && command -v systemctl >/dev/null 2>&1 \
-            && systemctl --user is-enabled --quiet quickshellua.service 2>/dev/null; then
-        systemctl --user restart quickshellua.service >/dev/null 2>&1 || true
+    local launcher="$TARGET/scripts/obriy-launch.sh"
+    if [ -x "$launcher" ]; then
+        if [ "$NO_CONFLICTS" -eq 1 ]; then
+            "$launcher" --detach --keep-other-shells >/dev/null 2>&1 || true
+        else
+            "$launcher" --detach >/dev/null 2>&1 || true
+        fi
     else
         # shellcheck disable=SC2086
         nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null &
@@ -2225,6 +2291,7 @@ if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ]; then
     fi
 elif [ "$NO_AUTOSTART" -eq 0 ]; then
     ensure_hypr_workspace_binds
+    configure_sway_and_niri_autostart
 fi
 
 if [ "$NO_LAUNCH" -eq 0 ]; then

@@ -63,8 +63,9 @@ assert_contains "$STATE_FILE" "target=$TARGET"
 assert_contains "$TARGET/.quickshellua-manifest" "  shell.qml"
 assert_contains "$TARGET/.quickshellua-manifest" "# binary  "
 assert_contains "$HYPR_CONF" "source = ~/.config/hypr/obriy-binds.conf"
-assert_contains "$HYPR_CONF" "# [disabled by Obriy] exec-once = waybar"
-assert_contains "$HYPR_CONF_MOD" "quickshell -p \"$TARGET/shell.qml\""
+assert_contains "$HYPR_CONF" "# [obriy-disabled] exec-once = waybar"
+assert_contains "$HYPR_CONF_MOD" "exec-once = \"$TARGET/scripts/obriy-launch.sh\""
+assert_file_exists "$TARGET/scripts/obriy-launch.sh"
 assert_file_exists "$HYPR_CONF.obriy.bak"
 
 # -----------------------------------------------------------------------
@@ -101,6 +102,7 @@ assert_contains "$TARGET/ai_secrets.json" "secret-keep"
 assert_contains "$TARGET/palette.json" "#abcdef"
 assert_file_missing "$HYPR_CONF_MOD"
 assert_contains "$HYPR_CONF" "exec-once = waybar"
+assert_not_contains "$HYPR_CONF" "[obriy-disabled]"
 assert_not_contains "$HYPR_CONF" "[disabled by Obriy]"
 assert_not_contains "$HYPR_CONF" "Obriy"
 assert_not_contains "$HYPR_CONF" "obriy-binds.conf"
@@ -218,7 +220,7 @@ env HOME="$XDG_CONF_CASE/home" \
     >"$TMP_ROOT/custom-conf-install.log" 2>&1
 assert_file_exists "$XDG_CONF_CASE/config/hypr/obriy-binds.conf"
 assert_contains "$XDG_CONF_CASE/config/hypr/obriy-binds.conf" \
-    "quickshell -p \"$XDG_CONF_CASE/config/quickshell/shell.qml\""
+    "exec-once = \"$XDG_CONF_CASE/config/quickshell/scripts/obriy-launch.sh\" --keep-other-shells"
 assert_not_contains "$XDG_CONF_CASE/config/hypr/obriy-binds.conf" \
     "$XDG_CONF_CASE/home/.config/quickshell/shell.qml"
 assert_contains "$XDG_CONF_CASE/config/hypr/hyprland.conf" \

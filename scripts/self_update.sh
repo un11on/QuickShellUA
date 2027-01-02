@@ -513,6 +513,13 @@ case "${1:-status}" in
         fi
         cmd_rollback
         ;;
+    restart)
+        if [[ -x "${SHELL_DIR}/scripts/obriy-launch.sh" ]]; then
+            exec "${SHELL_DIR}/scripts/obriy-launch.sh" --detach
+        fi
+        printf 'ERROR|launcher_missing|Missing scripts/obriy-launch.sh\n'
+        exit 1
+        ;;
     *)
         printf '{"ok":false,"error":"unknown_command"}\n'
         exit 1

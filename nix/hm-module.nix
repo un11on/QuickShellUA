@@ -67,9 +67,10 @@ in
 
     systemd.user.services.quickshellua = lib.mkIf cfg.systemd.enable {
       Unit = {
-        Description = "QuickShellUA desktop shell";
+        Description = "Obriy desktop shell";
         PartOf = [ "graphical-session.target" ];
         After = [ "graphical-session.target" ];
+        ConditionEnvironment = "WAYLAND_DISPLAY";
         StartLimitBurst = 5;
         StartLimitIntervalSec = 30;
       };

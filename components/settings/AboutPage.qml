@@ -13,7 +13,17 @@ Item {
     id: root
 
     readonly property string selfUpdateScript: Quickshell.shellDir + "/scripts/self_update.sh"
+    readonly property string launcherScript: Quickshell.shellDir + "/scripts/obriy-launch.sh"
     readonly property string profileIoScript: Quickshell.shellDir + "/scripts/profile_io.py"
+
+    function restartShell() {
+        Quickshell.execDetached([
+            "sh", "-c",
+            "sleep 0.15; exec \"$1\" --detach",
+            "--",
+            root.launcherScript
+        ])
+    }
     readonly property double autoCheckIntervalMs: 24 * 60 * 60 * 1000 // 24 hours
 
     property string updateState: "idle" // idle | checking | up_to_date | update_available | error
@@ -803,6 +813,13 @@ Item {
                                 label: I18n.t("settings.aboutpage.open_release")
                                 primary: false
                                 onClicked: Qt.openUrlExternally(root.releaseUrl)
+                            }
+
+                            StudioButton {
+                                label: I18n.t("powerpanel.restart")
+                                primary: false
+                                enabled: !root.updating && !root.rollingBack
+                                onClicked: root.restartShell()
                             }
                         }
 

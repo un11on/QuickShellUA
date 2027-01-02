@@ -11,8 +11,8 @@
 //   (or enable `programs.quickshellua.enable = true` in Home Manager).
 // ============================================================================
 
-// Start Obriy once on Niri startup (skipped if systemd user unit runs)
-spawn-at-startup "sh" "-c" "systemctl --user is-active --quiet quickshellua.service 2>/dev/null || pgrep -x quickshell >/dev/null || quickshell -p \"$HOME/.config/quickshell/shell.qml\""
+// Start Obriy once on Niri startup via idempotent launcher (flock + WAYLAND_DISPLAY wait + conflict cleanup)
+spawn-at-startup "sh" "-c" "exec \"$HOME/.config/quickshell/scripts/obriy-launch.sh\""
 
 binds {
     // --- Obriy Shell Overlays ---
