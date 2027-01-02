@@ -43,16 +43,16 @@ assert_universal_result() {
     assert_eq "source = ~/.config/hypr/obriy-binds.conf" "$last_line" \
         "source = ~/.config/hypr/obriy-binds.conf is strictly the last line"
 
-    assert_not_contains "$obriy_conf" '$mainMod'
-    assert_not_contains "$obriy_conf" '$qsua_ipc'
+    assert_not_contains "$obriy_conf" "\$mainMod"
+    assert_not_contains "$obriy_conf" "\$qsua_ipc"
     for key in C D A S Z X L Escape F1 1 2 3 4 5 6 7 8 9 0 Tab; do
         assert_contains "$obriy_conf" "unbind = SUPER, $key"
     done
     assert_contains "$obriy_conf" "unbind = ALT, Tab"
     assert_contains "$obriy_conf" "unbind = ALT SHIFT, Tab"
-    assert_contains "$obriy_conf" 'bind = SUPER, C,      exec, $obriy_ipc clipboard toggle'
-    assert_contains "$obriy_conf" 'bind = SUPER, Z,      exec, $obriy_ipc dashboard toggle'
-    assert_contains "$obriy_conf" 'bind = SUPER, X,      exec, $obriy_ipc desktopicons toggle'
+    assert_contains "$obriy_conf" "bind = SUPER, C,      exec, \$obriy_ipc clipboard toggle"
+    assert_contains "$obriy_conf" "bind = SUPER, Z,      exec, \$obriy_ipc dashboard toggle"
+    assert_contains "$obriy_conf" "bind = SUPER, X,      exec, \$obriy_ipc desktopicons toggle"
 }
 
 # 1) CachyOS-style config with external source + $mainMod + conflicting C bind
@@ -70,7 +70,7 @@ EOF
 run_case "$C1" "$TMP_ROOT/cachyos.log"
 assert_universal_result "$C1/home/.config/hypr"
 assert_contains "$C1/home/.config/hypr/hyprland.conf" 'source = ~/.config/hypr/config/keybinds.conf'
-assert_contains "$C1/home/.config/hypr/hyprland.conf" 'bind = $mainMod, Return, exec, kitty'
+assert_contains "$C1/home/.config/hypr/hyprland.conf" "bind = \$mainMod, Return, exec, kitty"
 
 # 2) Reinstall / migration over legacy QuickShellUA config + inline workspace block
 C2="$TMP_ROOT/migrate"
@@ -89,7 +89,7 @@ run_case "$C2" "$TMP_ROOT/migrate1.log"
 run_case "$C2" "$TMP_ROOT/migrate2.log"
 assert_universal_result "$C2/home/.config/hypr"
 assert_file_missing "$C2/home/.config/hypr/quickshellua.conf"
-assert_not_contains "$C2/home/.config/hypr/hyprland.conf" '$qsua_ipc'
+assert_not_contains "$C2/home/.config/hypr/hyprland.conf" "\$qsua_ipc"
 assert_contains "$C2/home/.config/hypr/hyprland.conf" 'bind = SUPER, Return, exec, alacritty'
 
 printf 'obriy_universal_binds: PASS\n'

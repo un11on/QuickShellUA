@@ -40,12 +40,12 @@ esac
 for key in C D A S Z X L Escape F1; do
     assert_contains "$OBRIY_CONF" "unbind = SUPER, $key"
 done
-assert_contains "$OBRIY_CONF" 'bind = SUPER, C,      exec, $obriy_ipc clipboard toggle'
-assert_contains "$OBRIY_CONF" 'bind = SUPER, D,      exec, $obriy_ipc palette toggle'
-assert_contains "$OBRIY_CONF" 'bind = SUPER, A,      exec, $obriy_ipc wallpaper toggle'
-assert_contains "$OBRIY_CONF" 'bind = SUPER, S,      exec, $obriy_ipc sidebar toggle'
-assert_contains "$OBRIY_CONF" 'bind = SUPER, Z,      exec, $obriy_ipc dashboard toggle'
-assert_contains "$OBRIY_CONF" 'bind = SUPER, X,      exec, $obriy_ipc desktopicons toggle'
+assert_contains "$OBRIY_CONF" "bind = SUPER, C,      exec, \$obriy_ipc clipboard toggle"
+assert_contains "$OBRIY_CONF" "bind = SUPER, D,      exec, \$obriy_ipc palette toggle"
+assert_contains "$OBRIY_CONF" "bind = SUPER, A,      exec, \$obriy_ipc wallpaper toggle"
+assert_contains "$OBRIY_CONF" "bind = SUPER, S,      exec, \$obriy_ipc sidebar toggle"
+assert_contains "$OBRIY_CONF" "bind = SUPER, Z,      exec, \$obriy_ipc dashboard toggle"
+assert_contains "$OBRIY_CONF" "bind = SUPER, X,      exec, \$obriy_ipc desktopicons toggle"
 
 # Workspace unbind + bind pairs (1..9, 0, Tab)
 for key in 1 2 3 4 5 6 7 8 9; do
