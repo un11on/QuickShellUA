@@ -1042,7 +1042,7 @@ PopupWindow {
                                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
                                                 : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
                                             border.color: Theme.accent
-                                            border.width: DisplayScaleService.hairline
+                                            border.width: DisplayScaleService.activeHairline
 
                                             Text {
                                                 id: manualSearchTxt
@@ -1074,7 +1074,7 @@ PopupWindow {
                                             radius: 8
                                             color: retryMa.containsMouse ? Theme.glassCardHover : Theme.bgSurface
                                             border.color: retryMa.containsMouse ? Theme.glassBorderFocus : Theme.glassBorder
-                                            border.width: DisplayScaleService.hairline
+                                            border.width: DisplayScaleService.activeHairline
 
                                             Text {
                                                 id: retryTxt

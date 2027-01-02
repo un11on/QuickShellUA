@@ -714,16 +714,26 @@ pub fn parse_track_queries(raw_artist: &str, raw_title: &str, player: &str) -> P
 
     let (primary_artist, primary_title) = match (&split, uploader_suspect) {
         (Some((pa, pt)), true) => {
-            // Parsed heading wins first, then swapped orientation (handles
-            // "Title - Artist" SoundCloud uploads), then raw metadata fallbacks.
+            // Parsed heading wins first, then stage-name aliases (e.g. Хаски -> husky),
+            // then swapped orientation (handles "Title - Artist" SoundCloud uploads),
+            // then raw metadata fallbacks.
             push_unique_pair(&mut query_pairs, pa, pt);
+            for alias in lookup_artist_aliases(pa).into_iter().take(1) {
+                push_unique_pair(&mut query_pairs, &alias, pt);
+            }
             push_unique_pair(&mut query_pairs, pt, pa);
-            if !clean_raw_artist.is_empty() {
+            if !clean_raw_artist.is_empty() && !artist_is_handle {
                 push_unique_pair(&mut query_pairs, &clean_raw_artist, pt);
                 push_unique_pair(&mut query_pairs, &clean_raw_artist, &clean_raw_title);
             }
             push_unique_pair(&mut query_pairs, pa, &clean_raw_title);
+            if !clean_raw_artist.is_empty() && artist_is_handle {
+                push_unique_pair(&mut query_pairs, &clean_raw_artist, pt);
+            }
             push_unique(&mut artist_variants, pa.clone());
+            for alias in lookup_artist_aliases(pa) {
+                push_unique(&mut artist_variants, alias);
+            }
             push_unique(&mut title_variants, pt.clone());
             push_unique(&mut artist_variants, pt.clone());
             push_unique(&mut title_variants, pa.clone());
@@ -2716,9 +2726,10 @@ mod tests {
         assert!(meta.uploader_suspect);
         assert_eq!(meta.primary_artist, "Хаски");
         assert_eq!(meta.primary_title, "Мультики");
-        // Both orientations are tried, parsed pair first.
+        // Both orientations and stage-name alias are in top 3 queries, parsed pair first.
         assert_eq!(meta.query_pairs.first().unwrap().0, "Хаски");
-        assert!(meta.query_pairs.iter().any(|(a, t)| a == "Мультики" && t == "Хаски"));
+        assert!(meta.query_pairs.iter().take(3).any(|(a, t)| a == "husky" && t == "Мультики"));
+        assert!(meta.query_pairs.iter().take(3).any(|(a, t)| a == "Мультики" && t == "Хаски"));
 
         // Browser player + heading triggers suspect detection even with a "normal" artist.
         let browser = parse_track_queries(
