@@ -1838,57 +1838,8 @@ ShellRoot {
     }
 
     // =========================================================================
-    // First-Run Onboarding (IdleLazyLoader: 0 RAM / 0% CPU when settings.json exists)
+    // First-Run Onboarding removed: Obriy launches directly into Desert Gold.
     // =========================================================================
-    IdleLazyLoader {
-        id: onboardingLoader
-        sourceUrl: "components/FirstRunOnboarding.qml"
-        wanted: onboardingManager._wantOpen
-        unloadDelay: 800
-        isItemIdle: function(item) { return !item.shown && !item.closing }
-        onItemLoaded: function(loadedItem) {
-            onboardingManager._apply()
-        }
-    }
-    Connections {
-        target: onboardingLoader.item
-        function onShownChanged() { onboardingManager._sync() }
-    }
-    QtObject {
-        id: onboardingManager
-        property bool _wantOpen: Config.isFirstRun
-        readonly property bool shown: onboardingLoader.item ? onboardingLoader.item.shown : false
-        readonly property bool loaded: onboardingLoader.loaded
-
-        function _apply() {
-            if (!onboardingLoader.item) return
-            if (_wantOpen) onboardingLoader.item.open()
-            else onboardingLoader.item.close()
-        }
-        function _sync() {
-            if (!onboardingLoader.item) return
-            if (!onboardingLoader.item.shown) {
-                _wantOpen = false
-            }
-        }
-        function open() {
-            _wantOpen = true
-            if (onboardingLoader.item)
-                _apply()
-        }
-        function close() {
-            _wantOpen = false
-            if (onboardingLoader.item)
-                onboardingLoader.item.close()
-        }
-    }
-    Connections {
-        target: Config
-        function onIsFirstRunChanged() {
-            if (Config.isFirstRun)
-                onboardingManager.open()
-        }
-    }
 
     // =========================================================================
     // Keystroke Visualizer (IdleLazyLoader: 0 RAM / 0 evdev fds when disabled)
@@ -2623,37 +2574,38 @@ ShellRoot {
         }
     }
 
-    // IPC для First-Run Onboarding: quickshell ipc call onboarding <open|close|status>
+    // IPC stub for onboarding (welcome screen intentionally disabled)
     IpcHandler {
         target: "onboarding"
 
         function open(): string {
-            onboardingManager.open()
             return JSON.stringify({
                 ok: true,
-                wanted: onboardingManager._wantOpen,
-                loaded: onboardingManager.loaded,
-                shown: onboardingManager.shown
+                disabled: true,
+                wanted: false,
+                loaded: false,
+                shown: false
             })
         }
 
         function close(): string {
-            onboardingManager.close()
             return JSON.stringify({
                 ok: true,
-                wanted: onboardingManager._wantOpen,
-                loaded: onboardingManager.loaded,
-                shown: onboardingManager.shown
+                disabled: true,
+                wanted: false,
+                loaded: false,
+                shown: false
             })
         }
 
         function status(): string {
             return JSON.stringify({
-                wanted: onboardingManager._wantOpen,
-                loaded: onboardingManager.loaded,
-                shown: onboardingManager.shown,
-                isFirstRun: Config.isFirstRun,
-                onboardingCompleted: Config.onboardingCompleted
+                disabled: true,
+                wanted: false,
+                loaded: false,
+                shown: false,
+                isFirstRun: false,
+                onboardingCompleted: true
             })
         }
     }

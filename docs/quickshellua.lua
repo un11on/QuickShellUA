@@ -41,12 +41,19 @@ local function qsua_bind_global(key, shortcut_name, fallback_cmd, opts)
     end
 end
 
+-- --- Hyprland Wallpaper Hygiene (hide built-in blue Hyprland logo/wallpaper) ---
+if hl.config then
+    pcall(hl.config, "misc:disable_hyprland_logo", true)
+    pcall(hl.config, "misc:force_default_wallpaper", 0)
+end
+
 -- --- Autostart (single compositor-driven launch via obriy-launch.sh: flock + WAYLAND_DISPLAY wait + conflict cleanup) ---
 hl.on("hyprland.start", function()
     hl.exec_cmd('if [ -x "' .. launcher_path .. '" ]; then exec "' .. launcher_path .. '"; else exec env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"; fi')
 end)
 
 -- --- Shell Keybinds (Obriy canonical layout; Zero-CLI GlobalShortcuts with IPC fallback) ---
+pcall(hl.unbind, "SUPER + V")
 qsua_bind_exec("SUPER + C",           ipc .. "clipboard toggle")
 qsua_bind_global("SUPER + D",         "palette-toggle",    ipc .. "palette toggle")
 qsua_bind_global("SUPER + A",         "wallpaper-picker",  ipc .. "wallpaper toggle")

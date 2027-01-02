@@ -68,6 +68,10 @@ bindsym $mod+Shift+s exec $ipc shot open region
         self.assertIn("Mute", by_combo)
         self.assertIn("Super + Shift + S", by_combo)
 
+    def test_hypr_code_workspace_aliases(self):
+        self.assertEqual(pk.split_combo("SUPER + code:10"), ["Super", "1"])
+        self.assertEqual(pk.split_combo("SUPER SHIFT + code:19"), ["Super", "Shift", "0"])
+
 
 if __name__ == "__main__":
     unittest.main()

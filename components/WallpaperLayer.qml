@@ -287,6 +287,14 @@ Scope {
                             WallpaperService.reportLayerError(wallWin.screenName, wallWin.targetPath)
                             if (wallWin.waitingForNew || wallWin.transitioning)
                                 wallWin._finishTransition()
+                            // Fall back to Obriy's bundled wallpaper if a saved path is missing/unreadable
+                            var fallbackUrl = WallpaperService.defaultWallpaperPath !== ""
+                                ? WallpaperService.toImageUrl(WallpaperService.defaultWallpaperPath)
+                                : ""
+                            if (fallbackUrl !== "" && String(source) !== fallbackUrl) {
+                                wallWin.displayedUrl = fallbackUrl
+                                newImg.source = fallbackUrl
+                            }
                         }
                     }
                 }

@@ -36,8 +36,12 @@ case "$LAST_LINE" in
     *) fail "expected last non-empty line to source obriy-binds.conf, got: $LAST_LINE" ;;
 esac
 
-# Core Obriy unbind + bind pairs
-for key in C D A S Z X L Escape F1; do
+# Wallpaper hygiene (prevent Hyprland's built-in blue logo/wallpaper)
+assert_contains "$OBRIY_CONF" "disable_hyprland_logo = true"
+assert_contains "$OBRIY_CONF" "force_default_wallpaper = 0"
+
+# Core Obriy unbind + bind pairs (including explicit unbind of SUPER, V)
+for key in C V D A S Z X L Escape F1; do
     assert_contains "$OBRIY_CONF" "unbind = SUPER, $key"
 done
 assert_contains "$OBRIY_CONF" "bind = SUPER, C,      exec, \$obriy_ipc clipboard toggle"
@@ -46,18 +50,25 @@ assert_contains "$OBRIY_CONF" "bind = SUPER, A,      exec, \$obriy_ipc wallpaper
 assert_contains "$OBRIY_CONF" "bind = SUPER, S,      exec, \$obriy_ipc sidebar toggle"
 assert_contains "$OBRIY_CONF" "bind = SUPER, Z,      exec, \$obriy_ipc dashboard toggle"
 assert_contains "$OBRIY_CONF" "bind = SUPER, X,      exec, \$obriy_ipc desktopicons toggle"
+assert_eq "0" "$(grep -Ec '^\s*bind[a-z]*\s*=\s*SUPER,\s*V\b' "$OBRIY_CONF")" \
+    "no bind on SUPER, V"
 
-# Workspace unbind + bind pairs (1..9, 0, Tab)
-for key in 1 2 3 4 5 6 7 8 9; do
-    assert_contains "$OBRIY_CONF" "unbind = SUPER, $key"
-    assert_contains "$OBRIY_CONF" "bind = SUPER, $key, workspace, $key"
-    assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, $key"
-    assert_contains "$OBRIY_CONF" "bind = SUPER SHIFT, $key, movetoworkspace, $key"
+# Workspace unbind (both 1..0 and code:10..19) + bind via physical codes code:10..19
+for i in 1 2 3 4 5 6 7 8 9; do
+    code=$((9 + i))
+    assert_contains "$OBRIY_CONF" "unbind = SUPER, $i"
+    assert_contains "$OBRIY_CONF" "unbind = SUPER, code:$code"
+    assert_contains "$OBRIY_CONF" "bind = SUPER, code:$code, workspace, $i"
+    assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, $i"
+    assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, code:$code"
+    assert_contains "$OBRIY_CONF" "bind = SUPER SHIFT, code:$code, movetoworkspace, $i"
 done
 assert_contains "$OBRIY_CONF" "unbind = SUPER, 0"
-assert_contains "$OBRIY_CONF" "bind = SUPER, 0, workspace, 10"
+assert_contains "$OBRIY_CONF" "unbind = SUPER, code:19"
+assert_contains "$OBRIY_CONF" "bind = SUPER, code:19, workspace, 10"
 assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, 0"
-assert_contains "$OBRIY_CONF" "bind = SUPER SHIFT, 0, movetoworkspace, 10"
+assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, code:19"
+assert_contains "$OBRIY_CONF" "bind = SUPER SHIFT, code:19, movetoworkspace, 10"
 assert_contains "$OBRIY_CONF" "unbind = SUPER, Tab"
 assert_contains "$OBRIY_CONF" "bind = SUPER, Tab,       workspace, e+1"
 assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, Tab"
@@ -89,7 +100,7 @@ env HOME="$SKIP_CASE/home" \
     >"$TMP_ROOT/skip-binds.log" 2>&1
 assert_contains "$TMP_ROOT/skip-binds.log" "Skipping Hyprland workspace keybinds (--skip-hypr-binds)."
 assert_file_exists "$SKIP_OBRIY"
-assert_not_contains "$SKIP_OBRIY" "bind = SUPER, 1, workspace, 1"
+assert_not_contains "$SKIP_OBRIY" "bind = SUPER, code:10, workspace, 1"
 assert_not_contains "$SKIP_CONF" "QuickShellUA workspace binds"
 
 printf 'workspace_binds_conf: PASS\n'

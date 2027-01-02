@@ -18,8 +18,8 @@ QtObject {
             "screenshotMode": false,
             // Режим показу на відео (OBS): вимикає no_screen_share, авто-DND та автоблюр.
             "videoShowcaseMode": false,
-            // Чи завершено майстер першого запуску.
-            "onboardingCompleted": false
+            // Майстер першого запуску вимкнено: оболонка стартує одразу на готовий робочий стіл.
+            "onboardingCompleted": true
         },
         "Typography": {
             // clean | bold_ui | serif_bold | expressive | mono | mono_bold | serif_clean | condensed | soft_ui | expressive_bold
@@ -451,7 +451,7 @@ QtObject {
     property string _legacyMigrateBuf: ""
     property var _pendingSetProps: []
     signal initialLoadCompleted()
-    // True ONLY when settings.json did not exist on startup (or onboarding was left incomplete on first run).
+    // First-run onboarding modal is disabled; Obriy starts directly into Desert Gold desktop.
     property bool isFirstRun: false
     readonly property string lastGoodBackupPath: root.configPath + ".last-good.bak"
 
@@ -467,14 +467,13 @@ QtObject {
 
     function _completeInitialLoad(parsed, fromBackup, rawValidText) {
         if (parsed && typeof parsed === "object") {
-            var explicitIncomplete = (parsed.Interface && parsed.Interface.onboardingCompleted === false)
             root.settings = root.mergeDefaults(root._migrateLegacy(parsed), root.defaults)
-            root.isFirstRun = explicitIncomplete
+            root.isFirstRun = false
             if (!fromBackup && rawValidText && rawValidText.trim() !== "") {
                 lastGoodFile.setText(rawValidText)
             }
         } else {
-            root.isFirstRun = true
+            root.isFirstRun = false
             root.settings = root._deepClone(root.defaults)
         }
         root._lastGoodBackupTried = false
@@ -622,13 +621,38 @@ QtObject {
     // (в нём появится background), повторная миграция не сработает и
     // осознанное значение 0 сохранится.
     function _migrateLegacy(parsed) {
-        // Existing users upgrading with an already-saved settings.json without onboardingCompleted
-        // must NOT trigger first-run onboarding automatically.
+        // First-run onboarding modal is disabled across all installs/upgrades.
+        // If an unfinished v3.0.0 first-run settings.json left the untouched legacy blue Mocha
+        // default behind (onboardingCompleted === false, activeTheme === "", exact Mocha hexes),
+        // seamlessly upgrade it to Obriy's default Desert Gold palette without touching user themes.
         if (parsed && typeof parsed === "object") {
+            var hadUnfinishedOnboarding = (parsed.Interface && parsed.Interface.onboardingCompleted === false)
             if (!parsed.Interface || typeof parsed.Interface !== "object")
                 parsed.Interface = {}
-            if (parsed.Interface.onboardingCompleted === undefined)
-                parsed.Interface.onboardingCompleted = true
+            parsed.Interface.onboardingCompleted = true
+
+            if (hadUnfinishedOnboarding && parsed.Theme && typeof parsed.Theme === "object") {
+                var actTheme = String(parsed.Theme.activeTheme || "").trim()
+                var bgLow = String(parsed.Theme.background || "").toLowerCase()
+                var surfLow = String(parsed.Theme.surface || "").toLowerCase()
+                var accLow = String(parsed.Theme.accent || "").toLowerCase()
+                if (actTheme === "" && bgLow === "#11111b" && surfLow === "#313244" && accLow === "#89b4fa") {
+                    parsed.Theme.background = defaults.Theme.background
+                    parsed.Theme.surface = defaults.Theme.surface
+                    parsed.Theme.accent = defaults.Theme.accent
+                    parsed.Theme.secondaryAccent = defaults.Theme.secondaryAccent
+                    parsed.Theme.text = defaults.Theme.text
+                    parsed.Theme.secondaryText = defaults.Theme.secondaryText
+                    parsed.Theme.border = defaults.Theme.border
+                    parsed.Theme.success = defaults.Theme.success
+                    parsed.Theme.warning = defaults.Theme.warning
+                    parsed.Theme.error = defaults.Theme.error
+                    parsed.Theme.opacity = defaults.Theme.opacity
+                    parsed.Theme.gradientColor1 = defaults.Theme.gradientColor1
+                    parsed.Theme.gradientColor2 = defaults.Theme.gradientColor2
+                    parsed.Theme.activeTheme = defaults.Theme.activeTheme
+                }
+            }
         }
         // Main Dashboard видалено: прибираємо застарілі секції зі старих конфігів.
         if (parsed) {

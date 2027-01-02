@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# QuickShellUA one-line installer bootstrap (fail-closed source archive check).
+# Obriy one-line installer bootstrap.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/un11on/QuickShellUA/main/install/get.sh | bash
-#   curl -fsSL .../install/get.sh | bash -s -- --version v2.1.0 --no-deps
-#   curl -fsSL .../install/get.sh | QSUA_VERSION=v2.1.0 bash
+#   curl -fsSL https://raw.githubusercontent.com/un11on/Obriy/main/install/get.sh | bash
+#   curl -fsSL .../install/get.sh | bash -s -- --branch main --no-deps
+#   curl -fsSL .../install/get.sh | bash -s -- --version latest --no-deps
+#   curl -fsSL .../install/get.sh | bash -s -- --version v3.0.0 --no-deps
+#   curl -fsSL .../install/get.sh | OBRIY_VERSION=v3.0.0 bash
 #
-# All options except --version are forwarded verbatim to install.sh.
+# By default, downloads the latest `main` branch snapshot so users always get
+# current defaults, themes, wallpapers, and keybinds. Passing --version TAG
+# (or --version latest) switches to fail-closed SHA-256 verified GitHub
+# release archives. All other options are forwarded verbatim to install.sh.
 set -euo pipefail
 export LC_ALL=C
 
-REPO="un11on/QuickShellUA"
-VERSION="${QSUA_VERSION:-}"
+REPO="${OBRIY_REPO:-un11on/Obriy}"
+BRANCH="${OBRIY_BRANCH:-main}"
+VERSION="${OBRIY_VERSION:-${QSUA_VERSION:-}}"
 INSTALL_ARGS=()
 
 say() { printf '==> %s\n' "$*"; }
@@ -27,14 +33,19 @@ curl_fetch() {
 
 usage() {
     cat <<'EOF'
-Usage: install/get.sh [--version TAG] [install.sh options...]
+Usage: install/get.sh [--branch BRANCH] [--version TAG|latest] [install.sh options...]
 
-Downloads the QuickShellUA source release archive, verifies its SHA-256
-checksum fail-closed, and runs install.sh from the verified archive.
+Downloads Obriy from GitHub and runs install.sh.
+
+By default, installs from the latest `main` branch archive so you always
+receive the current defaults, wallpaper, and keybinds. When --version is
+provided, downloads the release archive and verifies its SHA-256 checksum
+fail-closed before running install.sh.
 
 Options:
-  --version TAG|VERSION   Pin a release tag (e.g. v2.1.0 or 2.1.0).
-                          Defaults to QSUA_VERSION or the latest GitHub release.
+  --branch BRANCH         Install from a Git branch (default: main).
+  --version TAG|latest    Pin a release tag (e.g. v3.0.0, 3.0.0, or latest)
+                          with fail-closed SHA-256 verification.
   -h, --help              Show this help.
 
 Any other argument is forwarded to install.sh (e.g. --no-deps, --dry-run,
@@ -44,8 +55,17 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --branch)
+            [ $# -ge 2 ] || die "--branch needs a value (e.g. main)"
+            BRANCH=$2
+            shift 2
+            ;;
+        --branch=*)
+            BRANCH=${1#*=}
+            shift
+            ;;
         --version)
-            [ $# -ge 2 ] || die "--version needs a value (e.g. v2.1.0)"
+            [ $# -ge 2 ] || die "--version needs a value (e.g. latest or v3.0.0)"
             VERSION=$2
             shift 2
             ;;
@@ -64,18 +84,21 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ -n "$VERSION" ]; then
+if [ -n "$BRANCH" ] && [[ ! "$BRANCH" =~ ^[0-9A-Za-z._/-]+$ || "$BRANCH" == *".."* || "$BRANCH" == /* ]]; then
+    die "Invalid branch name: $BRANCH"
+fi
+
+if [ -n "$VERSION" ] && [ "$VERSION" != "latest" ]; then
     case "$VERSION" in
         v*) ;;
         *) VERSION="v$VERSION" ;;
     esac
+    if [[ ! "$VERSION" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+        die "Invalid version/tag: $VERSION"
+    fi
 fi
 
-if [ -n "$VERSION" ] && [[ ! "$VERSION" =~ ^v[0-9A-Za-z._-]+$ ]]; then
-    die "Invalid version/tag: $VERSION"
-fi
-
-for cmd in curl sha256sum tar awk sed grep mktemp; do
+for cmd in curl sha256sum tar awk sed grep mktemp find; do
     command -v "$cmd" >/dev/null 2>&1 || die "Required command not found: $cmd"
 done
 command -v gzip >/dev/null 2>&1 || die "Required command not found: gzip"
@@ -88,38 +111,73 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/quickshellua-get.XXXXXX")
+WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/obriy-get.XXXXXX")
+
+find_extracted_src_dir() {
+    local base=$1 candidate=""
+    shift
+    for candidate in "$@"; do
+        if [ -f "$base/$candidate/install.sh" ]; then
+            printf '%s\n' "$base/$candidate"
+            return 0
+        fi
+    done
+    local found=""
+    found=$(find "$base" -mindepth 2 -maxdepth 2 -name 'install.sh' -type f -print 2>/dev/null | head -n1 || true)
+    if [ -n "$found" ]; then
+        dirname -- "$found"
+        return 0
+    fi
+    return 1
+}
+
+src_dir=""
 
 if [ -z "$VERSION" ]; then
-    say "Resolving latest QuickShellUA release..."
-    api_url="https://api.github.com/repos/${REPO}/releases/latest"
-    api_json=""
-    api_json=$(curl -fsSL --connect-timeout 10 --max-time 30 \
-        --retry 3 --speed-limit 1024 --speed-time 30 \
-        -H 'Accept: application/vnd.github+json' "$api_url") \
-        || die "Could not query GitHub Releases API: $api_url"
-    VERSION=$(printf '%s\n' "$api_json" \
-        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-        | head -n1)
-    [ -n "$VERSION" ] || die "Could not resolve the latest release tag from GitHub API."
-    [[ "$VERSION" =~ ^v[0-9A-Za-z._-]+$ ]] || die "Unexpected release tag from GitHub API: $VERSION"
-fi
+    archive_url="https://github.com/${REPO}/archive/refs/heads/${BRANCH}.tar.gz"
+    archive_path="$WORK_DIR/obriy-${BRANCH//\//-}.tar.gz"
 
-ver="${VERSION#v}"
-archive_name="quickshellua-${VERSION}.tar.gz"
-archive_path="$WORK_DIR/$archive_name"
-base_url="https://github.com/${REPO}/releases/download/${VERSION}"
+    say "Obriy installer bootstrap (branch: ${BRANCH})"
+    say "Downloading latest ${BRANCH} archive from ${REPO}..."
+    curl_fetch 180 "$archive_path" "$archive_url" \
+        || die "Failed to download ${archive_url}."
 
-say "QuickShellUA installer bootstrap for ${VERSION}"
+    tar -xzf "$archive_path" -C "$WORK_DIR" \
+        || die "Failed to extract ${archive_path}."
 
-manifest_path="$WORK_DIR/manifest.json"
-expected_sha=""
+    src_dir=$(find_extracted_src_dir "$WORK_DIR" "Obriy-${BRANCH}" "QuickShellUA-${BRANCH}") \
+        || die "Downloaded archive does not contain install.sh."
+else
+    if [ "$VERSION" = "latest" ]; then
+        say "Resolving latest Obriy release..."
+        api_url="https://api.github.com/repos/${REPO}/releases/latest"
+        api_json=""
+        api_json=$(curl -fsSL --connect-timeout 10 --max-time 30 \
+            --retry 3 --speed-limit 1024 --speed-time 30 \
+            -H 'Accept: application/vnd.github+json' "$api_url") \
+            || die "Could not query GitHub Releases API: $api_url"
+        VERSION=$(printf '%s\n' "$api_json" \
+            | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+            | head -n1)
+        [ -n "$VERSION" ] || die "Could not resolve the latest release tag from GitHub API."
+        [[ "$VERSION" =~ ^v[0-9A-Za-z._-]+$ ]] || die "Unexpected release tag from GitHub API: $VERSION"
+    fi
 
-# Prefer manifest.json (structured metadata); fall back to SHA256SUMS.txt.
-if curl_fetch 30 "$manifest_path" "$base_url/manifest.json" 2>/dev/null; then
-    manifest_source_json=""
-    if command -v python3 >/dev/null 2>&1; then
-        manifest_source_json=$(python3 - "$manifest_path" "$archive_name" <<'PYEOF' 2>/dev/null || true
+    ver="${VERSION#v}"
+    archive_name="quickshellua-${VERSION}.tar.gz"
+    archive_path="$WORK_DIR/$archive_name"
+    base_url="https://github.com/${REPO}/releases/download/${VERSION}"
+
+    say "Obriy installer bootstrap for ${VERSION}"
+
+    manifest_path="$WORK_DIR/manifest.json"
+    expected_sha=""
+
+    # Prefer manifest.json (structured metadata); fall back to SHA256SUMS.txt.
+    if curl_fetch 30 "$manifest_path" "$base_url/manifest.json" 2>/dev/null; then
+        manifest_source_json=""
+        if command -v python3 >/dev/null 2>&1; then
+            manifest_source_json=$(python3 - "$manifest_path" "$archive_name" <<'PYEOF' 2>/dev/null || true
 import json, re, sys
 try:
     with open(sys.argv[1], "r", encoding="utf-8") as fh:
@@ -134,73 +192,73 @@ except Exception:
     pass
 PYEOF
 )
-    elif command -v jq >/dev/null 2>&1; then
-        manifest_source_json=$(jq -r --arg f "$archive_name" '
-            (.source // {}) as $s
-            | if (($s.file // "") == $f and (($s.sha256 // "") | test("^[0-9a-fA-F]{64}$")))
-              then ($s.file + "|" + (($s.sha256 | ascii_downcase)))
-              else empty end
-        ' "$manifest_path" 2>/dev/null || true)
+        elif command -v jq >/dev/null 2>&1; then
+            manifest_source_json=$(jq -r --arg f "$archive_name" '
+                (.source // {}) as $s
+                | if (($s.file // "") == $f and (($s.sha256 // "") | test("^[0-9a-fA-F]{64}$")))
+                  then ($s.file + "|" + (($s.sha256 | ascii_downcase)))
+                  else empty end
+            ' "$manifest_path" 2>/dev/null || true)
+        else
+            # Pure shell fallback for the compact single-line source object emitted
+            # by the release workflow.
+            compact=$(tr -d '\r\n' < "$manifest_path")
+            source_obj=$(printf '%s' "$compact" \
+                | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*{\([^}]*\)}.*/\1/p' \
+                | head -n1)
+            src_file=$(printf '%s' "$source_obj" \
+                | sed -n 's/.*"file"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+                | head -n1)
+            src_sha=$(printf '%s' "$source_obj" \
+                | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]\{64\}\)".*/\1/p' \
+                | head -n1 \
+                | tr 'A-F' 'a-f')
+            if [ "$src_file" = "$archive_name" ] && [ -n "$src_sha" ]; then
+                manifest_source_json="${src_file}|${src_sha}"
+            fi
+        fi
+        if [ -n "$manifest_source_json" ]; then
+            IFS='|' read -r manifest_file manifest_sha <<< "$manifest_source_json"
+            if [ "$manifest_file" = "$archive_name" ] && [[ "$manifest_sha" =~ ^[0-9a-f]{64}$ ]]; then
+                expected_sha="$manifest_sha"
+            fi
+        fi
+        if [ -z "$expected_sha" ]; then
+            say "manifest.json did not contain a valid source SHA-256; trying SHA256SUMS.txt..." >&2
+        fi
     else
-        # Pure shell fallback for the compact single-line source object emitted
-        # by the release workflow.
-        compact=$(tr -d '\r\n' < "$manifest_path")
-        source_obj=$(printf '%s' "$compact" \
-            | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*{\([^}]*\)}.*/\1/p' \
-            | head -n1)
-        src_file=$(printf '%s' "$source_obj" \
-            | sed -n 's/.*"file"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-            | head -n1)
-        src_sha=$(printf '%s' "$source_obj" \
-            | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]\{64\}\)".*/\1/p' \
-            | head -n1 \
-            | tr 'A-F' 'a-f')
-        if [ "$src_file" = "$archive_name" ] && [ -n "$src_sha" ]; then
-            manifest_source_json="${src_file}|${src_sha}"
-        fi
+        say "manifest.json unavailable; trying SHA256SUMS.txt..." >&2
     fi
-    if [ -n "$manifest_source_json" ]; then
-        IFS='|' read -r manifest_file manifest_sha <<< "$manifest_source_json"
-        if [ "$manifest_file" = "$archive_name" ] && [[ "$manifest_sha" =~ ^[0-9a-f]{64}$ ]]; then
-            expected_sha="$manifest_sha"
-        fi
-    fi
+
     if [ -z "$expected_sha" ]; then
-        say "manifest.json did not contain a valid source SHA-256; trying SHA256SUMS.txt..." >&2
+        sums_path="$WORK_DIR/SHA256SUMS.txt"
+        if curl_fetch 30 "$sums_path" "$base_url/SHA256SUMS.txt" 2>/dev/null; then
+            expected_sha=$(awk -v f="$archive_name" '
+                $2 == f || $2 == ("*" f) { print tolower($1); exit }
+            ' "$sums_path")
+        fi
     fi
-else
-    say "manifest.json unavailable; trying SHA256SUMS.txt..." >&2
-fi
 
-if [ -z "$expected_sha" ]; then
-    sums_path="$WORK_DIR/SHA256SUMS.txt"
-    if curl_fetch 30 "$sums_path" "$base_url/SHA256SUMS.txt" 2>/dev/null; then
-        expected_sha=$(awk -v f="$archive_name" '
-            $2 == f || $2 == ("*" f) { print tolower($1); exit }
-        ' "$sums_path")
+    if [[ ! "$expected_sha" =~ ^[0-9a-f]{64}$ ]]; then
+        die "Fail-closed: no valid SHA-256 for ${archive_name} in manifest.json or SHA256SUMS.txt for ${VERSION}."
     fi
+
+    say "Downloading ${archive_name}..."
+    curl_fetch 180 "$archive_path" "$base_url/$archive_name" \
+        || die "Failed to download ${archive_name} for ${VERSION}."
+
+    actual_sha=$(sha256sum -- "$archive_path" | awk '{print $1}')
+    if [ "$actual_sha" != "$expected_sha" ]; then
+        die "Fail-closed: SHA-256 mismatch for ${archive_name} (expected ${expected_sha}, got ${actual_sha})."
+    fi
+    say "SHA-256 verified (${actual_sha})."
+
+    tar -xzf "$archive_path" -C "$WORK_DIR" \
+        || die "Failed to extract ${archive_name}."
+
+    src_dir=$(find_extracted_src_dir "$WORK_DIR" "Obriy-${ver}" "QuickShellUA-${ver}") \
+        || die "Verified archive does not contain install.sh."
 fi
-
-if [[ ! "$expected_sha" =~ ^[0-9a-f]{64}$ ]]; then
-    die "Fail-closed: no valid SHA-256 for ${archive_name} in manifest.json or SHA256SUMS.txt for ${VERSION}."
-fi
-
-say "Downloading ${archive_name}..."
-curl_fetch 180 "$archive_path" "$base_url/$archive_name" \
-    || die "Failed to download ${archive_name} for ${VERSION}."
-
-actual_sha=$(sha256sum -- "$archive_path" | awk '{print $1}')
-if [ "$actual_sha" != "$expected_sha" ]; then
-    die "Fail-closed: SHA-256 mismatch for ${archive_name} (expected ${expected_sha}, got ${actual_sha})."
-fi
-say "SHA-256 verified (${actual_sha})."
-
-tar -xzf "$archive_path" -C "$WORK_DIR" \
-    || die "Failed to extract ${archive_name}."
-
-src_dir="$WORK_DIR/QuickShellUA-${ver}"
-[ -f "$src_dir/install.sh" ] \
-    || die "Verified archive does not contain QuickShellUA-${ver}/install.sh."
 
 run_install() {
     local non_interactive=0 arg=""
@@ -227,6 +285,6 @@ run_install() {
 }
 
 if [ "${#INSTALL_ARGS[@]}" -gt 0 ]; then
-    say "Running verified install.sh with arguments: ${INSTALL_ARGS[*]}"
+    say "Running install.sh with arguments: ${INSTALL_ARGS[*]}"
 fi
 run_install

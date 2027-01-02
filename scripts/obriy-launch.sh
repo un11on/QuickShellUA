@@ -81,6 +81,7 @@ COMPETING_SYSTEMD_UNITS=(
     ironbar.service
     yambar.service
     hyprpaper.service
+    swww.service
     swaybg.service
     wpaperd.service
     caelestia.service
@@ -105,6 +106,8 @@ COMPETING_PROCS=(
     swaybar
     nwg-dock-hyprland
     hyprpaper
+    swww-daemon
+    awww-daemon
     swaybg
     wpaperd
     mpvpaper

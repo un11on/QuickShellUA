@@ -5,6 +5,48 @@
 set -euo pipefail
 export LC_ALL=C
 
+# Support direct pipe execution (`curl -fsSL https://raw.githubusercontent.com/un11on/Obriy/main/install.sh | bash`)
+# by downloading the latest `main` archive into a temp dir and running install.sh from it.
+if [ -z "${BASH_SOURCE[0]:-}" ] || [ "${BASH_SOURCE[0]}" = "-" ] || [ ! -f "${BASH_SOURCE[0]}" ]; then
+    _obriy_repo="${OBRIY_REPO:-un11on/Obriy}"
+    _obriy_branch="${OBRIY_BRANCH:-main}"
+    if [[ ! "$_obriy_branch" =~ ^[0-9A-Za-z._/-]+$ || "$_obriy_branch" == *".."* || "$_obriy_branch" == /* ]]; then
+        printf 'ERROR: Invalid branch name: %s\n' "$_obriy_branch" >&2
+        exit 1
+    fi
+    for _cmd in curl tar mktemp find; do
+        command -v "$_cmd" >/dev/null 2>&1 || { printf 'ERROR: Required command not found: %s\n' "$_cmd" >&2; exit 1; }
+    done
+    _obriy_tmp=$(mktemp -d "${TMPDIR:-/tmp}/obriy-install.XXXXXX")
+    _obriy_pipe_cleanup() {
+        [ -z "${_obriy_tmp:-}" ] || rm -rf -- "$_obriy_tmp"
+    }
+    trap _obriy_pipe_cleanup EXIT INT TERM
+    _obriy_url="https://github.com/${_obriy_repo}/archive/refs/heads/${_obriy_branch}.tar.gz"
+    printf '==> Obriy direct bootstrap (branch: %s)\n' "$_obriy_branch"
+    printf '==> Downloading %s...\n' "$_obriy_url"
+    curl -fsSL --connect-timeout 10 --max-time 180 --retry 3 --speed-limit 1024 --speed-time 30 \
+        -o "$_obriy_tmp/obriy.tar.gz" "$_obriy_url" \
+        || { printf 'ERROR: Failed to download %s\n' "$_obriy_url" >&2; exit 1; }
+    tar -xzf "$_obriy_tmp/obriy.tar.gz" -C "$_obriy_tmp" \
+        || { printf 'ERROR: Failed to extract Obriy archive\n' >&2; exit 1; }
+    _obriy_entry=$(find "$_obriy_tmp" -mindepth 2 -maxdepth 2 -name 'install.sh' -type f -print 2>/dev/null | head -n1 || true)
+    [ -n "$_obriy_entry" ] || { printf 'ERROR: Downloaded archive does not contain install.sh\n' >&2; exit 1; }
+    _obriy_noninteractive=0
+    for _arg in "$@"; do
+        case "$_arg" in
+            -y|--yes|--dry-run) _obriy_noninteractive=1 ;;
+        esac
+    done
+    _obriy_rc=0
+    if [ "$_obriy_noninteractive" -eq 0 ] && [ ! -t 0 ] && [ -r /dev/tty ] && ( : </dev/tty ) 2>/dev/null; then
+        bash "$_obriy_entry" "$@" </dev/tty || _obriy_rc=$?
+    else
+        bash "$_obriy_entry" "$@" || _obriy_rc=$?
+    fi
+    exit "$_obriy_rc"
+fi
+
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 SRC_DIR=$SCRIPT_DIR
 TARGET=""
@@ -897,7 +939,7 @@ download_prebuilt_qsua() {
         return 1
     fi
 
-    local base_url="https://github.com/un11on/QuickShellUA/releases/download/v${APP_VERSION}"
+    local base_url="https://github.com/${OBRIY_REPO:-un11on/Obriy}/releases/download/v${APP_VERSION}"
     local dl_dir=""
     dl_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickshellua-dl.XXXXXX")
     TEMP_DIRS+=("$dl_dir")
@@ -1373,11 +1415,11 @@ hl.bind("SUPER + SHIFT + 0", hl.dsp.window.move({ workspace = 10 }))
 
 CONF_BLOCK = """# >>> QuickShellUA workspace binds >>>
 """ + "".join(
-    "bind = SUPER, %s, workspace, %s\n" % (k, w)
-    for k, w in [(str(i), str(i)) for i in range(1, 10)] + [("0", "10")]
+    "unbind = SUPER, %s\nunbind = SUPER, code:%s\nbind = SUPER, code:%s, workspace, %s\n" % (k, c, c, w)
+    for k, c, w in [(str(i), str(9 + i), str(i)) for i in range(1, 10)] + [("0", "19", "10")]
 ) + "".join(
-    "bind = SUPER SHIFT, %s, movetoworkspace, %s\n" % (k, w)
-    for k, w in [(str(i), str(i)) for i in range(1, 10)] + [("0", "10")]
+    "unbind = SUPER SHIFT, %s\nunbind = SUPER SHIFT, code:%s\nbind = SUPER SHIFT, code:%s, movetoworkspace, %s\n" % (k, c, c, w)
+    for k, c, w in [(str(i), str(9 + i), str(i)) for i in range(1, 10)] + [("0", "19", "10")]
 ) + "# <<< QuickShellUA workspace binds <<<\n"
 
 
@@ -1789,11 +1831,18 @@ configure_hyprland_autostart() {
 
 \$obriy_ipc = quickshell ipc -p "$abs_exec_path" call
 
+# --- Hyprland Wallpaper Hygiene (hide built-in blue Hyprland logo/wallpaper) ---
+misc {
+    disable_hyprland_logo = true
+    force_default_wallpaper = 0
+}
+
 # --- Autostart (single compositor-driven launch via flock-guarded obriy-launch.sh) ---
 exec-once = $launcher_cmd
 
 # --- Obriy Core Keybinds (explicit modifiers, no user variable dependency) ---
 unbind = SUPER, C
+unbind = SUPER, V
 unbind = SUPER, D
 unbind = SUPER, A
 unbind = SUPER, S
@@ -1832,7 +1881,7 @@ EOF
     if [ "$NO_HYPR_BINDS" -eq 0 ]; then
         cat >> "$obriy_conf" <<'EOF'
 
-# --- Workspaces (Super+1..9/0, Super+Shift+1..9/0, Super+Tab, Alt+Tab) ---
+# --- Workspaces (physical keycodes code:10..19 work identically on EN/UA/RU layouts) ---
 unbind = SUPER, 1
 unbind = SUPER, 2
 unbind = SUPER, 3
@@ -1843,17 +1892,27 @@ unbind = SUPER, 7
 unbind = SUPER, 8
 unbind = SUPER, 9
 unbind = SUPER, 0
+unbind = SUPER, code:10
+unbind = SUPER, code:11
+unbind = SUPER, code:12
+unbind = SUPER, code:13
+unbind = SUPER, code:14
+unbind = SUPER, code:15
+unbind = SUPER, code:16
+unbind = SUPER, code:17
+unbind = SUPER, code:18
+unbind = SUPER, code:19
 
-bind = SUPER, 1, workspace, 1
-bind = SUPER, 2, workspace, 2
-bind = SUPER, 3, workspace, 3
-bind = SUPER, 4, workspace, 4
-bind = SUPER, 5, workspace, 5
-bind = SUPER, 6, workspace, 6
-bind = SUPER, 7, workspace, 7
-bind = SUPER, 8, workspace, 8
-bind = SUPER, 9, workspace, 9
-bind = SUPER, 0, workspace, 10
+bind = SUPER, code:10, workspace, 1
+bind = SUPER, code:11, workspace, 2
+bind = SUPER, code:12, workspace, 3
+bind = SUPER, code:13, workspace, 4
+bind = SUPER, code:14, workspace, 5
+bind = SUPER, code:15, workspace, 6
+bind = SUPER, code:16, workspace, 7
+bind = SUPER, code:17, workspace, 8
+bind = SUPER, code:18, workspace, 9
+bind = SUPER, code:19, workspace, 10
 
 unbind = SUPER SHIFT, 1
 unbind = SUPER SHIFT, 2
@@ -1865,17 +1924,27 @@ unbind = SUPER SHIFT, 7
 unbind = SUPER SHIFT, 8
 unbind = SUPER SHIFT, 9
 unbind = SUPER SHIFT, 0
+unbind = SUPER SHIFT, code:10
+unbind = SUPER SHIFT, code:11
+unbind = SUPER SHIFT, code:12
+unbind = SUPER SHIFT, code:13
+unbind = SUPER SHIFT, code:14
+unbind = SUPER SHIFT, code:15
+unbind = SUPER SHIFT, code:16
+unbind = SUPER SHIFT, code:17
+unbind = SUPER SHIFT, code:18
+unbind = SUPER SHIFT, code:19
 
-bind = SUPER SHIFT, 1, movetoworkspace, 1
-bind = SUPER SHIFT, 2, movetoworkspace, 2
-bind = SUPER SHIFT, 3, movetoworkspace, 3
-bind = SUPER SHIFT, 4, movetoworkspace, 4
-bind = SUPER SHIFT, 5, movetoworkspace, 5
-bind = SUPER SHIFT, 6, movetoworkspace, 6
-bind = SUPER SHIFT, 7, movetoworkspace, 7
-bind = SUPER SHIFT, 8, movetoworkspace, 8
-bind = SUPER SHIFT, 9, movetoworkspace, 9
-bind = SUPER SHIFT, 0, movetoworkspace, 10
+bind = SUPER SHIFT, code:10, movetoworkspace, 1
+bind = SUPER SHIFT, code:11, movetoworkspace, 2
+bind = SUPER SHIFT, code:12, movetoworkspace, 3
+bind = SUPER SHIFT, code:13, movetoworkspace, 4
+bind = SUPER SHIFT, code:14, movetoworkspace, 5
+bind = SUPER SHIFT, code:15, movetoworkspace, 6
+bind = SUPER SHIFT, code:16, movetoworkspace, 7
+bind = SUPER SHIFT, code:17, movetoworkspace, 8
+bind = SUPER SHIFT, code:18, movetoworkspace, 9
+bind = SUPER SHIFT, code:19, movetoworkspace, 10
 
 unbind = SUPER, Tab
 unbind = SUPER SHIFT, Tab
@@ -1944,7 +2013,7 @@ keep_existing = sys.argv[5] == "1"
 conflict_re = re.compile(
     r"^\s*exec(?:-once)?\s*=.*(?:"
     r"\b(?:caelestia|waybar|ags|astal|hyprpanel|swaync|dunst|mako|eww|"
-    r"hyprpaper|swaybg|wpaperd|mpvpaper|swww-daemon|nwg-dock-hyprland|"
+    r"hyprpaper|swaybg|wpaperd|mpvpaper|swww-daemon|awww-daemon|nwg-dock-hyprland|"
     r"ironbar|ashell|swaybar|yambar|fnott|noctalia|dms)\b"
     r"|\bqs\s+-c\s+\S+"
     r"|\bquickshell\s+-c\s+\S+"
@@ -1956,7 +2025,7 @@ legacy_qsua_exec_re = re.compile(
     re.IGNORECASE,
 )
 source_obriy_re = re.compile(
-    r"^\s*source\s*=\s*.*(?:quickshellua|obriy-binds)\.conf\s*(?:#.*)?$",
+    r"^\s*source\s*=\s*.*(?:quickshellua(?:-[a-z0-9_-]+)?|obriy(?:-binds)?)\.conf\s*(?:#.*)?$",
     re.IGNORECASE,
 )
 tail_header_re = re.compile(
@@ -1972,9 +2041,22 @@ ws_block_end_re = re.compile(
     re.IGNORECASE,
 )
 legacy_qsua_bind_re = re.compile(
-    r"^\s*(?:bind[a-z]*|unbind)\s*=.*(?:\$qsua_ipc|\bqsua\s+ipc\b|quickshellua\.conf)",
+    r"^\s*(?:bind[a-z]*|unbind)\s*=.*(?:"
+    r"\$qsua_ipc|\bqsua\s+ipc\b|quickshellua\.conf"
+    r"|\bquickshell\s+ipc\b.*\bcall\s+(?:clipboard|dashboard|palette|wallpaper|sidebar|desktopicons|power|lock|cheatsheet|shot|record|osd)\b"
+    r")",
     re.IGNORECASE,
 )
+legacy_qsua_var_re = re.compile(
+    r"^\s*\$qsua_ipc\s*=",
+    re.IGNORECASE,
+)
+obsolete_dropin_names = {
+    "quickshellua.conf",
+    "quickshellua-binds.conf",
+    "quickshellua-osd.conf",
+    "obriy.conf",
+}
 
 conf_files = []
 for root_dir, _dirs, files in os.walk(hypr_dir):
@@ -1984,37 +2066,62 @@ for root_dir, _dirs, files in os.walk(hypr_dir):
         fp = os.path.abspath(os.path.join(root_dir, name))
         if fp == obriy_conf:
             continue
+        low_name = name.lower()
+        if low_name in obsolete_dropin_names or low_name == "obriy-binds.conf":
+            try:
+                os.unlink(fp)
+            except OSError:
+                pass
+            continue
         conf_files.append(fp)
 
 modified_files = []
 commented_items = []
 
-if not keep_existing:
-    for p in conf_files:
-        try:
-            with open(p, "r", encoding="utf-8", errors="replace") as f:
-                orig_lines = f.readlines()
-        except OSError:
-            continue
+for p in conf_files:
+    is_main = (p == main_conf)
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            orig_lines = f.readlines()
+    except OSError:
+        continue
 
-        new_lines = []
-        changed = False
-        for line in orig_lines:
-            stripped = line.lstrip()
-            if not stripped.startswith("#") and conflict_re.match(line):
-                new_lines.append("# [obriy-disabled] " + line)
-                commented_items.append((p, line.strip()))
+    new_lines = []
+    changed = False
+    in_ws_block = False
+    for line in orig_lines:
+        stripped = line.lstrip()
+        if not is_main:
+            if ws_block_start_re.match(line):
+                in_ws_block = True
                 changed = True
-            else:
-                new_lines.append(line)
+                continue
+            if in_ws_block:
+                changed = True
+                if ws_block_end_re.match(line):
+                    in_ws_block = False
+                continue
+            if (source_obriy_re.match(line)
+                    or tail_header_re.match(line)
+                    or legacy_qsua_bind_re.match(line)
+                    or legacy_qsua_var_re.match(line)
+                    or (not stripped.startswith("#") and legacy_qsua_exec_re.match(line))):
+                changed = True
+                continue
+        if not keep_existing and not stripped.startswith("#") and conflict_re.match(line):
+            new_lines.append("# [obriy-disabled] " + line)
+            commented_items.append((p, line.strip()))
+            changed = True
+        else:
+            new_lines.append(line)
 
-        if changed:
-            bak = p + ".obriy.bak"
-            if not os.path.exists(bak):
-                shutil.copy2(p, bak)
-            with open(p, "w", encoding="utf-8") as f:
-                f.writelines(new_lines)
-            modified_files.append(p)
+    if changed:
+        bak = p + ".obriy.bak"
+        if not os.path.exists(bak):
+            shutil.copy2(p, bak)
+        with open(p, "w", encoding="utf-8") as f:
+            f.writelines(new_lines)
+        modified_files.append(p)
 
 try:
     with open(main_conf, "r", encoding="utf-8", errors="replace") as f:
@@ -2032,7 +2139,10 @@ for line in main_lines:
         if ws_block_end_re.match(line):
             in_legacy_ws_block = False
         continue
-    if source_obriy_re.match(line) or tail_header_re.match(line) or legacy_qsua_bind_re.match(line):
+    if (source_obriy_re.match(line)
+            or tail_header_re.match(line)
+            or legacy_qsua_bind_re.match(line)
+            or legacy_qsua_var_re.match(line)):
         continue
     if not line.lstrip().startswith("#") and legacy_qsua_exec_re.match(line):
         continue

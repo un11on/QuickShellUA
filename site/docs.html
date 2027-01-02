@@ -73,7 +73,7 @@
       <section id="quick-installation" class="docs-section">
         <h2>Quick Installation</h2>
         <p>
-          Run the bootstrap installer as your normal user (never as root). It resolves the latest GitHub release, verifies the archive SHA-256 fail-closed, downloads the prebuilt <code>qsua</code> Rust binary (~9 MB, no Rust toolchain required), and deploys the shell to <code>~/.config/quickshell</code> while preserving existing user settings.
+          Run the bootstrap installer as your normal user (never as root). By default it fetches the latest <code>main</code> snapshot (pass <code>--version latest</code> or <code>--version v3.0.0</code> for a SHA-256 pinned release archive), downloads the prebuilt <code>qsua</code> Rust binary (~9 MB, no Rust toolchain required), and deploys the shell to <code>~/.config/quickshell</code> while preserving existing user settings.
         </p>
 
         <div class="code-block">
