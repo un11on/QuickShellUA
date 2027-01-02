@@ -22,32 +22,40 @@
 ## Screenshots
 
 <p align="center">
-  <img src="assets/screenshots/hero.webp" alt="Obriy desktop on Hyprland with top bar, clock, live media player and desktop widgets" width="100%">
+  <img src="assets/screenshots/hero.webp" alt="Obriy desktop with top bar, bottom app dock, desktop widgets, live audio visualizer, synced lyrics and QR / Dev Toolbox side panel" width="100%">
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="assets/screenshots/control-center.webp" alt="Obriy Control Center" width="100%">
+      <img src="assets/screenshots/wallpaper-studio.webp" alt="Obriy Wallpaper Studio carousel with per-monitor targeting and Colors from wallpaper extraction" width="100%">
       <br>
-      <sub><b>Control Center</b> — quick toggles, volume &amp; brightness sliders, calendar, telemetry and power tools.</sub>
+      <sub><b>Wallpaper Studio</b> — instant carousel with per-monitor targeting and one-click Colors from wallpaper palettes.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="assets/screenshots/panel-builder.webp" alt="Obriy Panel Builder" width="100%">
+      <img src="assets/screenshots/control-center.webp" alt="Obriy Control Center popup with Wi-Fi, Bluetooth battery, microphone, Do Not Disturb, volume and brightness controls" width="100%">
       <br>
-      <sub><b>Panel Builder</b> — modular zones, Islands/Solid styles, spacing and workspace presets.</sub>
+      <sub><b>Control Center</b> — quick toggles, Bluetooth battery, volume &amp; brightness sliders, calendar, monitoring and power tools.</sub>
     </td>
   </tr>
+</table>
+
+<table>
   <tr>
-    <td width="50%" valign="top">
-      <img src="assets/screenshots/system-monitor.webp" alt="Obriy System Monitor" width="100%">
+    <td width="33.3%" valign="top">
+      <img src="assets/screenshots/appearance-studio.webp" alt="Obriy Appearance Studio showing built-in light and dark theme library with Dragon Scale active" width="100%">
       <br>
-      <sub><b>System Monitor</b> — live CPU, RAM, GPU, temperature, disks, processes and network views.</sub>
+      <sub><b>Appearance Studio</b> — built-in light and dark theme library, custom colors, gradients, shaders and seasonal themes.</sub>
     </td>
-    <td width="50%" valign="top">
-      <img src="assets/screenshots/appearance-studio.webp" alt="Obriy Appearance Studio" width="100%">
+    <td width="33.3%" valign="top">
+      <img src="assets/screenshots/panel-builder.webp" alt="Obriy Panel &amp; Workspace Layout &amp; Style constructor with Islands/Solid styles, four screen edges and auto-contrast" width="100%">
       <br>
-      <sub><b>Appearance Studio</b> — built-in theme library, wallpaper palettes and GPU shader effects.</sub>
+      <sub><b>Panel Builder</b> — Islands/Solid bar styles, all four screen edges, auto-contrast for bar &amp; dock, and modular zones.</sub>
+    </td>
+    <td width="33.3%" valign="top">
+      <img src="assets/screenshots/displays.webp" alt="Obriy Displays manager showing visual multi-monitor workspace layout with refresh rates and fractional scaling" width="100%">
+      <br>
+      <sub><b>Display Manager</b> — drag-and-drop multi-monitor layout, refresh rates, fractional scaling and safe rollback.</sub>
     </td>
   </tr>
 </table>
