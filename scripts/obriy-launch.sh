@@ -151,7 +151,8 @@ acquire_lock() {
 }
 
 release_lock() {
-    exec 9>&- 2>/dev/null || true
+    flock -u 9 2>/dev/null || true
+    exec 9>&-
 }
 
 wait_for_wayland() {

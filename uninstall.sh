@@ -9,7 +9,8 @@ TARGET_SET=0
 STATE_BASE=""
 STATE_DIR=""
 LOCK_FILE=""
-LOCK_FD=""
+LOCK_HELD=0
+LOCK_WAIT_SECS="${QSUA_LOCK_WAIT_SECS:-30}"
 DRY=0; PURGE=0; PURGE_SECRETS=0; YES=0; RESTORE=""
 say(){ printf '==> %s\n' "$*"; }
 warn(){ printf 'WARNING: %s\n' "$*" >&2; }
@@ -65,6 +66,14 @@ fi
 qsua_validate_target_safety "$TARGET" "$SCRIPT_DIR" "$STATE_BASE"
 if [ -e "$TARGET" ] && [ ! -d "$TARGET" ]; then die "Target exists and is not a directory: $TARGET"; fi
 
+release_lock() {
+    if [ "$LOCK_HELD" -eq 1 ]; then
+        flock -u 200 2>/dev/null || true
+        exec 200>&-
+        LOCK_HELD=0
+    fi
+}
+
 acquire_lock() {
     if [ "$DRY" -eq 1 ]; then
         return 0
@@ -72,10 +81,20 @@ acquire_lock() {
     mkdir -p -- "$STATE_DIR"
     chmod 700 -- "$STATE_DIR" 2>/dev/null || true
     if command -v flock >/dev/null 2>&1; then
-        exec {LOCK_FD}>"$LOCK_FILE"
-        if ! flock -w 30 "$LOCK_FD"; then
-            die "Could not acquire lock $LOCK_FILE after 30s (another install/uninstall is running)."
+        exec 200>"$LOCK_FILE"
+        if ! flock -w "$LOCK_WAIT_SECS" 200; then
+            exec 200>&-
+            local holder=""
+            if command -v fuser >/dev/null 2>&1; then
+                holder=$(fuser "$LOCK_FILE" 2>/dev/null | tr '\n' ' ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' || true)
+            fi
+            if [ -n "$holder" ]; then
+                die "Could not acquire lock $LOCK_FILE after ${LOCK_WAIT_SECS}s (held by PID(s): $holder; inspect with: fuser -v \"$LOCK_FILE\")."
+            else
+                die "Could not acquire lock $LOCK_FILE after ${LOCK_WAIT_SECS}s (another install/uninstall is running; inspect with: fuser -v \"$LOCK_FILE\")."
+            fi
         fi
+        LOCK_HELD=1
     else
         warn "flock not found; proceeding without concurrency lock."
     fi
@@ -119,6 +138,7 @@ if [ -n "$RESTORE" ]; then
         if [ "$R_MOVED" -eq 1 ] && [ ! -e "$TARGET" ] && [ -n "$R_SAFETY" ] && [ -d "$R_SAFETY" ]; then
             mv -- "$R_SAFETY" "$TARGET" 2>/dev/null || true
         fi
+        release_lock
     }
     trap restore_cleanup EXIT
     R_STAGE=$(mktemp -d "$(dirname -- "$TARGET")/.quickshellua-restore.XXXXXX")
@@ -575,6 +595,7 @@ uninstall_trap() {
     if [ "$REMOVAL_IN_PROGRESS" -eq 1 ] && [ -f "$MANIFEST" ]; then
         warn "Uninstall was interrupted; manifest $MANIFEST was kept intact so you can safely re-run uninstall.sh."
     fi
+    release_lock
 }
 trap uninstall_trap EXIT INT TERM
 
@@ -649,3 +670,4 @@ while IFS= read -r line; do
     esac
 done < <(restore_hyprland_config)
 restore_xdg_autostart
+release_lock

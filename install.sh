@@ -58,7 +58,8 @@ TARGET_SET=0
 STATE_BASE=""
 STATE_DIR=""
 LOCK_FILE=""
-LOCK_FD=""
+LOCK_HELD=0
+LOCK_WAIT_SECS="${QSUA_LOCK_WAIT_SECS:-30}"
 APP_VERSION=""
 FORCE=0
 DRY=0
@@ -137,6 +138,7 @@ start_sudo_keepalive() {
     command -v sudo >/dev/null 2>&1 || return 0
     if sudo -v; then
         (
+            exec 200>&-
             while true; do
                 sleep 45
                 sudo -n -v 2>/dev/null || exit 0
@@ -244,6 +246,7 @@ cleanup() {
     if [ "$MOVED" -eq 1 ] && [ ! -e "$TARGET" ] && [ -n "$OLD" ] && [ -d "$OLD" ]; then
         mv -- "$OLD" "$TARGET" 2>/dev/null || true
     fi
+    release_lock
 }
 trap cleanup EXIT
 
@@ -298,6 +301,14 @@ restore_previous_snapshot() {
     return 0
 }
 
+release_lock() {
+    if [ "$LOCK_HELD" -eq 1 ]; then
+        flock -u 200 2>/dev/null || true
+        exec 200>&-
+        LOCK_HELD=0
+    fi
+}
+
 acquire_lock() {
     if [ "$DRY" -eq 1 ]; then
         return 0
@@ -305,10 +316,20 @@ acquire_lock() {
     mkdir -p -- "$STATE_DIR"
     chmod 700 -- "$STATE_DIR" 2>/dev/null || true
     if command -v flock >/dev/null 2>&1; then
-        exec {LOCK_FD}>"$LOCK_FILE"
-        if ! flock -w 30 "$LOCK_FD"; then
-            die "Could not acquire lock $LOCK_FILE after 30s (another install/uninstall is running)."
+        exec 200>"$LOCK_FILE"
+        if ! flock -w "$LOCK_WAIT_SECS" 200; then
+            exec 200>&-
+            local holder=""
+            if command -v fuser >/dev/null 2>&1; then
+                holder=$(fuser "$LOCK_FILE" 2>/dev/null | tr '\n' ' ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' || true)
+            fi
+            if [ -n "$holder" ]; then
+                die "Could not acquire lock $LOCK_FILE after ${LOCK_WAIT_SECS}s (held by PID(s): $holder; inspect with: fuser -v \"$LOCK_FILE\")."
+            else
+                die "Could not acquire lock $LOCK_FILE after ${LOCK_WAIT_SECS}s (another install/uninstall is running; inspect with: fuser -v \"$LOCK_FILE\")."
+            fi
         fi
+        LOCK_HELD=1
     else
         warn "flock not found; proceeding without concurrency lock."
     fi
@@ -348,6 +369,7 @@ if [ "$ROLLBACK" -eq 1 ]; then
     acquire_lock
     restore_previous_snapshot "$TARGET/.previous" "$TARGET" \
         || die "Rollback from $TARGET/.previous failed."
+    release_lock
     say "Rollback complete. Restart QuickShellUA: quickshell -p \"$TARGET/shell.qml\""
     exit 0
 fi
@@ -2184,7 +2206,7 @@ PYEOF
 
 reload_hyprland_if_running() {
     if [ "$DRY" -eq 0 ] && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
-        if hyprctl reload >/dev/null 2>&1; then
+        if hyprctl reload >/dev/null 2>&1 200>&-; then
             say "Reloaded live Hyprland configuration (hyprctl reload)."
         fi
     fi
@@ -2274,18 +2296,22 @@ _start_quickshell_process() {
     local launcher="$TARGET/scripts/obriy-launch.sh"
     if [ -x "$launcher" ]; then
         if [ "$NO_CONFLICTS" -eq 1 ]; then
-            "$launcher" --detach --keep-other-shells >/dev/null 2>&1 || true
+            "$launcher" --detach --keep-other-shells >/dev/null 2>&1 200>&- || true
         else
-            "$launcher" --detach >/dev/null 2>&1 || true
+            "$launcher" --detach >/dev/null 2>&1 200>&- || true
         fi
     else
         # shellcheck disable=SC2086
-        nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null &
+        nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null 200>&- &
         disown 2>/dev/null || true
     fi
 }
 
 launch_quickshell_now() {
+    # Release install.lock strictly before spawning any background shell/daemon
+    # so long-lived child processes can never inherit the flock FD.
+    release_lock
+
     if [ -z "${WAYLAND_DISPLAY:-}" ] || [ -z "${XDG_RUNTIME_DIR:-}" ]; then
         warn "WAYLAND_DISPLAY or XDG_RUNTIME_DIR is not set; skipping live launch."
         say "Start manually inside your Wayland session: quickshell -p \"$TARGET/shell.qml\""
@@ -2330,7 +2356,7 @@ launch_quickshell_now() {
         # Native WallpaperLayer renders assets/obriy-wallpaper.jpg automatically;
         # if the user already has swww-daemon running in this Wayland session, sync it too.
         if command -v swww >/dev/null 2>&1 && pgrep -x swww-daemon >/dev/null 2>&1; then
-            swww img "$default_wall" >/dev/null 2>&1 || true
+            swww img "$default_wall" >/dev/null 2>&1 200>&- || true
         fi
     fi
 
@@ -2342,7 +2368,7 @@ launch_quickshell_now() {
             say "QuickShellUA is running (daemon socket initializing)."
         fi
         if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
-            hyprctl reload >/dev/null 2>&1 || warn "hyprctl reload returned non-zero (continuing)."
+            hyprctl reload >/dev/null 2>&1 200>&- || warn "hyprctl reload returned non-zero (continuing)."
         fi
         return 0
     fi
@@ -2407,6 +2433,10 @@ elif [ "$NO_AUTOSTART" -eq 0 ]; then
     ensure_hypr_workspace_binds
     configure_sway_and_niri_autostart
 fi
+
+# All installation and compositor file writes are complete; release install.lock
+# strictly before launching background shell/daemon processes.
+release_lock
 
 if [ "$NO_LAUNCH" -eq 0 ]; then
     if ask_yes_no "Reload Hyprland and launch QuickShellUA now?"; then
