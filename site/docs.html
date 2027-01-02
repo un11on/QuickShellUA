@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation — Obriy</title>
+  <meta name="description" content="Installation, NixOS Flake, Hyprland/Sway/Niri setup, CLI diagnostics and uninstall guide for Obriy.">
+  <script>
+    try {
+      if (localStorage.getItem("obriy-theme") === "dark") {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav-inner" aria-label="Main navigation">
+      <div class="nav-left">
+        <a class="brand" href="index.html">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="24" height="12" rx="0" fill="#1d4ed8"/>
+            <rect y="12" width="24" height="12" fill="#eab308"/>
+            <circle cx="12" cy="12" r="4.2" fill="#ffffff"/>
+          </svg>
+          <span>Obriy</span>
+        </a>
+        <div class="nav-links">
+          <a class="nav-link is-active" href="docs.html" aria-current="page">Documentation</a>
+          <a class="nav-link" href="index.html#screenshots">Screenshots</a>
+          <a class="nav-link" href="https://github.com/un11on/Obriy/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        </div>
+      </div>
+      <div class="nav-right">
+        <a class="icon-btn" href="https://github.com/un11on/Obriy" target="_blank" rel="noopener" aria-label="Obriy on GitHub" title="GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5A12 12 0 0 0 8.2 23.9c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.7-2.8 5.7-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/>
+          </svg>
+        </a>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch to dark theme" title="Dark theme">
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>
+          </svg>
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="docs-layout">
+    <aside class="docs-sidebar" aria-label="Documentation sections">
+      <div class="docs-toc-label">On this page</div>
+      <ul class="docs-toc">
+        <li><a class="is-active" href="#quick-installation">Quick Installation</a></li>
+        <li><a href="#nixos-home-manager">NixOS &amp; Home Manager</a></li>
+        <li><a href="#compositor-setup">Compositor Setup</a></li>
+        <li><a href="#diagnostics-cli">Diagnostics &amp; CLI</a></li>
+        <li><a href="#uninstall">Uninstall</a></li>
+      </ul>
+    </aside>
+
+    <main class="docs-content">
+      <div class="docs-header">
+        <h1>Documentation</h1>
+        <p>Install, configure and maintain Obriy across Hyprland, Sway, Niri and NixOS.</p>
+      </div>
+
+      <!-- 1. Quick Installation -->
+      <section id="quick-installation" class="docs-section">
+        <h2>Quick Installation</h2>
+        <p>
+          Run the bootstrap installer as your normal user (never as root). It resolves the latest GitHub release, verifies the archive SHA-256 fail-closed, downloads the prebuilt <code>qsua</code> Rust binary (~9 MB, no Rust toolchain required), and deploys the shell to <code>~/.config/quickshell</code> while preserving existing user settings.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">sh · one-liner</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>curl -fsSL https://raw.githubusercontent.com/un11on/Obriy/main/install/get.sh | bash</code></pre>
+        </div>
+
+        <p>Or clone the repository and run <code>install.sh</code> directly:</p>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">sh · git clone</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>git clone https://github.com/un11on/Obriy.git
+cd Obriy
+./install.sh</code></pre>
+        </div>
+
+        <div class="callout">
+          <strong>Hyprland workspace binds:</strong> During Hyprland setup, <code>install.sh</code> idempotently configures <code>Super + 1..9/0</code> workspace switching and <code>Super + Shift + 1..9/0</code> window movement (backing up modified configs first). Pass <code>--skip-hypr-binds</code> to keep your own workspace bindings untouched.
+        </div>
+
+        <h3>Useful installer flags</h3>
+        <table class="flag-table">
+          <thead>
+            <tr>
+              <th>Flag</th>
+              <th>Behavior</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>--skip-hypr-binds</code></td>
+              <td>Skip automatic <code>Super + 1..9/0</code> workspace keybind setup in Hyprland config.</td>
+            </tr>
+            <tr>
+              <td><code>--no-autostart</code></td>
+              <td>Skip patching <code>hyprland.lua</code> / <code>hyprland.conf</code> autostart and module include.</td>
+            </tr>
+            <tr>
+              <td><code>--build-from-source</code></td>
+              <td>Compile <code>bin/qsua</code> locally via <code>cargo build --release --locked</code> instead of downloading the release binary.</td>
+            </tr>
+            <tr>
+              <td><code>--no-deps</code></td>
+              <td>Skip automatic distro package checks and dependency installation.</td>
+            </tr>
+            <tr>
+              <td><code>--dry-run</code></td>
+              <td>Print the planned actions without modifying any files.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">sh · pass flags via one-liner</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>curl -fsSL https://raw.githubusercontent.com/un11on/Obriy/main/install/get.sh \
+  | bash -s -- --skip-hypr-binds --no-autostart</code></pre>
+        </div>
+      </section>
+
+      <!-- 2. NixOS & Home Manager -->
+      <section id="nixos-home-manager" class="docs-section">
+        <h2>NixOS &amp; Home Manager</h2>
+        <p>
+          Obriy ships a declarative flake for <code>x86_64-linux</code> and <code>aarch64-linux</code> exporting <code>packages.{quickshellua,qsua,qsua-fast}</code>, <code>homeManagerModules.default</code>, and <code>nixosModules.default</code>. In immutable store mode, user configuration and state automatically live under <code>$XDG_CONFIG_HOME/quickshellua</code> and <code>$XDG_STATE_HOME/quickshellua</code>.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">nix · flake.nix</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy Nix flake snippet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    obriy.url = "github:un11on/Obriy";
+  };
+}</code></pre>
+        </div>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">nix · Home Manager</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy Home Manager config">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>{ inputs, ... }: {
+  imports = [ inputs.obriy.homeManagerModules.default ];
+
+  programs.quickshellua = {
+    enable = true;
+    systemd.enable = true;
+    # Optional: written once if settings.json does not exist yet
+    # initialSettings = { Interface.language = "en"; };
+  };
+}</code></pre>
+        </div>
+
+        <p>
+          Optional NixOS system support (DDC/I2C monitor brightness, <code>input</code> group, Polkit, UPower and <code>power-profiles-daemon</code>):
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">nix · NixOS system module</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy NixOS system snippet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>{ inputs, ... }: {
+  imports = [ inputs.obriy.nixosModules.default ];
+
+  programs.quickshellua.systemSupport = {
+    enable = true;
+    users = [ "your-username" ];
+  };
+}</code></pre>
+        </div>
+
+        <p>
+          Use the stable <code>quickshellua-ctl</code> wrapper in compositor keybinds so shortcuts stay valid across <code>/nix/store</code> rebuilds:
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">conf · immutable IPC wrapper</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy quickshellua-ctl commands">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>quickshellua-ctl call palette toggle
+quickshellua-ctl call sidebar toggle
+quickshellua-ctl call cheatsheet toggle
+quickshellua-ctl call power toggle</code></pre>
+        </div>
+      </section>
+
+      <!-- 3. Compositor Setup -->
+      <section id="compositor-setup" class="docs-section">
+        <h2>Compositor Setup</h2>
+        <p>
+          Obriy auto-detects the active Wayland compositor at startup (<code>QSUA_COMPOSITOR</code> override → <code>HYPRLAND_INSTANCE_SIGNATURE</code> → <code>NIRI_SOCKET</code> → <code>SWAYSOCK</code>) and adapts features via runtime capability flags.
+        </p>
+
+        <div data-tab-group>
+          <div class="tab-group-bar" role="tablist" aria-label="Wayland compositor">
+            <button class="install-tab is-active" type="button" role="tab" aria-selected="true" data-tab-for="hyprland">Hyprland</button>
+            <button class="install-tab" type="button" role="tab" aria-selected="false" data-tab-for="sway">Sway</button>
+            <button class="install-tab" type="button" role="tab" aria-selected="false" data-tab-for="niri">Niri</button>
+          </div>
+
+          <div class="tab-panel" data-tab-panel="hyprland">
+            <p>
+              Supports both <strong>Hyprland 0.57+ (Lua)</strong> and <strong>0.45–0.56 (Classic <code>hyprland.conf</code>)</strong> automatically. Full ready-to-use module:
+              <a href="https://github.com/un11on/Obriy/blob/main/docs/quickshellua.lua" target="_blank" rel="noopener"><code>docs/quickshellua.lua</code></a>.
+            </p>
+            <div class="code-block">
+              <div class="code-block-head">
+                <span class="code-lang">lua · ~/.config/hypr/hyprland.lua</span>
+                <button class="copy-btn" type="button" data-copy-block aria-label="Copy Hyprland Lua snippet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy</span>
+                </button>
+              </div>
+              <pre><code>-- Added automatically by ./install.sh (copies docs/quickshellua.lua to ~/.config/hypr/)
+pcall(require, "quickshellua")</code></pre>
+            </div>
+            <div class="code-block">
+              <div class="code-block-head">
+                <span class="code-lang">conf · classic hyprland.conf</span>
+                <button class="copy-btn" type="button" data-copy-block aria-label="Copy classic Hyprland snippet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy</span>
+                </button>
+              </div>
+              <pre><code>exec-once = quickshell -p ~/.config/quickshell/shell.qml
+bind = SUPER, D,      exec, quickshell ipc call palette toggle
+bind = SUPER, S,      exec, quickshell ipc call sidebar toggle
+bind = SUPER, F1,     exec, quickshell ipc call cheatsheet toggle
+bind = SUPER, Escape, exec, quickshell ipc call power toggle</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-tab-panel="sway" hidden>
+            <p>
+              Native binary i3-IPC over <code>$SWAYSOCK</code> (workspaces, named workspaces, window geometry for Dock Smart Dodge, keyboard layouts and output apply). Full ready-to-use config:
+              <a href="https://github.com/un11on/Obriy/blob/main/docs/sway.conf" target="_blank" rel="noopener"><code>docs/sway.conf</code></a>.
+            </p>
+            <div class="code-block">
+              <div class="code-block-head">
+                <span class="code-lang">conf · ~/.config/sway/config</span>
+                <button class="copy-btn" type="button" data-copy-block aria-label="Copy Sway snippet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy</span>
+                </button>
+              </div>
+              <pre><code># Include bundled autostart + shell &amp; OSD bindings:
+include ~/.config/quickshell/docs/sway.conf</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-tab-panel="niri" hidden>
+            <p>
+              Native JSON IPC + event stream over <code>$NIRI_SOCKET</code> (workspaces, per-monitor indices, keyboard layouts and <code>config.kdl</code> hotkey cheatsheet parsing). Full ready-to-use snippet:
+              <a href="https://github.com/un11on/Obriy/blob/main/docs/niri.kdl" target="_blank" rel="noopener"><code>docs/niri.kdl</code></a>.
+            </p>
+            <div class="code-block">
+              <div class="code-block-head">
+                <span class="code-lang">kdl · ~/.config/niri/config.kdl</span>
+                <button class="copy-btn" type="button" data-copy-block aria-label="Copy Niri snippet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy</span>
+                </button>
+              </div>
+              <pre><code>spawn-at-startup "sh" "-c" "pgrep -x quickshell >/dev/null || quickshell -p \"$HOME/.config/quickshell/shell.qml\""
+
+binds {
+    Mod+D      { spawn "quickshell" "ipc" "call" "palette" "toggle"; }
+    Mod+S      { spawn "quickshell" "ipc" "call" "sidebar" "toggle"; }
+    Mod+F1     { spawn "quickshell" "ipc" "call" "cheatsheet" "toggle"; }
+    Mod+Escape { spawn "quickshell" "ipc" "call" "power" "toggle"; }
+}</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Diagnostics & CLI -->
+      <section id="diagnostics-cli" class="docs-section">
+        <h2>Diagnostics &amp; CLI</h2>
+        <p>
+          The unified Rust binary <code>qsua</code> includes built-in environment checks, compositor inspection commands and a terminal audio visualizer:
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">sh · qsua diagnostics &amp; compositor</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy qsua CLI commands">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code># Full environment, Qt6, compositor, PipeWire and D-Bus check
+~/.config/quickshell/bin/qsua doctor
+~/.config/quickshell/bin/qsua doctor --json
+
+# Inspect active compositor backend, capabilities and live snapshot
+~/.config/quickshell/bin/qsua comp capabilities
+~/.config/quickshell/bin/qsua comp snapshot
+~/.config/quickshell/bin/qsua comp focused-output</code></pre>
+        </div>
+
+        <h3>Common shell IPC targets</h3>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">sh · quickshell ipc</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy IPC commands">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code>quickshell ipc call palette toggle            # App launcher, calculator &amp; converter
+quickshell ipc call dashboard toggle          # Control Center dashboard
+quickshell ipc call sidebar toggle            # AI, Weather, Notes, Timer, Dev/QR panel
+quickshell ipc call clipboard toggle          # Native Wayland clipboard history
+quickshell ipc call wallpaper toggle          # Wallpaper studio &amp; palette generator
+quickshell ipc call cheatsheet toggle         # Interactive hotkey cheatsheet
+quickshell ipc call pie toggle                # Cursor radial pie menu
+quickshell ipc call shot open region          # Native screenshot &amp; annotation studio
+quickshell ipc call record toggle             # Screen recorder toggle
+quickshell ipc call lock lock                 # Native WlSessionLock screen
+quickshell ipc call power toggle              # Power menu overlay</code></pre>
+        </div>
+      </section>
+
+      <!-- 5. Uninstall -->
+      <section id="uninstall" class="docs-section">
+        <h2>Uninstall</h2>
+        <p>
+          Run <code>uninstall.sh</code> (or <code>./install.sh --uninstall</code>) to cleanly remove all files recorded in <code>.quickshellua-manifest</code>. By default your personal data (<code>settings.json</code>, widgets, notes and AI keys) is preserved.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-head">
+            <span class="code-lang">sh · uninstall</span>
+            <button class="copy-btn" type="button" data-copy-block aria-label="Copy uninstall commands">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code># Preview what will be removed
+./uninstall.sh --dry-run
+
+# Uninstall shell files while keeping your settings &amp; notes
+./uninstall.sh
+
+# Full removal including settings, widgets and runtime cache
+./uninstall.sh --purge</code></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Obriy · GPL-3.0</span>
+      <div class="footer-links">
+        <a href="https://github.com/un11on/Obriy" target="_blank" rel="noopener">GitHub</a>
+        <a href="index.html">Home</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

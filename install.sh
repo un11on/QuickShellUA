@@ -420,7 +420,7 @@ list_files() {
         case "$f" in
             scripts/self_update.sh|scripts/profile_io.py|scripts/build_qsuafast.sh|scripts/palette_power.py|scripts/check_sys_updates.sh|scripts/install_whisper.sh|scripts/screen_record.sh|scripts/parse_keybinds.py) printf '%s\n' "$f" ;;
             docs/quickshellua.lua|docs/niri.kdl|docs/sway.conf) printf '%s\n' "$f" ;;
-            install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*|.p0-baseline/*|qithub-realese/*) ;;
+            install.sh|uninstall.sh|.quickshellua-manifest|.previous|.previous/*|README.md|CHANGELOG.md|.gitignore|.gitattributes|.github/*|docs/*|assets/*|scripts/*|native/*|bin/*|plugins/*|install/*|packaging/*|site/*|FUTURE/*|.p0-baseline/*|qithub-realese/*) ;;
             settings.json|widgets.json|widgets.json.bak|palette.json|desktop-icons.json|desktop-icons.json.*|ai_secrets.json|ai_secrets.json.tmp|widget-notes-*.txt|widget-tasks-*.json|widget-cava-*.conf) ;;
             *.bak*|*.orig|*.rej|*~|*.pyc|*.pyo|__pycache__/*|*/__pycache__/*) ;;
             *) printf '%s\n' "$f" ;;

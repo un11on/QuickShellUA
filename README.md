@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/obriy-banner.jpg" alt="Obriy — Linux Desktop Shell" width="100%">
+  <img src="assets/obriy-banner.webp" alt="Obriy — Linux Desktop Shell" width="100%">
 </p>
 
 <p align="center">
@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://un11on.github.io/Obriy/"><img src="https://img.shields.io/badge/Website%20%2F%20Docs-Obriy-1d4ed8?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Website / Docs"></a>
   <a href="https://github.com/un11on/Obriy/releases/latest"><img src="https://img.shields.io/github/v/release/un11on/Obriy?style=for-the-badge&color=0057B7&labelColor=1e293b" alt="Latest Release"></a>
   <a href="https://github.com/un11on/Obriy/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/un11on/Obriy/ci.yml?style=for-the-badge&label=CI%20%2F%20Clippy&labelColor=1e293b" alt="CI / Clippy"></a>
   <img src="https://img.shields.io/badge/Hyprland%20%7C%20Sway%20%7C%20Niri-06b6d4?style=for-the-badge&logo=wayland&logoColor=white" alt="Hyprland | Sway | Niri">

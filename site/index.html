@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Obriy — Minimalist Wayland Desktop Shell</title>
+  <meta name="description" content="Minimalist Wayland desktop shell for Hyprland, Sway &amp; Niri — built with Quickshell &amp; Rust.">
+  <meta property="og:title" content="Obriy — Minimalist Wayland Desktop Shell">
+  <meta property="og:description" content="Minimalist Wayland desktop shell for Hyprland, Sway &amp; Niri — built with Quickshell &amp; Rust.">
+  <meta property="og:image" content="https://un11on.github.io/Obriy/assets/obriy-banner.webp">
+  <meta property="og:type" content="website">
+  <script>
+    try {
+      if (localStorage.getItem("obriy-theme") === "dark") {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav-inner" aria-label="Main navigation">
+      <div class="nav-left">
+        <a class="brand" href="index.html">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="24" height="12" rx="0" fill="#1d4ed8"/>
+            <rect y="12" width="24" height="12" fill="#eab308"/>
+            <circle cx="12" cy="12" r="4.2" fill="#ffffff"/>
+          </svg>
+          <span>Obriy</span>
+        </a>
+        <div class="nav-links">
+          <a class="nav-link" href="docs.html">Documentation</a>
+          <a class="nav-link" href="#screenshots">Screenshots</a>
+          <a class="nav-link" href="https://github.com/un11on/Obriy/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        </div>
+      </div>
+      <div class="nav-right">
+        <a class="icon-btn" href="https://github.com/un11on/Obriy" target="_blank" rel="noopener" aria-label="Obriy on GitHub" title="GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5A12 12 0 0 0 8.2 23.9c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.7-2.8 5.7-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/>
+          </svg>
+        </a>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch to dark theme" title="Dark theme">
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>
+          </svg>
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-banner-wrap">
+          <img
+            class="hero-banner"
+            src="assets/obriy-banner.webp"
+            alt="Obriy — Linux Desktop Shell"
+            width="1280"
+            height="427"
+            fetchpriority="high"
+          >
+        </div>
+
+        <h1 class="hero-title">Obriy</h1>
+        <p class="hero-subtitle">
+          Minimalist Wayland desktop shell for Hyprland, Sway &amp; Niri — built with Quickshell &amp; Rust.
+        </p>
+
+        <div class="install-box">
+          <div class="install-tabs" role="tablist" aria-label="Installation method">
+            <button
+              class="install-tab is-active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-install-prompt="$"
+              data-install-cmd="curl -fsSL https://raw.githubusercontent.com/un11on/Obriy/main/install/get.sh | bash"
+            >Quick install</button>
+            <button
+              class="install-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-install-prompt="nix"
+              data-install-cmd='inputs.obriy.url = "github:un11on/Obriy";'
+            >NixOS Flake</button>
+            <button
+              class="install-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-install-prompt="$"
+              data-install-cmd="git clone https://github.com/un11on/Obriy.git && cd Obriy && ./install.sh"
+            >Git clone</button>
+          </div>
+
+          <div class="install-row">
+            <div class="command-bar">
+              <span id="hero-install-prompt" class="command-prompt" aria-hidden="true">$</span>
+              <code id="hero-install-cmd" class="command-code">curl -fsSL https://raw.githubusercontent.com/un11on/Obriy/main/install/get.sh | bash</code>
+              <button class="copy-btn" type="button" data-copy-target="hero-install-cmd" aria-label="Copy install command">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2"/>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+                <span>Copy</span>
+              </button>
+            </div>
+            <a class="cta-btn" href="docs.html">
+              <span>Get started</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 5l7 7-7 7"/>
+              </svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="meta-chips" aria-label="Project highlights">
+          <span class="chip chip--accent">v3.0.0</span>
+          <span class="chip">Hyprland · Sway · Niri</span>
+          <span class="chip">0% idle CPU</span>
+          <span class="chip chip--gold">GPL-3.0</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots" class="screenshots-section">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title">Screenshots</h2>
+          <p class="section-hint">Click any frame to view fullscreen · use ← / → keys</p>
+        </div>
+
+        <div id="screenshots-carousel" class="carousel">
+          <div class="carousel-stage">
+            <div class="carousel-track">
+              <figure
+                class="carousel-slide"
+                data-title="Desktop Shell"
+                data-desc="Modular top bar, clock, live media player and desktop widgets over a native GPU wallpaper layer."
+              >
+                <img src="assets/screenshots/hero.webp" alt="Obriy desktop on Hyprland with top bar, clock, live media player and desktop widgets" width="1280" height="714">
+              </figure>
+              <figure
+                class="carousel-slide"
+                data-title="Control Center"
+                data-desc="Quick toggles, volume and brightness sliders, calendar, telemetry, Night Light, DDC/CI and power tools."
+              >
+                <img src="assets/screenshots/control-center.webp" alt="Obriy Control Center with Wi-Fi, Bluetooth, microphone, Do Not Disturb, volume and brightness controls" width="1196" height="788" loading="lazy">
+              </figure>
+              <figure
+                class="carousel-slide"
+                data-title="Panel Builder"
+                data-desc="Arrange bar modules across left, center and right zones with Islands or Solid styles and workspace presets."
+              >
+                <img src="assets/screenshots/panel-builder.webp" alt="Obriy Panel Builder with Classic preset, bar zones and workspace indicator styles" width="1267" height="992" loading="lazy">
+              </figure>
+              <figure
+                class="carousel-slide"
+                data-title="System Monitor"
+                data-desc="Live CPU, RAM, hybrid GPU, temperature, disks, processes, packages and network views."
+              >
+                <img src="assets/screenshots/system-monitor.webp" alt="Obriy System Monitor overview with CPU, RAM, GPU, VRAM, temperature and network graphs" width="1248" height="979" loading="lazy">
+              </figure>
+              <figure
+                class="carousel-slide"
+                data-title="Appearance Studio"
+                data-desc="Built-in theme library, wallpaper-extracted palettes, gradients and single-pass GLSL shader effects."
+              >
+                <img src="assets/screenshots/appearance-studio.webp" alt="Obriy Appearance Studio showing the theme library with presets" width="1280" height="793" loading="lazy">
+              </figure>
+            </div>
+
+            <button class="carousel-arrow carousel-arrow--prev" type="button" aria-label="Previous screenshot">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <button class="carousel-arrow carousel-arrow--next" type="button" aria-label="Next screenshot">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="carousel-meta">
+            <div>
+              <div id="carousel-title" class="carousel-caption-title">Desktop Shell · 1 / 5</div>
+              <p id="carousel-desc" class="carousel-caption-desc">Modular top bar, clock, live media player and desktop widgets over a native GPU wallpaper layer.</p>
+            </div>
+            <div class="carousel-dots" role="tablist" aria-label="Choose screenshot">
+              <button class="carousel-dot is-active" type="button" aria-label="Screenshot 1" aria-current="true"></button>
+              <button class="carousel-dot" type="button" aria-label="Screenshot 2" aria-current="false"></button>
+              <button class="carousel-dot" type="button" aria-label="Screenshot 3" aria-current="false"></button>
+              <button class="carousel-dot" type="button" aria-label="Screenshot 4" aria-current="false"></button>
+              <button class="carousel-dot" type="button" aria-label="Screenshot 5" aria-current="false"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Obriy · GPL-3.0</span>
+      <div class="footer-links">
+        <a href="https://github.com/un11on/Obriy" target="_blank" rel="noopener">GitHub</a>
+        <a href="docs.html">Documentation</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" hidden>
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close fullscreen preview">&times;</button>
+    <button id="lightbox-prev" class="lightbox-nav lightbox-nav--prev" type="button" aria-label="Previous screenshot">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+    <div class="lightbox-inner">
+      <img id="lightbox-img" class="lightbox-img" src="assets/screenshots/hero.webp" alt="">
+      <div id="lightbox-caption" class="lightbox-caption"></div>
+    </div>
+    <button id="lightbox-next" class="lightbox-nav lightbox-nav--next" type="button" aria-label="Next screenshot">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="9 18 15 12 9 6"/>
+      </svg>
+    </button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

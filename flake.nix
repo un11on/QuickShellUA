@@ -65,6 +65,8 @@
                   ".git"
                   ".p0-baseline"
                   "qithub-realese"
+                  "site"
+                  "FUTURE"
                   "__pycache__"
                 ];
                 forbiddenPrefixes = [
