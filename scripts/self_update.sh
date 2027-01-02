@@ -5,7 +5,29 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHELL_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-REPO="${QSUA_REPO:-un11on/QuickShellUA}"
+REPO="${OBRIY_REPO:-${QSUA_REPO:-un11on/Obriy}}"
+
+# Return 0 strictly when semver $1 > semver $2 (numeric major.minor.patch comparison).
+semver_gt() {
+    local a="${1#v}" b="${2#v}"
+    a="${a%%[-+]*}"
+    b="${b%%[-+]*}"
+    [[ -n "$a" && -n "$b" ]] || return 1
+    awk -v va="$a" -v vb="$b" '
+        BEGIN {
+            na = split(va, pa, ".")
+            nb = split(vb, pb, ".")
+            n = (na > nb) ? na : nb
+            for (i = 1; i <= n; i++) {
+                xa = (i <= na && pa[i] ~ /^[0-9]+$/) ? (pa[i] + 0) : 0
+                xb = (i <= nb && pb[i] ~ /^[0-9]+$/) ? (pb[i] + 0) : 0
+                if (xa > xb) exit 0
+                if (xa < xb) exit 1
+            }
+            exit 1
+        }
+    '
+}
 
 json_escape() {
     local s="${1:-}"
@@ -151,11 +173,16 @@ cmd_check() {
         fi
 
         if [[ -n "$ver" ]]; then
-            printf '{"ok":true,"version":"%s","tag":"%s","releaseUrl":"%s","hasManifest":%s,"currentVersion":"%s","hasPrevious":%s,"previousVersion":"%s"}\n' \
+            local upd_avail="false"
+            if [[ -z "$cur_ver" ]] || semver_gt "$ver" "$cur_ver"; then
+                upd_avail="true"
+            fi
+            printf '{"ok":true,"version":"%s","tag":"%s","releaseUrl":"%s","hasManifest":%s,"updateAvailable":%s,"currentVersion":"%s","hasPrevious":%s,"previousVersion":"%s"}\n' \
                 "$(json_escape "$ver")" \
                 "$(json_escape "$tag")" \
                 "$(json_escape "$release_url")" \
                 "$has_manifest" \
+                "$upd_avail" \
                 "$(json_escape "$cur_ver")" \
                 "$has_prev" \
                 "$(json_escape "$prev_ver")"
@@ -175,10 +202,15 @@ cmd_check() {
         ver="${tag#v}"
         html_url="$(parse_manifest_field "$api_path" "html_url" 2>/dev/null || true)"
         if [[ -n "$ver" ]]; then
-            printf '{"ok":true,"version":"%s","tag":"%s","releaseUrl":"%s","hasManifest":false,"currentVersion":"%s","hasPrevious":%s,"previousVersion":"%s"}\n' \
+            local upd_avail_api="false"
+            if [[ -z "$cur_ver" ]] || semver_gt "$ver" "$cur_ver"; then
+                upd_avail_api="true"
+            fi
+            printf '{"ok":true,"version":"%s","tag":"%s","releaseUrl":"%s","hasManifest":false,"updateAvailable":%s,"currentVersion":"%s","hasPrevious":%s,"previousVersion":"%s"}\n' \
                 "$(json_escape "$ver")" \
                 "$(json_escape "$tag")" \
                 "$(json_escape "$html_url")" \
+                "$upd_avail_api" \
                 "$(json_escape "$cur_ver")" \
                 "$has_prev" \
                 "$(json_escape "$prev_ver")"
@@ -202,7 +234,7 @@ snapshot_current_to_previous() {
         fi
     done
 
-    for dir in components scripts assets bin; do
+    for dir in components scripts shaders docs assets bin; do
         if [[ -d "${SHELL_DIR}/${dir}" ]]; then
             cp -a "${SHELL_DIR}/${dir}" "${snap_tmp}/${dir}"
         fi
@@ -241,7 +273,19 @@ restart_daemon_if_running() {
 }
 
 cmd_update() {
-    local requested_tag="${1:-}"
+    local requested_tag="" force_update=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --force|-f)
+                force_update=1
+                shift
+                ;;
+            *)
+                requested_tag="$1"
+                shift
+                ;;
+        esac
+    done
     local tmp_dir
     tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/qsua-update.XXXXXX")"
     trap 'rm -rf "${tmp_dir:-}"' EXIT
@@ -291,6 +335,13 @@ cmd_update() {
 
     if [[ -z "$ver" ]] || ! validate_asset_filename "$src_file"; then
         printf 'ERROR|invalid_manifest|Malformed manifest.json metadata\n'
+        exit 1
+    fi
+
+    local cur_ver_installed=""
+    cur_ver_installed="$(read_version_file "${SHELL_DIR}/VERSION")"
+    if [[ "$force_update" -eq 0 && -n "$cur_ver_installed" ]] && ! semver_gt "$ver" "$cur_ver_installed"; then
+        printf 'ERROR|up_to_date_or_older|Release v%s is not newer than installed v%s (pass --force to override)\n' "$ver" "$cur_ver_installed"
         exit 1
     fi
 
@@ -378,6 +429,12 @@ cmd_update() {
         swap_directory_safely "${src_root}/scripts" "${SHELL_DIR}/scripts"
         chmod +x "${SHELL_DIR}/scripts/"*.sh "${SHELL_DIR}/scripts/"*.py 2>/dev/null || true
     fi
+    if [[ -d "${src_root}/shaders" ]]; then
+        swap_directory_safely "${src_root}/shaders" "${SHELL_DIR}/shaders"
+    fi
+    if [[ -d "${src_root}/docs" ]]; then
+        swap_directory_safely "${src_root}/docs" "${SHELL_DIR}/docs"
+    fi
     if [[ -d "${src_root}/assets" ]]; then
         swap_directory_safely "${src_root}/assets" "${SHELL_DIR}/assets"
     fi
@@ -439,6 +496,12 @@ cmd_rollback() {
     if [[ -d "${prev_dir}/scripts" ]]; then
         swap_directory_safely "${prev_dir}/scripts" "${SHELL_DIR}/scripts"
         chmod +x "${SHELL_DIR}/scripts/"*.sh "${SHELL_DIR}/scripts/"*.py 2>/dev/null || true
+    fi
+    if [[ -d "${prev_dir}/shaders" ]]; then
+        swap_directory_safely "${prev_dir}/shaders" "${SHELL_DIR}/shaders"
+    fi
+    if [[ -d "${prev_dir}/docs" ]]; then
+        swap_directory_safely "${prev_dir}/docs" "${SHELL_DIR}/docs"
     fi
     if [[ -d "${prev_dir}/assets" ]]; then
         swap_directory_safely "${prev_dir}/assets" "${SHELL_DIR}/assets"
@@ -504,7 +567,7 @@ case "${1:-status}" in
             exit 1
         fi
         shift || true
-        cmd_update "${1:-}"
+        cmd_update "$@"
         ;;
     rollback)
         if is_immutable_shell; then

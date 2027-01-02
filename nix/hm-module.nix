@@ -45,7 +45,13 @@ in
     systemd.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Whether to enable the QuickShellUA systemd user service.";
+      description = "Whether to enable the Obriy systemd user service.";
+    };
+
+    keepOtherShells = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Pass --keep-other-shells to obriy-launch so other bars/notification daemons are not stopped.";
     };
   };
 
@@ -75,7 +81,7 @@ in
         StartLimitIntervalSec = 30;
       };
       Service = {
-        ExecStart = "${cfg.package}/bin/quickshellua";
+        ExecStart = "${cfg.package}/bin/obriy-launch${lib.optionalString cfg.keepOtherShells " --keep-other-shells"}";
         Restart = "on-failure";
         RestartSec = "1s";
       };

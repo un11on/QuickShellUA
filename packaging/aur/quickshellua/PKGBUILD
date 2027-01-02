@@ -1,13 +1,13 @@
-# Maintainer: QuickShellUA maintainers
-# Stable release PKGBUILD for the QuickShellUA desktop shell.
+# Maintainer: Obriy maintainers
+# Stable release PKGBUILD for the Obriy desktop shell.
 # The release workflow substitutes REPLACE_WITH_RELEASE_SHA256 with the actual
 # source archive digest in dist/PKGBUILD attached to the GitHub Release.
 pkgname=quickshellua
 pkgver=3.0.0
 pkgrel=1
-pkgdesc="Customizable desktop shell for Hyprland built with Quickshell and a unified Rust backend"
+pkgdesc="Minimalist Wayland desktop shell for Hyprland, Sway, and Niri built with Quickshell and Rust"
 arch=('x86_64' 'aarch64')
-url="https://github.com/un11on/QuickShellUA"
+url="https://github.com/un11on/Obriy"
 license=('GPL-3.0-only')
 depends=(
   'quickshell>=0.3.2'
@@ -25,25 +25,34 @@ depends=(
   'python'
   'ttf-jetbrains-mono-nerd'
 )
-makedepends=('cargo' 'rust')
+makedepends=('cargo' 'rust' 'cmake' 'ninja')
 optdepends=(
-  'hyprland: Wayland compositor required at runtime'
+  'hyprland: supported Wayland compositor'
+  'sway: supported Wayland compositor'
+  'niri: supported Wayland compositor'
   'networkmanager: Wi-Fi and network controls'
   'bluez: Bluetooth controls'
   'power-profiles-daemon: power profile switching'
   'smartmontools: SMART disk health'
   'ffmpeg: embedded audio metadata and media helpers'
   'zenity: optional graphical dialogs'
-  'polkit: privileged package actions'
 )
 conflicts=('quickshellua-git')
 provides=('quickshellua')
-source=("quickshellua-v$pkgver.tar.gz::https://github.com/un11on/QuickShellUA/releases/download/v$pkgver/quickshellua-v$pkgver.tar.gz")
+source=("quickshellua-v$pkgver.tar.gz::https://github.com/un11on/Obriy/releases/download/v$pkgver/quickshellua-v$pkgver.tar.gz")
 sha256sums=('REPLACE_WITH_RELEASE_SHA256')
 install=quickshellua.install
 
+_src_dir() {
+  if [ -d "$srcdir/Obriy-$pkgver" ]; then
+    printf '%s\n' "$srcdir/Obriy-$pkgver"
+  else
+    printf '%s\n' "$srcdir/QuickShellUA-$pkgver"
+  fi
+}
+
 prepare() {
-  cd "QuickShellUA-$pkgver"
+  cd "$(_src_dir)"
   local ver
   ver=$(tr -d '[:space:]' < VERSION)
   if [ "$ver" != "$pkgver" ]; then
@@ -53,15 +62,30 @@ prepare() {
 }
 
 build() {
-  cd "QuickShellUA-$pkgver"
+  cd "$(_src_dir)"
   cargo build --release --locked --manifest-path native/Cargo.toml -p qsua
+  if [ -f native/qsua-fast/CMakeLists.txt ]; then
+    cmake -S native/qsua-fast -B native/qsua-fast/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build native/qsua-fast/build --parallel
+  fi
 }
 
 package() {
-  cd "QuickShellUA-$pkgver"
+  cd "$(_src_dir)"
 
   install -Dm755 native/target/release/qsua "$pkgdir/usr/bin/qsua"
   install -Dm755 native/target/release/qsua "$pkgdir/usr/share/quickshellua/bin/qsua"
+
+  if [ -f native/qsua-fast/build/QsuaFast/qmldir ]; then
+    install -dm755 "$pkgdir/usr/share/quickshellua/plugins/QsuaFast"
+    cp -a -- native/qsua-fast/build/QsuaFast/qmldir \
+      native/qsua-fast/build/QsuaFast/libQsuaFast*.so* \
+      "$pkgdir/usr/share/quickshellua/plugins/QsuaFast/"
+    if ls native/qsua-fast/build/QsuaFast/*.qmltypes >/dev/null 2>&1; then
+      cp -a -- native/qsua-fast/build/QsuaFast/*.qmltypes \
+        "$pkgdir/usr/share/quickshellua/plugins/QsuaFast/"
+    fi
+  fi
 
   install -dm755 "$pkgdir/usr/share/quickshellua"
   local item

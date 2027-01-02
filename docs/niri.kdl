@@ -1,13 +1,13 @@
 // ============================================================================
 // Obriy — Niri Keybinds & Autostart Snippet (`~/.config/niri/config.kdl`)
 // ============================================================================
-// Paste the blocks below into your `~/.config/niri/config.kdl`.
+// NOTE: `install.sh` automatically appends an idempotent `// >>> Obriy >>>`
+// block with concrete paths to `~/.config/niri/config.kdl`. This snippet is
+// provided for manual setups.
 //
 // NixOS / Home Manager note:
-//   Replace `spawn "quickshell" "ipc" "call" ...` with:
-//     spawn "quickshellua-ctl" "call" ...
-//   and autostart with:
-//     spawn-at-startup "quickshellua"
+//   Replace `quickshell ipc -p ... call` with `quickshellua-ctl call`
+//   and autostart with `spawn-at-startup "obriy-launch"`
 //   (or enable `programs.quickshellua.enable = true` in Home Manager).
 // ============================================================================
 
@@ -17,31 +17,31 @@ spawn-at-startup "sh" "-c" "exec \"$HOME/.config/quickshell/scripts/obriy-launch
 binds {
     // --- Obriy Shell Overlays ---
     Mod+C hotkey-overlay-title="Clipboard Manager" {
-        spawn "quickshell" "ipc" "call" "clipboard" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call clipboard toggle";
     }
     Mod+D hotkey-overlay-title="App Launcher / Command Palette" {
-        spawn "quickshell" "ipc" "call" "palette" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call palette toggle";
     }
     Mod+A hotkey-overlay-title="Wallpaper Studio" {
-        spawn "quickshell" "ipc" "call" "wallpaper" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call wallpaper toggle";
     }
     Mod+S hotkey-overlay-title="Side Panel (Weather, Notes, Timer, QR / Dev)" {
-        spawn "quickshell" "ipc" "call" "sidebar" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call sidebar toggle";
     }
     Mod+Z hotkey-overlay-title="Control Center" {
-        spawn "quickshell" "ipc" "call" "dashboard" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call dashboard toggle";
     }
     Mod+X hotkey-overlay-title="Toggle Desktop Icons" {
-        spawn "quickshell" "ipc" "call" "desktopicons" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call desktopicons toggle";
     }
     Mod+Escape hotkey-overlay-title="Power Overlay" {
-        spawn "quickshell" "ipc" "call" "power" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call power toggle";
     }
     Mod+L hotkey-overlay-title="Lock Screen" {
-        spawn "quickshell" "ipc" "call" "lock" "lock";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call lock lock";
     }
     Mod+F1 hotkey-overlay-title="Hotkey Cheatsheet" {
-        spawn "quickshell" "ipc" "call" "cheatsheet" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call cheatsheet toggle";
     }
 
     // --- Workspaces (Super + 1..9/0, Super + Shift + 1..9/0, Super+Tab, Alt+Tab) ---
@@ -74,41 +74,41 @@ binds {
 
     // --- Native Screenshot Studio & Screen Recording ---
     Print hotkey-overlay-title="Screenshot Region" {
-        spawn "quickshell" "ipc" "call" "shot" "open" "region";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call shot open region";
     }
     Shift+Print hotkey-overlay-title="Screenshot Full Screen" {
-        spawn "quickshell" "ipc" "call" "shot" "open" "screen";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call shot open screen";
     }
     Mod+Shift+S hotkey-overlay-title="Screenshot Region" {
-        spawn "quickshell" "ipc" "call" "shot" "open" "region";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call shot open region";
     }
     Mod+Shift+C hotkey-overlay-title="Color Picker" {
-        spawn "quickshell" "ipc" "call" "shot" "open" "picker";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call shot open picker";
     }
     Mod+Shift+Q hotkey-overlay-title="QR Code Scanner" {
-        spawn "quickshell" "ipc" "call" "shot" "open" "qr";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call shot open qr";
     }
     Mod+Shift+R hotkey-overlay-title="Toggle Screen Recording" {
-        spawn "quickshell" "ipc" "call" "record" "toggle";
+        spawn "sh" "-c" "exec quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call record toggle";
     }
 
     // --- Media & Brightness with Native OSD ---
     XF86AudioRaiseVolume allow-when-locked=true {
-        spawn "sh" "-c" "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && quickshell ipc call osd showVolume";
+        spawn "sh" "-c" "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call osd showVolume";
     }
     XF86AudioLowerVolume allow-when-locked=true {
-        spawn "sh" "-c" "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && quickshell ipc call osd showVolume";
+        spawn "sh" "-c" "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call osd showVolume";
     }
     XF86AudioMute allow-when-locked=true {
-        spawn "sh" "-c" "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && quickshell ipc call osd showVolume";
+        spawn "sh" "-c" "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call osd showVolume";
     }
     XF86AudioMicMute allow-when-locked=true {
-        spawn "sh" "-c" "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && quickshell ipc call osd showMic";
+        spawn "sh" "-c" "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call osd showMic";
     }
     XF86MonBrightnessUp allow-when-locked=true {
-        spawn "sh" "-c" "brightnessctl set 5%+ && quickshell ipc call osd showBrightness";
+        spawn "sh" "-c" "brightnessctl set 5%+ && quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call osd showBrightness";
     }
     XF86MonBrightnessDown allow-when-locked=true {
-        spawn "sh" "-c" "brightnessctl set 5%- && quickshell ipc call osd showBrightness";
+        spawn "sh" "-c" "brightnessctl set 5%- && quickshell ipc -p \"$HOME/.config/quickshell/shell.qml\" call osd showBrightness";
     }
 }

@@ -1,5 +1,5 @@
 {
-  description = "QuickShellUA — modular Wayland desktop shell built with Quickshell, Rust, and Qt6";
+  description = "Obriy — modular Wayland desktop shell built with Quickshell, Rust, and Qt6";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -103,8 +103,8 @@
             '';
 
             meta = {
-              description = "Unified multi-call native Rust backend for QuickShellUA";
-              homepage = "https://github.com/un11on/QuickShellUA";
+              description = "Unified multi-call native Rust backend for Obriy";
+              homepage = "https://github.com/un11on/Obriy";
               license = lib.licenses.gpl3Only;
               platforms = systems;
               mainProgram = "qsua";
@@ -139,8 +139,8 @@
             '';
 
             meta = {
-              description = "Native Qt6 Scene Graph QML plugin for QuickShellUA";
-              homepage = "https://github.com/un11on/QuickShellUA";
+              description = "Native Qt6 Scene Graph QML plugin for Obriy";
+              homepage = "https://github.com/un11on/Obriy";
               license = lib.licenses.gpl3Only;
               platforms = systems;
             };
@@ -156,6 +156,7 @@
             pkgs.gnused
             pkgs.findutils
             pkgs.procps
+            pkgs.util-linux
             pkgs.gnutar
             pkgs.gzip
             pkgs.curl
@@ -204,6 +205,16 @@
                 --prefix QML_IMPORT_PATH : "${qsua-fast}/lib/qt-6/qml" \
                 --prefix PATH : "${lib.makeBinPath runtimeDeps}"
 
+              # Idempotent flock-guarded launcher (waits for WAYLAND_DISPLAY + stops competing shells).
+              makeWrapper "$out/share/quickshellua/scripts/obriy-launch.sh" "$out/bin/obriy-launch" \
+                --add-flags "--shell-dir $out/share/quickshellua" \
+                --set QSUA_IMMUTABLE 1 \
+                --set QSUA_SHELL_DIR "$out/share/quickshellua" \
+                --set QSUA_BIN "${qsua}/bin/qsua" \
+                --set OBRIY_QUICKSHELL_BIN "${pkgs.quickshell}/bin/quickshell" \
+                --prefix QML_IMPORT_PATH : "${qsua-fast}/lib/qt-6/qml" \
+                --prefix PATH : "${lib.makeBinPath runtimeDeps}"
+
               # Stable IPC wrapper so compositor keybinds never depend on /nix/store hashes.
               makeWrapper "${pkgs.quickshell}/bin/quickshell" "$out/bin/quickshellua-ctl" \
                 --add-flags "ipc -p $out/share/quickshellua/shell.qml"
@@ -212,8 +223,8 @@
             '';
 
             meta = {
-              description = "QuickShellUA desktop shell for Hyprland and Wayland";
-              homepage = "https://github.com/un11on/QuickShellUA";
+              description = "Obriy desktop shell for Hyprland, Sway, and Niri";
+              homepage = "https://github.com/un11on/Obriy";
               license = lib.licenses.gpl3Only;
               platforms = systems;
               mainProgram = "quickshellua";
