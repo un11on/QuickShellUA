@@ -19,7 +19,10 @@ if [ -z "${BASH_SOURCE[0]:-}" ] || [ "${BASH_SOURCE[0]}" = "-" ] || [ ! -f "${BA
     done
     _obriy_tmp=$(mktemp -d "${TMPDIR:-/tmp}/obriy-install.XXXXXX")
     _obriy_pipe_cleanup() {
-        [ -z "${_obriy_tmp:-}" ] || rm -rf -- "$_obriy_tmp"
+        if [ -n "${_obriy_tmp:-}" ] && [ -d "$_obriy_tmp" ]; then
+            rm -rf -- "$_obriy_tmp"
+        fi
+        _obriy_tmp=""
     }
     trap _obriy_pipe_cleanup EXIT INT TERM
     _obriy_url="https://github.com/${_obriy_repo}/archive/refs/heads/${_obriy_branch}.tar.gz"
@@ -44,6 +47,7 @@ if [ -z "${BASH_SOURCE[0]:-}" ] || [ "${BASH_SOURCE[0]}" = "-" ] || [ ! -f "${BA
     else
         bash "$_obriy_entry" "$@" || _obriy_rc=$?
     fi
+    _obriy_pipe_cleanup
     exit "$_obriy_rc"
 fi
 
