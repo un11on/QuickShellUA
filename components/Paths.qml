@@ -83,6 +83,11 @@ QtObject {
 
     readonly property string whisperModelDir: root.dataDir + "/whisper"
     readonly property string paletteCacheDir: root.cacheDir + "/palette"
+    // Bundled Obriy signature wallpaper resolved dynamically from the active shell
+    // install tree (~/.config/quickshell, /usr/share/quickshellua, or /nix/store/...).
+    readonly property string defaultWallpaperPath: root.shellRoot !== ""
+        ? (root.shellRoot + "/assets/obriy-wallpaper.jpg")
+        : ""
 
     readonly property string qsuaBin: {
         var envBin = String(Quickshell.env("QSUA_BIN") || "").trim()

@@ -50,9 +50,12 @@ QtObject {
         root._setError("", ({}), false)
     }
 
+    readonly property string defaultWallpaperPath: Paths.defaultWallpaperPath
     property var activePaths: ({})
     property var monitorPaths: Config.wallpaperMonitorPaths
-    property string currentPath: Config.wallpaperCurrentPath
+    property string currentPath: String(Config.wallpaperCurrentPath || "").trim() !== ""
+        ? String(Config.wallpaperCurrentPath)
+        : root.defaultWallpaperPath
     property int wallpaperRevision: 0
     // Останній переглянутий у Studio файл (лише runtime, не зберігається в
     // settings.json). Дозволяє відновити позицію каруселі після закриття.
@@ -60,12 +63,16 @@ QtObject {
     property string currentMonitorName: ""
     property int monitorRevision: 0
 
-    // Повертає актуальний шлях шпалер для конкретного монітора (або глобальний).
+    // Повертає актуальний шлях шпалер для конкретного монітора (або глобальний,
+    // або вбудовані фірмові шпалери Obriy, якщо користувач ще не обрав власні).
     function wallpaperForScreen(screenName) {
         var name = String(screenName || "")
         if (name !== "" && root.monitorPaths && root.monitorPaths[name])
             return String(root.monitorPaths[name])
-        return String(root.currentPath || "")
+        var cur = String(root.currentPath || Config.wallpaperCurrentPath || "").trim()
+        if (cur !== "")
+            return cur
+        return root.defaultWallpaperPath
     }
 
     // ================= APPLY STATE =================
@@ -1089,7 +1096,7 @@ QtObject {
         }
         if (!Config.wallpaperRestoreOnStartup)
             return
-        var saved = Config.wallpaperCurrentPath
+        var saved = String(Config.wallpaperCurrentPath || "").trim() || root.defaultWallpaperPath
         if (!saved)
             return
 
@@ -1723,10 +1730,11 @@ QtObject {
     }
 
     function _syncSavedFromConfig() {
-        var savedCur = String(Config.wallpaperCurrentPath || "")
+        var savedCur = String(Config.wallpaperCurrentPath || "").trim()
+        var effectiveCur = savedCur !== "" ? savedCur : root.defaultWallpaperPath
+        if (effectiveCur !== "" && root.currentPath !== effectiveCur)
+            root.currentPath = effectiveCur
         var savedMap = Config.wallpaperMonitorPaths
-        if (savedCur !== "" && root.currentPath !== savedCur)
-            root.currentPath = savedCur
         if (savedMap && typeof savedMap === "object")
             root.monitorPaths = savedMap
         root.wallpaperRevision++

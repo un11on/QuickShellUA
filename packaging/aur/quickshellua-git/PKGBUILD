@@ -66,6 +66,7 @@ package() {
   for item in shell.qml components shaders scripts docs VERSION LICENSE; do
     cp -a -- "$item" "$pkgdir/usr/share/quickshellua/"
   done
+  install -Dm644 assets/obriy-wallpaper.jpg "$pkgdir/usr/share/quickshellua/assets/obriy-wallpaper.jpg"
   install -Dm755 install.sh "$pkgdir/usr/share/quickshellua/install.sh"
   install -Dm755 uninstall.sh "$pkgdir/usr/share/quickshellua/uninstall.sh"
   chmod -R a+rX,go-w "$pkgdir/usr/share/quickshellua"

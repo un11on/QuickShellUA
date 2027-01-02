@@ -6,17 +6,17 @@ import "./ThemeEffectsData.js" as ThemeEffectsData
 QtObject {
     id: root
 
-    // ================= FALLBACK: CATPPUCCIN MOCHA =================
-    // Базові "(каттпучін)" кольори — використовуються, коли Config
-    // не дає коректного значення (порожній/невалідний hex тощо).
-    readonly property color _mochaBg:          "#11111b"
-    readonly property color _mochaMantle:      "#181825"
-    readonly property color _mochaBase:        "#1e1e2e"
-    readonly property color _mochaSurface:     "#313244"
-    readonly property color _mochaSurfaceHover:"#45475a"
-    readonly property color _mochaSurfaceActive:"#585b70"
-    readonly property color _mochaAccent:      "#89b4fa"
-    readonly property color _mochaAccentHover: "#b4befe"
+    // ================= FALLBACK: DESERT GOLD =================
+    // Базові дефолтні кольори Obriy (Desert Gold) — використовуються,
+    // коли Config ще не дав коректного значення (порожній/невалідний hex).
+    readonly property color _mochaBg:          "#171108"
+    readonly property color _mochaMantle:      "#1f170c"
+    readonly property color _mochaBase:        "#261c0f"
+    readonly property color _mochaSurface:     "#302414"
+    readonly property color _mochaSurfaceHover:"#453620"
+    readonly property color _mochaSurfaceActive:"#5b4b31"
+    readonly property color _mochaAccent:      "#d6aa5c"
+    readonly property color _mochaAccentHover: "#e4be78"
 
     // ================= ВАЛІДАЦІЯ / ХЕЛПЕРИ =================
     function _safeColor(str, fallback) {
@@ -42,13 +42,13 @@ QtObject {
     readonly property color cfgAccent:  _safeColor(Config.themeAccent,   root._mochaAccent)
 
     // === РОЗШИРЕНА ПАЛІТРА (редагована в налаштуваннях) ===
-    readonly property color cfgSecondaryAccent: _safeColor(Config.themeSecondaryAccent, "#cba6f7")
-    readonly property color cfgText:            _safeColor(Config.themeText,            "#cdd6f4")
-    readonly property color cfgTextSub:         _safeColor(Config.themeSecondaryText,   "#a6adc8")
-    readonly property color cfgBorder:          _safeColor(Config.themeBorder,          "#45475a")
-    readonly property color cfgSuccess:         _safeColor(Config.themeSuccess,         "#a6e3a1")
-    readonly property color cfgWarning:         _safeColor(Config.themeWarning,         "#f9e2af")
-    readonly property color cfgError:           _safeColor(Config.themeError,           "#f38ba8")
+    readonly property color cfgSecondaryAccent: _safeColor(Config.themeSecondaryAccent, "#9fbd73")
+    readonly property color cfgText:            _safeColor(Config.themeText,            "#f5eedf")
+    readonly property color cfgTextSub:         _safeColor(Config.themeSecondaryText,   "#b7aa91")
+    readonly property color cfgBorder:          _safeColor(Config.themeBorder,          "#5b4b31")
+    readonly property color cfgSuccess:         _safeColor(Config.themeSuccess,         "#73cf8d")
+    readonly property color cfgWarning:         _safeColor(Config.themeWarning,         "#ffc857")
+    readonly property color cfgError:           _safeColor(Config.themeError,           "#f3808e")
 
     // === GRADIENT STUDIO (Theme Studio 2.0) ===
     // Напрямок завжди горизонтальний (ліворуч направо).

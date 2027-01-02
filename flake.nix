@@ -186,9 +186,10 @@
 
             installPhase = ''
               runHook preInstall
-              mkdir -p "$out/share/quickshellua" "$out/bin"
+              mkdir -p "$out/share/quickshellua/assets" "$out/bin"
 
               cp -a shell.qml components scripts shaders docs VERSION "$out/share/quickshellua/"
+              cp -a assets/obriy-wallpaper.jpg "$out/share/quickshellua/assets/"
 
               ln -s "${qsua}/bin/qsua" "$out/bin/qsua"
               ln -s "${qsua}/bin/qsua" "$out/bin/wave"

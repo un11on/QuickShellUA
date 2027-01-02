@@ -100,7 +100,7 @@ Item {
 
     function applySelected() {
         var p = page.selectedPath !== "" ? page.selectedPath
-                                         : Config.wallpaperCurrentPath
+                                         : (Config.wallpaperCurrentPath || WallpaperService.currentPath)
         if (p !== "")
             page.applyPath(p)
     }
@@ -242,9 +242,9 @@ Item {
                     WidgetButton {
                         text: I18n.t("wallpaperpicker.colors_from_wallpaper")
                         enabled: !WallpaperService.extractingPalette
-                                 && (page.selectedPath !== "" || Config.wallpaperCurrentPath !== "")
+                                 && (page.selectedPath !== "" || WallpaperService.currentPath !== "" || Config.wallpaperCurrentPath !== "")
                         onClicked: WallpaperService.applyColorsFromWallpaper(
-                            page.selectedPath !== "" ? page.selectedPath : Config.wallpaperCurrentPath)
+                            page.selectedPath !== "" ? page.selectedPath : (WallpaperService.currentPath || Config.wallpaperCurrentPath))
                     }
 
                     WidgetButton {
