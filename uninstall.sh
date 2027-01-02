@@ -361,26 +361,81 @@ restore_hyprland_config() {
     local obriy_conf="$hypr_dir/obriy-binds.conf"
     local qsua_conf="$hypr_dir/quickshellua.conf"
 
-    local sway_dropin="$XDG_CONFIG_CANON/sway/config.d/90-obriy-autostart.conf"
-    if [ -f "$sway_dropin" ]; then
+    local sway_dir="$XDG_CONFIG_CANON/sway"
+    local sway_conf="$sway_dir/config"
+    local sway_dropin=""
+    for sway_dropin in "$sway_dir/config.d/90-obriy.conf" "$sway_dir/config.d/90-obriy-autostart.conf"; do
+        if [ -f "$sway_dropin" ]; then
+            if [ "$DRY" -eq 1 ]; then
+                say "Dry run: would remove $sway_dropin"
+            else
+                rm -f -- "$sway_dropin"
+                say "Removed $sway_dropin"
+            fi
+        fi
+    done
+    if [ -f "$sway_conf" ] && [ -w "$sway_conf" ]; then
         if [ "$DRY" -eq 1 ]; then
-            say "Dry run: would remove $sway_dropin"
+            say "Dry run: would restore Sway config $sway_conf"
         else
-            rm -f -- "$sway_dropin"
-            say "Removed $sway_dropin"
+            local tmp_sway=""
+            tmp_sway=$(mktemp "$sway_dir/.obriy-sway-restore.XXXXXX")
+            awk '
+                { lines[NR] = $0 }
+                END {
+                    n = 0
+                    for (i = 1; i <= NR; i++) {
+                        line = lines[i]
+                        low = tolower(line)
+                        if (low ~ /^[[:space:]]*include[[:space:]]+.*90-obriy(-autostart)?\.conf["'\'']?[[:space:]]*(#.*)?$/) {
+                            if (n > 0 && out[n] ~ /^[[:space:]]*#[[:space:]]*Obriy/) n--
+                            while (n > 0 && out[n] ~ /^[[:space:]]*$/) n--
+                            continue
+                        }
+                        if (line ~ /^[[:space:]]*#[[:space:]]*Obriy/ && i < NR && tolower(lines[i + 1]) ~ /^[[:space:]]*include[[:space:]]+.*90-obriy/) continue
+                        sub(/^#[[:space:]]*\[obriy-disabled\][[:space:]]?/, "", line)
+                        out[++n] = line
+                    }
+                    for (i = 1; i <= n; i++) print out[i]
+                }
+            ' "$sway_conf" > "$tmp_sway"
+            if ! cmp -s -- "$sway_conf" "$tmp_sway"; then
+                mv -- "$tmp_sway" "$sway_conf"
+                say "Restored Sway config: $sway_conf"
+            else
+                rm -f -- "$tmp_sway"
+            fi
         fi
     fi
 
     local niri_conf="$XDG_CONFIG_CANON/niri/config.kdl"
-    if [ -f "$niri_conf" ] && grep -q '\[obriy-autostart\]' "$niri_conf" 2>/dev/null; then
-        if [ "$DRY" -eq 1 ]; then
-            say "Dry run: would remove Obriy autostart entry from $niri_conf"
-        else
-            local tmp_niri=""
-            tmp_niri=$(mktemp "$XDG_CONFIG_CANON/niri/.obriy-restore.XXXXXX")
-            grep -v '\[obriy-autostart\]' "$niri_conf" > "$tmp_niri" || true
-            mv -- "$tmp_niri" "$niri_conf"
-            say "Removed Obriy autostart entry from $niri_conf"
+    if [ -f "$niri_conf" ] && [ -w "$niri_conf" ]; then
+        if grep -qE '(>>> Obriy >>>|\[obriy-autostart\]|\[obriy-disabled\])' "$niri_conf" 2>/dev/null; then
+            if [ "$DRY" -eq 1 ]; then
+                say "Dry run: would restore Niri config $niri_conf"
+            else
+                local tmp_niri=""
+                tmp_niri=$(mktemp "$XDG_CONFIG_CANON/niri/.obriy-restore.XXXXXX")
+                awk '
+                    /^[[:space:]]*\/\/[[:space:]]*>>>[[:space:]]*Obriy[[:space:]]*>>>[[:space:]]*$/ { skip = 1; next }
+                    skip == 1 {
+                        if ($0 ~ /^[[:space:]]*\/\/[[:space:]]*<<<[[:space:]]*Obriy[[:space:]]*<<<[[:space:]]*$/) skip = 0
+                        next
+                    }
+                    /\[obriy-autostart\]/ { next }
+                    {
+                        line = $0
+                        sub(/^\/\/[[:space:]]*\[obriy-disabled\][[:space:]]?/, "", line)
+                        lines[++n] = line
+                    }
+                    END {
+                        while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+                        for (i = 1; i <= n; i++) print lines[i]
+                    }
+                ' "$niri_conf" > "$tmp_niri"
+                mv -- "$tmp_niri" "$niri_conf"
+                say "Restored Niri config: $niri_conf"
+            fi
         fi
     fi
 
@@ -545,6 +600,57 @@ restore_xdg_autostart() {
     fi
 }
 
+restore_dbus_services() {
+    local user_dbus_dir="$XDG_DATA_CANON/dbus-1/services"
+    [ -d "$user_dbus_dir" ] || return 0
+    local f=""
+    for f in "$user_dbus_dir"/*.service; do
+        [ -f "$f" ] || continue
+        if grep -q '^# \[obriy-disabled\]' "$f" 2>/dev/null; then
+            if [ "$DRY" -eq 1 ]; then
+                say "Dry run: would remove Obriy D-Bus activation override $f"
+            else
+                rm -f -- "$f"
+                say "Removed Obriy D-Bus activation override: $f"
+            fi
+        fi
+    done
+    if [ "$DRY" -eq 0 ]; then
+        rmdir -- "$user_dbus_dir" 2>/dev/null || true
+        rmdir -- "$XDG_DATA_CANON/dbus-1" 2>/dev/null || true
+    fi
+}
+
+handle_compositor_backups() {
+    local -a baks=()
+    local cdir="" bf=""
+    for cdir in "$XDG_CONFIG_CANON/hypr" "$XDG_CONFIG_CANON/sway" "$XDG_CONFIG_CANON/niri"; do
+        [ -d "$cdir" ] || continue
+        while IFS= read -r -d '' bf; do
+            baks+=("$bf")
+        done < <(find "$cdir" -type f \( -name '*.obriy.bak' -o -name '*.quickshellua.bak' -o -name '*.qsua-ws.bak' \) -print0 2>/dev/null | sort -z)
+    done
+    [ "${#baks[@]}" -gt 0 ] || return 0
+
+    if [ "$PURGE" -eq 1 ]; then
+        if [ "$DRY" -eq 1 ]; then
+            for bf in "${baks[@]}"; do
+                say "Dry run: would remove compositor backup $bf (--purge)"
+            done
+        else
+            for bf in "${baks[@]}"; do
+                rm -f -- "$bf"
+            done
+            say "Removed ${#baks[@]} compositor config backup file(s) (--purge)."
+        fi
+    else
+        say "Preserved compositor config backup(s) (pass --purge or delete manually if no longer needed):"
+        for bf in "${baks[@]}"; do
+            printf '    - %s\n' "$bf"
+        done
+    fi
+}
+
 if [ "$DRY" -eq 1 ]; then
     stop_own_processes
     say "Dry run: ${#REMOVE[@]} files (+ manifest) would be removed from $TARGET"
@@ -563,6 +669,8 @@ if [ "$DRY" -eq 1 ]; then
     fi
     restore_hyprland_config
     restore_xdg_autostart
+    restore_dbus_services
+    handle_compositor_backups
     exit 0
 fi
 
@@ -670,4 +778,6 @@ while IFS= read -r line; do
     esac
 done < <(restore_hyprland_config)
 restore_xdg_autostart
+restore_dbus_services
+handle_compositor_backups
 release_lock

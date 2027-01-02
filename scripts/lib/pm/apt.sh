@@ -55,9 +55,12 @@ pm_check_plan() {
         fi
     fi
 
-    if ! command -v hyprctl >/dev/null 2>&1; then
+    if ! command -v hyprctl >/dev/null 2>&1 \
+            && ! command -v swaymsg >/dev/null 2>&1 \
+            && ! command -v sway >/dev/null 2>&1 \
+            && ! command -v niri >/dev/null 2>&1; then
         if [ -z "$hypr_cand" ]; then
-            PM_NOTES+=("apt: 'hyprland' is not available in configured APT repositories (install Hyprland from PPA/backports or build from source).")
+            PM_NOTES+=("apt: no supported compositor (hyprland/sway/niri) found; 'hyprland' is not in configured APT repositories (install sway, niri, or Hyprland).")
         else
             PM_NOTES+=("apt: 'hyprland' candidate version is $hypr_cand.")
         fi

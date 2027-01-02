@@ -54,7 +54,10 @@ pm_check_plan() {
         qt6-shadertools qt6-5compat qt6-multimedia polkit upower python
         wireplumber networkmanager bluez bluez-utils
     )
-    if ! command -v hyprctl >/dev/null 2>&1; then
+    if ! command -v hyprctl >/dev/null 2>&1 \
+            && ! command -v swaymsg >/dev/null 2>&1 \
+            && ! command -v sway >/dev/null 2>&1 \
+            && ! command -v niri >/dev/null 2>&1; then
         core_pkgs=(hyprland "${core_pkgs[@]}")
     fi
 

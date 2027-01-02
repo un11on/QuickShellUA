@@ -256,7 +256,7 @@ save_previous_snapshot() {
     rm -rf -- "$dest_prev"
     mkdir -p -- "$dest_prev"
     local item=""
-    for item in shell.qml VERSION .quickshellua-manifest components scripts assets; do
+    for item in shell.qml VERSION .quickshellua-manifest components scripts shaders docs assets; do
         if [ -e "$src_prev/$item" ] && [ ! -L "$src_prev/$item" ]; then
             cp -a -- "$src_prev/$item" "$dest_prev/$item" 2>/dev/null || true
         fi
@@ -281,7 +281,7 @@ restore_previous_snapshot() {
             cp -a -- "$snap_dir/$item" "$target_dir/$item"
         fi
     done
-    for item in components scripts assets; do
+    for item in components scripts shaders docs assets; do
         if [ -d "$snap_dir/$item" ]; then
             rm -rf -- "${target_dir:?}/$item"
             cp -a -- "$snap_dir/$item" "$target_dir/$item"
@@ -340,11 +340,18 @@ ask_yes_no() {
     if [ "$AUTO_YES" -eq 1 ]; then
         return 0
     fi
-    if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
+    local has_tty=0
+    if [ -t 0 ]; then
+        has_tty=1
+    elif ( : </dev/tty ) 2>/dev/null && ( : >/dev/tty ) 2>/dev/null; then
+        has_tty=2
+    fi
+    if [ "$has_tty" -eq 0 ]; then
+        warn "Non-interactive session without TTY (and --yes not passed): skipping '$prompt'. Pass --yes (-y) for automatic setup."
         return 1
     fi
     local reply=""
-    if [ -t 0 ]; then
+    if [ "$has_tty" -eq 1 ]; then
         printf '==> %s [Y/n] ' "$prompt"
         IFS= read -r reply || return 1
     else
@@ -408,7 +415,37 @@ if [ -r "$PM_MODULE" ]; then
     . "$PM_MODULE"
 fi
 
-say "QuickShellUA v${APP_VERSION} installer"
+has_supported_compositor() {
+    command -v hyprctl >/dev/null 2>&1 \
+        || command -v swaymsg >/dev/null 2>&1 \
+        || command -v sway >/dev/null 2>&1 \
+        || command -v niri >/dev/null 2>&1
+}
+
+detect_active_compositor_label() {
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        printf 'Hyprland\n'
+    elif [ -n "${SWAYSOCK:-}" ]; then
+        printf 'Sway\n'
+    elif [ -n "${NIRI_SOCKET:-}" ]; then
+        printf 'Niri\n'
+    else
+        case "${XDG_CURRENT_DESKTOP:-}" in
+            *[Hh]yprland*) printf 'Hyprland\n' ;;
+            *[Ss]way*) printf 'Sway\n' ;;
+            *[Nn]iri*) printf 'Niri\n' ;;
+            *)
+                if command -v hyprctl >/dev/null 2>&1; then printf 'Hyprland\n'
+                elif command -v swaymsg >/dev/null 2>&1 || command -v sway >/dev/null 2>&1; then printf 'Sway\n'
+                elif command -v niri >/dev/null 2>&1; then printf 'Niri\n'
+                else printf 'compositor\n'
+                fi
+                ;;
+        esac
+    fi
+}
+
+say "Obriy v${APP_VERSION} installer"
 say "Distribution: ${OS_PRETTY_NAME:-${OS_ID:-unknown}} (pkg manager: $PKG_MANAGER, arch-family: $IS_ARCH_FAMILY)"
 say "Init system: $INIT_SYSTEM"
 
@@ -449,14 +486,14 @@ else
     PREFLIGHT_MISSING+=("quickshell >= $QUICKSHELL_MIN_VER")
 fi
 
-# 4. Check Hyprland / Wayland
-if ! command -v hyprctl >/dev/null 2>&1; then
-    PREFLIGHT_MISSING+=("hyprland (hyprctl)")
+# 4. Check supported Wayland compositor (Hyprland, Sway, or Niri)
+if ! has_supported_compositor; then
+    PREFLIGHT_MISSING+=("wayland compositor (hyprctl, swaymsg, or niri)")
 fi
-if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-    say "Preflight: Wayland/Hyprland session detected."
+if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || [ -n "${SWAYSOCK:-}" ] || [ -n "${NIRI_SOCKET:-}" ]; then
+    say "Preflight: Wayland compositor session detected."
 else
-    warn "Preflight: no Wayland/Hyprland session detected in this shell; installation can continue."
+    warn "Preflight: no active Wayland session detected in this shell; installation can continue."
 fi
 
 # 5. Check required utilities BEFORE any writes
@@ -475,9 +512,23 @@ elif [ -f "$HYPR_MAIN_CONF" ]; then
     HYPR_MODE="conf"
 fi
 
-if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ]; then
+SWAY_DIR="$XDG_CONFIG_CANON/sway"
+SWAY_MAIN_CONF="$SWAY_DIR/config"
+HAS_SWAY_TARGET=0
+if [ -f "$SWAY_MAIN_CONF" ] || [ -n "${SWAYSOCK:-}" ] || [[ "${XDG_CURRENT_DESKTOP:-}" == *[Ss]way* ]]; then
+    HAS_SWAY_TARGET=1
+fi
+
+NIRI_DIR="$XDG_CONFIG_CANON/niri"
+NIRI_MAIN_CONF="$NIRI_DIR/config.kdl"
+HAS_NIRI_TARGET=0
+if [ -f "$NIRI_MAIN_CONF" ] || [ -n "${NIRI_SOCKET:-}" ] || [[ "${XDG_CURRENT_DESKTOP:-}" == *[Nn]iri* ]]; then
+    HAS_NIRI_TARGET=1
+fi
+
+if [ "$NO_AUTOSTART" -eq 0 ] && { [ "$HYPR_MODE" != "none" ] || [ "$HAS_SWAY_TARGET" -eq 1 ] || [ "$HAS_NIRI_TARGET" -eq 1 ]; }; then
     if ! command -v python3 >/dev/null 2>&1; then
-        PREFLIGHT_MISSING+=("python3 (needed to safely patch Hyprland config; or pass --no-autostart)")
+        PREFLIGHT_MISSING+=("python3 (needed to safely patch compositor config; or pass --no-autostart)")
     fi
     if [ "$HYPR_MODE" = "lua" ] && ! command -v luac >/dev/null 2>&1; then
         warn "Preflight: luac not found; syntax verification of patched hyprland.lua will be skipped."
@@ -766,10 +817,10 @@ elif [ "$PM_AUTO_INSTALL" -eq 1 ] && [ -n "$PM_ID" ] && command -v "$PM_ID" >/de
     pm_install_deps
     INSTALLED_SUMMARY+=("System dependencies via $PM_ID")
     # Re-check core requirements after auto-install
-    command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed (Hyprland is required)."
+    has_supported_compositor || die "No supported Wayland compositor is installed (install Hyprland, Sway, or Niri)."
     command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required."
-    if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ] && ! command -v python3 >/dev/null 2>&1; then
-        die "python3 is required to patch Hyprland config (install python or pass --no-autostart)."
+    if [ "$NO_AUTOSTART" -eq 0 ] && { [ "$HYPR_MODE" != "none" ] || [ "$HAS_SWAY_TARGET" -eq 1 ] || [ "$HAS_NIRI_TARGET" -eq 1 ]; } && ! command -v python3 >/dev/null 2>&1; then
+        die "python3 is required to patch compositor config (install python or pass --no-autostart)."
     fi
 else
     # Cross-distro availability check & structured preflight (apt / zypper / unknown)
@@ -965,7 +1016,9 @@ download_prebuilt_qsua() {
         return 1
     fi
 
-    local base_url="https://github.com/${OBRIY_REPO:-un11on/Obriy}/releases/download/v${APP_VERSION}"
+    local repo_slug="${OBRIY_REPO:-un11on/Obriy}"
+    local base_url="https://github.com/${repo_slug}/releases/download/v${APP_VERSION}"
+    local latest_url="https://github.com/${repo_slug}/releases/latest/download"
     local dl_dir=""
     dl_dir=$(mktemp -d "${TMPDIR:-/tmp}/quickshellua-dl.XXXXXX")
     TEMP_DIRS+=("$dl_dir")
@@ -983,8 +1036,20 @@ download_prebuilt_qsua() {
     elif curl_fetch 30 "$dl_dir/SHA256SUMS.txt" "$base_url/SHA256SUMS.txt" 2>/dev/null; then
         expected_sha=$(awk -v f="$default_asset" '$2 == f || $2 == ("*" f) {print tolower($1); exit}' "$dl_dir/SHA256SUMS.txt")
     else
-        warn "Could not download manifest.json or SHA256SUMS.txt for v${APP_VERSION} (fail-closed); falling back to local cargo build."
-        return 1
+        say "Release v${APP_VERSION} assets not found; trying latest published GitHub release..."
+        if curl_fetch 30 "$dl_dir/manifest.json" "$latest_url/manifest.json" 2>/dev/null; then
+            base_url="$latest_url"
+            local parsed_latest=""
+            if parsed_latest=$(parse_manifest_asset "$dl_dir/manifest.json" "$target_key" "$default_asset"); then
+                IFS='|' read -r asset_file expected_sha manifest_glibc_min <<< "$parsed_latest"
+            fi
+        elif curl_fetch 30 "$dl_dir/SHA256SUMS.txt" "$latest_url/SHA256SUMS.txt" 2>/dev/null; then
+            base_url="$latest_url"
+            expected_sha=$(awk -v f="$default_asset" '$2 == f || $2 == ("*" f) {print tolower($1); exit}' "$dl_dir/SHA256SUMS.txt")
+        else
+            warn "Could not download manifest.json or SHA256SUMS.txt for v${APP_VERSION} or latest release (fail-closed); falling back to local cargo build."
+            return 1
+        fi
     fi
 
     if [[ ! "$asset_file" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$asset_file" = "." ] || [ "$asset_file" = ".." ]; then
@@ -1180,6 +1245,15 @@ build_qsuafast_plugin() {
         SKIPPED_SUMMARY+=("QsuaFast C++ plugin (--no-native)")
         return 0
     fi
+    local bundled_fast="$SRC_DIR/plugins/QsuaFast"
+    if [ "${QSUA_IGNORE_BUNDLED_BIN:-0}" != "1" ] && [ -f "$bundled_fast/qmldir" ] && [ ! -d "$SRC_DIR/native/qsua-fast" ]; then
+        mkdir -p -- "$TARGET/plugins"
+        rm -rf -- "$TARGET/plugins/QsuaFast"
+        cp -a -- "$bundled_fast" "$TARGET/plugins/QsuaFast"
+        INSTALLED_SUMMARY+=("QsuaFast C++ Scene Graph plugin ($TARGET/plugins/QsuaFast, bundled)")
+        say "[OK] Installed bundled QsuaFast C++ plugin ($TARGET/plugins/QsuaFast)"
+        return 0
+    fi
     local script="$SRC_DIR/scripts/build_qsuafast.sh"
     [ -f "$script" ] || return 0
     if bash "$script" "$TARGET/plugins/QsuaFast" >/dev/null 2>&1; then
@@ -1241,12 +1315,8 @@ PYEOF
 check_doctor_qt_abi
 
 # ---------------------------------------------------------------------------
-# Phase 6: Environment, conflicts, Hyprland integration & launch
+# Phase 6: Environment, conflicts, compositor integration & launch
 # ---------------------------------------------------------------------------
-build_quickshell_env_prefix() {
-    printf '%s\n' "QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 QML_IMPORT_PATH=$TARGET/plugins"
-}
-
 check_backlight_permissions() {
     local has_bl=0 can_write=0 bl=""
     for bl in /sys/class/backlight/*/brightness; do
@@ -1323,6 +1393,57 @@ disable_conflicting_xdg_autostart() {
     done
     if [ "${#moved[@]}" -gt 0 ]; then
         say "Disabled conflicting XDG autostart entries (backed up in $backup_dir): ${moved[*]}"
+    fi
+}
+
+# Create user-level D-Bus activation overrides ($XDG_DATA_HOME/dbus-1/services/)
+# for competing notification daemons (dunst, mako, swaync, fnott, xfce4-notifyd)
+# so dbus-daemon cannot respawn them during the ~0.3s startup window before
+# Obriy claims org.freedesktop.Notifications. Reversed cleanly by uninstall.sh.
+disable_conflicting_dbus_services() {
+    if [ "$NO_CONFLICTS" -eq 1 ]; then
+        return 0
+    fi
+    local sys_dbus_dir="${OBRIY_SYSTEM_DBUS_SERVICES_DIR:-/usr/share/dbus-1/services}"
+    [ -d "$sys_dbus_dir" ] || return 0
+
+    local user_dbus_dir="$XDG_DATA_CANON/dbus-1/services"
+    local svc="" bn="" svc_name="" exec_line=""
+    local -a masked=()
+
+    for svc in "$sys_dbus_dir"/*.service; do
+        [ -f "$svc" ] || continue
+        bn=$(basename -- "$svc")
+        svc_name=$(sed -n 's/^[[:space:]]*Name[[:space:]]*=[[:space:]]*//p' "$svc" 2>/dev/null | head -n1 | tr -d '\r' || true)
+        exec_line=$(sed -n 's/^[[:space:]]*Exec[[:space:]]*=[[:space:]]*//p' "$svc" 2>/dev/null | head -n1 | tr -d '\r' || true)
+
+        if ! printf '%s\n%s\n' "$bn" "$exec_line" | grep -iqE '(dunst|mako|swaync|fnott|xfce4-notifyd)'; then
+            if [ "$svc_name" != "org.freedesktop.Notifications" ]; then
+                continue
+            fi
+            if printf '%s\n%s\n' "$bn" "$exec_line" | grep -iqE '(quickshell|obriy)'; then
+                continue
+            fi
+        fi
+
+        [ -n "$svc_name" ] || svc_name="org.freedesktop.Notifications"
+        local user_svc="$user_dbus_dir/$bn"
+        if [ -e "$user_svc" ] && ! grep -q '^# \[obriy-disabled\]' "$user_svc" 2>/dev/null; then
+            continue
+        fi
+
+        mkdir -p -- "$user_dbus_dir"
+        cat > "$user_svc" <<EOF
+# [obriy-disabled] Masks system D-Bus notification daemon activation ($svc) while Obriy is installed
+[D-BUS Service]
+Name=$svc_name
+Exec=/bin/true
+EOF
+        masked+=("$bn")
+    done
+
+    if [ "${#masked[@]}" -gt 0 ]; then
+        say "Masked D-Bus notification daemon activation in $user_dbus_dir: ${masked[*]}"
     fi
 }
 
@@ -1686,21 +1807,26 @@ configure_hyprland_lua() {
     local main_lua="$HYPR_MAIN_LUA"
     local qsua_lua="$hypr_dir/quickshellua.lua"
 
-    local env_prefix=""
-    env_prefix=$(build_quickshell_env_prefix)
-
     mkdir -p -- "$hypr_dir"
 
-    # Copy reference Hyprland 0.57.2+ Lua module and substitute target shell_path / env_prefix
+    # Copy reference Hyprland 0.57.2+ Lua module. Keep dynamic xdg_config paths
+    # untouched on default ~/.config/quickshell; for custom --target, substitute
+    # via awk ENVIRON so spaces, '|', '&', '\', and quotes can never break sed.
     if [ -r "$SRC_DIR/docs/quickshellua.lua" ]; then
         cp -p -- "$SRC_DIR/docs/quickshellua.lua" "$qsua_lua"
         if [ "$TARGET" != "$XDG_CONFIG_CANON/quickshell" ]; then
-            local escaped_target=""
+            local escaped_target="" tmp_lua=""
             escaped_target=$(printf '%s' "$TARGET" | sed 's/\\/\\\\/g; s/"/\\"/g')
-            sed -i "s|^local shell_path = .*|local shell_path = \"${escaped_target}/shell.qml\"|" "$qsua_lua"
-            sed -i "s|^local launcher_path = .*|local launcher_path = \"${escaped_target}/scripts/obriy-launch.sh\"|" "$qsua_lua"
+            tmp_lua=$(mktemp "$hypr_dir/.quickshellua.lua.XXXXXX")
+            OBRIY_ESC_TARGET="$escaped_target" awk '
+                /^local shell_path = /    { print "local shell_path = \"" ENVIRON["OBRIY_ESC_TARGET"] "/shell.qml\""; next }
+                /^local launcher_path = / { print "local launcher_path = \"" ENVIRON["OBRIY_ESC_TARGET"] "/scripts/obriy-launch.sh\""; next }
+                /^local plugins_path = /  { print "local plugins_path = \"" ENVIRON["OBRIY_ESC_TARGET"] "/plugins\""; next }
+                { print }
+            ' "$qsua_lua" > "$tmp_lua"
+            chmod 644 "$tmp_lua"
+            mv -f -- "$tmp_lua" "$qsua_lua"
         fi
-        sed -i "s|^local env_prefix = .*|local env_prefix = \"${env_prefix}\"|" "$qsua_lua"
     fi
 
     if command -v luac >/dev/null 2>&1; then
@@ -1810,8 +1936,8 @@ if final_lines != main_lines:
         modified_files.append(main_lua)
 
 print("GENERATED:" + qsua_lua)
-if modified_files:
-    print("MODIFIED:" + "|".join(modified_files))
+for mf in modified_files:
+    print("MODIFIED:" + mf)
 for fp, txt in commented_items:
     print("DISABLED:" + fp + "::" + txt)
 PYEOF
@@ -2202,8 +2328,8 @@ if final_lines != main_lines:
         modified_files.append(main_conf)
 
 print("GENERATED:" + obriy_conf)
-if modified_files:
-    print("MODIFIED:" + "|".join(modified_files))
+for mf in modified_files:
+    print("MODIFIED:" + mf)
 for fp, txt in commented_items:
     print("DISABLED:" + fp + "::" + txt)
 PYEOF
@@ -2217,87 +2343,319 @@ reload_hyprland_if_running() {
     fi
 }
 
-configure_sway_and_niri_autostart() {
+configure_sway_autostart_and_binds() {
+    local sway_dir="$SWAY_DIR"
+    local sway_conf="$SWAY_MAIN_CONF"
+    local sway_dropin="$sway_dir/config.d/90-obriy.conf"
+    local legacy_dropin="$sway_dir/config.d/90-obriy-autostart.conf"
     local launcher_path="$TARGET/scripts/obriy-launch.sh"
-    local launcher_flag=""
-    [ "$NO_CONFLICTS" -eq 1 ] && launcher_flag=" --keep-other-shells"
+    local shell_qml="$TARGET/shell.qml"
+    local launcher_cmd="\"$launcher_path\""
+    [ "$NO_CONFLICTS" -eq 1 ] && launcher_cmd="\"$launcher_path\" --keep-other-shells"
 
-    # Sway drop-in (`~/.config/sway/config.d/90-obriy-autostart.conf`) when Sway config exists
-    local sway_dir="$XDG_CONFIG_CANON/sway"
-    local sway_conf="$sway_dir/config"
-    if [ -f "$sway_conf" ] && [ -w "$sway_dir" ]; then
-        mkdir -p -- "$sway_dir/config.d"
-        local sway_dropin="$sway_dir/config.d/90-obriy-autostart.conf"
-        cat > "$sway_dropin" <<EOF
-# Obriy — Sway Autostart (generated by Obriy install.sh)
-exec "$launcher_path"$launcher_flag
-EOF
-        say "Generated Sway autostart drop-in: $sway_dropin"
+    mkdir -p -- "$sway_dir/config.d"
+    if [ ! -f "$sway_conf" ]; then
+        if [ -r /etc/sway/config ]; then
+            cp -- /etc/sway/config "$sway_conf"
+        else
+            printf '# Sway configuration\n' > "$sway_conf"
+        fi
     fi
 
-    # Niri (`~/.config/niri/config.kdl`) idempotent `spawn-at-startup` entry
-    local niri_conf="$XDG_CONFIG_CANON/niri/config.kdl"
-    if [ -f "$niri_conf" ] && [ -w "$niri_conf" ] && command -v python3 >/dev/null 2>&1; then
-        python3 - "$niri_conf" "$launcher_path" "$NO_CONFLICTS" <<'PYEOF'
-import os, re, shutil, sys
-conf_path, launcher, keep_other = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-with open(conf_path, "r", encoding="utf-8", errors="replace") as f:
-    lines = f.readlines()
+    if [ ! -w "$sway_conf" ]; then
+        warn "$sway_conf is not writable; skipping Sway configuration."
+        return 0
+    fi
 
-marker_re = re.compile(r"obriy-launch\.sh|\[obriy-autostart\]", re.IGNORECASE)
-cleaned = [l for l in lines if not marker_re.search(l)]
+    rm -f -- "$legacy_dropin"
+
+    cat > "$sway_dropin" <<EOF
+# ============================================================================
+# Obriy — Sway Drop-In (autostart, keybinds, workspaces, OSD)
+# Generated by Obriy install.sh. Included at the very end of ~/.config/sway/config.
+# ============================================================================
+
+set \$obriy_ipc quickshell ipc -p "$shell_qml" call
+
+# --- Autostart (single compositor-driven launch via flock-guarded obriy-launch.sh) ---
+exec $launcher_cmd
+
+# --- Obriy Shell Overlays (explicit Mod4 + --to-code for EN/UA/RU layout parity) ---
+bindsym --to-code Mod4+c exec \$obriy_ipc clipboard toggle
+bindsym --to-code Mod4+d exec \$obriy_ipc palette toggle
+bindsym --to-code Mod4+a exec \$obriy_ipc wallpaper toggle
+bindsym --to-code Mod4+s exec \$obriy_ipc sidebar toggle
+bindsym --to-code Mod4+z exec \$obriy_ipc dashboard toggle
+bindsym --to-code Mod4+x exec \$obriy_ipc desktopicons toggle
+bindsym --to-code Mod4+l exec \$obriy_ipc lock lock
+bindsym Mod4+Escape exec \$obriy_ipc power toggle
+bindsym Mod4+F1 exec \$obriy_ipc cheatsheet toggle
+
+# --- Native Screenshot Studio & Screen Recording ---
+bindsym Print exec \$obriy_ipc shot open region
+bindsym Shift+Print exec \$obriy_ipc shot open screen
+bindsym --to-code Mod4+Shift+s exec \$obriy_ipc shot open region
+bindsym --to-code Mod4+Shift+c exec \$obriy_ipc shot open picker
+bindsym --to-code Mod4+Shift+q exec \$obriy_ipc shot open qr
+bindsym --to-code Mod4+Shift+r exec \$obriy_ipc record toggle
+EOF
+
+    if [ "$NO_HYPR_BINDS" -eq 0 ]; then
+        cat >> "$sway_dropin" <<'EOF'
+
+# --- Workspaces (Super + 1..9/0, Super + Shift + 1..9/0, Super+Tab, Alt+Tab) ---
+bindsym --to-code Mod4+1 workspace number 1
+bindsym --to-code Mod4+2 workspace number 2
+bindsym --to-code Mod4+3 workspace number 3
+bindsym --to-code Mod4+4 workspace number 4
+bindsym --to-code Mod4+5 workspace number 5
+bindsym --to-code Mod4+6 workspace number 6
+bindsym --to-code Mod4+7 workspace number 7
+bindsym --to-code Mod4+8 workspace number 8
+bindsym --to-code Mod4+9 workspace number 9
+bindsym --to-code Mod4+0 workspace number 10
+
+bindsym --to-code Mod4+Shift+1 move container to workspace number 1
+bindsym --to-code Mod4+Shift+2 move container to workspace number 2
+bindsym --to-code Mod4+Shift+3 move container to workspace number 3
+bindsym --to-code Mod4+Shift+4 move container to workspace number 4
+bindsym --to-code Mod4+Shift+5 move container to workspace number 5
+bindsym --to-code Mod4+Shift+6 move container to workspace number 6
+bindsym --to-code Mod4+Shift+7 move container to workspace number 7
+bindsym --to-code Mod4+Shift+8 move container to workspace number 8
+bindsym --to-code Mod4+Shift+9 move container to workspace number 9
+bindsym --to-code Mod4+Shift+0 move container to workspace number 10
+
+bindsym Mod4+Tab workspace next
+bindsym Mod4+Shift+Tab workspace prev
+bindsym Mod1+Tab workspace next
+bindsym Mod1+Shift+Tab workspace prev
+EOF
+    fi
+
+    cat >> "$sway_dropin" <<EOF
+
+# --- Media & Brightness with Native OSD ---
+bindsym --locked XF86AudioRaiseVolume exec sh -c 'wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && quickshell ipc -p "\$1" call osd showVolume' sh "$shell_qml"
+bindsym --locked XF86AudioLowerVolume exec sh -c 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- && quickshell ipc -p "\$1" call osd showVolume' sh "$shell_qml"
+bindsym --locked XF86AudioMute exec sh -c 'wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && quickshell ipc -p "\$1" call osd showVolume' sh "$shell_qml"
+bindsym --locked XF86AudioMicMute exec sh -c 'wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && quickshell ipc -p "\$1" call osd showMic' sh "$shell_qml"
+bindsym --locked XF86MonBrightnessUp exec sh -c 'brightnessctl set 5%+ && quickshell ipc -p "\$1" call osd showBrightness' sh "$shell_qml"
+bindsym --locked XF86MonBrightnessDown exec sh -c 'brightnessctl set 5%- && quickshell ipc -p "\$1" call osd showBrightness' sh "$shell_qml"
+EOF
+
+    local include_line="include \"$sway_dropin\""
+    if [ "$sway_dir" = "$HOME_CANON/.config/sway" ]; then
+        include_line="include ~/.config/sway/config.d/90-obriy.conf"
+    fi
+
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$sway_conf" "$include_line" "$NO_CONFLICTS" <<'PYEOF'
+import os, re, shutil, sys
+
+conf_path, include_line, keep_other = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+with open(conf_path, "r", encoding="utf-8", errors="replace") as f:
+    orig_lines = f.readlines()
+
+include_re = re.compile(r"^\s*include\s+.*90-obriy(?:-autostart)?\.conf[\"']?\s*(?:#.*)?$", re.IGNORECASE)
+header_re = re.compile(r"^\s*#\s*Obriy\s*\(keep at the end\b.*$", re.IGNORECASE)
+conflict_exec_re = re.compile(
+    r"^\s*exec(?:_always)?\s+.*(?:\b(?:waybar|swaync|dunst|mako|fnott|swaybg|swww-daemon|awww-daemon|hyprpaper|eww|ags|ironbar|yambar)\b)",
+    re.IGNORECASE,
+)
+bar_start_re = re.compile(r"^\s*bar\s*\{\s*(?:#.*)?$")
+
+cleaned = []
+in_bar_depth = 0
+for line in orig_lines:
+    stripped = line.lstrip()
+    if include_re.match(line) or header_re.match(line):
+        continue
+    if not keep_other:
+        if in_bar_depth > 0:
+            code_part = line.split("#", 1)[0]
+            in_bar_depth += code_part.count("{") - code_part.count("}")
+            if in_bar_depth < 0:
+                in_bar_depth = 0
+            cleaned.append("# [obriy-disabled] " + line)
+            continue
+        if not stripped.startswith("#") and bar_start_re.match(line):
+            code_part = line.split("#", 1)[0]
+            in_bar_depth = max(1, code_part.count("{") - code_part.count("}"))
+            cleaned.append("# [obriy-disabled] " + line)
+            continue
+        if not stripped.startswith("#") and conflict_exec_re.match(line):
+            cleaned.append("# [obriy-disabled] " + line)
+            continue
+    cleaned.append(line)
+
 while cleaned and cleaned[-1].strip() == "":
     cleaned.pop()
 if cleaned and not cleaned[-1].endswith("\n"):
     cleaned[-1] += "\n"
 
-if keep_other:
-    entry = f'spawn-at-startup "{launcher}" "--keep-other-shells" // [obriy-autostart]\n'
-else:
-    entry = f'spawn-at-startup "{launcher}" // [obriy-autostart]\n'
+final_lines = cleaned + [
+    "\n",
+    "# Obriy (keep at the end so keybinds override defaults)\n",
+    include_line + "\n",
+]
 
-final_lines = cleaned + ["\n", entry]
-if final_lines != lines:
+if final_lines != orig_lines:
     bak = conf_path + ".obriy.bak"
     if not os.path.exists(bak):
         shutil.copy2(conf_path, bak)
     with open(conf_path, "w", encoding="utf-8") as f:
         f.writelines(final_lines)
 PYEOF
-        say "Updated Niri autostart in: $niri_conf"
+    fi
+
+    say "Configured Sway drop-in: $sway_dropin (included at end of $sway_conf)"
+    if [ "$DRY" -eq 0 ] && [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1; then
+        swaymsg reload >/dev/null 2>&1 200>&- || true
     fi
 }
 
-install_systemd_user_unit() {
-    if [ "$INIT_SYSTEM" != "systemd" ] || ! command -v systemctl >/dev/null 2>&1; then
-        say "Init system is '$INIT_SYSTEM': skipping systemd user unit (compositor autostart handles launch)."
+configure_niri_autostart_and_binds() {
+    local niri_dir="$NIRI_DIR"
+    local niri_conf="$NIRI_MAIN_CONF"
+    local launcher_path="$TARGET/scripts/obriy-launch.sh"
+    local shell_qml="$TARGET/shell.qml"
+
+    mkdir -p -- "$niri_dir"
+    if [ ! -f "$niri_conf" ]; then
+        printf '// Niri configuration\n' > "$niri_conf"
+    fi
+    if [ ! -w "$niri_conf" ]; then
+        warn "$niri_conf is not writable; skipping Niri configuration."
         return 0
     fi
-    local unit_dir="$XDG_CONFIG_CANON/systemd/user"
-    local unit_file="$unit_dir/obriy.service"
-    mkdir -p -- "$unit_dir"
-    cat > "$unit_file" <<EOF
-[Unit]
-Description=Obriy Wayland Desktop Shell
-PartOf=graphical-session.target
-After=graphical-session.target
-ConditionEnvironment=WAYLAND_DISPLAY
+    if ! command -v python3 >/dev/null 2>&1; then
+        warn "python3 not found; skipping Niri configuration in $niri_conf."
+        return 0
+    fi
 
-[Service]
-Type=simple
-ExecStart="$TARGET/scripts/obriy-launch.sh"
-Restart=on-failure
-RestartSec=2
+    python3 - "$niri_conf" "$launcher_path" "$shell_qml" "$NO_CONFLICTS" "$NO_HYPR_BINDS" <<'PYEOF'
+import os, re, shutil, sys
 
-[Install]
-WantedBy=graphical-session.target
-EOF
-    systemctl --user daemon-reload >/dev/null 2>&1 || true
-    say "Installed optional systemd user unit (disabled by default to avoid double-launch): $unit_file"
+conf_path, launcher, shell_qml, keep_other, skip_ws = (
+    sys.argv[1],
+    sys.argv[2],
+    sys.argv[3],
+    sys.argv[4] == "1",
+    sys.argv[5] == "1",
+)
+
+def kdl_str(val):
+    return '"' + val.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+with open(conf_path, "r", encoding="utf-8", errors="replace") as f:
+    orig_lines = f.readlines()
+
+block_start_re = re.compile(r"^\s*//\s*>>>\s*Obriy\s*>>>\s*$")
+block_end_re = re.compile(r"^\s*//\s*<<<\s*Obriy\s*<<<\s*$")
+legacy_line_re = re.compile(r"obriy-launch\.sh|\[obriy-autostart\]", re.IGNORECASE)
+conflict_spawn_re = re.compile(
+    r"^\s*spawn-at-startup\s+.*(?:\b(?:waybar|swaync|dunst|mako|fnott|swaybg|swww-daemon|awww-daemon|hyprpaper|eww|ags|ironbar|yambar)\b)",
+    re.IGNORECASE,
+)
+
+cleaned = []
+in_block = False
+for line in orig_lines:
+    if block_start_re.match(line):
+        in_block = True
+        continue
+    if in_block:
+        if block_end_re.match(line):
+            in_block = False
+        continue
+    if legacy_line_re.search(line):
+        continue
+    if not keep_other and not line.lstrip().startswith("//") and conflict_spawn_re.match(line):
+        cleaned.append("// [obriy-disabled] " + line)
+        continue
+    cleaned.append(line)
+
+while cleaned and cleaned[-1].strip() == "":
+    cleaned.pop()
+if cleaned and not cleaned[-1].endswith("\n"):
+    cleaned[-1] += "\n"
+
+q_launcher = kdl_str(launcher)
+q_shell = kdl_str(shell_qml)
+spawn_line = (
+    f"spawn-at-startup {q_launcher} \"--keep-other-shells\"\n"
+    if keep_other
+    else f"spawn-at-startup {q_launcher}\n"
+)
+
+def ipc_bind(combo, title, *args):
+    arg_tokens = " ".join(kdl_str(a) for a in args)
+    return f'    {combo} hotkey-overlay-title={kdl_str(title)} {{ spawn "quickshell" "ipc" "-p" {q_shell} "call" {arg_tokens}; }}\n'
+
+block = [
+    "\n",
+    "// >>> Obriy >>>\n",
+    spawn_line,
+    "binds {\n",
+    ipc_bind("Mod+C", "Clipboard Manager", "clipboard", "toggle"),
+    ipc_bind("Mod+D", "App Launcher", "palette", "toggle"),
+    ipc_bind("Mod+A", "Wallpaper Studio", "wallpaper", "toggle"),
+    ipc_bind("Mod+S", "Side Panel", "sidebar", "toggle"),
+    ipc_bind("Mod+Z", "Control Center", "dashboard", "toggle"),
+    ipc_bind("Mod+X", "Toggle Desktop Icons", "desktopicons", "toggle"),
+    ipc_bind("Mod+L", "Lock Screen", "lock", "lock"),
+    ipc_bind("Mod+Escape", "Power Overlay", "power", "toggle"),
+    ipc_bind("Mod+F1", "Hotkey Cheatsheet", "cheatsheet", "toggle"),
+    ipc_bind("Print", "Screenshot Region", "shot", "open", "region"),
+    ipc_bind("Shift+Print", "Screenshot Full Screen", "shot", "open", "screen"),
+    ipc_bind("Mod+Shift+S", "Screenshot Region", "shot", "open", "region"),
+    ipc_bind("Mod+Shift+C", "Color Picker", "shot", "open", "picker"),
+    ipc_bind("Mod+Shift+Q", "QR Code Scanner", "shot", "open", "qr"),
+    ipc_bind("Mod+Shift+R", "Toggle Screen Recording", "record", "toggle"),
+]
+
+if not skip_ws:
+    for i in range(1, 10):
+        block.append(f"    Mod+{i} {{ focus-workspace {i}; }}\n")
+    block.append("    Mod+0 { focus-workspace 10; }\n")
+    for i in range(1, 10):
+        block.append(f"    Mod+Shift+{i} {{ move-column-to-workspace {i}; }}\n")
+    block.append("    Mod+Shift+0 { move-column-to-workspace 10; }\n")
+    block.extend([
+        "    Mod+Tab { focus-workspace-down; }\n",
+        "    Mod+Shift+Tab { focus-workspace-up; }\n",
+        "    Alt+Tab { focus-workspace-down; }\n",
+        "    Alt+Shift+Tab { focus-workspace-up; }\n",
+    ])
+
+osd_pairs = [
+    ("XF86AudioRaiseVolume", "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+", "showVolume"),
+    ("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", "showVolume"),
+    ("XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", "showVolume"),
+    ("XF86AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", "showMic"),
+    ("XF86MonBrightnessUp", "brightnessctl set 5%+", "showBrightness"),
+    ("XF86MonBrightnessDown", "brightnessctl set 5%-", "showBrightness"),
+]
+for key, hw_cmd, osd_fn in osd_pairs:
+    sh_expr = kdl_str(f'{hw_cmd} && quickshell ipc -p "$1" call osd {osd_fn}')
+    block.append(f'    {key} allow-when-locked=true {{ spawn "sh" "-c" {sh_expr} "sh" {q_shell}; }}\n')
+
+block.append("}\n")
+block.append("// <<< Obriy <<<\n")
+
+final_lines = cleaned + block
+if final_lines != orig_lines:
+    bak = conf_path + ".obriy.bak"
+    if not os.path.exists(bak):
+        shutil.copy2(conf_path, bak)
+    with open(conf_path, "w", encoding="utf-8") as f:
+        f.writelines(final_lines)
+PYEOF
+    say "Configured Niri autostart and keybinds in: $niri_conf"
 }
 
 _start_quickshell_process() {
-    local env_prefix=$1
     local launcher="$TARGET/scripts/obriy-launch.sh"
     if [ -x "$launcher" ]; then
         if [ "$NO_CONFLICTS" -eq 1 ]; then
@@ -2306,8 +2664,13 @@ _start_quickshell_process() {
             "$launcher" --detach >/dev/null 2>&1 200>&- || true
         fi
     else
-        # shellcheck disable=SC2086
-        nohup env $env_prefix quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null 200>&- &
+        local -a env_args=(
+            "QT_QPA_PLATFORM=wayland"
+            "MALLOC_ARENA_MAX=2"
+            "MALLOC_TRIM_THRESHOLD_=131072"
+            "QML_IMPORT_PATH=$TARGET/plugins"
+        )
+        nohup env "${env_args[@]}" quickshell -p "$TARGET/shell.qml" >/dev/null 2>&1 </dev/null 200>&- &
         disown 2>/dev/null || true
     fi
 }
@@ -2328,15 +2691,13 @@ launch_quickshell_now() {
     stop_conflicting_processes 1
     sleep 0.4
 
-    local env_prefix=""
-    env_prefix=$(build_quickshell_env_prefix)
-    _start_quickshell_process "$env_prefix"
+    _start_quickshell_process
 
     # Interactive upgrade crash-guard: verify quickshell stays alive for 5s;
     # if it crashes during those 5s in a live Wayland session, roll back to .previous.
     local interactive_upgrade=0
     if [ "$IS_UPGRADE" -eq 1 ] && [ "$DRY" -eq 0 ] && [ "$AUTO_YES" -eq 0 ] \
-            && [ -d "$TARGET/.previous" ] && { [ -t 0 ] || [ -r /dev/tty ]; }; then
+            && [ -d "$TARGET/.previous" ] && { [ -t 0 ] || ( : </dev/tty ) 2>/dev/null; }; then
         interactive_upgrade=1
     fi
 
@@ -2381,7 +2742,7 @@ launch_quickshell_now() {
     if [ "$interactive_upgrade" -eq 1 ]; then
         warn "Attempting automatic rollback to previous working snapshot ($TARGET/.previous)..."
         if restore_previous_snapshot "$TARGET/.previous" "$TARGET"; then
-            _start_quickshell_process "$env_prefix"
+            _start_quickshell_process
             sleep 1.5
             if pgrep -f "$TARGET/shell.qml" >/dev/null 2>&1; then
                 warn "Rollback succeeded: previous QuickShellUA version is running again."
@@ -2402,41 +2763,71 @@ launch_quickshell_now() {
 
 check_backlight_permissions
 
-if [ "$NO_AUTOSTART" -eq 0 ] && [ "$HYPR_MODE" != "none" ]; then
-    if ask_yes_no "Configure Obriy in Hyprland ($HYPR_DIR: autostart, keybinds, OSD)?"; then
+CONFLICTS_HANDLED=0
+ensure_conflicts_disabled_once() {
+    if [ "$CONFLICTS_HANDLED" -eq 0 ]; then
+        CONFLICTS_HANDLED=1
         disable_conflicting_user_services
         disable_conflicting_xdg_autostart
-        if [ "$NO_HYPR_BINDS" -eq 1 ]; then
-            say "Skipping Hyprland workspace keybinds (--skip-hypr-binds)."
-        elif [ "$HYPR_MODE" = "lua" ]; then
-            ensure_hypr_workspace_binds
-        fi
-        while IFS= read -r line; do
-            case "$line" in
-                GENERATED:*)
-                    say "Generated Hyprland config: ${line#GENERATED:}"
-                    ;;
-                MODIFIED:*)
-                    IFS='|' read -ra mfiles <<< "${line#MODIFIED:}"
-                    say "Updated Hyprland config files (backups saved as *.obriy.bak / *.quickshellua.bak):"
-                    for mf in "${mfiles[@]}"; do printf '    - %s\n' "$mf"; done
-                    ;;
-                DISABLED:*)
-                    printf '    - commented out: %s\n' "${line#DISABLED:}"
-                    ;;
-                REVERTED:*)
-                    warn "Lua syntax check failed after patching; restored backup for: ${line#REVERTED:}"
-                    ;;
-                *)
-                    [ -z "$line" ] || printf '%s\n' "$line"
-                    ;;
-            esac
-        done < <(configure_hyprland_autostart)
-        reload_hyprland_if_running
+        disable_conflicting_dbus_services
     fi
-elif [ "$NO_AUTOSTART" -eq 0 ]; then
-    ensure_hypr_workspace_binds
-    configure_sway_and_niri_autostart
+}
+
+if [ "$NO_AUTOSTART" -eq 0 ]; then
+    if [ "$HYPR_MODE" != "none" ]; then
+        if ask_yes_no "Configure Obriy in Hyprland ($HYPR_DIR: autostart, keybinds, OSD)?"; then
+            ensure_conflicts_disabled_once
+            if [ "$NO_HYPR_BINDS" -eq 1 ]; then
+                say "Skipping Hyprland workspace keybinds (--skip-hypr-binds)."
+            elif [ "$HYPR_MODE" = "lua" ]; then
+                ensure_hypr_workspace_binds
+            fi
+            HYPR_MODIFIED_HEADER=0
+            while IFS= read -r line; do
+                case "$line" in
+                    GENERATED:*)
+                        say "Generated Hyprland config: ${line#GENERATED:}"
+                        ;;
+                    MODIFIED:*)
+                        if [ "$HYPR_MODIFIED_HEADER" -eq 0 ]; then
+                            HYPR_MODIFIED_HEADER=1
+                            say "Updated Hyprland config files (backups saved as *.obriy.bak / *.quickshellua.bak):"
+                        fi
+                        printf '    - %s\n' "${line#MODIFIED:}"
+                        ;;
+                    DISABLED:*)
+                        printf '    - commented out: %s\n' "${line#DISABLED:}"
+                        ;;
+                    REVERTED:*)
+                        warn "Lua syntax check failed after patching; restored backup for: ${line#REVERTED:}"
+                        ;;
+                    *)
+                        [ -z "$line" ] || printf '%s\n' "$line"
+                        ;;
+                esac
+            done < <(configure_hyprland_autostart)
+            reload_hyprland_if_running
+        fi
+    fi
+
+    if [ "$HAS_SWAY_TARGET" -eq 1 ]; then
+        if ask_yes_no "Configure Obriy in Sway ($SWAY_DIR: autostart, keybinds, OSD)?"; then
+            ensure_conflicts_disabled_once
+            configure_sway_autostart_and_binds
+        fi
+    fi
+
+    if [ "$HAS_NIRI_TARGET" -eq 1 ]; then
+        if ask_yes_no "Configure Obriy in Niri ($NIRI_DIR: autostart, keybinds, OSD)?"; then
+            ensure_conflicts_disabled_once
+            configure_niri_autostart_and_binds
+        fi
+    fi
+
+    if [ "$HYPR_MODE" = "none" ] && [ "$HAS_SWAY_TARGET" -eq 0 ] && [ "$HAS_NIRI_TARGET" -eq 0 ]; then
+        ensure_conflicts_disabled_once
+        ensure_hypr_workspace_binds
+    fi
 fi
 
 # All installation and compositor file writes are complete; release install.lock
@@ -2444,14 +2835,15 @@ fi
 release_lock
 
 if [ "$NO_LAUNCH" -eq 0 ]; then
-    if ask_yes_no "Reload Hyprland and launch QuickShellUA now?"; then
+    ACTIVE_COMP_LABEL=$(detect_active_compositor_label)
+    if ask_yes_no "Reload ${ACTIVE_COMP_LABEL} and launch Obriy now?"; then
         launch_quickshell_now
     fi
 fi
 
 print_install_summary() {
     printf '\n'
-    say "=== QuickShellUA Installation Summary ==="
+    say "=== Obriy Installation Summary ==="
     printf '  Version       : %s (init: %s, pm: %s)\n' "$APP_VERSION" "$INIT_SYSTEM" "$PKG_MANAGER"
     printf '  Target        : %s\n' "$TARGET"
     if [ ! -f "$TARGET/settings.json" ] && [ -f "$TARGET/assets/obriy-wallpaper.jpg" ]; then

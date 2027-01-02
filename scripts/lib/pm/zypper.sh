@@ -67,9 +67,12 @@ pm_check_plan() {
         fi
     fi
 
-    if ! command -v hyprctl >/dev/null 2>&1; then
+    if ! command -v hyprctl >/dev/null 2>&1 \
+            && ! command -v swaymsg >/dev/null 2>&1 \
+            && ! command -v sway >/dev/null 2>&1 \
+            && ! command -v niri >/dev/null 2>&1; then
         if [ -z "$hypr_ver" ]; then
-            PM_NOTES+=("zypper: 'hyprland' is not in configured repositories (recommended: openSUSE Tumbleweed or OBS Hyprland repo).")
+            PM_NOTES+=("zypper: no supported compositor (hyprland/sway/niri) found; 'hyprland' is not in configured repositories (install sway, niri, or Hyprland).")
         else
             PM_NOTES+=("zypper: 'hyprland' repository version is $hypr_ver.")
         fi

@@ -17,7 +17,7 @@ local shell_path = xdg_config .. "/quickshell/shell.qml"
 local launcher_path = xdg_config .. "/quickshell/scripts/obriy-launch.sh"
 local plugins_path = xdg_config .. "/quickshell/plugins"
 local ipc = 'quickshell ipc -p "' .. shell_path .. '" call '
-local env_prefix = "QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 QML_IMPORT_PATH=" .. plugins_path
+local env_prefix = 'QT_QPA_PLATFORM=wayland MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 QML_IMPORT_PATH="' .. plugins_path .. '"'
 
 local function qsua_bind_exec(key, cmd, opts)
     pcall(hl.unbind, key)
