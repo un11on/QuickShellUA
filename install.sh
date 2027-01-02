@@ -1750,6 +1750,9 @@ lua_exec_re = re.compile(
 require_qsua_re = re.compile(
     r"^\s*(?:pcall\s*\(\s*require\s*,\s*[\"']quickshellua[\"']\s*\)|require\s*\(?\s*[\"']quickshellua[\"']\s*\)?)\s*(?:--.*)?$"
 )
+broken_hl_config_re = re.compile(
+    r"^\s*(?:pcall\s*\(\s*hl\.config\s*,\s*|hl\.config\s*\(\s*)[\"'][^\"']+[\"']"
+)
 require_line = 'pcall(require, "quickshellua") -- [QuickShellUA]\n'
 
 def check_lua_syntax(path):
@@ -1768,6 +1771,8 @@ cleaned = []
 commented_items = []
 for line in main_lines:
     if require_qsua_re.match(line):
+        continue
+    if broken_hl_config_re.match(line):
         continue
     if not keep_existing and not line.lstrip().startswith("--") and lua_exec_re.match(line):
         cleaned.append("-- [disabled by QuickShellUA] " + line)
