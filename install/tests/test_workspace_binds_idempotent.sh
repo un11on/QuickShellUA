@@ -10,7 +10,7 @@ qsua_test_sandbox
 qsua_setup_install_fixture
 export XDG_CURRENT_DESKTOP=Hyprland
 
-# --- Clean hyprland.conf patched twice: markers stay unique ----------------
+# --- Clean hyprland.conf patched twice: single source line at very end -----
 HYPR_DIR="$XDG_CONFIG_HOME/hypr"
 HYPR_CONF="$HYPR_DIR/hyprland.conf"
 mkdir -p "$HYPR_DIR"
@@ -21,14 +21,15 @@ EOF
 cp "$HYPR_CONF" "$TMP_ROOT/hyprland.conf.orig"
 
 qsua_run_install "$TMP_ROOT/conf-first.log"
+FIRST_SHA=$(sha256sum -- "$HYPR_CONF" | awk '{print $1}')
 qsua_run_install "$TMP_ROOT/conf-second.log"
+SECOND_SHA=$(sha256sum -- "$HYPR_CONF" | awk '{print $1}')
 
-assert_eq "1" "$(grep -Fc '# >>> QuickShellUA workspace binds >>>' "$HYPR_CONF")" \
-    "conf workspace start marker stays unique"
-assert_eq "1" "$(grep -Fc '# <<< QuickShellUA workspace binds <<<' "$HYPR_CONF")" \
-    "conf workspace end marker stays unique"
-assert_ok "conf workspace backup preserved across rerun" \
-    cmp -s "$TMP_ROOT/hyprland.conf.orig" "$HYPR_CONF.qsua-ws.bak"
+assert_eq "$FIRST_SHA" "$SECOND_SHA" "hyprland.conf identical across reruns"
+assert_eq "1" "$(grep -Ec '^\s*source\s*=\s*.*obriy-binds\.conf' "$HYPR_CONF")" \
+    "conf source line stays unique"
+assert_ok "conf backup preserved across rerun" \
+    cmp -s "$TMP_ROOT/hyprland.conf.orig" "$HYPR_CONF.obriy.bak"
 
 # --- Clean hyprland.lua patched twice in an isolated XDG home -------------
 LUA_CASE="$TMP_ROOT/lua-idempotent"

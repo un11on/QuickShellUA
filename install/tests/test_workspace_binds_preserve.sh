@@ -39,10 +39,10 @@ EOF
 chmod 444 "$CONF_FILE"
 cp "$CONF_FILE" "$TMP_ROOT/user-conf.orig"
 run_case_install "$CONF_CASE" "$TMP_ROOT/user-conf.log"
-assert_contains "$TMP_ROOT/user-conf.log" "Workspace keybinds already configured — skipping"
-assert_ok "existing conf user workspace binds left byte-for-byte untouched" \
+assert_contains "$TMP_ROOT/user-conf.log" "is not writable; skipping automatic include"
+assert_ok "readonly conf left byte-for-byte untouched" \
     cmp -s "$TMP_ROOT/user-conf.orig" "$CONF_FILE"
-assert_file_missing "$CONF_FILE.qsua-ws.bak"
+assert_file_missing "$CONF_FILE.obriy.bak"
 
 # --- Existing user bind in hyprland.lua: untouched, no backup -------------
 LUA_CASE="$TMP_ROOT/user-lua"
@@ -77,12 +77,12 @@ chmod 444 "$INC_CONF_MAIN" "$INC_CONF_EXTRA"
 cp "$INC_CONF_MAIN" "$TMP_ROOT/user-conf-include-main.orig"
 cp "$INC_CONF_EXTRA" "$TMP_ROOT/user-conf-include-extra.orig"
 run_case_install "$INC_CONF_CASE" "$TMP_ROOT/user-conf-include.log"
-assert_contains "$TMP_ROOT/user-conf-include.log" "Workspace keybinds already configured — skipping"
-assert_ok "sourced conf user workspace binds left byte-for-byte untouched" \
+assert_contains "$TMP_ROOT/user-conf-include.log" "is not writable; skipping automatic include"
+assert_ok "readonly sourced conf main left byte-for-byte untouched" \
     cmp -s "$TMP_ROOT/user-conf-include-main.orig" "$INC_CONF_MAIN"
 assert_ok "sourced conf include file left byte-for-byte untouched" \
     cmp -s "$TMP_ROOT/user-conf-include-extra.orig" "$INC_CONF_EXTRA"
-assert_file_missing "$INC_CONF_MAIN.qsua-ws.bak"
+assert_file_missing "$INC_CONF_MAIN.obriy.bak"
 
 # --- Existing user bind in a dofile() lua file: untouched -----------------
 INC_LUA_CASE="$TMP_ROOT/user-lua-include"

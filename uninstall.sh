@@ -298,18 +298,18 @@ restore_hyprland_config_awk() {
                         for (i = 1; i <= NR; i++) {
                             line = lines[i]
                             low = tolower(line)
-                            if (line ~ /^[[:space:]]*#[[:space:]]*>>>[[:space:]]*QuickShellUA workspace binds[[:space:]]*>>>[[:space:]]*$/) { skipws = 1; continue }
+                            if (line ~ /^[[:space:]]*#[[:space:]]*>>>[[:space:]]*(QuickShellUA|Obriy) workspace binds[[:space:]]*>>>[[:space:]]*$/) { skipws = 1; continue }
                             if (skipws == 1) {
-                                if (line ~ /^[[:space:]]*#[[:space:]]*<<<[[:space:]]*QuickShellUA workspace binds[[:space:]]*<<<[[:space:]]*$/) skipws = 0
+                                if (line ~ /^[[:space:]]*#[[:space:]]*<<<[[:space:]]*(QuickShellUA|Obriy) workspace binds[[:space:]]*<<<[[:space:]]*$/) skipws = 0
                                 continue
                             }
-                            if (is_main == 1 && low ~ /^[[:space:]]*source[[:space:]]*=.*quickshellua\.conf[[:space:]]*(#.*)?$/) {
-                                if (n > 0 && out[n] ~ /^[[:space:]]*#[[:space:]]*QuickShellUA/) n--
+                            if (is_main == 1 && low ~ /^[[:space:]]*source[[:space:]]*=.*(quickshellua|obriy-binds)\.conf[[:space:]]*(#.*)?$/) {
+                                if (n > 0 && out[n] ~ /^[[:space:]]*#[[:space:]]*(QuickShellUA|Obriy)/) n--
                                 while (n > 0 && out[n] ~ /^[[:space:]]*$/) n--
                                 continue
                             }
-                            if (is_main == 1 && line ~ /^[[:space:]]*#[[:space:]]*QuickShellUA/ && i < NR && tolower(lines[i + 1]) ~ /^[[:space:]]*source[[:space:]]*=.*quickshellua\.conf/) continue
-                            sub(/^#[[:space:]]*(\[disabled by QuickShellUA\]|disabled by QuickShellUA:)[[:space:]]?/, "", line)
+                            if (is_main == 1 && line ~ /^[[:space:]]*#[[:space:]]*(QuickShellUA|Obriy)/ && i < NR && tolower(lines[i + 1]) ~ /^[[:space:]]*source[[:space:]]*=.*(quickshellua|obriy-binds)\.conf/) continue
+                            sub(/^#[[:space:]]*(\[disabled by (QuickShellUA|Obriy)\]|disabled by (QuickShellUA|Obriy):)[[:space:]]?/, "", line)
                             out[++n] = line
                         }
                         for (i = 1; i <= n; i++) print out[i]
@@ -338,20 +338,26 @@ restore_hyprland_config() {
     local main_lua="$hypr_dir/hyprland.lua"
     local qsua_lua="$hypr_dir/quickshellua.lua"
     local main_conf="$hypr_dir/hyprland.conf"
+    local obriy_conf="$hypr_dir/obriy-binds.conf"
     local qsua_conf="$hypr_dir/quickshellua.conf"
     [ -d "$hypr_dir" ] || return 0
 
     if [ "$DRY" -eq 1 ]; then
         [ ! -f "$qsua_lua" ] || say "Dry run: would remove $qsua_lua"
         [ ! -f "$main_lua" ] || say "Dry run: would remove 'pcall(require, \"quickshellua\")' and restore '-- [disabled by QuickShellUA]' lines under $hypr_dir"
+        [ ! -f "$obriy_conf" ] || say "Dry run: would remove $obriy_conf"
         [ ! -f "$qsua_conf" ] || say "Dry run: would remove $qsua_conf"
-        [ ! -f "$main_conf" ] || say "Dry run: would remove 'source = .../quickshellua.conf' and restore '# [disabled by QuickShellUA]' lines under $hypr_dir"
+        [ ! -f "$main_conf" ] || say "Dry run: would remove 'source = .../obriy-binds.conf' and restore '# [disabled by Obriy]' lines under $hypr_dir"
         return 0
     fi
 
     if [ -f "$qsua_lua" ]; then
         rm -f -- "$qsua_lua"
         say "Removed $qsua_lua"
+    fi
+    if [ -f "$obriy_conf" ]; then
+        rm -f -- "$obriy_conf"
+        say "Removed $obriy_conf"
     fi
     if [ -f "$qsua_conf" ]; then
         rm -f -- "$qsua_conf"
@@ -375,11 +381,11 @@ lua_header_re = re.compile(r"^\s*--\s*QuickShellUA\b")
 lua_ws_start_re = re.compile(r"^\s*--\s*>>>\s*QuickShellUA workspace binds\s*>>>\s*$")
 lua_ws_end_re = re.compile(r"^\s*--\s*<<<\s*QuickShellUA workspace binds\s*<<<\s*$")
 
-conf_disabled_re = re.compile(r"^#\s*(?:\[disabled by QuickShellUA\]|disabled by QuickShellUA:)\s?")
-conf_source_re = re.compile(r"^\s*source\s*=\s*.*quickshellua\.conf\s*(?:#.*)?$", re.IGNORECASE)
-conf_header_re = re.compile(r"^\s*#\s*QuickShellUA\b")
-conf_ws_start_re = re.compile(r"^\s*#\s*>>>\s*QuickShellUA workspace binds\s*>>>\s*$")
-conf_ws_end_re = re.compile(r"^\s*#\s*<<<\s*QuickShellUA workspace binds\s*<<<\s*$")
+conf_disabled_re = re.compile(r"^#\s*(?:\[disabled by (?:QuickShellUA|Obriy)\]|disabled by (?:QuickShellUA|Obriy):)\s?")
+conf_source_re = re.compile(r"^\s*source\s*=\s*.*(?:quickshellua|obriy-binds)\.conf\s*(?:#.*)?$", re.IGNORECASE)
+conf_header_re = re.compile(r"^\s*#\s*(?:QuickShellUA|Obriy)\b")
+conf_ws_start_re = re.compile(r"^\s*#\s*>>>\s*(?:QuickShellUA|Obriy) workspace binds\s*>>>\s*$")
+conf_ws_end_re = re.compile(r"^\s*#\s*<<<\s*(?:QuickShellUA|Obriy) workspace binds\s*<<<\s*$")
 
 restored_files = []
 for root_dir, _dirs, files in os.walk(hypr_dir):

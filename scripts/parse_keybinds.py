@@ -69,18 +69,27 @@ KEY_ALIASES: dict[str, str] = {
 MOD_ORDER = {"Super": 0, "Ctrl": 1, "Alt": 2, "Shift": 3}
 
 BUILTIN_QSUA_BINDS: list[dict[str, Any]] = [
-    {"keys": ["Super", "D"], "desc": "Command Palette / App Launcher", "cmd": "quickshell:palette-toggle", "category": "quickshell"},
-    {"keys": ["Super", "S"], "desc": "Side Panel (AI, Weather, Notes, Timer, Dev/QR)", "cmd": "quickshell ipc call sidebar toggle", "category": "quickshell"},
     {"keys": ["Super", "C"], "desc": "Clipboard Manager", "cmd": "quickshell ipc call clipboard toggle", "category": "quickshell"},
-    {"keys": ["Super", "A"], "desc": "Wallpaper Picker", "cmd": "quickshell:wallpaper-picker", "category": "quickshell"},
+    {"keys": ["Super", "D"], "desc": "App Launcher / Command Palette", "cmd": "quickshell ipc call palette toggle", "category": "quickshell"},
+    {"keys": ["Super", "A"], "desc": "Wallpaper Studio", "cmd": "quickshell ipc call wallpaper toggle", "category": "quickshell"},
+    {"keys": ["Super", "S"], "desc": "Side Panel (Weather, Notes, Timer, QR / Dev)", "cmd": "quickshell ipc call sidebar toggle", "category": "quickshell"},
+    {"keys": ["Super", "Z"], "desc": "Control Center", "cmd": "quickshell ipc call dashboard toggle", "category": "quickshell"},
+    {"keys": ["Super", "X"], "desc": "Toggle Desktop Icons", "cmd": "quickshell ipc call desktopicons toggle", "category": "quickshell"},
+    {"keys": ["Super", "L"], "desc": "Lock Screen", "cmd": "quickshell ipc call lock lock", "category": "quickshell"},
+    {"keys": ["Super", "Esc"], "desc": "Power Menu", "cmd": "quickshell ipc call power toggle", "category": "quickshell"},
     {"keys": ["Super", "F1"], "desc": "Hotkey Cheatsheet", "cmd": "quickshell ipc call cheatsheet toggle", "category": "quickshell"},
-    {"keys": ["Super", "Tab"], "desc": "Radial Pie Menu", "cmd": "quickshell ipc call pie toggle", "category": "quickshell"},
-    {"keys": ["Alt", "Tab"], "desc": "Window Switcher (MRU)", "cmd": "quickshell:switcher-next", "category": "windows"},
-    {"keys": ["Super", "Shift", "S"], "desc": "Screenshot Region (Shot Studio)", "cmd": "quickshell:shot-region", "category": "screenshots"},
-    {"keys": ["PrtSc"], "desc": "Screenshot Region", "cmd": "quickshell:shot-region", "category": "screenshots"},
-    {"keys": ["Shift", "PrtSc"], "desc": "Screenshot Full Screen", "cmd": "quickshell:shot-screen", "category": "screenshots"},
-    {"keys": ["Super", "Shift", "C"], "desc": "Color Picker", "cmd": "quickshell:shot-picker", "category": "screenshots"},
-    {"keys": ["Super", "Shift", "Q"], "desc": "QR Code Scanner", "cmd": "quickshell:shot-qr", "category": "screenshots"},
+    {"keys": ["Super", "1..0"], "desc": "Switch Workspace 1..10", "cmd": "workspace 1..10", "category": "workspaces"},
+    {"keys": ["Super", "Shift", "1..0"], "desc": "Move Window to Workspace 1..10", "cmd": "movetoworkspace 1..10", "category": "workspaces"},
+    {"keys": ["Super", "Tab"], "desc": "Next Workspace", "cmd": "workspace e+1", "category": "workspaces"},
+    {"keys": ["Super", "Shift", "Tab"], "desc": "Previous Workspace", "cmd": "workspace e-1", "category": "workspaces"},
+    {"keys": ["Alt", "Tab"], "desc": "Next Workspace", "cmd": "workspace e+1", "category": "workspaces"},
+    {"keys": ["Alt", "Shift", "Tab"], "desc": "Previous Workspace", "cmd": "workspace e-1", "category": "workspaces"},
+    {"keys": ["Super", "Shift", "S"], "desc": "Screenshot Region (Shot Studio)", "cmd": "quickshell ipc call shot open region", "category": "screenshots"},
+    {"keys": ["PrtSc"], "desc": "Screenshot Region", "cmd": "quickshell ipc call shot open region", "category": "screenshots"},
+    {"keys": ["Shift", "PrtSc"], "desc": "Screenshot Full Screen", "cmd": "quickshell ipc call shot open screen", "category": "screenshots"},
+    {"keys": ["Super", "Shift", "C"], "desc": "Color Picker", "cmd": "quickshell ipc call shot open picker", "category": "screenshots"},
+    {"keys": ["Super", "Shift", "Q"], "desc": "QR Code Scanner", "cmd": "quickshell ipc call shot open qr", "category": "screenshots"},
+    {"keys": ["Super", "Shift", "R"], "desc": "Toggle Screen Recording", "cmd": "quickshell ipc call record toggle", "category": "screenshots"},
 ]
 
 

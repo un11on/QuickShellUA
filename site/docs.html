@@ -273,11 +273,17 @@ pcall(require, "quickshellua")</code></pre>
                   <span>Copy</span>
                 </button>
               </div>
-              <pre><code>exec-once = quickshell -p ~/.config/quickshell/shell.qml
-bind = SUPER, D,      exec, quickshell ipc call palette toggle
-bind = SUPER, S,      exec, quickshell ipc call sidebar toggle
-bind = SUPER, F1,     exec, quickshell ipc call cheatsheet toggle
-bind = SUPER, Escape, exec, quickshell ipc call power toggle</code></pre>
+              <pre><code># Generated automatically by ./install.sh and sourced at the end of ~/.config/hypr/hyprland.conf
+source = ~/.config/hypr/obriy-binds.conf
+
+# Core Obriy keybinds (with explicit unbind before every bind):
+#   SUPER + C       -> clipboard toggle
+#   SUPER + D       -> palette toggle (App Launcher)
+#   SUPER + A       -> wallpaper toggle
+#   SUPER + S       -> sidebar toggle (Weather, Notes, Timer, QR / Dev)
+#   SUPER + Z       -> dashboard toggle (Control Center)
+#   SUPER + X       -> desktopicons toggle
+#   SUPER + 1..9, 0 / SUPER + Tab / ALT + Tab -> workspaces</code></pre>
             </div>
           </div>
 
@@ -315,8 +321,12 @@ include ~/.config/quickshell/docs/sway.conf</code></pre>
               <pre><code>spawn-at-startup "sh" "-c" "pgrep -x quickshell >/dev/null || quickshell -p \"$HOME/.config/quickshell/shell.qml\""
 
 binds {
+    Mod+C      { spawn "quickshell" "ipc" "call" "clipboard" "toggle"; }
     Mod+D      { spawn "quickshell" "ipc" "call" "palette" "toggle"; }
+    Mod+A      { spawn "quickshell" "ipc" "call" "wallpaper" "toggle"; }
     Mod+S      { spawn "quickshell" "ipc" "call" "sidebar" "toggle"; }
+    Mod+Z      { spawn "quickshell" "ipc" "call" "dashboard" "toggle"; }
+    Mod+X      { spawn "quickshell" "ipc" "call" "desktopicons" "toggle"; }
     Mod+F1     { spawn "quickshell" "ipc" "call" "cheatsheet" "toggle"; }
     Mod+Escape { spawn "quickshell" "ipc" "call" "power" "toggle"; }
 }</code></pre>
@@ -359,17 +369,17 @@ binds {
               <span>Copy</span>
             </button>
           </div>
-          <pre><code>quickshell ipc call palette toggle            # App launcher, calculator &amp; converter
-quickshell ipc call dashboard toggle          # Control Center dashboard
-quickshell ipc call sidebar toggle            # AI, Weather, Notes, Timer, Dev/QR panel
-quickshell ipc call clipboard toggle          # Native Wayland clipboard history
-quickshell ipc call wallpaper toggle          # Wallpaper studio &amp; palette generator
-quickshell ipc call cheatsheet toggle         # Interactive hotkey cheatsheet
-quickshell ipc call pie toggle                # Cursor radial pie menu
-quickshell ipc call shot open region          # Native screenshot &amp; annotation studio
-quickshell ipc call record toggle             # Screen recorder toggle
-quickshell ipc call lock lock                 # Native WlSessionLock screen
-quickshell ipc call power toggle              # Power menu overlay</code></pre>
+          <pre><code>quickshell ipc call clipboard toggle          # Super + C: Native Wayland clipboard history
+quickshell ipc call palette toggle            # Super + D: App launcher, calculator &amp; converter
+quickshell ipc call wallpaper toggle          # Super + A: Wallpaper studio &amp; palette generator
+quickshell ipc call sidebar toggle            # Super + S: Weather, Notes, Timer, Dev/QR panel
+quickshell ipc call dashboard toggle          # Super + Z: Control Center dashboard
+quickshell ipc call desktopicons toggle       # Super + X: Show / hide desktop icons
+quickshell ipc call lock lock                 # Super + L: Native WlSessionLock screen
+quickshell ipc call power toggle              # Super + Esc: Power menu overlay
+quickshell ipc call cheatsheet toggle         # Super + F1: Interactive hotkey cheatsheet
+quickshell ipc call shot open region          # Print / Super + Shift + S: Screenshot studio
+quickshell ipc call record toggle             # Super + Shift + R: Screen recorder toggle</code></pre>
         </div>
       </section>
 

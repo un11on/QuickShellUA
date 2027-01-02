@@ -1,5 +1,5 @@
 // ============================================================================
-// QuickShellUA v3 — Niri Keybinds & Autostart Snippet (`~/.config/niri/config.kdl`)
+// Obriy — Niri Keybinds & Autostart Snippet (`~/.config/niri/config.kdl`)
 // ============================================================================
 // Paste the blocks below into your `~/.config/niri/config.kdl`.
 //
@@ -11,25 +11,28 @@
 //   (or enable `programs.quickshellua.enable = true` in Home Manager).
 // ============================================================================
 
-// Start QuickShellUA once on Niri startup (skipped if systemd user unit runs)
+// Start Obriy once on Niri startup (skipped if systemd user unit runs)
 spawn-at-startup "sh" "-c" "systemctl --user is-active --quiet quickshellua.service 2>/dev/null || pgrep -x quickshell >/dev/null || quickshell -p \"$HOME/.config/quickshell/shell.qml\""
 
 binds {
-    // --- Shell Overlays & Navigation ---
-    Mod+D hotkey-overlay-title="Command Palette / Launcher" {
-        spawn "quickshell" "ipc" "call" "palette" "toggle";
-    }
-    Mod+C hotkey-overlay-title="Control Center Dashboard" {
-        spawn "quickshell" "ipc" "call" "dashboard" "toggle";
-    }
-    Mod+S hotkey-overlay-title="Side Panel (AI, Weather, Notes, Timer, Dev/QR)" {
-        spawn "quickshell" "ipc" "call" "sidebar" "toggle";
-    }
-    Mod+V hotkey-overlay-title="Clipboard Manager" {
+    // --- Obriy Shell Overlays ---
+    Mod+C hotkey-overlay-title="Clipboard Manager" {
         spawn "quickshell" "ipc" "call" "clipboard" "toggle";
     }
-    Mod+A hotkey-overlay-title="Wallpaper Picker" {
+    Mod+D hotkey-overlay-title="App Launcher / Command Palette" {
+        spawn "quickshell" "ipc" "call" "palette" "toggle";
+    }
+    Mod+A hotkey-overlay-title="Wallpaper Studio" {
         spawn "quickshell" "ipc" "call" "wallpaper" "toggle";
+    }
+    Mod+S hotkey-overlay-title="Side Panel (Weather, Notes, Timer, QR / Dev)" {
+        spawn "quickshell" "ipc" "call" "sidebar" "toggle";
+    }
+    Mod+Z hotkey-overlay-title="Control Center" {
+        spawn "quickshell" "ipc" "call" "dashboard" "toggle";
+    }
+    Mod+X hotkey-overlay-title="Toggle Desktop Icons" {
+        spawn "quickshell" "ipc" "call" "desktopicons" "toggle";
     }
     Mod+Escape hotkey-overlay-title="Power Overlay" {
         spawn "quickshell" "ipc" "call" "power" "toggle";
@@ -40,14 +43,36 @@ binds {
     Mod+F1 hotkey-overlay-title="Hotkey Cheatsheet" {
         spawn "quickshell" "ipc" "call" "cheatsheet" "toggle";
     }
-    Mod+R hotkey-overlay-title="Radial Pie Menu" {
-        spawn "quickshell" "ipc" "call" "pie" "toggle";
-    }
-    Mod+Tab hotkey-overlay-title="Workspace Overview" {
-        spawn "quickshell" "ipc" "call" "workspaceoverview" "toggle";
-    }
 
-    // --- Native Screenshot Studio (`qsua shot`) ---
+    // --- Workspaces (Super + 1..9/0, Super + Shift + 1..9/0, Super+Tab, Alt+Tab) ---
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+6 { focus-workspace 6; }
+    Mod+7 { focus-workspace 7; }
+    Mod+8 { focus-workspace 8; }
+    Mod+9 { focus-workspace 9; }
+    Mod+0 { focus-workspace 10; }
+
+    Mod+Shift+1 { move-column-to-workspace 1; }
+    Mod+Shift+2 { move-column-to-workspace 2; }
+    Mod+Shift+3 { move-column-to-workspace 3; }
+    Mod+Shift+4 { move-column-to-workspace 4; }
+    Mod+Shift+5 { move-column-to-workspace 5; }
+    Mod+Shift+6 { move-column-to-workspace 6; }
+    Mod+Shift+7 { move-column-to-workspace 7; }
+    Mod+Shift+8 { move-column-to-workspace 8; }
+    Mod+Shift+9 { move-column-to-workspace 9; }
+    Mod+Shift+0 { move-column-to-workspace 10; }
+
+    Mod+Tab       { focus-workspace-down; }
+    Mod+Shift+Tab { focus-workspace-up; }
+    Alt+Tab       { focus-workspace-down; }
+    Alt+Shift+Tab { focus-workspace-up; }
+
+    // --- Native Screenshot Studio & Screen Recording ---
     Print hotkey-overlay-title="Screenshot Region" {
         spawn "quickshell" "ipc" "call" "shot" "open" "region";
     }
@@ -63,8 +88,6 @@ binds {
     Mod+Shift+Q hotkey-overlay-title="QR Code Scanner" {
         spawn "quickshell" "ipc" "call" "shot" "open" "qr";
     }
-
-    // --- Screen Recording ---
     Mod+Shift+R hotkey-overlay-title="Toggle Screen Recording" {
         spawn "quickshell" "ipc" "call" "record" "toggle";
     }

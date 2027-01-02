@@ -12,6 +12,7 @@ export XDG_CURRENT_DESKTOP=Hyprland
 
 HYPR_DIR="$XDG_CONFIG_HOME/hypr"
 HYPR_CONF="$HYPR_DIR/hyprland.conf"
+OBRIY_CONF="$HYPR_DIR/obriy-binds.conf"
 mkdir -p "$HYPR_DIR"
 cat > "$HYPR_CONF" <<'EOF'
 # clean hyprland config
@@ -21,28 +22,56 @@ cp "$HYPR_CONF" "$TMP_ROOT/hyprland.conf.orig"
 
 qsua_run_install "$TMP_ROOT/install.log"
 
-assert_file_exists "$HYPR_CONF.qsua-ws.bak"
-assert_ok "conf workspace backup matches original" \
-    cmp -s "$TMP_ROOT/hyprland.conf.orig" "$HYPR_CONF.qsua-ws.bak"
-assert_eq "1" "$(grep -Fc '# >>> QuickShellUA workspace binds >>>' "$HYPR_CONF")" \
-    "conf workspace start marker count"
-assert_eq "1" "$(grep -Fc '# <<< QuickShellUA workspace binds <<<' "$HYPR_CONF")" \
-    "conf workspace end marker count"
+assert_file_exists "$OBRIY_CONF"
+assert_file_exists "$HYPR_CONF.obriy.bak"
+assert_ok "conf backup matches original" \
+    cmp -s "$TMP_ROOT/hyprland.conf.orig" "$HYPR_CONF.obriy.bak"
 
-for key in 1 2 3 4 5 6 7 8 9; do
-    assert_contains "$HYPR_CONF" "bind = SUPER, $key, workspace, $key"
-    assert_contains "$HYPR_CONF" "bind = SUPER SHIFT, $key, movetoworkspace, $key"
+# Drop-in source line must appear exactly once and be the very last non-empty line
+assert_eq "1" "$(grep -Ec '^\s*source\s*=\s*.*obriy-binds\.conf' "$HYPR_CONF")" \
+    "single source line for obriy-binds.conf"
+LAST_LINE=$(awk 'NF{line=$0} END{print line}' "$HYPR_CONF")
+case "$LAST_LINE" in
+    *"obriy-binds.conf") ;;
+    *) fail "expected last non-empty line to source obriy-binds.conf, got: $LAST_LINE" ;;
+esac
+
+# Core Obriy unbind + bind pairs
+for key in C D A S Z X L Escape F1; do
+    assert_contains "$OBRIY_CONF" "unbind = SUPER, $key"
 done
-assert_contains "$HYPR_CONF" "bind = SUPER, 0, workspace, 10"
-assert_contains "$HYPR_CONF" "bind = SUPER SHIFT, 0, movetoworkspace, 10"
+assert_contains "$OBRIY_CONF" 'bind = SUPER, C,      exec, $obriy_ipc clipboard toggle'
+assert_contains "$OBRIY_CONF" 'bind = SUPER, D,      exec, $obriy_ipc palette toggle'
+assert_contains "$OBRIY_CONF" 'bind = SUPER, A,      exec, $obriy_ipc wallpaper toggle'
+assert_contains "$OBRIY_CONF" 'bind = SUPER, S,      exec, $obriy_ipc sidebar toggle'
+assert_contains "$OBRIY_CONF" 'bind = SUPER, Z,      exec, $obriy_ipc dashboard toggle'
+assert_contains "$OBRIY_CONF" 'bind = SUPER, X,      exec, $obriy_ipc desktopicons toggle'
 
-assert_contains "$TMP_ROOT/install.log" "Added Super+1..9/0 workspace binds to $HYPR_CONF"
-assert_contains "$TMP_ROOT/install.log" "$HYPR_CONF.qsua-ws.bak"
+# Workspace unbind + bind pairs (1..9, 0, Tab)
+for key in 1 2 3 4 5 6 7 8 9; do
+    assert_contains "$OBRIY_CONF" "unbind = SUPER, $key"
+    assert_contains "$OBRIY_CONF" "bind = SUPER, $key, workspace, $key"
+    assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, $key"
+    assert_contains "$OBRIY_CONF" "bind = SUPER SHIFT, $key, movetoworkspace, $key"
+done
+assert_contains "$OBRIY_CONF" "unbind = SUPER, 0"
+assert_contains "$OBRIY_CONF" "bind = SUPER, 0, workspace, 10"
+assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, 0"
+assert_contains "$OBRIY_CONF" "bind = SUPER SHIFT, 0, movetoworkspace, 10"
+assert_contains "$OBRIY_CONF" "unbind = SUPER, Tab"
+assert_contains "$OBRIY_CONF" "bind = SUPER, Tab,       workspace, e+1"
+assert_contains "$OBRIY_CONF" "unbind = SUPER SHIFT, Tab"
+assert_contains "$OBRIY_CONF" "bind = SUPER SHIFT, Tab, workspace, e-1"
+assert_contains "$OBRIY_CONF" "unbind = ALT, Tab"
+assert_contains "$OBRIY_CONF" "bind = ALT, Tab,         workspace, e+1"
+assert_contains "$OBRIY_CONF" "unbind = ALT SHIFT, Tab"
+assert_contains "$OBRIY_CONF" "bind = ALT SHIFT, Tab,   workspace, e-1"
 
-# --- --skip-hypr-binds leaves workspace binds untouched -------------------
+# --- --skip-hypr-binds omits workspace binds from obriy-binds.conf ---------
 SKIP_CASE="$TMP_ROOT/skip-binds"
 mkdir -p "$SKIP_CASE/home" "$SKIP_CASE/config/hypr" "$SKIP_CASE/tmp"
 SKIP_CONF="$SKIP_CASE/config/hypr/hyprland.conf"
+SKIP_OBRIY="$SKIP_CASE/config/hypr/obriy-binds.conf"
 cat > "$SKIP_CONF" <<'EOF'
 bind = SUPER, Q, exec, kitty
 EOF
@@ -59,7 +88,8 @@ env HOME="$SKIP_CASE/home" \
     bash "$INSTALL_SH" --no-deps --yes --no-launch --skip-hypr-binds \
     >"$TMP_ROOT/skip-binds.log" 2>&1
 assert_contains "$TMP_ROOT/skip-binds.log" "Skipping Hyprland workspace keybinds (--skip-hypr-binds)."
+assert_file_exists "$SKIP_OBRIY"
+assert_not_contains "$SKIP_OBRIY" "bind = SUPER, 1, workspace, 1"
 assert_not_contains "$SKIP_CONF" "QuickShellUA workspace binds"
-assert_file_missing "$SKIP_CONF.qsua-ws.bak"
 
 printf 'workspace_binds_conf: PASS\n'

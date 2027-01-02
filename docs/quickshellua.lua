@@ -45,29 +45,39 @@ hl.on("hyprland.start", function()
     hl.exec_cmd('systemctl --user is-active --quiet quickshellua.service 2>/dev/null || pgrep -f "' .. shell_path .. '" >/dev/null || env ' .. env_prefix .. ' quickshell -p "' .. shell_path .. '"')
 end)
 
--- --- Shell Keybinds (Zero-CLI GlobalShortcuts with IPC fallback) ---
-qsua_bind_global("SUPER + D",         "palette-toggle",   ipc .. "palette toggle")
-qsua_bind_global("SUPER + C",         "dashboard-toggle", ipc .. "dashboard toggle")
-qsua_bind_global("SUPER + A",         "wallpaper-picker", ipc .. "wallpaper toggle")
-qsua_bind_global("ALT + TAB",         "switcher-next",    ipc .. "switcher next")
-qsua_bind_global("ALT + SHIFT + TAB", "switcher-prev",    ipc .. "switcher prev")
+-- --- Shell Keybinds (Obriy canonical layout; Zero-CLI GlobalShortcuts with IPC fallback) ---
+qsua_bind_exec("SUPER + C",           ipc .. "clipboard toggle")
+qsua_bind_global("SUPER + D",         "palette-toggle",    ipc .. "palette toggle")
+qsua_bind_global("SUPER + A",         "wallpaper-picker",  ipc .. "wallpaper toggle")
+qsua_bind_exec("SUPER + S",           ipc .. "sidebar toggle")
+qsua_bind_global("SUPER + Z",         "dashboard-toggle",  ipc .. "dashboard toggle")
+qsua_bind_exec("SUPER + X",           ipc .. "desktopicons toggle")
+qsua_bind_exec("SUPER + Escape",      ipc .. "power toggle")
+qsua_bind_exec("SUPER + L",           ipc .. "lock lock")
+qsua_bind_global("SUPER + F1",        "cheatsheet-toggle", ipc .. "cheatsheet toggle")
+qsua_bind_exec("SUPER + SHIFT + R",   ipc .. "record toggle")
 
-qsua_bind_exec("SUPER + S",      ipc .. "sidebar toggle")
-qsua_bind_exec("SUPER + V",      ipc .. "clipboard toggle")
-qsua_bind_exec("SUPER + Escape", ipc .. "power toggle")
-qsua_bind_exec("SUPER + L",      ipc .. "lock lock")
-qsua_bind_exec("SUPER + Tab",    ipc .. "workspaceoverview toggle")
-qsua_bind_global("SUPER + F1",   "cheatsheet-toggle", ipc .. "cheatsheet toggle")
--- Optional radial pie menu under cursor (uncomment or remap to your preferred trigger):
--- qsua_bind_global("SUPER + R", "pie-toggle",        ipc .. "pie toggle")
+-- --- Workspace Switching (Super+Tab / Alt+Tab) ---
+pcall(hl.unbind, "SUPER + TAB")
+pcall(hl.unbind, "SUPER + SHIFT + TAB")
+pcall(hl.unbind, "ALT + TAB")
+pcall(hl.unbind, "ALT + SHIFT + TAB")
+hl.bind("SUPER + TAB",         hl.dsp.focus({ workspace = "e+1" }))
+hl.bind("SUPER + SHIFT + TAB", hl.dsp.focus({ workspace = "e-1" }))
+hl.bind("ALT + TAB",           hl.dsp.focus({ workspace = "e+1" }))
+hl.bind("ALT + SHIFT + TAB",   hl.dsp.focus({ workspace = "e-1" }))
 
 -- --- Workspace Keybinds (Super + 1..9/0, Super + Shift + 1..9/0) ---
 -- install.sh appends an equivalent marked block to hyprland.lua automatically.
 -- Uncomment this block for manual setups where install.sh did not add it:
 -- for i = 1, 9 do
+--     pcall(hl.unbind, "SUPER + " .. i)
+--     pcall(hl.unbind, "SUPER + SHIFT + " .. i)
 --     hl.bind("SUPER + " .. i, hl.dsp.focus({ workspace = i }))
 --     hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
 -- end
+-- pcall(hl.unbind, "SUPER + 0")
+-- pcall(hl.unbind, "SUPER + SHIFT + 0")
 -- hl.bind("SUPER + 0", hl.dsp.focus({ workspace = 10 }))
 -- hl.bind("SUPER + SHIFT + 0", hl.dsp.window.move({ workspace = 10 }))
 

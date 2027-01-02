@@ -28,7 +28,7 @@ EOF
 TARGET="$HOME/.config/quickshell"
 HYPR_DIR="$XDG_CONFIG_HOME/hypr"
 HYPR_CONF="$HYPR_DIR/hyprland.conf"
-HYPR_CONF_MOD="$HYPR_DIR/quickshellua.conf"
+HYPR_CONF_MOD="$HYPR_DIR/obriy-binds.conf"
 WAVE_LINK="$HOME/.local/bin/wave"
 STATE_FILE="$XDG_STATE_HOME/quickshellua/state"
 
@@ -62,10 +62,10 @@ assert_contains "$STATE_FILE" "qsua_mode=release"
 assert_contains "$STATE_FILE" "target=$TARGET"
 assert_contains "$TARGET/.quickshellua-manifest" "  shell.qml"
 assert_contains "$TARGET/.quickshellua-manifest" "# binary  "
-assert_contains "$HYPR_CONF" "source = $HYPR_CONF_MOD"
-assert_contains "$HYPR_CONF" "# [disabled by QuickShellUA] exec-once = waybar"
+assert_contains "$HYPR_CONF" "source = ~/.config/hypr/obriy-binds.conf"
+assert_contains "$HYPR_CONF" "# [disabled by Obriy] exec-once = waybar"
 assert_contains "$HYPR_CONF_MOD" "quickshell -p \"$TARGET/shell.qml\""
-assert_file_exists "$HYPR_CONF.quickshellua.bak"
+assert_file_exists "$HYPR_CONF.obriy.bak"
 
 # -----------------------------------------------------------------------
 # 2) Update over existing install preserves runtime data byte-for-byte
@@ -84,7 +84,7 @@ assert_eq "$SETTINGS_SHA" "$(sha256sum -- "$TARGET/settings.json" | awk '{print 
 assert_eq "$WIDGETS_SHA" "$(sha256sum -- "$TARGET/widgets.json" | awk '{print $1}')" "widgets.json preserved"
 assert_eq "$SECRETS_SHA" "$(sha256sum -- "$TARGET/ai_secrets.json" | awk '{print $1}')" "ai_secrets.json preserved"
 assert_eq "$PALETTE_SHA" "$(sha256sum -- "$TARGET/palette.json" | awk '{print $1}')" "palette.json preserved"
-assert_eq "1" "$(grep -c '^source = .*quickshellua\.conf$' "$HYPR_CONF")" "hyprland.conf source line idempotent"
+assert_eq "1" "$(grep -c '^source = .*obriy-binds\.conf$' "$HYPR_CONF")" "hyprland.conf source line idempotent"
 
 # -----------------------------------------------------------------------
 # 3) Uninstall without --purge, with python3 absent from PATH
@@ -101,8 +101,9 @@ assert_contains "$TARGET/ai_secrets.json" "secret-keep"
 assert_contains "$TARGET/palette.json" "#abcdef"
 assert_file_missing "$HYPR_CONF_MOD"
 assert_contains "$HYPR_CONF" "exec-once = waybar"
-assert_not_contains "$HYPR_CONF" "[disabled by QuickShellUA]"
-assert_not_contains "$HYPR_CONF" "QuickShellUA"
+assert_not_contains "$HYPR_CONF" "[disabled by Obriy]"
+assert_not_contains "$HYPR_CONF" "Obriy"
+assert_not_contains "$HYPR_CONF" "obriy-binds.conf"
 assert_not_contains "$HYPR_CONF" "quickshellua.conf"
 assert_ok "hyprland.conf restored byte-for-byte without python3" \
     cmp -s "$TMP_ROOT/hyprland.conf.orig" "$HYPR_CONF"
@@ -215,13 +216,13 @@ env HOME="$XDG_CONF_CASE/home" \
     XDG_CACHE_HOME="$XDG_CONF_CASE/home/.cache" \
     bash "$INSTALL_SH" --no-deps --no-native --yes --no-launch --no-conflicts \
     >"$TMP_ROOT/custom-conf-install.log" 2>&1
-assert_file_exists "$XDG_CONF_CASE/config/hypr/quickshellua.conf"
-assert_contains "$XDG_CONF_CASE/config/hypr/quickshellua.conf" \
+assert_file_exists "$XDG_CONF_CASE/config/hypr/obriy-binds.conf"
+assert_contains "$XDG_CONF_CASE/config/hypr/obriy-binds.conf" \
     "quickshell -p \"$XDG_CONF_CASE/config/quickshell/shell.qml\""
-assert_not_contains "$XDG_CONF_CASE/config/hypr/quickshellua.conf" \
+assert_not_contains "$XDG_CONF_CASE/config/hypr/obriy-binds.conf" \
     "$XDG_CONF_CASE/home/.config/quickshell/shell.qml"
 assert_contains "$XDG_CONF_CASE/config/hypr/hyprland.conf" \
-    "source = $XDG_CONF_CASE/config/hypr/quickshellua.conf"
+    "source = $XDG_CONF_CASE/config/hypr/obriy-binds.conf"
 env HOME="$XDG_CONF_CASE/home" \
     XDG_CONFIG_HOME="$XDG_CONF_CASE/config" \
     XDG_DATA_HOME="$XDG_CONF_CASE/home/.local/share" \
@@ -229,6 +230,7 @@ env HOME="$XDG_CONF_CASE/home" \
     XDG_CACHE_HOME="$XDG_CONF_CASE/home/.cache" \
     PATH="$TMP_ROOT/fake:$TMP_ROOT/tools-nopy" \
     bash "$UNINSTALL_SH" >"$TMP_ROOT/custom-conf-uninstall.log" 2>&1
+assert_not_contains "$XDG_CONF_CASE/config/hypr/hyprland.conf" "Obriy"
 assert_not_contains "$XDG_CONF_CASE/config/hypr/hyprland.conf" "QuickShellUA"
 assert_contains "$XDG_CONF_CASE/config/hypr/hyprland.conf" "exec-once = waybar"
 

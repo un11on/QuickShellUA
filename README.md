@@ -89,4 +89,19 @@ inputs.obriy.url = "github:un11on/Obriy";
 }
 ```
 
+## Keybinds
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Super + C` | Clipboard |
+| `Super + D` | App Launcher |
+| `Super + A` | Wallpapers |
+| `Super + S` | Side Panel (Weather, Notes, Timer, QR / Dev) |
+| `Super + Z` | Control Center |
+| `Super + X` | Toggle Desktop Icons |
+| `Super + 1..9, 0` / `Super + Shift + 1..9, 0` | Switch / move window to workspace 1..10 |
+| `Super + Tab` / `Alt + Tab` (+ `Shift`) | Next / previous workspace |
+| `Super + L` / `Super + Esc` / `Super + F1` | Lock / Power / Hotkey Cheatsheet |
+| `Print` / `Super + Shift + S, C, Q, R` | Screenshot / Color Picker / QR / Record |
+
 **Keybind configs:** [Hyprland](docs/quickshellua.lua) · [Niri](docs/niri.kdl) · [Sway](docs/sway.conf) · [Changelog](CHANGELOG.md) · [License](LICENSE)
